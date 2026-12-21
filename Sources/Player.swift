@@ -135,9 +135,22 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published fileprivate private(set) var artist = ""
     @Published fileprivate private(set) var length = 0.0
     @Published fileprivate private(set) var elapsed = 0.0
-    @Published fileprivate private(set) var sourceLabel = ""
+    @Published private var remoteLabel = ""
+    fileprivate var sourceLabel: String {
+        bundle == local ? tr("На Mac", "On this Mac") : remoteLabel
+    }
     @Published fileprivate private(set) var sourceIcon: NSImage?
-    @Published fileprivate private(set) var notice = ""
+    fileprivate enum Notice {
+        case commandUnavailable, playbackFailed
+
+        var message: String {
+            switch self {
+            case .commandUnavailable: tr("Команда недоступна", "Control unavailable")
+            case .playbackFailed: tr("Не вдалося відтворити", "Playback failed")
+            }
+        }
+    }
+    @Published fileprivate private(set) var notice: Notice?
     @Published fileprivate private(set) var denied = false
     @Published fileprivate private(set) var videoID: String?
     @Published fileprivate private(set) var bundle: String?
@@ -222,7 +235,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
             clear()
             bundle = candidate
             sourceName = running.localizedName ?? candidate
-            sourceLabel = sourceName
+            remoteLabel = sourceName
             sourceIcon = running.icon
             isPlaying = true
         }
@@ -234,7 +247,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let idle = -(idleSince ?? Date()).timeIntervalSinceNow
         // Never keep a stale thumbnail for a closed tab indefinitely.
         if idle > (SourceSelection.supported.contains(id) ? 300 : 5) { clear(); return }
-        if commandMessageUntil < Date(), !notice.isEmpty { notice = "" }
+        if commandMessageUntil < Date(), notice != nil { notice = nil }
         if !audible && isPlaying { isPlaying = false }
         if !SourceSelection.supported.contains(id) {
             if isPlaying != audible { isPlaying = audible }
@@ -292,7 +305,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         base = (position, Date())
         if elapsed != position { elapsed = position }
         let label = song.videoID != nil ? (song.musicSite ? "YouTube Music" : "YouTube") : sourceName
-        if label != sourceLabel { sourceLabel = label }
+        if label != remoteLabel { remoteLabel = label }
         guard currentIdentity != song.identity else { return }
         currentIdentity = song.identity
         title = song.title
@@ -352,7 +365,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 guard let self, self.version == token else { return }
                 self.fetching = false
                 if !success {
-                    self.notice = "Команда недоступна"
+                    self.notice = .commandUnavailable
                     self.commandMessageUntil = Date(timeIntervalSinceNow:3)
                 }
                 self.refresh()
@@ -375,10 +388,10 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         videoID = nil
         currentIdentity = nil
         sourceName = ""
-        sourceLabel = ""
+        remoteLabel = ""
         length = 0
         elapsed = 0
-        notice = ""
+        notice = nil
         denied = false
         isPlaying = false
         wasRunning = false
@@ -398,7 +411,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio]
         panel.allowsMultipleSelection = true
-        panel.prompt = "Відтворити"
+        panel.prompt = tr("Відтворити", "Play")
         NotificationCenter.default.post(name: Notification.Name("NotchlyHold"), object: true)
         panel.begin { [weak self] result in
             defer { NotificationCenter.default.post(name: Notification.Name("NotchlyHold"), object: false) }
@@ -411,7 +424,6 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard !available.isEmpty else { return }
         clear()
         bundle = local
-        sourceLabel = "На Mac"
         queue = available
         playFile(0)
     }
@@ -429,11 +441,11 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         length = 0
         title = url.deletingPathExtension().lastPathComponent
         guard let track = try? AVAudioPlayer(contentsOf: url), track.play() else {
-            notice = "Не вдалося відтворити"
+            notice = .playbackFailed
             commandMessageUntil = Date(timeIntervalSinceNow:4)
             return
         }
-        notice = ""
+        notice = nil
         audio = track
         track.delegate = self
         length = track.duration
@@ -466,7 +478,6 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
 }
 private let playerPurple = Color(red: 0.73, green: 0.64, blue: 1)
-private let playerGray = Color(red: 24/255, green: 24/255, blue: 28/255)
 
 private struct PlayerCover: View {
     let image: NSImage?
@@ -498,8 +509,6 @@ private struct PlayerCover: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: size*0.19, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: size*0.19, style: .continuous)
-            .strokeBorder(.white.opacity(0.11), lineWidth: 0.75))
     }
 }
 
@@ -533,7 +542,7 @@ private struct PlayerSlider: View {
                         value = nil
                     })
                 .allowsHitTesting(player.length > 0)
-                .accessibilityLabel("Позиція відтворення")
+                .accessibilityLabel(tr("Позиція відтворення", "Playback position"))
                 .accessibilityValue(time(fraction * player.length))
                 .accessibilityAdjustableAction { direction in
                     player.seek(fraction + (direction == .increment ? 0.05 : -0.05))
@@ -551,33 +560,22 @@ private struct PlayerControls: View {
     var large: Bool
 
     var body: some View {
-        HStack(spacing: large ? 24 : 14) {
-            Button(action: player.previous) {
-                Image(systemName: "backward.fill").frame(width: 36, height: large ? 32 : 27)
-            }.help("Попередній трек")
-            Button(action: player.toggle) {
-                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                    .offset(x: player.isPlaying ? 0 : 1)
-                    .foregroundStyle(.black)
-                    .frame(width: large ? 32 : 27, height: large ? 32 : 27)
-                    .background(.white, in: Circle())
-            }.help(player.isPlaying ? "Пауза" : "Відтворити")
-            Button(action: player.next) {
-                Image(systemName: "forward.fill").frame(width: 36, height: large ? 32 : 27)
-            }.help("Наступний трек")
+        HStack(spacing: large ? 14 : 2) {
+            transport("backward.fill", tr("Попередній трек", "Previous track"), player.previous)
+            transport(player.isPlaying ? "pause.fill" : "play.fill",
+                      player.isPlaying ? tr("Пауза", "Pause") : tr("Відтворити", "Play"), player.toggle, primary: true)
+            transport("forward.fill", tr("Наступний трек", "Next track"), player.next)
         }
-        .buttonStyle(.plain).font(.system(size: large ? 15 : 13, weight: .medium))
     }
-}
 
-private struct AudioBackground: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: 16, style: .continuous)
-            .fill(playerGray.opacity(0.78))
-            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(RadialGradient(colors: [playerPurple.opacity(0.17), .clear],
-                                     center: .topLeading, startRadius: 0, endRadius: 202)))
-            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.055),lineWidth:0.65))
+    private func transport(_ symbol: String, _ label: String, _ action: @escaping () -> Void,
+                           primary: Bool = false) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: (large ? 16 : 12) + (primary ? 3 : 0), weight: .semibold))
+                .foregroundStyle(.white.opacity(primary ? 1 : 0.85))
+                .frame(width: large ? 39 : 27, height: large ? 30 : 24)
+        }.buttonStyle(SoftAction()).help(label).accessibilityLabel(label)
     }
 }
 
@@ -603,16 +601,16 @@ private struct SongName: View {
     var full: Bool
     var body: some View {
         VStack(alignment:.leading,spacing:3) {
-            Text(player.title.isEmpty ? (player.bundle == nil ? "Музика" : player.sourceLabel) : player.title)
-                .font(.system(size: full ? 17 : 13.5,weight:.semibold)).lineLimit(full && player.length == 0 ? 2 : 1)
+            Text(player.title.isEmpty ? (player.bundle == nil ? tr("Музика", "Music") : player.sourceLabel) : player.title)
+                .font(.system(size: full ? 17 : 13,weight:.semibold)).lineLimit(full && player.length == 0 ? 2 : 1)
                 .help(player.title)
             if player.denied {
-                Button("Дозволити керування ↗") { player.permissions() }
+                Button(tr("Дати доступ ↗", "Allow access ↗")) { player.permissions() }
                     .buttonStyle(.plain).foregroundStyle(playerPurple)
-            } else if !player.notice.isEmpty {
-                Text(player.notice).foregroundStyle(.orange)
+            } else if let notice = player.notice {
+                Text(notice.message).foregroundStyle(.orange)
             } else if player.bundle == nil {
-                Text(full ? "Увімкни трек у плеєрі або на YouTube" : "Увімкни трек на Mac")
+                Text(full ? tr("Увімкни трек у плеєрі або на YouTube", "Play a song in a music app or on YouTube") : tr("Увімкни трек на Mac", "Play music on your Mac"))
                     .foregroundStyle(.white.opacity(0.68))
             } else {
                 HStack(spacing:6) {
@@ -623,7 +621,7 @@ private struct SongName: View {
                     if !player.title.isEmpty && (full || player.artist.isEmpty) {
                         OriginLabel(player:player).layoutPriority(1)
                     } else if player.artist.isEmpty {
-                        Text(player.isPlaying ? "Відтворюється" : "Пауза").foregroundStyle(.white.opacity(0.6))
+                        Text(player.isPlaying ? tr("Відтворюється", "Playing") : tr("Пауза", "Paused")).foregroundStyle(.white.opacity(0.6))
                     }
                 }
             }
@@ -634,47 +632,52 @@ private struct SongName: View {
 
 struct PlayerCard: View {
     @ObservedObject var player: Player
+    var open: () -> Void
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing:10) {
-                PlayerCover(image:player.picture,size:43)
-                    .overlay(alignment:.bottomTrailing) {
+        HStack(spacing: 12) {
+            Button(action: open) {
+                PlayerCover(image: player.picture, size: 86)
+                    .overlay(alignment: .bottomTrailing) {
                         if player.videoID != nil {
-                            Image(systemName:"play.rectangle.fill").font(.system(size:12))
-                                .foregroundStyle(.white,.red)
-                                .background(.black, in:.rect(cornerRadius:4)).offset(x:3,y:2)
+                            Image(systemName: "play.rectangle.fill")
+                                .font(.system(size: 17)).symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, .red)
+                                .frame(width: 23, height: 23)
+                                .background(.black, in: .rect(cornerRadius: 7))
+                                .offset(x: 3, y: 2)
                         } else if let icon = player.sourceIcon, player.artwork != nil {
-                            Image(nsImage:icon).resizable().frame(width:16,height:16).offset(x:3,y:2)
+                            Image(nsImage: icon).resizable().frame(width: 25, height: 25)
+                                .offset(x: 4, y: 3)
                         }
                     }
-                SongName(player: player, full:false)
+            }.buttonStyle(SoftAction()).help(tr("Відкрити плеєр", "Open player"))
+                .accessibilityLabel(SectionID.music.title)
+            VStack(alignment: .leading, spacing: 6) {
+                SongName(player: player, full: false)
+                PlayerControls(player: player, large: false).padding(.leading, -5)
             }
-            Spacer(minLength:4)
-            PlayerControls(player:player, large:false)
-        }
-        .padding(.horizontal,13).padding(.vertical,11)
-        .frame(width:242,height:104)
-        .background(AudioBackground())
+        }.frame(width: 221, height: 86)
     }
 }
 
 struct PlayerPage: View {
     @ObservedObject var player: Player
+
     var body: some View {
-        HStack(spacing: 16) {
-            PlayerCover(image:player.picture,size:104)
-            VStack(alignment:.leading,spacing:0) {
-                SongName(player:player,full:true)
-                Spacer(minLength:2)
+        HStack(spacing: 18) {
+            PlayerCover(image: player.picture, size: 108)
+            VStack(alignment: .leading, spacing: 0) {
+                SongName(player: player, full: true)
+                Spacer(minLength: 3)
                 if player.length > 0 {
-                    PlayerSlider(player:player, timed:true)
-                    Spacer(minLength:2)
+                    PlayerSlider(player: player, timed: true)
+                    Spacer(minLength: 3)
                 }
-                PlayerControls(player:player, large:true).frame(maxWidth:.infinity)
-            }.frame(height:100)
+                PlayerControls(player: player, large: true).frame(maxWidth: .infinity)
+            }.frame(height: player.length > 0 ? 101 : 87)
         }
-        .padding(.leading,14).padding(.trailing,18)
-        .frame(width:466, height:132)
-        .background(AudioBackground())
+        .padding(.trailing, 7)
+        .frame(width: 466, height: SectionID.music.contentHeight)
     }
 }

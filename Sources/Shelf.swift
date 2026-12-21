@@ -2,7 +2,6 @@ import AppKit
 import SwiftUI
 
 private let shelfTint = Color(red: 185/255, green: 162/255, blue: 1)
-private let shelfCard = Color(red: 26/255, green: 26/255, blue: 31/255).opacity(0.86)
 
 private func shelfHold(_ held: Bool) {
     NotificationCenter.default.post(name: Notification.Name("NotchlyHold"), object: held)
@@ -14,7 +13,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     private static let key = "Obriy.shelf.paths"
     @Published fileprivate private(set) var items: [URL] = []
     @Published fileprivate private(set) var selected: Set<URL> = []
-    @Published fileprivate private(set) var notice: String?
+    @Published fileprivate private(set) var notice: (uk: String, en: String)?
     @Published fileprivate private(set) var refresh = 0
     private var anchor: URL?
     private var dismissal: Task<Void, Never>?
@@ -86,15 +85,15 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         dialog.canChooseDirectories = true
         dialog.canChooseFiles = true
         dialog.allowsMultipleSelection = true
-        dialog.prompt = "Додати"
-        dialog.title = "На полицю"
+        dialog.prompt = tr("Додати", "Add")
+        dialog.title = tr("Додати на полицю", "Add to Shelf")
         NSApp.activate(ignoringOtherApps: true)
         if dialog.runModal() == .OK { add(dialog.urls) }
     }
 
-    private func message(_ text: String) {
+    private func message(_ uk: String, _ en: String) {
         dismissal?.cancel()
-        notice = text
+        notice = (uk, en)
         dismissal = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { self?.notice = nil }
@@ -105,7 +104,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         let urls = selection
         guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
             refresh += 1
-            message("Деякі оригінали недоступні. Перевір вибір.")
+            message("Деякі оригінали недоступні. Перевір вибір.", "Some originals are unavailable. Check your selection.")
             return []
         }
         return urls
@@ -113,7 +112,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
 
     fileprivate func open() {
         guard let url = checkedSelection().first else { return }
-        if !NSWorkspace.shared.open(url) { message("Не вдалося відкрити файл") }
+        if !NSWorkspace.shared.open(url) { message("Не вдалося відкрити файл", "Couldn’t open the file") }
     }
 
     fileprivate func reveal() {
@@ -125,7 +124,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         let files = checkedSelection()
         guard !files.isEmpty else { return }
         guard let sender = NSSharingService(named: .sendViaAirDrop), sender.canPerform(withItems: files) else {
-            message("AirDrop зараз недоступний для цього вибору")
+            message("AirDrop зараз недоступний для цього вибору", "AirDrop isn’t available for this selection")
             return
         }
         NSApp.activate(ignoringOtherApps: true)
@@ -140,7 +139,9 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
 
     func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
         service = nil
-        if (error as NSError).code != NSUserCancelledError { message("Не вдалося надіслати через AirDrop") }
+        if (error as NSError).code != NSUserCancelledError {
+            message("Не вдалося надіслати через AirDrop", "Couldn’t send via AirDrop")
+        }
     }
 }
 
@@ -152,11 +153,11 @@ struct ShelfPage: View {
             if shelf.items.isEmpty {
                 empty
             } else {
-                VStack(spacing: 7) {
+                VStack(spacing: 6) {
                     toolbar
                     ScrollViewReader { reader in
                         ScrollView {
-                            LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 6) {
+                            LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 4) {
                                 ForEach(shelf.items, id: \.self) { url in
                                     ShelfCell(shelf: shelf, url: url).id(url)
                                 }
@@ -169,42 +170,38 @@ struct ShelfPage: View {
                 }
             }
         }
-        .frame(width: 466, height: 172)
-        .buttonStyle(.plain)
+        .frame(width: 466, height: SectionID.shelf.contentHeight)
+        .buttonStyle(ShelfButton())
         .foregroundStyle(.white)
         .overlay(alignment: .bottom) {
             if let text = shelf.notice {
-                Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                Label(tr(text.uk, text.en), systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.black.opacity(0.94), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.2)))
                     .padding(.bottom, 6).allowsHitTesting(false)
             }
         }
     }
 
     private var empty: some View {
-        HStack(spacing: 22) {
-            ShelfIllustration().frame(width: 152, height: 128)
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Перетягни файли сюди").font(.system(size: 17, weight: .semibold))
-                Text("Перенеси їх у потрібну програму\nабо надішли через AirDrop.")
-                    .foregroundStyle(.white.opacity(0.72)).font(.system(size: 12.5)).lineSpacing(2)
+        HStack(spacing: 24) {
+            ShelfIllustration().scaleEffect(0.78).frame(width: 122, height: 100)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(tr("Перетягни файли сюди", "Drop files here"))
+                    .font(.system(size: 17, weight: .semibold))
+                Text(tr("Перенеси їх у потрібну програму\nабо надішли через AirDrop.",
+                        "Drag them into another app\nor share them via AirDrop."))
+                    .foregroundStyle(.white.opacity(0.66)).font(.system(size: 12.5)).lineSpacing(2)
                 Button(action: shelf.choose) {
-                    Label("Вибрати файли", systemImage: "plus")
+                    Label(tr("Вибрати файли", "Choose files"), systemImage: "plus")
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(.black).padding(.horizontal, 14).frame(height: 30)
-                        .background(shelfTint, in: Capsule())
+                        .background(.white, in: Capsule())
                         .contentShape(Capsule())
-                }.padding(.top, 5)
+                }.padding(.top, 3)
             }
         }
-        .frame(width: 466, height: 172)
-        .background(RadialGradient(colors: [shelfTint.opacity(0.18), .clear], center: .init(x: 0.25, y: 0.53), startRadius: 0, endRadius: 141))
-        .background(shelfCard)
-        .clipShape(RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).inset(by: 1)
-            .stroke(shelfTint.opacity(0.32), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [4,6])))
     }
 
     private var toolbar: some View {
@@ -213,16 +210,21 @@ struct ShelfPage: View {
                 HStack(spacing: 7) {
                     Image(systemName: shelf.selected.count == shelf.count ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(shelfTint).font(.system(size: 16))
-                    Text(shelf.selected.isEmpty ? "Вибрати всі" : "Вибрано \(shelf.selected.count) з \(shelf.count)")
+                    Text(shelf.selected.isEmpty ? tr("Вибрати всі", "Select all") :
+                            tr("Вибрано \(shelf.selected.count) з \(shelf.count)", "\(shelf.selected.count) of \(shelf.count) selected"))
                         .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.9)
                 }.padding(.horizontal, 5).frame(height: 30).contentShape(Rectangle())
-            }.help(shelf.selected.count == shelf.count ? "Зняти вибір" : "Вибрати всі файли")
+            }.help(shelf.selected.count == shelf.count ? tr("Зняти вибір", "Deselect all") : tr("Вибрати всі файли", "Select all files"))
             Spacer(minLength: 0)
             Group {
-                Button(action: shelf.reveal) { tool("magnifyingglass") }.help("Показати у Finder")
+                Button(action: shelf.reveal) { tool("magnifyingglass") }
+                    .accessibilityLabel(tr("Показати у Finder", "Show in Finder"))
+                    .help(tr("Показати у Finder", "Show in Finder"))
                 Button(action: shelf.removeSelected) { tool("xmark") }
-                    .help("Прибрати вибране з полиці. Оригінали залишаться на диску.")
+                    .accessibilityLabel(tr("Прибрати з полиці", "Remove from shelf"))
+                    .help(tr("Прибрати вибране з полиці. Оригінали залишаться на диску.",
+                             "Remove from shelf. The original files stay on disk."))
                 Button(action: shelf.airDrop) {
                     HStack(spacing: 5) {
                         Canvas { context, size in
@@ -236,14 +238,14 @@ struct ShelfPage: View {
                         }.frame(width: 16, height: 16)
                         Text("AirDrop").font(.system(size: 12, weight: .medium))
                     }
-                        .padding(.horizontal, 11).frame(height: 30).background(shelfCard, in: Capsule())
+                        .padding(.horizontal, 11).frame(height: 30)
                         .contentShape(Capsule())
-                }.help("Надіслати через AirDrop")
+                }.help(tr("Надіслати через AirDrop", "Send via AirDrop"))
             }.disabled(shelf.selected.isEmpty).opacity(shelf.selected.isEmpty ? 0.42 : 1)
             Button(action: shelf.choose) {
-                Label("Додати", systemImage: "plus").font(.system(size: 12, weight: .semibold))
+                Label(tr("Додати", "Add"), systemImage: "plus").font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 11).frame(height: 30).foregroundStyle(.black)
-                    .background(shelfTint, in: Capsule()).contentShape(Capsule())
+                    .background(.white, in: Capsule()).contentShape(Capsule())
             }
         }
         .frame(height: 30)
@@ -251,7 +253,24 @@ struct ShelfPage: View {
 
     private func tool(_ symbol: String) -> some View {
         Image(systemName: symbol).font(.system(size: 13, weight: .medium))
-            .frame(width: 30, height: 30).background(shelfCard, in: Circle()).contentShape(Circle())
+            .frame(width: 30, height: 30).contentShape(Circle())
+    }
+}
+
+private struct ShelfButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Content(configuration: configuration)
+            .opacity(configuration.isPressed ? 0.65 : 1)
+    }
+    private struct Content: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovered = false
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .background(.white.opacity(hovered && enabled ? 0.12 : 0), in: Capsule())
+                .onHover { hovered = $0 }
+        }
     }
 }
 
@@ -306,7 +325,7 @@ private struct ShelfCell: View {
             }.frame(width: 28, height: 28)
             VStack(alignment: .leading, spacing: 1) {
                 Text(url.lastPathComponent).font(.system(size: 12.5, weight: .medium))
-                Text(missing ? "Оригінал недоступний" : url.deletingLastPathComponent().lastPathComponent)
+                Text(missing ? tr("Оригінал недоступний", "Original unavailable") : url.deletingLastPathComponent().lastPathComponent)
                     .font(.system(size: 11)).foregroundStyle(missing ? Color.orange : .white.opacity(0.56))
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
@@ -314,13 +333,13 @@ private struct ShelfCell: View {
                 .font(.system(size: 16)).foregroundStyle(selected ? shelfTint : .white.opacity(hovered ? 0.8 : 0.25))
         }
         .padding(.horizontal, 9)
-        .frame(height: 41)
-        .background(shelfCard, in: RoundedRectangle(cornerRadius: 11))
-        .overlay(RoundedRectangle(cornerRadius: 11).fill(selected ? shelfTint.opacity(0.12) : .white.opacity(hovered ? 0.06 : 0)))
-        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(shelfTint.opacity(selected ? 0.68 : 0)))
+        .frame(height: 37)
+        .background(selected ? shelfTint.opacity(hovered ? 0.22 : 0.15) : .white.opacity(hovered ? 0.09 : 0),
+                    in: RoundedRectangle(cornerRadius: 11))
         .overlay(ShelfDragSurface(shelf: shelf, url: url))
         .onHover { hovered = $0 }
-        .help("\(url.path)\nПодвійний клік відкриває файл. ⌘ або ⇧ для вибору кількох файлів.")
+        .help(url.path + "\n" + tr("Подвійний клік відкриває файл. ⌘ або ⇧ для вибору кількох файлів.",
+                                    "Double-click to open. Hold ⌘ or ⇧ to select multiple files."))
         .task(id: shelf.refresh) {
             missing = !FileManager.default.fileExists(atPath: url.path)
             if !missing { image = NSWorkspace.shared.icon(forFile: url.path) }
@@ -329,7 +348,7 @@ private struct ShelfCell: View {
         .accessibilityLabel(url.lastPathComponent)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
         .accessibilityAction { shelf.select(url, modifiers: .command) }
-        .accessibilityAction(named: "Відкрити") { shelf.select(url); shelf.open() }
+        .accessibilityAction(named: Text(tr("Відкрити", "Open"))) { shelf.select(url); shelf.open() }
     }
 }
 
@@ -414,15 +433,15 @@ private final class ShelfDragView: NSView, NSDraggingSource {
         func add(_ title: String, _ action: Selector) {
             menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
-        if shelf.selected.count == 1 { add("Відкрити", #selector(openOriginal)) }
-        add("Показати у Finder", #selector(revealOriginals))
-        add("Надіслати через AirDrop", #selector(shareFiles))
+        if shelf.selected.count == 1 { add(tr("Відкрити", "Open"), #selector(openOriginal)) }
+        add(tr("Показати у Finder", "Show in Finder"), #selector(revealOriginals))
+        add(tr("Надіслати через AirDrop", "Send via AirDrop"), #selector(shareFiles))
         let sharePicker = NSSharingServicePicker(items: shelf.selection)
         let shareItem = sharePicker.standardShareMenuItem
-        shareItem.title = "Поділитися…"
+        shareItem.title = tr("Поділитися…", "Share…")
         menu.addItem(shareItem)
         menu.addItem(.separator())
-        add("Прибрати з полиці", #selector(removeReferences))
+        add(tr("Прибрати з полиці", "Remove from Shelf"), #selector(removeReferences))
         shelfHold(true)
         defer { shelfHold(false) }
         withExtendedLifetime(sharePicker) { NSMenu.popUpContextMenu(menu, with: event, for: self) }

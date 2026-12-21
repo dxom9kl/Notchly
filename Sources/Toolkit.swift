@@ -6,32 +6,46 @@ import EventKit
 @preconcurrency import WebKit
 
 private let kitLilac = Color(red: 0.73, green: 0.64, blue: 1)
-private let kitSurface = Color(red: 0.099, green: 0.099, blue: 0.118, opacity: 0.84)
+private let kitInputFill = Color.white.opacity(0.08)
 private let kitWidth: CGFloat = 466
-private let kitHeight: CGFloat = 172
+private let kitHeight = SectionID.tools.contentHeight
 private let kitBodyHeight = kitHeight - 36
 private let kitSecondary = Color.white.opacity(0.65)
-private let kitLocale = Locale(identifier: "uk_UA")
+private var kitLocale: Locale { AppLanguage.current.locale }
 private func kitNotify(_ name: String, _ flag: Bool? = nil) {
     NotificationCenter.default.post(name: Notification.Name("Notchly" + name), object: flag)
 }
 
-private enum KitTool: String, CaseIterable {
-    case notes = "Нотатки", apps = "Програми", clip = "Буфер обміну", web = "Вебпошук", counter = "Лічильник"
-    case dates = "Календар", mirror = "Дзеркало", speed = "Мережа", water = "Вода", until = "До події"
+enum KitTool: CaseIterable {
+    case notes, apps, clip, web, counter, dates, mirror, speed, water, until
+
+    var title: String {
+        switch self {
+        case .notes: tr("Нотатки", "Notes")
+        case .apps: tr("Програми", "Apps")
+        case .clip: tr("Буфер обміну", "Clipboard")
+        case .web: tr("Вебпошук", "Search")
+        case .counter: tr("Лічильник", "Counter")
+        case .dates: tr("Календар", "Calendar")
+        case .mirror: tr("Дзеркало", "Mirror")
+        case .speed: tr("Мережа", "Network")
+        case .water: tr("Вода", "Water")
+        case .until: tr("До події", "Countdown")
+        }
+    }
 
     var style: (symbol: String, color: Color, caption: String) {
         switch self {
-        case .counter: return ("plus.forwardslash.minus", Color(red: 1, green: 0.63, blue: 0.42), "Облік дій")
-        case .until: return ("calendar.badge.clock", Color(red: 0.71, green: 0.74, blue: 1), "Відлік днів")
-        case .notes: return ("note.text", Color(red: 1, green: 0.79, blue: 0.38), "Швидкий запис")
-        case .apps: return ("square.grid.2x2.fill", kitLilac, "Запуск")
-        case .clip: return ("doc.on.clipboard.fill", Color(red: 0.3, green: 0.84, blue: 0.72), "Історія тексту")
-        case .web: return ("safari.fill", Color(red: 0.43, green: 0.68, blue: 1), "Закладки")
-        case .dates: return ("calendar", Color(red: 1, green: 0.48, blue: 0.56), "Огляд місяця")
-        case .mirror: return ("camera.fill", Color(red: 1, green: 0.61, blue: 0.81), "Наживо")
-        case .speed: return ("waveform.path.ecg", Color(red: 0.61, green: 0.88, blue: 0.48), "Швидкість")
-        case .water: return ("drop.fill", Color(red: 0.3, green: 0.8, blue: 1), "Склянки за день")
+        case .counter: return ("plus.forwardslash.minus", Color(red: 1, green: 0.63, blue: 0.42), tr("Облік дій", "Count activities"))
+        case .until: return ("calendar.badge.clock", Color(red: 0.71, green: 0.74, blue: 1), tr("Відлік днів", "Count down to an event"))
+        case .notes: return ("note.text", Color(red: 1, green: 0.79, blue: 0.38), tr("Швидкий запис", "Quick note"))
+        case .apps: return ("square.grid.2x2.fill", kitLilac, tr("Запуск", "Open an app"))
+        case .clip: return ("doc.on.clipboard.fill", Color(red: 0.3, green: 0.84, blue: 0.72), tr("Історія тексту", "Clipboard history"))
+        case .web: return ("safari.fill", Color(red: 0.43, green: 0.68, blue: 1), tr("Закладки", "Bookmarks"))
+        case .dates: return ("calendar", Color(red: 1, green: 0.48, blue: 0.56), tr("Огляд місяця", "Month view"))
+        case .mirror: return ("camera.fill", Color(red: 1, green: 0.61, blue: 0.81), tr("Наживо", "Live camera preview"))
+        case .speed: return ("waveform.path.ecg", Color(red: 0.61, green: 0.88, blue: 0.48), tr("Швидкість", "Network speed"))
+        case .water: return ("drop.fill", Color(red: 0.3, green: 0.8, blue: 1), tr("Склянки за день", "Daily water intake"))
         }
     }
 }
@@ -53,13 +67,13 @@ final class Toolkit: ObservableObject {
     }
     @Published fileprivate var history = [String]()
     @Published fileprivate var recording = false
-    @Published fileprivate var clipboardHint: String?
+    @Published fileprivate var clipboardDenied = false
     private var lastChange = 0
     private var monitor: Timer?
 
     init() {}
 
-    func openCalendar() { section = .dates }
+    func open(_ tool: KitTool) { section = tool }
 
     func grid() { section = nil }
 
@@ -69,7 +83,7 @@ final class Toolkit: ObservableObject {
     fileprivate func setRecording(_ enabled: Bool) {
         monitor?.invalidate()
         monitor = nil
-        clipboardHint = nil
+        clipboardDenied = false
         recording = enabled
         if !enabled { history.removeAll(); return }
         let board = NSPasteboard.general
@@ -86,7 +100,7 @@ final class Toolkit: ObservableObject {
 
     private func requestPasteboardSetting() {
         setRecording(false)
-        clipboardHint = "Дозволь доступ до буфера обміну для «Notchly» в Системних параметрах і ввімкни історію знову."
+        clipboardDenied = true
     }
 
     private func readNewText() {
@@ -157,7 +171,7 @@ private struct KitIcon: View {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(tint).frame(width: 30, height: 30)
         }
-        .buttonStyle(KitHover(base: kitSurface, radius: 15))
+        .buttonStyle(KitHover(base: .clear, radius: 15))
         .help(label).accessibilityLabel(label)
     }
 }
@@ -174,11 +188,11 @@ private struct KitInput: View {
                 .font(.system(size: 13)).onSubmit(submit)
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(kitSecondary) }
-                    .buttonStyle(.plain).help("Очистити")
+                    .buttonStyle(.plain).help(tr("Очистити", "Clear"))
             }
         }
         .padding(.horizontal, 12).frame(height: 30)
-        .background(kitSurface, in: Capsule())
+        .background(kitInputFill, in: Capsule())
         .simultaneousGesture(TapGesture().onEnded { kitNotify("Keyboard") })
     }
 }
@@ -194,8 +208,8 @@ struct ToolkitPage: View {
                 default:
                     VStack(spacing: 6) {
                         HStack(spacing: 9) {
-                            KitIcon("chevron.left", "До інструментів", action: kit.grid)
-                            Text(section.rawValue).font(.system(size: 14, weight: .semibold))
+                            KitIcon("chevron.left", tr("До інструментів", "Back to tools"), action: kit.grid)
+                            Text(section.title).font(.system(size: 14, weight: .semibold))
                             Spacer(minLength: 4)
                             options(section)
                         }.frame(height: 30)
@@ -218,7 +232,7 @@ struct ToolkitPage: View {
             } else {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 5), spacing: 8) {
                     ForEach(KitTool.allCases, id: \.self) { item in
-                        Button { kit.section = item } label: {
+                        Button { kit.open(item) } label: {
                             VStack(spacing: 7) {
                                 Image(systemName: item.style.symbol).font(.system(size: 17, weight: .medium))
                                     .foregroundStyle(item.style.color).frame(width: 33, height: 33)
@@ -230,14 +244,11 @@ struct ToolkitPage: View {
                                                 .background(item.style.color, in: Capsule()).offset(x: 9, y: -4)
                                         }
                                     }
-                                Text(item == .clip ? "Буфер" : item.rawValue).font(.system(size: 12, weight: .semibold))
+                                Text(item == .clip ? tr("Буфер", "Clipboard") : item.title).font(.system(size: 12, weight: .semibold))
                                     .lineLimit(1).minimumScaleFactor(0.93)
                             }
                             .frame(maxWidth: .infinity).frame(height: 82)
-                            .background(RadialGradient(colors: [item.style.color.opacity(0.1), .clear],
-                                                       center: .topLeading, startRadius: 0, endRadius: 105),
-                                        in: RoundedRectangle(cornerRadius: 15))
-                        }.buttonStyle(KitHover(base: kitSurface, radius: 15))
+                        }.buttonStyle(KitHover(base: .clear, radius: 15))
                             .help(item.style.caption)
                     }
                 }
@@ -250,25 +261,25 @@ struct ToolkitPage: View {
     @ViewBuilder private func options(_ section: KitTool) -> some View {
         switch section {
         case .counter, .until, .notes:
-            Text("Зберігається на Mac").font(.caption).foregroundStyle(kitSecondary)
+            Text(tr("Зберігається на Mac", "Saved on this Mac")).font(.caption).foregroundStyle(kitSecondary)
             if section == .notes {
-                KitIcon("doc.on.doc", "Скопіювати запис") { kit.copy(kit.notes) }.disabled(kit.notes.isEmpty)
+                KitIcon("doc.on.doc", tr("Скопіювати запис", "Copy note")) { kit.copy(kit.notes) }.disabled(kit.notes.isEmpty)
             }
         case .clip:
             if kit.recording {
-                KitIcon("trash", "Очистити історію") { kit.history.removeAll() }
+                KitIcon("trash", tr("Очистити історію", "Clear history")) { kit.history.removeAll() }
             }
-            Toggle("Історія", isOn: Binding(get: { kit.recording }, set: kit.setRecording))
+            Toggle(tr("Історія", "History"), isOn: Binding(get: { kit.recording }, set: kit.setRecording))
                 .toggleStyle(.switch).controlSize(.small)
         case .web, .dates: EmptyView()
         case .speed:
-            Text("Wi-Fi та Ethernet · остання хвилина").font(.caption).foregroundStyle(kitSecondary)
+            Text(tr("Wi-Fi та Ethernet · остання хвилина", "Wi-Fi and Ethernet · last minute")).font(.caption).foregroundStyle(kitSecondary)
         case .apps:
-            Text("Зірочка закріплює програму вгорі").font(.caption).foregroundStyle(kitSecondary)
+            Text(tr("Зірочка закріплює програму вгорі", "Star an app to pin it to the top")).font(.caption).foregroundStyle(kitSecondary)
         case .mirror:
-            Text("Лише перегляд · без запису").font(.caption).foregroundStyle(kitSecondary)
+            Text(tr("Лише перегляд · без запису", "Live preview · no recording")).font(.caption).foregroundStyle(kitSecondary)
         case .water:
-            Text("1 склянка · 250 мл").font(.caption).foregroundStyle(kitSecondary)
+            Text(tr("1 склянка · 250 мл", "1 glass · 250 mL")).font(.caption).foregroundStyle(kitSecondary)
         }
     }
 
@@ -277,11 +288,11 @@ struct ToolkitPage: View {
             .font(.system(size: 14)).scrollContentBackground(.hidden).lineSpacing(3)
             .overlay(alignment: .topLeading) {
                 if kit.notes.isEmpty {
-                    Text("Запиши ідею, поки пам’ятаєш…").font(.system(size: 14))
+                    Text(tr("Запиши ідею, поки пам’ятаєш…", "Jot down an idea…")).font(.system(size: 14))
                         .foregroundStyle(kitSecondary).padding(.leading, 5).allowsHitTesting(false)
                 }
             }
-            .padding(12).background(kitSurface, in: RoundedRectangle(cornerRadius: 18))
+            .padding(12)
             .simultaneousGesture(TapGesture().onEnded { kitNotify("Keyboard") })
     }
 }
@@ -289,16 +300,24 @@ struct ToolkitPage: View {
 private struct KitClipboard: View {
     @ObservedObject var kit: Toolkit
     @State private var copied: String?
+    private var hint: String {
+        if kit.clipboardDenied {
+            return tr("Дозволь доступ до буфера обміну для «Notchly» в Системних параметрах і ввімкни історію знову.",
+                      "Allow Notchly to access the clipboard in System Settings, then turn history back on.")
+        }
+        return tr("До 20 записів у пам’яті Mac. Вимкнення очищає історію.\nКонфіденційний текст без позначки теж може зберегтися.",
+                  "Keeps up to 20 items in memory until you turn history off.\nSensitive text may be saved if it isn’t marked as private.")
+    }
     var body: some View {
         if kit.history.isEmpty {
             VStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard").font(.system(size: 21)).foregroundStyle(KitTool.clip.style.color)
-                Text(kit.recording ? "Скопіюй текст, щоб додати його сюди" : "Історію вимкнено")
+                Text(kit.recording ? tr("Скопіюй текст, щоб додати його сюди", "Copy text to add it here") : tr("Історію вимкнено", "Clipboard history is off"))
                     .font(.system(size: 15, weight: .semibold))
-                Text(kit.clipboardHint ?? "До 20 записів у пам’яті Mac. Вимкнення очищає історію.\nКонфіденційний текст без позначки теж може зберегтися.")
+                Text(hint)
                     .multilineTextAlignment(.center).foregroundStyle(kitSecondary).font(.system(size: 12))
                     .lineSpacing(2).frame(width: 432)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity).background(kitSurface, in: RoundedRectangle(cornerRadius: 18))
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollView {
                 LazyVStack(spacing: 5) {
@@ -313,8 +332,8 @@ private struct KitClipboard: View {
                                     Spacer()
                                     Image(systemName: copied == snippet ? "checkmark" : "doc.on.doc").foregroundStyle(kitLilac)
                                 }.padding(.horizontal, 12).frame(height: 38)
-                            }.buttonStyle(KitHover(base: kitSurface)).help("Скопіювати")
-                            KitIcon("xmark", "Забрати з історії") { kit.history.removeAll { $0 == snippet } }
+                            }.buttonStyle(KitHover(base: .clear)).help(tr("Скопіювати", "Copy"))
+                            KitIcon("xmark", tr("Забрати з історії", "Remove from history")) { kit.history.removeAll { $0 == snippet } }
                         }
                     }
                 }
@@ -349,7 +368,7 @@ private struct KitWebView: NSViewRepresentable {
     }
 
     func visit(_ url: URL) {
-        guard Self.allowed(url) else { error = "Доступні лише вебадреси HTTP та HTTPS."; return }
+        guard Self.allowed(url) else { error = tr("Доступні лише вебадреси HTTP та HTTPS.", "Use an HTTP or HTTPS address."); return }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
@@ -403,7 +422,7 @@ private struct KitWebView: NSViewRepresentable {
         guard Self.allowed(response.response.url), response.canShowMIMEType else {
             if response.isForMainFrame {
                 loading = false
-                error = "Цей вміст не підтримується. Відкрий його у браузері."
+                error = tr("Цей вміст не підтримується. Відкрий його у браузері.", "Open this content in your browser to view it.")
             }
             decisionHandler(.cancel)
             return
@@ -433,7 +452,8 @@ private struct KitWebView: NSViewRepresentable {
         loading = false
         update(view)
         if (failure as NSError).code != NSURLErrorCancelled {
-            error = "Не вдалося завантажити сторінку. Перевір мережу або відкрий сайт у браузері."
+            error = tr("Не вдалося завантажити сторінку. Перевір мережу або відкрий сайт у браузері.",
+                       "Couldn’t load the page. Check your connection or open it in your browser.")
         }
     }
     func webView(_ view: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError failure: Error) {
@@ -441,7 +461,7 @@ private struct KitWebView: NSViewRepresentable {
     }
     func webViewWebContentProcessDidTerminate(_ view: WKWebView) {
         loading = false
-        error = "Показ сторінки перервано. Онови її, щоб продовжити."
+        error = tr("Показ сторінки перервано. Онови її, щоб продовжити.", "The page closed unexpectedly. Reload it to continue.")
     }
 }
 
@@ -458,8 +478,8 @@ private struct KitWeb: View {
         return url
     }
     private func open(_ url: URL) {
-        guard KitBrowser.allowed(url) else { browser.error = "Перевір адресу сайту."; return }
-        if NSWorkspace.shared.open(url) { kitNotify("Close") } else { browser.error = "Не вдалося відкрити браузер." }
+        guard KitBrowser.allowed(url) else { browser.error = tr("Перевір адресу сайту.", "Check the web address."); return }
+        if NSWorkspace.shared.open(url) { kitNotify("Close") } else { browser.error = tr("Не вдалося відкрити браузер.", "Couldn’t open the browser.") }
     }
     private func submit(inside: Bool) {
         guard !trimmed.isEmpty else { return }
@@ -468,7 +488,7 @@ private struct KitWeb: View {
             return
         }
         if trimmed.contains("://") || (!trimmed.contains(" ") && URLComponents(string: trimmed)?.scheme != nil) {
-            browser.error = "Введи адресу сайту HTTP чи HTTPS або пошуковий запит."
+            browser.error = tr("Введи адресу сайту HTTP чи HTTPS або пошуковий запит.", "Enter an HTTP or HTTPS address or a search term.")
             return
         }
         var site = URLComponents(string: "https://duckduckgo.com/")
@@ -482,7 +502,8 @@ private struct KitWeb: View {
     }
     @ViewBuilder private func bookmark(_ url: URL) -> some View {
         let marked = kit.bookmarks.contains(url.absoluteString)
-        KitIcon(marked ? "bookmark.fill" : "bookmark", marked ? "Видалити закладку" : "Додати до закладок", tint: kitLilac) {
+        KitIcon(marked ? "bookmark.fill" : "bookmark",
+                marked ? tr("Видалити закладку", "Remove bookmark") : tr("Додати до закладок", "Add bookmark"), tint: kitLilac) {
             if marked { kit.bookmarks.removeAll { $0 == url.absoluteString } }
             else { kit.bookmarks.insert(url.absoluteString, at: 0) }
         }
@@ -493,10 +514,10 @@ private struct KitWeb: View {
             else {
                 VStack(spacing: 6) {
                     HStack(spacing: 9) {
-                        KitIcon("chevron.left", "До інструментів", action: kit.grid)
-                        Text(KitTool.web.rawValue).font(.system(size: 14, weight: .semibold))
+                        KitIcon("chevron.left", tr("До інструментів", "Back to tools"), action: kit.grid)
+                        Text(KitTool.web.title).font(.system(size: 14, weight: .semibold))
                         Spacer()
-                        Text("DuckDuckGo · у панелі або браузері").font(.caption).foregroundStyle(kitSecondary)
+                        Text(tr("DuckDuckGo · у панелі або браузері", "DuckDuckGo · in Notchly or your browser")).font(.caption).foregroundStyle(kitSecondary)
                     }.frame(height: 30)
                     search.frame(width: kitWidth, height: kitBodyHeight)
                 }
@@ -508,25 +529,26 @@ private struct KitWeb: View {
     private func mini(_ page: WKWebView) -> some View {
         VStack(spacing: 4) {
             HStack(spacing: 6) {
-                KitIcon("chevron.left", "Назад") { page.goBack() }.disabled(!browser.back).opacity(browser.back ? 1 : 0.4)
-                KitIcon("chevron.right", "Уперед") { page.goForward() }.disabled(!browser.forward).opacity(browser.forward ? 1 : 0.4)
-                KitIcon(browser.loading ? "xmark" : "arrow.clockwise", browser.loading ? "Зупинити" : "Оновити", action: browser.stopOrRefresh)
+                KitIcon("chevron.left", tr("Назад", "Back")) { page.goBack() }.disabled(!browser.back).opacity(browser.back ? 1 : 0.4)
+                KitIcon("chevron.right", tr("Уперед", "Forward")) { page.goForward() }.disabled(!browser.forward).opacity(browser.forward ? 1 : 0.4)
+                KitIcon(browser.loading ? "xmark" : "arrow.clockwise",
+                        browser.loading ? tr("Зупинити", "Stop") : tr("Оновити", "Reload"), action: browser.stopOrRefresh)
                 if browser.loading { ProgressView().controlSize(.small) }
                 if let url = browser.address {
                     Text(url.host ?? url.absoluteString).font(.system(size: 12, weight: .medium))
                         .lineLimit(1).truncationMode(.middle).frame(maxWidth: .infinity)
                         .help(url.absoluteString)
                     bookmark(url)
-                    KitIcon("arrow.up.right", "Відкрити в браузері") { open(url) }
+                    KitIcon("arrow.up.right", tr("Відкрити в браузері", "Open in browser")) { open(url) }
                 }
-                KitIcon("xmark.circle.fill", "Закрити сторінку", action: browser.close)
+                KitIcon("xmark.circle.fill", tr("Закрити сторінку", "Close page"), action: browser.close)
             }.frame(height: 30)
             KitWebView(page: page)
                 .frame(width: kitWidth, height: kitHeight - 34)
                 .overlay {
                     if let error = browser.error {
                         Text(error).font(.system(size: 12)).foregroundStyle(kitSecondary)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity).background(kitSurface)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity).background(.black)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -536,15 +558,15 @@ private struct KitWeb: View {
     private var search: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                KitInput(placeholder: "Запит або адреса сайту", text: $query) { submit(inside: false) }
+                KitInput(placeholder: tr("Запит або адреса сайту", "Search or enter an address"), text: $query) { submit(inside: false) }
                 if let address { bookmark(address) }
                 Button { submit(inside: true) } label: {
-                    Label("У Notchly", systemImage: "rectangle.inset.filled")
+                    Label(tr("У Notchly", "In Notchly"), systemImage: "rectangle.inset.filled")
                         .font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).frame(height: 30)
                         .foregroundStyle(kitLilac)
-                }.buttonStyle(KitHover(base: kitSurface, radius: 15)).disabled(trimmed.isEmpty)
-                    .help("Відкрити в тимчасовому вікні в панелі")
-                KitIcon("arrow.up.right", "Відкрити в браузері") { submit(inside: false) }.disabled(trimmed.isEmpty)
+                }.buttonStyle(KitHover(base: .clear, radius: 15)).disabled(trimmed.isEmpty)
+                    .help(tr("Відкрити в тимчасовому вікні в панелі", "Open a temporary page in Notchly"))
+                KitIcon("arrow.up.right", tr("Відкрити в браузері", "Open in browser")) { submit(inside: false) }.disabled(trimmed.isEmpty)
             }
             if let error = browser.error {
                 Text(error).foregroundStyle(.orange).onChange(of: query) { browser.error = nil }
@@ -552,9 +574,9 @@ private struct KitWeb: View {
             if kit.bookmarks.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "bookmark").font(.system(size: 20)).foregroundStyle(KitTool.web.style.color)
-                    Text("Щоб зберегти сайт, введи адресу й натисни значок закладки.")
+                    Text(tr("Щоб зберегти сайт, введи адресу й натисни значок закладки.", "Enter an address and click the bookmark icon to save a site."))
                         .font(.system(size: 12)).foregroundStyle(kitSecondary)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(kitSurface, in: RoundedRectangle(cornerRadius: 18))
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(spacing: 5) {
@@ -563,11 +585,11 @@ private struct KitWeb: View {
                                 Button { if let url = URL(string: link) { open(url) } } label: {
                                     Label(link, systemImage: "bookmark.fill").lineLimit(1)
                                         .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                                }.buttonStyle(KitHover(base: kitSurface)).help(link)
-                                KitIcon("rectangle.inset.filled", "Відкрити в панелі") {
+                                }.buttonStyle(KitHover(base: .clear)).help(link)
+                                KitIcon("rectangle.inset.filled", tr("Відкрити в панелі", "Open in Notchly")) {
                                     if let url = URL(string: link) { browser.visit(url) }
                                 }
-                                KitIcon("xmark", "Видалити закладку") { kit.bookmarks.removeAll { $0 == link } }
+                                KitIcon("xmark", tr("Видалити закладку", "Remove bookmark")) { kit.bookmarks.removeAll { $0 == link } }
                             }
                         }
                     }
@@ -626,12 +648,12 @@ private struct KitApps: View {
     var body: some View {
         let items = results
         VStack(spacing: 8) {
-            KitInput(placeholder: "Знайти програму", text: $search) {
+            KitInput(placeholder: tr("Знайти програму", "Find an app"), text: $search) {
                 if let first = results.first { launch(first) }
             }
-            if error { Text("Не вдалося відкрити програму").foregroundStyle(.orange) }
+            if error { Text(tr("Не вдалося відкрити програму", "Couldn’t open the app")).foregroundStyle(.orange) }
             if items.isEmpty {
-                Text(scanned ? "Програму не знайдено" : "Шукаємо програми…")
+                Text(scanned ? tr("Програму не знайдено", "No matching apps") : tr("Шукаємо програми…", "Finding apps…"))
                     .foregroundStyle(kitSecondary).frame(maxHeight: .infinity)
             } else {
                 ScrollView {
@@ -646,8 +668,9 @@ private struct KitApps: View {
                                         Text(app.name).lineLimit(1)
                                         Spacer(minLength: 0)
                                     }.padding(.horizontal, 7).frame(height: 40)
-                                }.buttonStyle(KitHover(base: kitSurface)).help(app.id)
-                                KitIcon(pinned ? "star.fill" : "star", pinned ? "Відкріпити" : "Закріпити", tint: pinned ? .yellow : kitSecondary) {
+                                }.buttonStyle(KitHover(base: .clear)).help(app.id)
+                                KitIcon(pinned ? "star.fill" : "star", pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"),
+                                        tint: pinned ? .yellow : kitSecondary) {
                                     if pinned { kit.favorites.removeAll { $0 == app.id } }
                                     else { kit.favorites.append(app.id) }
                                 }
@@ -666,7 +689,20 @@ private struct KitApps: View {
 @MainActor private final class KitCamera: ObservableObject {
     @Published var active = false
     @Published var waiting = false
-    @Published var problem: String?
+    enum Problem {
+        case denied, unavailable
+        var message: String {
+            switch self {
+            case .denied:
+                tr("Дозволь доступ до камери в розділі «Приватність і безпека» Системних параметрів.",
+                   "Allow camera access in System Settings under Privacy & Security.")
+            case .unavailable:
+                tr("Камера недоступна. Перевір підключення й спробуй ще раз.",
+                   "Camera unavailable. Check the connection and try again.")
+            }
+        }
+    }
+    @Published var problem: Problem?
     // Session configuration, startup and shutdown are serialized on the capture queue.
     let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "obriy.mirror.capture", qos: .userInitiated)
@@ -686,7 +722,7 @@ private struct KitApps: View {
             guard let self, ticket == request else { return }
             guard allowed else {
                 waiting = false
-                problem = "Дозволь доступ до камери в розділі «Приватність і безпека» Системних параметрів."
+                problem = .denied
                 return
             }
             queue.async { [weak self, session] in
@@ -702,7 +738,7 @@ private struct KitApps: View {
                     guard let self, request == ticket else { return }
                     waiting = false
                     active = success
-                    if !success { problem = "Камера недоступна. Перевір підключення й спробуй ще раз." }
+                    if !success { problem = .unavailable }
                 }
             }
         }
@@ -752,14 +788,15 @@ private struct KitMirror: View {
                 if camera.waiting { ProgressView() }
                 else if !camera.active { Image(systemName: "person.crop.rectangle").font(.system(size: 38)).foregroundStyle(KitTool.mirror.style.color) }
             }
-            .frame(width: 242, height: kitBodyHeight).background(kitSurface).clipShape(RoundedRectangle(cornerRadius: 18))
+            .frame(width: 242, height: kitBodyHeight).clipShape(RoundedRectangle(cornerRadius: 18))
             VStack(spacing: 10) {
-                Text(camera.problem ?? "Камера вимкнеться, коли ти закриєш дзеркало.")
+                Text(camera.problem?.message ?? tr("Камера вимкнеться, коли ти закриєш дзеркало.", "The camera turns off when you close the mirror."))
                     .multilineTextAlignment(.center).foregroundStyle(kitSecondary).font(.system(size: 13))
                 Button {
                     if camera.active { camera.stop() } else { camera.start() }
                 } label: {
-                    Label(camera.active ? "Вимкнути" : "Увімкнути камеру", systemImage: camera.active ? "video.slash.fill" : "video.fill")
+                    Label(camera.active ? tr("Вимкнути", "Turn off") : tr("Увімкнути камеру", "Turn on camera"),
+                          systemImage: camera.active ? "video.slash.fill" : "video.fill")
                         .font(.system(size: 13, weight: .semibold)).foregroundStyle(.black)
                         .padding(.horizontal, 16).frame(height: 34)
                 }.buttonStyle(KitHover(base: kitLilac, radius: 17)).disabled(camera.waiting)
@@ -788,16 +825,14 @@ private struct KitWater: View {
                     }
                 }
                 HStack(spacing: 30) {
-                    KitIcon("minus", "Відняти склянку") { adjust(-1) }.disabled(count == 0).opacity(count == 0 ? 0.35 : 1)
-                    Text("\(count * 250) мл").font(.system(size: 34, weight: .semibold, design: .rounded))
+                    KitIcon("minus", tr("Відняти склянку", "Remove a glass")) { adjust(-1) }.disabled(count == 0).opacity(count == 0 ? 0.35 : 1)
+                    Text(tr("\(count * 250) мл", "\(count * 250) mL")).font(.system(size: 34, weight: .semibold, design: .rounded))
                         .monospacedDigit().frame(minWidth: 160)
-                    KitIcon("plus", "Додати склянку", tint: color) { adjust(1) }
+                    KitIcon("plus", tr("Додати склянку", "Add a glass"), tint: color) { adjust(1) }
                 }
-                Text("Сьогодні · \(count) із 8 склянок").foregroundStyle(kitSecondary)
+                Text(tr("Сьогодні · \(count) із 8 склянок", "Today · \(count) of 8 glasses")).foregroundStyle(kitSecondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(LinearGradient(colors: [kitSurface, color.opacity(0.16)], startPoint: .top, endPoint: .bottom),
-                        in: RoundedRectangle(cornerRadius: 18))
         }
     }
 }
@@ -831,9 +866,9 @@ private struct KitNetwork: View {
     @State private var available = true
     private var incoming: Color { KitTool.speed.style.color }
     private func rate(_ bytes: Double) -> String {
-        if bytes >= 1e9 { return String(format: "%.2f ГБ/с", locale: kitLocale, bytes / 1e9) }
-        if bytes >= 1e6 { return String(format: "%.2f МБ/с", locale: kitLocale, bytes / 1e6) }
-        return String(format: "%.1f КБ/с", locale: kitLocale, bytes / 1000)
+        if bytes >= 1e9 { return String(format: tr("%.2f ГБ/с", "%.2f GB/s"), locale: kitLocale, bytes / 1e9) }
+        if bytes >= 1e6 { return String(format: tr("%.2f МБ/с", "%.2f MB/s"), locale: kitLocale, bytes / 1e6) }
+        return String(format: tr("%.1f КБ/с", "%.1f KB/s"), locale: kitLocale, bytes / 1000)
     }
     private func value(_ label: String, _ symbol: String, _ bytes: Double, _ color: Color) -> some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -844,9 +879,9 @@ private struct KitNetwork: View {
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 11) {
-                value("Отримано", "arrow.down", points.last?.down ?? 0, incoming)
-                value("Надіслано", "arrow.up", points.last?.up ?? 0, kitLilac)
-            }.frame(width: 150, height: kitBodyHeight).background(kitSurface, in: RoundedRectangle(cornerRadius: 18))
+                value(tr("Отримано", "Download"), "arrow.down", points.last?.down ?? 0, incoming)
+                value(tr("Надіслано", "Upload"), "arrow.up", points.last?.up ?? 0, kitLilac)
+            }.frame(width: 150, height: kitBodyHeight)
             Canvas { context, size in
                 let ceiling = max(1000, points.map { max($0.up, $0.down) }.max() ?? 0)
                 for i in 0...4 {
@@ -872,10 +907,10 @@ private struct KitNetwork: View {
                 }
             }
             .overlay {
-                if !available { Text("Немає активних інтерфейсів").foregroundStyle(kitSecondary) }
-                else if points.isEmpty { Text("Вимірювання…").foregroundStyle(kitSecondary) }
+                if !available { Text(tr("Немає активних інтерфейсів", "No active connections")).foregroundStyle(kitSecondary) }
+                else if points.isEmpty { Text(tr("Вимірювання…", "Measuring…")).foregroundStyle(kitSecondary) }
             }
-            .padding(18).background(kitSurface, in: RoundedRectangle(cornerRadius: 18))
+            .padding(18)
         }.task {
             var previous = Totals.read()
             var time = ProcessInfo.processInfo.systemUptime
@@ -906,29 +941,27 @@ private struct KitCounter: View {
     @State private var confirming = false
     var body: some View {
         VStack(spacing: 5) {
-            KitInput(placeholder: "Що рахуємо?", icon: "pencil", text: $title) { }
+            KitInput(placeholder: tr("Що рахуємо?", "What are you counting?"), icon: "pencil", text: $title) { }
                 .frame(width: 260)
             HStack(spacing: 24) {
-                KitIcon("minus", "Відняти один") { value -= 1 }.disabled(value <= 0)
+                KitIcon("minus", tr("Відняти один", "Subtract one")) { value -= 1 }.disabled(value <= 0)
                 Text("\(value)").font(.system(size: 39, weight: .semibold, design: .rounded))
                     .monospacedDigit().contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.6)
                     .frame(width: 180)
-                KitIcon("plus", "Додати один", tint: KitTool.counter.style.color) { value += 1 }
+                KitIcon("plus", tr("Додати один", "Add one"), tint: KitTool.counter.style.color) { value += 1 }
                     .disabled(value >= 999_999_999)
             }
             HStack(spacing: 16) {
                 if confirming {
-                    Button("Скасувати") { confirming = false }.buttonStyle(.plain)
-                    Button("Обнулити") { value = 0; confirming = false }.buttonStyle(.plain).foregroundStyle(.red)
+                    Button(tr("Скасувати", "Cancel")) { confirming = false }.buttonStyle(.plain)
+                    Button(tr("Обнулити", "Reset")) { value = 0; confirming = false }.buttonStyle(.plain).foregroundStyle(.red)
                 } else {
-                    Button("Скинути лічильник") { confirming = true }
+                    Button(tr("Скинути лічильник", "Reset counter")) { confirming = true }
                         .buttonStyle(.plain).foregroundStyle(kitSecondary).disabled(value == 0)
                 }
             }.font(.system(size: 12, weight: .medium)).frame(height: 22)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LinearGradient(colors: [KitTool.counter.style.color.opacity(0.14), kitSurface],
-                                   startPoint: .top, endPoint: .bottom), in: RoundedRectangle(cornerRadius: 18))
     }
 }
 
@@ -941,6 +974,7 @@ private struct KitCountdown: View {
                 set: { stored = calendar.startOfDay(for: $0).timeIntervalSince1970 })
     }
     private func unit(_ count: Int) -> String {
+        if AppLanguage.current == .en { return count == 1 ? "day" : "days" }
         if 11...14 ~= count % 100 { return "днів" }
         switch count % 10 { case 1: return "день"; case 2...4: return "дні"; default: return "днів" }
     }
@@ -950,21 +984,19 @@ private struct KitCountdown: View {
                                                to: calendar.startOfDay(for: target.wrappedValue)).day ?? 0
             HStack(spacing: 16) {
                 VStack(spacing: 8) {
-                    Text(days == 0 ? "Сьогодні" : "\(abs(days)) \(unit(abs(days)))")
+                    Text(days == 0 ? tr("Сьогодні", "Today") : "\(abs(days)) \(unit(abs(days)))")
                         .font(.system(size: 30, weight: .semibold, design: .rounded)).foregroundStyle(KitTool.until.style.color)
                         .lineLimit(1).minimumScaleFactor(0.72)
-                    Text(days < 0 ? "після події" : days > 0 ? "до події" : "день події")
+                    Text(days < 0 ? tr("після події", "since the event") : days > 0 ? tr("до події", "until the event") : tr("день події", "event day"))
                         .font(.system(size: 13)).foregroundStyle(kitSecondary)
                 }
                 .frame(width: 210, height: kitBodyHeight)
-                .background(LinearGradient(colors: [KitTool.until.style.color.opacity(0.25), kitSurface],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 18))
                 VStack(alignment: .leading, spacing: 16) {
-                    KitInput(placeholder: "Назва події", icon: "pencil", text: $title) { }
+                    KitInput(placeholder: tr("Назва події", "Event name"), icon: "pencil", text: $title) { }
                     HStack {
-                        Text("Дата").foregroundStyle(kitSecondary)
+                        Text(tr("Дата", "Date")).foregroundStyle(kitSecondary)
                         Spacer()
-                        DatePicker("Дата", selection: target, displayedComponents: .date)
+                        DatePicker(tr("Дата", "Date"), selection: target, displayedComponents: .date)
                             .datePickerStyle(.field).labelsHidden().environment(\.locale, kitLocale)
                             .simultaneousGesture(TapGesture().onEnded { kitNotify("Keyboard") })
                     }.padding(.horizontal, 6)
@@ -999,8 +1031,8 @@ private actor KitCalendarReader {
             .sorted { $0.startDate < $1.startDate }
         return events.map { item in
             let clock = Date.FormatStyle().hour().minute().locale(kitLocale)
-            let label = item.isAllDay ? "Увесь день" : item.startDate < day.start ? "Триває" : item.startDate.formatted(clock)
-            return KitEvent(title: item.title?.isEmpty == false ? item.title : "Без назви", time: label)
+            let label = item.isAllDay ? tr("Увесь день", "All day") : item.startDate < day.start ? tr("Триває", "Ongoing") : item.startDate.formatted(clock)
+            return KitEvent(title: item.title?.isEmpty == false ? item.title : tr("Без назви", "Untitled"), time: label)
         }
     }
 }
@@ -1016,7 +1048,11 @@ private struct KitMonth: View {
     @State private var revision = 0
     @AppStorage("kit.calendarEnabled") private var connected = false
     private let calendar = Calendar(identifier: .gregorian)
-    private let weekdays = ["Пн","Вт","Ср","Чт","Пт","Сб","Нд"]
+    private var weekdays: [String] {
+        AppLanguage.current == .en
+            ? ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
+            : ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд"]
+    }
     private var color: Color { KitTool.dates.style.color }
 
     private func shift(_ months: Int) {
@@ -1060,8 +1096,8 @@ private struct KitMonth: View {
         VStack(spacing: 6) {
             toolbar.frame(height: 30)
             HStack(spacing: 8) {
-                month.frame(width: 218, height: kitBodyHeight).background(kitSurface, in: RoundedRectangle(cornerRadius: 15))
-                agenda.frame(width: 240, height: kitBodyHeight).background(kitSurface, in: RoundedRectangle(cornerRadius: 15))
+                month.frame(width: 218, height: kitBodyHeight)
+                agenda.frame(width: 240, height: kitBodyHeight)
             }
         }
         .task(id: revision) { await refresh() }
@@ -1076,14 +1112,14 @@ private struct KitMonth: View {
     private var toolbar: some View {
         let label = selected.formatted(Date.FormatStyle().month(.wide).year().locale(kitLocale))
         return HStack(spacing: 6) {
-            KitIcon("chevron.left", "До інструментів", action: goBack)
-            KitIcon("arrow.left", "Попередній місяць") { shift(-1) }
+            KitIcon("chevron.left", tr("До інструментів", "Back to tools"), action: goBack)
+            KitIcon("arrow.left", tr("Попередній місяць", "Previous month")) { shift(-1) }
             Text(label.prefix(1).uppercased() + label.dropFirst())
                 .font(.system(size: 13, weight: .semibold)).lineLimit(1).frame(width: 120)
-            KitIcon("arrow.right", "Наступний місяць") { shift(1) }
-            Button("Сьогодні") { selected = .now }.font(.system(size: 12)).buttonStyle(.plain).foregroundStyle(color)
+            KitIcon("arrow.right", tr("Наступний місяць", "Next month")) { shift(1) }
+            Button(tr("Сьогодні", "Today")) { selected = .now }.font(.system(size: 12)).buttonStyle(.plain).foregroundStyle(color)
             Spacer(minLength: 0)
-            Button("Відкрити Календар ↗") {
+            Button(tr("Відкрити Календар ↗", "Open Calendar ↗")) {
                 if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
                     NSWorkspace.shared.open(url)
                     kitNotify("Close")
@@ -1126,7 +1162,7 @@ private struct KitMonth: View {
                     .font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer()
                 if connected {
-                    KitIcon("eye.slash", "Вимкнути показ подій") {
+                    KitIcon("eye.slash", tr("Вимкнути показ подій", "Hide events")) {
                         connected = false
                         events = []
                         revision += 1
@@ -1135,7 +1171,7 @@ private struct KitMonth: View {
             }.frame(height: 26)
             if connected {
                 if fetching { ProgressView().frame(maxHeight: .infinity) }
-                else if events.isEmpty { Text("Подій немає").foregroundStyle(kitSecondary).frame(maxHeight: .infinity) }
+                else if events.isEmpty { Text(tr("Подій немає", "No events")).foregroundStyle(kitSecondary).frame(maxHeight: .infinity) }
                 else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
@@ -1150,11 +1186,11 @@ private struct KitMonth: View {
                 }
             } else {
                 Spacer(minLength: 0)
-                Text(unavailable ? "Надай доступ до календарів у параметрах приватності macOS." :
-                        "Покажи події вибраного дня. Notchly лише читає їх.")
+                Text(unavailable ? tr("Надай доступ до календарів у параметрах приватності macOS.", "Allow calendar access in macOS privacy settings.") :
+                        tr("Покажи події вибраного дня. Notchly лише читає їх.", "Show events for the selected day. Notchly only reads your events."))
                     .multilineTextAlignment(.center).foregroundStyle(kitSecondary).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                 Button(action: requestCalendar) {
-                    Text(unavailable ? "Спробувати ще раз" : "Під’єднати Календар")
+                    Text(unavailable ? tr("Спробувати ще раз", "Try again") : tr("Під’єднати Календар", "Connect Calendar"))
                         .font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
                         .padding(.horizontal, 13).frame(height: 29)
                 }.buttonStyle(KitHover(base: kitLilac, radius: 15)).disabled(prompting)

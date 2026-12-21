@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import Combine
 
 @MainActor
 final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -9,6 +10,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var buttonItem: NSStatusItem!
     private var pendingAudio: [URL] = []
     private let quickMenu = NSMenu()
+    private var languageObservation: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -63,35 +65,51 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func makeMenu() {
-        let bar = NSMenu()
-        let appMenu = NSMenu()
-        let editMenu = NSMenu(title:"Редагування")
-        let appItem = NSMenuItem(); bar.addItem(appItem); appItem.submenu = appMenu
-        let editItem = NSMenuItem(); bar.addItem(editItem); editItem.submenu = editMenu
-        appMenu.addItem(withTitle:"Вийти з Notchly", action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
-        for (title,action,key) in [("Скасувати","undo:","z"),("Повторити","redo:","Z"),("Вирізати","cut:","x"),
-                                   ("Скопіювати","copy:","c"),("Вставити","paste:","v"),("Вибрати все","selectAll:","a")] {
-            editMenu.addItem(withTitle:title,action:NSSelectorFromString(action),keyEquivalent:key)
-        }
-        NSApp.mainMenu = bar
         buttonItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = buttonItem.button {
             button.image = NSImage(systemSymbolName:"sun.horizon.fill",accessibilityDescription:"Notchly")
             button.image?.isTemplate = true
-            button.toolTip = "Notchly  ·  Правий клік для меню"
             button.target = self
             button.action = #selector(menuClick(_:))
             button.sendAction(on:[.leftMouseUp,.rightMouseUp])
         }
         quickMenu.delegate = self
+        refreshMenus()
+        // @Published emits before didSet persists the selected language.
+        languageObservation = controller.hub.$language.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshMenus() }
+    }
+
+    private func refreshMenus() {
+        let quit = tr("Вийти з Notchly", "Quit Notchly")
+        let bar = NSMenu()
+        let appMenu = NSMenu(title: "Notchly")
+        let editMenu = NSMenu(title: tr("Редагування", "Edit"))
+        bar.addItem(withTitle: appMenu.title, action: nil, keyEquivalent: "").submenu = appMenu
+        bar.addItem(withTitle: editMenu.title, action: nil, keyEquivalent: "").submenu = editMenu
+        appMenu.addItem(withTitle: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        for (title, action, key) in [
+            (tr("Скасувати", "Undo"), "undo:", "z"),
+            (tr("Повторити", "Redo"), "redo:", "Z"),
+            (tr("Вирізати", "Cut"), "cut:", "x"),
+            (tr("Скопіювати", "Copy"), "copy:", "c"),
+            (tr("Вставити", "Paste"), "paste:", "v"),
+            (tr("Вибрати все", "Select All"), "selectAll:", "a")
+        ] {
+            editMenu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
+        }
+        NSApp.mainMenu = bar
+        buttonItem.button?.toolTip = tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu")
+        quickMenu.removeAllItems()
         for (id,page) in SectionID.allCases.enumerated() {
-            let item = quickMenu.addItem(withTitle: page == .tools ? "Інструменти" : page.rawValue,action:#selector(show(_:)),keyEquivalent:"")
+            let item = quickMenu.addItem(withTitle: page.title, action: #selector(show(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName:page.glyph,accessibilityDescription:nil)
             item.tag = id
             item.target = self
         }
         quickMenu.addItem(.separator())
-        quickMenu.addItem(withTitle:"Вийти з Notchly",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        quickMenu.addItem(withTitle: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
 
     @objc private func menuClick(_ sender: NSStatusBarButton) {

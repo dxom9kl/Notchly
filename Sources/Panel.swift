@@ -79,6 +79,7 @@ final class IslandController: NSObject {
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
     private var resize: DispatchWorkItem?
+    private var pendingShrink: DispatchWorkItem?
     private var hoverTask: DispatchWorkItem?
     private var clickMonitor: Any?
     private var holds = 0
@@ -99,7 +100,8 @@ final class IslandController: NSObject {
         panel.becomesKeyOnlyIfNeeded = true
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        // Avoid the system shadow's light rim around a borderless panel.
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isMovable = false
         panel.animationBehavior = .none
@@ -124,13 +126,12 @@ final class IslandController: NSObject {
         nc.addObserver(self,selector:#selector(menuBegan),name:NSMenu.didBeginTrackingNotification,object:nil)
         nc.addObserver(self,selector:#selector(menuEnded),name:NSMenu.didEndTrackingNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector:#selector(wake),name:NSWorkspace.didWakeNotification,object:nil)
-        hub.$page.removeDuplicates().sink { [weak self] _ in
-            self?.editing = false
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.hub.open else { return }
-                self.fit(self.hub.largeSize)
-            }
-        }.store(in:&observations)
+        hub.beforePageChange = { [weak self] next in
+            guard let self else { return }
+            self.editing = false
+            guard self.hub.open, next.panelSize != self.hub.largeSize else { return }
+            self.prepareTransition(to: next.panelSize)
+        }
         Publishers.Merge(hub.shelf.objectWillChange, hub.player.objectWillChange)
             .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
             .sink { [weak self] _ in
@@ -145,6 +146,8 @@ final class IslandController: NSObject {
     }
 
     @objc func screenChanged() {
+        pendingShrink?.cancel()
+        pendingShrink = nil
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
         let height = screen.safeAreaInsets.top
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, height > 0 {
@@ -187,8 +190,26 @@ final class IslandController: NSObject {
     private func fit(_ size: CGSize) {
         let frame = NSRect(x: (screenTop.x - size.width / 2).rounded(), y:screenTop.y-size.height,
                            width:size.width,height:size.height)
+        guard frame != panel.frame else { return }
         panel.setFrame(frame,display:true,animate:false)
-        panel.invalidateShadow()
+    }
+
+    // SwiftUI animates the black silhouette. Keep its transparent AppKit host big
+    // enough for both endpoints so the bottom edge is never cut off mid-transition.
+    private func prepareTransition(to size: CGSize) {
+        pendingShrink?.cancel()
+        pendingShrink = nil
+        if size.height >= panel.frame.height || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            fit(size)
+            return
+        }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.hub.open, self.hub.largeSize == size else { return }
+            self.fit(size)
+            self.pendingShrink = nil
+        }
+        pendingShrink = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + SectionID.transitionDuration + 0.03, execute: work)
     }
 
     func hoverBegan() {
@@ -238,7 +259,6 @@ final class IslandController: NSObject {
             RunLoop.main.add(timer, forMode:.common)
         }
         panel.orderFrontRegardless()
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.36) { [weak self] in self?.panel.invalidateShadow() }
     }
 
     private func containsMouse() -> Bool {
@@ -264,6 +284,8 @@ final class IslandController: NSObject {
 
     @objc func collapse() {
         guard hub.open else { return }
+        pendingShrink?.cancel()
+        pendingShrink = nil
         tracking?.invalidate()
         tracking = nil
         editing = false
