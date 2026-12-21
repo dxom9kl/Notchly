@@ -1,0 +1,61 @@
+import Foundation
+import JavaScriptCore
+
+@main
+struct MediaTests {
+    static func main() {
+        let spotify = "com.spotify.client"
+        let chrome = "com.google.Chrome"
+        let music = "com.apple.Music"
+        let safari = "com.apple.Safari"
+        var choice = SourceSelection()
+        precondition(AudioOutputs.normalize(chrome+".helper") == chrome)
+        precondition(AudioOutputs.normalize("com.apple.WebKit.GPU") == safari)
+        precondition(choice.choose(active:[],front:music,current:nil) == nil)
+        precondition(choice.choose(active:[spotify],front:chrome,current:nil) == spotify)
+        precondition(choice.choose(active:[spotify,chrome],front:spotify,current:spotify) == chrome)
+        precondition(choice.choose(active:[spotify,chrome],front:spotify,current:chrome) == chrome)
+        precondition(choice.choose(active:[spotify],front:chrome,current:chrome) == spotify)
+        precondition(choice.choose(active:[music,safari],front:safari,current:spotify) == safari)
+        precondition(choice.choose(active:[music],front:nil,current:safari) == music)
+        precondition(choice.choose(active:[music,"another.app"],front:"another.app",current:music) == music)
+        precondition(choice.choose(active:[],front:nil,current:music) == nil)
+        let id = "aBcd3_Fg-56"
+        for path in ["watch?v="+id+"&list=abc","shorts/"+id,"live/"+id,"embed/"+id] {
+            precondition(YouTubeBridge.video("https://www.youtube.com/"+path)?.0 == id)
+        }
+        precondition(YouTubeBridge.video("https://music.youtube.com/watch?list=z&v="+id)?.1 == true)
+        precondition(YouTubeBridge.video("https://www.youtube.com.example.org/watch?v="+id) == nil)
+        precondition(YouTubeBridge.video("https://www.youtube.com/watch?v=wrong") == nil)
+        precondition(YouTubeBridge.cleaned("(15) Song - YouTube Music") == "Song")
+        precondition(YouTubeBridge.cleaned("Track - YouTube") == "Track")
+        let js = JSContext()!
+        js.exceptionHandler = { _, e in fatalError(e?.toString() ?? "JS") }
+        js.evaluateScript("""
+        const location = { origin: 'https://music.youtube.com', pathname: '/watch', search: '?v=\(id)' };
+        class URLSearchParams { get(key) { return '\(id)'; } }
+        const media = { currentTime: 42, duration: 245, volume: 0.6, paused: false,
+            play() { this.paused=false }, pause() { this.paused=true }};
+        let last = '';
+        const navigator = {mediaSession:{metadata:{title:'Test title',artist:'Test artist'}}};
+        const document = {querySelector(s) {
+            if (s.includes('button')) return {click(){last=s},getAttribute(){return null}};
+            return media;
+        }};
+        const getComputedStyle = x => ({display:'block'});
+        """)
+        func invoke(_ action:String, _ seconds:Double = 0) -> String {
+            js.evaluateScript(YouTubeBridge.javascript(id,action,seconds))!.toString()
+        }
+        precondition(invoke("read").contains("Test title"))
+        precondition(invoke("toggle") == "ok" && js.evaluateScript("media.paused")!.toBool())
+        precondition(invoke("toggle") == "ok" && !js.evaluateScript("media.paused")!.toBool())
+        precondition(invoke("next") == "ok" && js.evaluateScript("last.includes('ytp-next-button')")!.toBool())
+        precondition(invoke("previous") == "ok" && js.evaluateScript("last.includes('ytp-prev-button')")!.toBool())
+        precondition(invoke("seek", 68) == "ok" && js.evaluateScript("media.currentTime")!.toInt32() == 68)
+        js.evaluateScript("location.origin = 'https://example.org'")
+        precondition(invoke("read") == "")
+        precondition(invoke("next") == "")
+        print("PASS — source priority, browser helper IDs, video URLs, titles, origin checks, simulated YouTube controls")
+    }
+}

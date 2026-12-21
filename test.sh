@@ -1,0 +1,7 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+BUILD="${BUILD_DIR:-$PWD/.build}"
+mkdir -p "$BUILD"
+swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/OutputDevices.swift Sources/YouTube.swift Tests/MediaTests.swift -o "$BUILD/MediaTests"
+"$BUILD/MediaTests"

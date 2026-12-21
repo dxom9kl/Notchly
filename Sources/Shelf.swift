@@ -1,0 +1,435 @@
+import AppKit
+import SwiftUI
+
+private let shelfTint = Color(red: 185/255, green: 162/255, blue: 1)
+private let shelfCard = Color(red: 26/255, green: 26/255, blue: 31/255).opacity(0.86)
+
+private func shelfHold(_ held: Bool) {
+    NotificationCenter.default.post(name: Notification.Name("NotchlyHold"), object: held)
+}
+
+/// Only paths are stored. No file is moved or removed when an item leaves the shelf.
+@MainActor
+final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
+    private static let key = "Obriy.shelf.paths"
+    @Published fileprivate private(set) var items: [URL] = []
+    @Published fileprivate private(set) var selected: Set<URL> = []
+    @Published fileprivate private(set) var notice: String?
+    @Published fileprivate private(set) var refresh = 0
+    private var anchor: URL?
+    private var dismissal: Task<Void, Never>?
+    private var service: NSSharingService?
+
+    var count: Int { items.count }
+    fileprivate var selection: [URL] { items.filter(selected.contains) }
+
+    override init() {
+        super.init()
+        let paths = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
+        var seen = Set<String>()
+        items = paths.filter { $0.hasPrefix("/") }.map {
+            URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/"))
+        }.filter { seen.insert($0.path).inserted }
+        if let first = items.first { selected = [first] }
+    }
+
+    private func save() {
+        let paths = items.map { $0.hasDirectoryPath && $0.path != "/" ? $0.path + "/" : $0.path }
+        UserDefaults.standard.set(paths, forKey: Self.key)
+    }
+
+    func add(_ urls: [URL]) {
+        var seen = Set<String>()
+        let incoming = urls.filter(\.isFileURL).map {
+            URL(fileURLWithPath: $0.path, isDirectory: $0.hasDirectoryPath)
+        }.filter { seen.insert($0.path).inserted }
+        guard !incoming.isEmpty else { return }
+        items = incoming + items.filter { !seen.contains($0.path) }
+        selected = Set(incoming)
+        anchor = incoming.first
+        notice = nil
+        refresh += 1
+        save()
+    }
+
+    fileprivate func select(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
+        if modifiers.contains(.shift), let anchor,
+           let a = items.firstIndex(of: anchor), let b = items.firstIndex(of: url) {
+            selected = Set(items[min(a,b)...max(a,b)])
+        } else {
+            anchor = url
+            if modifiers.contains(.command) {
+                if selected.contains(url) { selected.remove(url) } else { selected.insert(url) }
+            } else {
+                selected = [url]
+            }
+        }
+    }
+
+    fileprivate func toggleAll() {
+        selected = selected.count == count ? [] : Set(items)
+        anchor = items.first
+    }
+
+    fileprivate func removeSelected() {
+        items.removeAll(where: selected.contains)
+        selected = []
+        anchor = nil
+        notice = nil
+        save()
+    }
+
+    fileprivate func choose() {
+        shelfHold(true)
+        defer { shelfHold(false) }
+        let dialog = NSOpenPanel()
+        dialog.canChooseDirectories = true
+        dialog.canChooseFiles = true
+        dialog.allowsMultipleSelection = true
+        dialog.prompt = "Додати"
+        dialog.title = "На полицю"
+        NSApp.activate(ignoringOtherApps: true)
+        if dialog.runModal() == .OK { add(dialog.urls) }
+    }
+
+    private func message(_ text: String) {
+        dismissal?.cancel()
+        notice = text
+        dismissal = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            if !Task.isCancelled { self?.notice = nil }
+        }
+    }
+
+    fileprivate func checkedSelection() -> [URL] {
+        let urls = selection
+        guard urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) else {
+            refresh += 1
+            message("Деякі оригінали недоступні. Перевір вибір.")
+            return []
+        }
+        return urls
+    }
+
+    fileprivate func open() {
+        guard let url = checkedSelection().first else { return }
+        if !NSWorkspace.shared.open(url) { message("Не вдалося відкрити файл") }
+    }
+
+    fileprivate func reveal() {
+        let files = checkedSelection()
+        if !files.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(files) }
+    }
+
+    fileprivate func airDrop() {
+        let files = checkedSelection()
+        guard !files.isEmpty else { return }
+        guard let sender = NSSharingService(named: .sendViaAirDrop), sender.canPerform(withItems: files) else {
+            message("AirDrop зараз недоступний для цього вибору")
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        service = sender
+        sender.delegate = self
+        sender.perform(withItems: files)
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {
+        service = nil
+    }
+
+    func sharingService(_ sharingService: NSSharingService, didFailToShareItems items: [Any], error: Error) {
+        service = nil
+        if (error as NSError).code != NSUserCancelledError { message("Не вдалося надіслати через AirDrop") }
+    }
+}
+
+struct ShelfPage: View {
+    @ObservedObject var shelf: Shelf
+
+    var body: some View {
+        Group {
+            if shelf.items.isEmpty {
+                empty
+            } else {
+                VStack(spacing: 7) {
+                    toolbar
+                    ScrollViewReader { reader in
+                        ScrollView {
+                            LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 6) {
+                                ForEach(shelf.items, id: \.self) { url in
+                                    ShelfCell(shelf: shelf, url: url).id(url)
+                                }
+                            }
+                        }
+                        .onChange(of: shelf.items.first) { _, first in
+                            if let first { reader.scrollTo(first, anchor: .top) }
+                        }
+                    }
+                }
+            }
+        }
+        .frame(width: 466, height: 172)
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .overlay(alignment: .bottom) {
+            if let text = shelf.notice {
+                Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(.black.opacity(0.94), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.2)))
+                    .padding(.bottom, 6).allowsHitTesting(false)
+            }
+        }
+    }
+
+    private var empty: some View {
+        HStack(spacing: 22) {
+            ShelfIllustration().frame(width: 152, height: 128)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Перетягни файли сюди").font(.system(size: 17, weight: .semibold))
+                Text("Перенеси їх у потрібну програму\nабо надішли через AirDrop.")
+                    .foregroundStyle(.white.opacity(0.72)).font(.system(size: 12.5)).lineSpacing(2)
+                Button(action: shelf.choose) {
+                    Label("Вибрати файли", systemImage: "plus")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(.black).padding(.horizontal, 14).frame(height: 30)
+                        .background(shelfTint, in: Capsule())
+                        .contentShape(Capsule())
+                }.padding(.top, 5)
+            }
+        }
+        .frame(width: 466, height: 172)
+        .background(RadialGradient(colors: [shelfTint.opacity(0.18), .clear], center: .init(x: 0.25, y: 0.53), startRadius: 0, endRadius: 141))
+        .background(shelfCard)
+        .clipShape(RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).inset(by: 1)
+            .stroke(shelfTint.opacity(0.32), style: StrokeStyle(lineWidth: 1.2, lineCap: .round, dash: [4,6])))
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 6) {
+            Button(action: shelf.toggleAll) {
+                HStack(spacing: 7) {
+                    Image(systemName: shelf.selected.count == shelf.count ? "checkmark.circle.fill" : "circle")
+                        .foregroundStyle(shelfTint).font(.system(size: 16))
+                    Text(shelf.selected.isEmpty ? "Вибрати всі" : "Вибрано \(shelf.selected.count) з \(shelf.count)")
+                        .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.9)
+                }.padding(.horizontal, 5).frame(height: 30).contentShape(Rectangle())
+            }.help(shelf.selected.count == shelf.count ? "Зняти вибір" : "Вибрати всі файли")
+            Spacer(minLength: 0)
+            Group {
+                Button(action: shelf.reveal) { tool("magnifyingglass") }.help("Показати у Finder")
+                Button(action: shelf.removeSelected) { tool("xmark") }
+                    .help("Прибрати вибране з полиці. Оригінали залишаться на диску.")
+                Button(action: shelf.airDrop) {
+                    HStack(spacing: 5) {
+                        Canvas { context, size in
+                            let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                            for radius: CGFloat in [2, 4.5, 7] {
+                                var arc = Path()
+                                arc.addArc(center: center, radius: radius, startAngle: .degrees(126),
+                                           endAngle: .degrees(414), clockwise: false)
+                                context.stroke(arc, with: .color(.white), style: StrokeStyle(lineWidth: 1.3, lineCap: .round))
+                            }
+                        }.frame(width: 16, height: 16)
+                        Text("AirDrop").font(.system(size: 12, weight: .medium))
+                    }
+                        .padding(.horizontal, 11).frame(height: 30).background(shelfCard, in: Capsule())
+                        .contentShape(Capsule())
+                }.help("Надіслати через AirDrop")
+            }.disabled(shelf.selected.isEmpty).opacity(shelf.selected.isEmpty ? 0.42 : 1)
+            Button(action: shelf.choose) {
+                Label("Додати", systemImage: "plus").font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 11).frame(height: 30).foregroundStyle(.black)
+                    .background(shelfTint, in: Capsule()).contentShape(Capsule())
+            }
+        }
+        .frame(height: 30)
+    }
+
+    private func tool(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 13, weight: .medium))
+            .frame(width: 30, height: 30).background(shelfCard, in: Circle()).contentShape(Circle())
+    }
+}
+
+private struct ShelfIllustration: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 13).fill(Color.indigo.gradient).frame(width: 108, height: 72)
+                .offset(y: 15)
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(.white.gradient)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach([29, 38, 34, 20], id: \.self) { n in
+                        Capsule().fill(Color.indigo.opacity(0.38)).frame(width: CGFloat(n), height: 4)
+                    }
+                }.offset(y: -7)
+            }.frame(width: 56, height: 73).rotationEffect(.degrees(-18)).offset(x: -23, y: -11)
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [.purple, .pink, .orange],
+                    startPoint: .topLeading, endPoint: .bottomTrailing))
+                Image(systemName: "mountain.2.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.95))
+                RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 3)
+            }.frame(width: 65, height: 55).rotationEffect(.degrees(13)).offset(x: 19, y: -15)
+            RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors: [Color(red: 0.82, green: 0.75, blue: 1), .indigo],
+                startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.28)))
+                .overlay(Image(systemName: "arrow.down").font(.system(size: 22, weight: .bold)).foregroundStyle(.white))
+                .frame(width: 116, height: 52).offset(y: 26).shadow(color: .black.opacity(0.25), radius: 8, y: 4)
+            Image(systemName: "sparkle").font(.system(size: 15)).foregroundStyle(shelfTint).offset(x: -69, y: -25)
+            Image(systemName: "sparkles").font(.system(size: 19)).foregroundStyle(shelfTint).offset(x: 66, y: -46)
+        }.rotationEffect(.degrees(-6)).accessibilityHidden(true)
+    }
+}
+
+private struct ShelfCell: View {
+    @ObservedObject var shelf: Shelf
+    let url: URL
+    @State private var hovered = false
+    @State private var image: NSImage?
+    @State private var missing = false
+    private var selected: Bool { shelf.selected.contains(url) }
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Group {
+                if missing {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                } else if let image {
+                    Image(nsImage: image).resizable().scaledToFit()
+                } else {
+                    Image(systemName: "doc")
+                }
+            }.frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(url.lastPathComponent).font(.system(size: 12.5, weight: .medium))
+                Text(missing ? "Оригінал недоступний" : url.deletingLastPathComponent().lastPathComponent)
+                    .font(.system(size: 11)).foregroundStyle(missing ? Color.orange : .white.opacity(0.56))
+            }.lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 16)).foregroundStyle(selected ? shelfTint : .white.opacity(hovered ? 0.8 : 0.25))
+        }
+        .padding(.horizontal, 9)
+        .frame(height: 41)
+        .background(shelfCard, in: RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).fill(selected ? shelfTint.opacity(0.12) : .white.opacity(hovered ? 0.06 : 0)))
+        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(shelfTint.opacity(selected ? 0.68 : 0)))
+        .overlay(ShelfDragSurface(shelf: shelf, url: url))
+        .onHover { hovered = $0 }
+        .help("\(url.path)\nПодвійний клік відкриває файл. ⌘ або ⇧ для вибору кількох файлів.")
+        .task(id: shelf.refresh) {
+            missing = !FileManager.default.fileExists(atPath: url.path)
+            if !missing { image = NSWorkspace.shared.icon(forFile: url.path) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(url.lastPathComponent)
+        .accessibilityAddTraits(selected ? [.isButton, .isSelected] : [.isButton])
+        .accessibilityAction { shelf.select(url, modifiers: .command) }
+        .accessibilityAction(named: "Відкрити") { shelf.select(url); shelf.open() }
+    }
+}
+
+private struct ShelfDragSurface: NSViewRepresentable {
+    let shelf: Shelf
+    let url: URL
+    func makeNSView(context: Context) -> ShelfDragView { ShelfDragView() }
+    func updateNSView(_ view: ShelfDragView, context: Context) {
+        view.shelf = shelf
+        view.url = url
+    }
+}
+
+private final class ShelfDragView: NSView, NSDraggingSource {
+    weak var shelf: Shelf?
+    var url: URL?
+    private var origin: NSPoint?
+    private var collapseOnRelease = false
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let shelf, let url else { return }
+        let p = convert(event.locationInWindow, from: nil)
+        origin = p
+        collapseOnRelease = false
+        if event.modifierFlags.contains(.control) {
+            origin = nil
+            rightMouseDown(with: event)
+        } else if event.clickCount == 2 {
+            origin = nil
+            shelf.select(url)
+            shelf.open()
+        } else if p.x > bounds.maxX - 36 || event.modifierFlags.contains(.command) {
+            shelf.select(url, modifiers: .command)
+        } else if event.modifierFlags.contains(.shift) {
+            shelf.select(url, modifiers: .shift)
+        } else if shelf.selected.contains(url) {
+            collapseOnRelease = true
+        } else {
+            shelf.select(url)
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        if collapseOnRelease, let url, origin != nil { shelf?.select(url) }
+        origin = nil
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let shelf, let origin, let url, shelf.selected.contains(url) else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard hypot(point.x-origin.x, point.y-origin.y) > 4 else { return }
+        self.origin = nil
+        let files = shelf.checkedSelection()
+        guard !files.isEmpty else { return }
+        let items = files.map { file in
+            let item = NSDraggingItem(pasteboardWriter: file as NSURL)
+            let rect = NSRect(x: point.x-20, y: point.y-20, width: 40, height: 40)
+            item.setDraggingFrame(rect, contents: NSWorkspace.shared.icon(forFile: file.path))
+            return item
+        }
+        shelfHold(true)
+        let session = beginDraggingSession(with: items, event: event, source: self)
+        session.draggingFormation = .stack
+    }
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        context == .outsideApplication ? .copy : []
+    }
+
+    func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
+
+    func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        shelfHold(false)
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        guard let shelf, let url else { return }
+        if !shelf.selected.contains(url) { shelf.select(url) }
+        let menu = NSMenu()
+        func add(_ title: String, _ action: Selector) {
+            menu.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
+        }
+        if shelf.selected.count == 1 { add("Відкрити", #selector(openOriginal)) }
+        add("Показати у Finder", #selector(revealOriginals))
+        add("Надіслати через AirDrop", #selector(shareFiles))
+        let sharePicker = NSSharingServicePicker(items: shelf.selection)
+        let shareItem = sharePicker.standardShareMenuItem
+        shareItem.title = "Поділитися…"
+        menu.addItem(shareItem)
+        menu.addItem(.separator())
+        add("Прибрати з полиці", #selector(removeReferences))
+        shelfHold(true)
+        defer { shelfHold(false) }
+        withExtendedLifetime(sharePicker) { NSMenu.popUpContextMenu(menu, with: event, for: self) }
+    }
+
+    @objc private func openOriginal() { shelf?.open() }
+    @objc private func revealOriginals() { shelf?.reveal() }
+    @objc private func shareFiles() { shelf?.airDrop() }
+    @objc private func removeReferences() { shelf?.removeSelected() }
+}
