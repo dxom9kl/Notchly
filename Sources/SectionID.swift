@@ -1,6 +1,6 @@
 import Foundation
 
-enum SectionID: String, CaseIterable {
+enum SectionID: String, CaseIterable, Codable {
     case overview = "Огляд", shelf = "Файли", music = "Музика", tools = "Сервіси", prefs = "Параметри"
 
     static let headerHeight: CGFloat = 38

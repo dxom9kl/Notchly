@@ -15,11 +15,19 @@
         <key>LSHandlerRank</key><string>Alternate</string>
         <key>LSItemContentTypes</key><array><string>public.audio</string></array>
     </dict></array>
-    <key>CFBundleVersion</key><string>5</string>
-    <key>CFBundleShortVersionString</key><string>1.2.1</string>
+    <key>CFBundleVersion</key><string>8</string>
+    <key>CFBundleShortVersionString</key><string>1.4.0</string>
     <key>CFBundleDevelopmentRegion</key><string>uk</string>
     <key>CFBundleLocalizations</key><array><string>uk</string><string>en</string></array>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>SUFeedURL</key><string>https://raw.githubusercontent.com/dxom9kl/Notchly/main/appcast.xml</string>
+    <key>SUPublicEDKey</key><string>+vnwr51bgyY4upomArz4bzp61rlDdnZagQsuTDOgMfI=</string>
+    <key>SUEnableAutomaticChecks</key><true/>
+    <key>SUScheduledCheckInterval</key><integer>3600</integer>
+    <key>SUAutomaticallyUpdate</key><false/>
+    <key>SUVerifyUpdateBeforeExtraction</key><true/>
+    <key>SURequireSignedFeed</key><true/>
+    <key>SURequireFeedBundleIdentifier</key><true/>
     <key>LSUIElement</key><true/>
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>

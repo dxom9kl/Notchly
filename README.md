@@ -1,102 +1,43 @@
 # Notchly
 
-Керуй музикою, перетягуй файли між програмами й відкривай потрібні інструменти просто біля камери MacBook. Панель запам’ятовує останню вкладку та вибрану мову.
+A MacBook notch panel for music, files and shortcuts. Built by **xom9k** with SwiftUI and AppKit.
 
-**[Завантажити Notchly 1.2.1 для Mac](https://github.com/dxom9kl/Notchly/releases/download/v1.2.1/Notchly-1.2.1-macOS-universal.zip)** · [Усі релізи](https://github.com/dxom9kl/Notchly/releases)
+**[Download Notchly for macOS](https://github.com/dxom9kl/Notchly/releases/latest)** · macOS 14+ · Apple silicon and Intel · English and Ukrainian
 
-macOS 14 або новіша · Apple Silicon та Intel · SwiftUI й AppKit
+<p align="center"><img src="docs/overview.png" width="514" alt="Notchly with music controls, three shortcuts and a clock"></p>
 
-<p align="center">
-  <img src="docs/overview.png" width="610" alt="Головна панель із плеєром, ярликами й круглим годинником">
-</p>
+## Install
 
-## Встановлення
+1. Download the **macOS-universal.zip** asset from the [latest release](https://github.com/dxom9kl/Notchly/releases/latest).
+2. Quit any previous version, unzip the archive and move **Notchly.app** to **Applications**.
+3. Open Notchly. Hover over the notch, click the menu bar sun or press **Control + Option + O**.
 
-1. Завантаж **Notchly-1.2.1-macOS-universal.zip** зі [сторінки релізу](https://github.com/dxom9kl/Notchly/releases/tag/v1.2.1). Архіви «Source code» призначені для [збірки з коду](#збірка).
-2. Якщо оновлюєш Notchly, натисни правою кнопкою на сонце в рядку меню й вибери «Вийти з Notchly». Розпакуй ZIP і перетягни **Notchly.app** до теки «Програми», замінивши попередню версію.
-3. Відкрий Notchly. Значок сонця з’явиться в рядку меню. Програма працює без значка в Dock.
+This build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
 
-Цю збірку підписано локально без сертифіката Developer ID і нотаризації Apple. Під час першого запуску macOS може заблокувати програму. Перевір джерело та звернися до [інструкції Apple про безпечне відкриття програм](https://support.apple.com/en-us/102445).
+## Features
 
-<details>
-<summary>Як перевірити цілісність завантаженого архіву</summary>
+- Control Spotify, Apple Music and YouTube in Chrome or Safari. Some browser controls depend on macOS Automation permissions and the active playback queue.
+- Drop files onto the notch, then drag them into another app or share them with AirDrop.
+- Open **Settings → Advanced Settings** to customize size, corners, opacity, hover timing and shortcuts. Switch languages using the gear icon.
 
-Завантаж також файл <code>SHA256SUMS.txt</code> із того ж релізу. У теці з обома файлами виконай
+[Preview the customization window](docs/settings.png)
 
-```bash
-shasum -a 256 -c SHA256SUMS.txt
-```
+## Updates
 
-Очікуваний результат — <code>OK</code>. Перевірка порівнює файли й не підтверджує особу розробника.
+Install 1.4.0 or newer manually once. [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running. You choose when to install. Right-click the menu bar icon to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
-</details>
+## Privacy
 
-## Як відкрити
+Settings, notes and file references stay on your Mac. Media detection can read browser tab URLs and fetch artwork from YouTube or Spotify. Update checks contact GitHub. Camera, calendar and clipboard history are optional.
 
-Підведи курсор до камери на 0,16 секунди або клацни по краю вирізу. Комбінація **Control + Option + O** (фізична клавіша O) перемикає панель, якщо скорочення вільне. Також можна клацнути по сонцю в рядку меню. Правий клік по сонцю відкриває список розділів і команду виходу.
+## Build
 
-Коли курсор залишає панель, вона згортається. Після наведення знову відкриється остання вкладка. Програма пам’ятає її й після перезапуску. Шпилька утримує панель відкритою. Стрілка вгорі праворуч згортає її. Esc працює, коли панель має фокус. Наведення, компактні значки й запуск під час входу можна налаштувати через шестірню. Якщо на Mac запущено інші програми для вирізу, вони можуть перекривати панель.
+With Xcode Command Line Tools and the macOS 26 SDK installed, run the following from the repository root. The build script downloads Sparkle 2.11.0 and verifies its SHA-256 checksum.
 
-## Мова / Language
-
-Натисни шестірню праворуч і в рядку «Мова» вибери **Українська** або **English**. Мова панелі та меню зміниться відразу. Системні вікна й запити дозволів використовують мовні параметри macOS.
-
-Click the gear in the top-right corner and select **English** next to **Мова**. Notchly remembers the language and your last tab, including after a restart. System dialogs follow your macOS language settings.
-
-## Можливості
-
-Вкладки «Огляд», «Файли» та «Музика» мають спільний розмір 514 × 165 пунктів. Для інструментів і параметрів панель розгортається вниз до 514 × 223 пунктів. Зміна вкладки триває 0,2 секунди. Якщо в macOS увімкнено зменшення руху, вкладки перемикаються одразу.
-
-- **Огляд.** Натисни обкладинку, щоб розгорнути плеєр, або круглий годинник, щоб відкрити календар. У центрі є ярлики нотаток, програм і дзеркала. Файли доступні у верхньому рядку.
-- **Файли.** Перетягни файл чи папку з Finder на виріз або натисни «Вибрати файли». На полиці видно чотири файли. Прокрути список, щоб побачити решту. Кружечки й ⌘ дають змогу вибрати кілька елементів, ⇧ — діапазон. Подвійний клік відкриває оригінал. Перетягни елементи в іншу програму, покажи у Finder або натисни AirDrop і вибери отримувача. Полиця пам’ятає шляхи. Видалення з полиці не змінює файли на диску. Якщо перемістити оригінал, його потрібно додати ще раз.
-- **Музика.** Увімкни відтворення в Spotify, Apple Music або на YouTube чи YouTube Music у звичайній вкладці Chrome або Safari. Під час першого відтворення macOS може запитати дозвіл на керування відповідною програмою. На вкладці «Музика» показано назву й джерело, а в згорнутій панелі — обкладинку або піктограму програми. Щоб відкрити локальну музику, клацни на вкладці «Музика» та натисни ⌘O. Також можна вибрати «Відкрити за допомогою» у Finder.
-- **Інструменти.** Кнопка з чотирма квадратами відкриває нотатку, запуск із обраними програмами, історію буфера, вебпошук із закладками, лічильник, календар, дзеркало, графік мережі, облік води й відлік днів до події. Пошук через Enter відкривається в основному браузері. «У Notchly» запускає тимчасовий перегляд у панелі. Для сайтів зі входом, завантаженнями чи спливними вікнами користуйся звичайним браузером.
-
-<p align="center">
-  <img src="docs/player.png" width="610" alt="Вкладка музики з тестовим треком і кнопками керування">
-</p>
-<p align="center">
-  <img src="docs/files.png" width="610" alt="Полиця для перетягування файлів і передавання через AirDrop">
-</p>
-
-## Як працює музика
-
-Notchly перевіряє через Core Audio, яка програма зараз виводить звук. Програма не записує аудіо. Якщо кілька підтримуваних програм відтворюють одночасно, перевагу отримує та, що почала пізніше. Для інших джерел може відображатися лише назва програми.
-
-Дозволи можна перевірити в Системних параметрах → Приватність і безпека → Автоматизація → Notchly. Для пошуку відео Notchly запитує адреси вкладок активного браузера. Адреси не записуються на диск, а назви зчитуються лише для відео YouTube. Вікна Chrome в режимі інкогніто виключені. Зображення завантажуються з i.ytimg.com для YouTube або з адреси обкладинки, яку надає Spotify.
-
-Коли виконання JavaScript через Apple Events уже доступне, програма читає стан відеоплеєра, показує тривалість і дає змогу перемотувати запис. Налаштування браузера автоматично не змінюються. Без JavaScript використовуються заголовок вкладки, адреса та системні медіакоманди. Якщо відкрито кілька вкладок YouTube, програма може вибрати іншу вкладку. Для найточнішого результату залиш одне відео і запусти плейлист. Кнопка попереднього треку залежить від черги YouTube.
-
-У режимі системних команд керування йде через закритий API macOS MediaRemote і спрямовується до поточного системного плеєра. Доступність цих команд може змінитися після оновлень macOS. Відомості про треки з MediaRemote не запитуються.
-
-## Приватність
-
-Камера вмикається кнопкою в дзеркалі, нічого не записує та вимикається при закритті. Події календаря відображаються тільки після підключення. macOS називає цей дозвіл повним доступом, програма тільки зчитує події вибраного дня. Без дозволу доступний огляд місяця.
-
-Історія буфера обміну початково вимкнена. Якщо її ввімкнути, Notchly триматиме до 20 нових фрагментів тексту в пам’яті до вимкнення функції або виходу з програми. Він пропускає дані, позначені як конфіденційні, але звичайний текст може містити чутливу інформацію. На деяких версіях macOS потрібен дозвіл на читання буфера.
-
-Нотатка, шляхи на полиці, обрані програми, закладки та лічильники зберігаються у локальних налаштуваннях macOS. Нотатка не призначена для паролів. Для запитів у мережі використовується DuckDuckGo.
-
-## Збірка
-
-Потрібні macOS 14 або новіша, актуальні Xcode Command Line Tools з macOS SDK 26 та Swift 6. Зовнішніх пакетів немає.
-
-З розпакованої теки проєкту запусти
-
-```bash
+```sh
 ./test.sh
 ./build.sh
 open .build/Notchly.app
 ```
 
-За замовчуванням сценарій збирає застосунок для процесора поточного Mac. Для універсальної збірки з обома архітектурами виконай
-
-```bash
-ARCHS="arm64 x86_64" ./build.sh
-```
-
-Сценарій build.sh приймає абсолютний шлях до майбутнього пакета .app як необов’язковий аргумент. Для повторної генерації іконки запусти `REGENERATE_ICON=1 ./build.sh`. У теках з iCloud можуть автоматично додаватися службові атрибути Finder. Якщо підпис не проходить строгу перевірку, збирай у локальній теці поза синхронізацією.
-
-Тести в Tests перевіряють розміри вкладок, вибір мови та переклади запитів дозволів, вибір джерела, розпізнавання адрес, обробку заголовків YouTube, керування тестовим медіаелементом і обмеження за адресою сайту. Вони не відкривають браузер. Краєвид годинника міститься в Resources/Dusk.jpg, опис генерації — у Artwork.txt.
-
-У Notchly збережено ідентифікатор пакета `ua.obriy.notch` і ключ файлової полиці попередньої версії. Це дозволяє оновитися зі збереженням локальних налаштувань.
+For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the ZIP and signed feed.

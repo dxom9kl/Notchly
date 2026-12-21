@@ -30,6 +30,9 @@ final class Hub: ObservableObject {
     @Published var language = AppLanguage.current {
         didSet { AppLanguage.current = language }
     }
+    @Published var options = PanelOptions.load() {
+        didSet { options.save(changesFrom: oldValue) }
+    }
     @Published var open = false
     @Published var pinned = false
     @Published var dropping = false
@@ -45,7 +48,9 @@ final class Hub: ObservableObject {
     let kit = Toolkit()
     var close: () -> Void = {}
     var beforePageChange: (SectionID) -> Void = { _ in }
-    var largeSize: CGSize { page.panelSize }
+    var openSettings: () -> Void = {}
+    var largeSize: CGSize { options.appearance.size(for: page) }
+    var showsMusic: Bool { options.compact.music && player.isPlaying }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
 
     func go(_ next: SectionID) {
@@ -61,7 +66,7 @@ final class Hub: ObservableObject {
 }
 
 // The top lip meets the edge of the display tangentially.
-private struct Island: Shape {
+struct Island: Shape {
     var radius: CGFloat
     var animatableData: CGFloat {
         get { radius }
@@ -87,9 +92,20 @@ private struct Island: Shape {
     }
 }
 
+struct PanelFill: View {
+    let appearance: PanelOptions.Appearance
+    var body: some View {
+        // The upper strip always blends into the physical camera cutout.
+        LinearGradient(stops: [.init(color: .black, location: 0.2),
+                               .init(color: .black.opacity(appearance.opacity / 100), location: 0.54)],
+                       startPoint: .top, endPoint: .bottom)
+    }
+}
+
 struct IslandRoot: View {
     @ObservedObject var hub: Hub
-    @Environment(\.accessibilityReduceMotion) var lowMotion
+    @Environment(\.accessibilityReduceMotion) var systemLowMotion
+    private var lowMotion: Bool { systemLowMotion || !hub.options.behavior.animations }
     private var pageFade: AnyTransition {
         guard !lowMotion else { return .identity }
         let duration = SectionID.transitionDuration
@@ -102,7 +118,7 @@ struct IslandRoot: View {
     var body: some View {
         let size = hub.open ? hub.largeSize : hub.smallSize
         ZStack(alignment: .top) {
-            Color.black
+            PanelFill(appearance: hub.open ? hub.options.appearance : .init())
             if hub.open {
                 VStack(spacing: 0) {
                     NavStrip(hub: hub, shelf: hub.shelf)
@@ -130,8 +146,10 @@ struct IslandRoot: View {
                         }
                     }.frame(width: 466, height: hub.page.contentHeight, alignment: .top)
                 }.id(hub.language)
+                    .frame(width: hub.page.panelSize.width, height: hub.page.panelSize.height, alignment: .top)
+                    .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.largeSize.width, height: hub.largeSize.height, alignment: .top)
-                    .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(lowMotion ? 0 : 0.08)), removal: .opacity.animation(.easeOut(duration: 0.09))))
+                    .transition(lowMotion ? .identity : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.09))))
             } else {
                 CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
@@ -139,7 +157,7 @@ struct IslandRoot: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
-        .clipShape(Island(radius: hub.open ? 29 : 14))
+        .clipShape(Island(radius: hub.open ? hub.options.appearance.corner * hub.options.appearance.scale : 14))
         .animation(lowMotion ? nil : .easeInOut(duration: SectionID.transitionDuration), value: hub.page)
         .animation(lowMotion ? nil : .spring(response: 0.34,dampingFraction: 0.89), value: hub.open)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -149,18 +167,19 @@ struct IslandRoot: View {
     }
 }
 
-private struct CompactStrip: View {
+struct CompactStrip: View {
     @ObservedObject var hub: Hub
     @ObservedObject var player: Player
     @ObservedObject var shelf: Shelf
     var body: some View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
+        let playing = hub.options.compact.music && player.isPlaying
         HStack(spacing: 0) {
             if width >= 24 {
                 Group {
-                    if player.isPlaying, let art = player.picture {
+                    if playing, let art = player.picture {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
-                    } else if player.isPlaying {
+                    } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
                     } else {
                         Image(systemName:"sun.horizon.fill")
@@ -169,8 +188,9 @@ private struct CompactStrip: View {
                 }.frame(width: width)
                 Color.clear.frame(width: hub.cameraWidth)
                 Group {
-                    if player.isPlaying {
-                        Image(systemName: "waveform").symbolEffect(.variableColor.iterative, options:.repeating)
+                    if playing {
+                        Image(systemName: "waveform")
+                            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: hub.options.compact.wave)
                             .foregroundStyle(obLilac)
                     } else if shelf.count > 0 {
                         HStack(spacing: 3) {
@@ -186,33 +206,36 @@ private struct CompactStrip: View {
     }
 }
 
-private struct NavStrip: View {
+struct NavStrip: View {
     @ObservedObject var hub: Hub
     @ObservedObject var shelf: Shelf
+    var preview = false
     @State private var hovered: String?
 
     var body: some View {
         // Keep both groups outside the physical camera, even at a scaled resolution.
-        let side = (466 - hub.cameraWidth) / 2
+        let gap = hub.cameraWidth / hub.options.appearance.scale
+        let side = (466 - gap) / 2
+        let page = preview ? SectionID.overview : hub.page
         let hit = min(28, floor(side / 4))
         HStack(spacing: 0) {
             HStack(spacing: 1) {
                 ForEach([SectionID.overview, .shelf, .music], id: \.self) { item in
-                    let selected = item == hub.page
+                    let selected = item == page
                     // The click targets stay put even when the selected page changes.
                     let showName = side >= 191 || (side >= 142 && item != .music)
                     let labelWidth: CGFloat = side >= 191 ? 63 : 58
-                    nav(item.glyph, item.title, on: selected, width: showName ? labelWidth : 24,
+                    nav(item.glyph, item.title, on: selected, width: showName ? labelWidth : min(24, (side - 2) / 3),
                         label: showName, marked: item == .shelf && shelf.count > 0) { hub.go(item) }
                 }
             }.frame(width: side, alignment: .leading)
-            Color.clear.frame(width: hub.cameraWidth)
+            Color.clear.frame(width: gap)
             HStack(spacing: 0) {
-                nav(SectionID.tools.glyph, SectionID.tools.title, on: hub.page == .tools, width: hit) { hub.go(.tools) }
+                nav(SectionID.tools.glyph, SectionID.tools.title, on: page == .tools, width: hit) { hub.go(.tools) }
                 nav("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"),
                     on: hub.pinned, width: hit) { hub.pinned.toggle() }
                 nav("chevron.up", tr("Згорнути  ⎋", "Collapse  ⎋"), width: hit) { hub.close() }
-                nav(SectionID.prefs.glyph, SectionID.prefs.title, on: hub.page == .prefs, width: hit) { hub.go(.prefs) }
+                nav(SectionID.prefs.glyph, SectionID.prefs.title, on: page == .prefs, width: hit) { hub.go(.prefs) }
             }.frame(width: side, alignment: .trailing)
         }
     }
@@ -239,7 +262,7 @@ private struct NavStrip: View {
     }
 }
 
-private struct Overview: View {
+struct Overview: View {
     @ObservedObject var hub: Hub
     var body: some View {
         HStack(spacing: 12) {
@@ -249,7 +272,7 @@ private struct Overview: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(.white.opacity(0.64))
                 HStack(spacing: 7) {
-                    ForEach([KitTool.notes, .apps, .mirror], id: \.self) { item in
+                    ForEach(hub.options.home.tools, id: \.self) { item in
                         Button { hub.showTool(item) } label: {
                             Image(systemName: item.style.symbol)
                                 .font(.system(size: 15, weight: .medium))
@@ -260,19 +283,20 @@ private struct Overview: View {
                     }
                 }
             }.frame(maxWidth: .infinity)
-            Button { hub.showTool(.dates) } label: { ScenicClock() }
+            Button { hub.showTool(.dates) } label: { ScenicClock(options: hub.options.home) }
                 .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
         }
     }
 }
 
-private struct ScenicClock: View {
+struct ScenicClock: View {
+    let options: PanelOptions.Home
     @Environment(\.locale) private var locale
-    private static let image = Bundle.main.url(forResource: "Dusk", withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
+    static let image = Bundle.main.url(forResource: "Dusk", withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
 
     var body: some View {
         TimelineView(.everyMinute) { ctx in
-            let time = ctx.date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current))
+            let time = options.twelveHour ? ctx.date.formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_US"))) : ctx.date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current))
             let day = ctx.date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
             ZStack {
                 if let image = Self.image {
@@ -280,9 +304,9 @@ private struct ScenicClock: View {
                 }
                 LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.38)], startPoint: .top, endPoint: .bottom)
                 VStack(spacing: 1) {
-                    Text(time).font(.system(size: 21, weight: .semibold, design: .rounded))
+                    Text(time).font(.system(size: options.twelveHour ? 14 : 21, weight: .semibold, design: .rounded))
                         .monospacedDigit().tracking(-0.7)
-                    Text(day).font(.system(size: 10.5, weight: .medium))
+                    if options.showDate { Text(day).font(.system(size: 10.5, weight: .medium)) }
                 }.shadow(color: .black.opacity(0.54), radius: 2, y: 1)
             }
             .frame(width: 86, height: 86).clipShape(Circle())
@@ -294,12 +318,8 @@ private struct ScenicClock: View {
 
 private struct PrefsPage: View {
     @ObservedObject var hub: Hub
-    @AppStorage("hover") var hover = true
-    @AppStorage("compact") var compact = true
     @State private var atLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError = false
-
-    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     var body: some View {
         HStack(spacing: 27) {
@@ -308,7 +328,7 @@ private struct PrefsPage: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Notchly").font(.system(size: 18, weight: .semibold))
-                        Text(tr("Версія ", "Version ") + version).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                        Text("by xom9k").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
                     }
                 }
                 HStack {
@@ -345,15 +365,26 @@ private struct PrefsPage: View {
                         }
                     }.padding(2).background(.white.opacity(0.09), in: Capsule())
                 }.frame(maxHeight: .infinity)
-                setting(tr("Відкриття наведенням", "Open on hover"), "cursorarrow.rays", $hover)
-                setting(tr("Значки обабіч камери", "Icons beside the camera"), "sun.horizon.fill", $compact)
+                setting(tr("Відкриття наведенням", "Open on hover"), "cursorarrow.rays", $hub.options.behavior.hover)
+                setting(tr("Значки обабіч камери", "Icons beside the camera"), "sun.horizon.fill", $hub.options.compact.icons)
                 setting(tr("Запуск під час входу", "Open at login"), "power", Binding(get: { atLogin }, set: updateLogin))
                 if loginError || SMAppService.mainApp.status == .requiresApproval {
                     Button(tr("Перевір програми для входу ↗", "Check Login Items in System Settings ↗")) {
                         SMAppService.openSystemSettingsLoginItems()
                     }.buttonStyle(.plain).foregroundStyle(obLilac).font(.system(size: 11))
                 }
-            }.toggleStyle(.switch).controlSize(.small)
+                Button(action: hub.openSettings) {
+                    HStack(spacing: 7) {
+                        Image(systemName: "slider.horizontal.3")
+                        Text(advancedTitle)
+                        Spacer()
+                        Image(systemName: "arrow.up.right").font(.system(size: 11, weight: .bold))
+                    }
+                    .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 13)
+                    .frame(height: 28).foregroundStyle(obLilac)
+                    .background(obLilac.opacity(0.17), in: Capsule())
+                }.buttonStyle(SoftAction()).padding(.top, 4)
+            }.toggleStyle(.switch).controlSize(.small).padding(.vertical, 8)
         }.font(.system(size: 12, weight: .medium))
             .padding(.horizontal, 10).frame(width: 466, height: SectionID.prefs.contentHeight)
     }

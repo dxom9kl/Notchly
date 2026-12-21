@@ -11,11 +11,13 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pendingAudio: [URL] = []
     private let quickMenu = NSMenu()
     private var languageObservation: AnyCancellable?
+    private var updateObservation: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         UserDefaults.standard.register(defaults: ["hover":true, "compact":true])
         controller = IslandController()
+        AppUpdates.shared.start()
         makeMenu()
         let success = setupHotKey()
         controller.hub.shortcut = success
@@ -74,6 +76,9 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.sendAction(on:[.leftMouseUp,.rightMouseUp])
         }
         quickMenu.delegate = self
+        updateObservation = AppUpdates.shared.$available.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshMenus() }
         refreshMenus()
         // @Published emits before didSet persists the selected language.
         languageObservation = controller.hub.$language.removeDuplicates().dropFirst()
@@ -88,6 +93,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let editMenu = NSMenu(title: tr("Редагування", "Edit"))
         bar.addItem(withTitle: appMenu.title, action: nil, keyEquivalent: "").submenu = appMenu
         bar.addItem(withTitle: editMenu.title, action: nil, keyEquivalent: "").submenu = editMenu
+        appMenu.addItem(withTitle: advancedTitle + "…", action: #selector(advanced), keyEquivalent: ",").target = self
+        appMenu.addItem(withTitle: AppUpdates.shared.buttonTitle, action: #selector(checkForUpdates), keyEquivalent: "").target = self
+        appMenu.addItem(withTitle: tr("Закрити вікно", "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for (title, action, key) in [
             (tr("Скасувати", "Undo"), "undo:", "z"),
@@ -109,8 +118,21 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
         }
         quickMenu.addItem(.separator())
+        let settings = quickMenu.addItem(withTitle: advancedTitle + "…", action: #selector(advanced), keyEquivalent: ",")
+        settings.target = self
+        settings.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
+        let update = quickMenu.addItem(withTitle: AppUpdates.shared.buttonTitle, action: #selector(checkForUpdates), keyEquivalent: "")
+        update.target = self
+        update.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
         quickMenu.addItem(withTitle: quit, action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
     }
+
+    @objc private func checkForUpdates() {
+        controller.collapse()
+        AppUpdates.shared.check()
+    }
+
+    @objc private func advanced() { controller.hub.openSettings() }
 
     @objc private func menuClick(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSEvent.modifierFlags.contains(.control) {

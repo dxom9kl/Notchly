@@ -16,9 +16,7 @@ private func kitNotify(_ name: String, _ flag: Bool? = nil) {
     NotificationCenter.default.post(name: Notification.Name("Notchly" + name), object: flag)
 }
 
-enum KitTool: CaseIterable {
-    case notes, apps, clip, web, counter, dates, mirror, speed, water, until
-
+extension KitTool {
     var title: String {
         switch self {
         case .notes: tr("Нотатки", "Notes")

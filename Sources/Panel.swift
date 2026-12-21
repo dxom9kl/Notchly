@@ -29,6 +29,7 @@ final class EdgePanel: NSPanel {
             if let action = actions[event.charactersIgnoringModifiers ?? ""],
                NSApp.sendAction(NSSelectorFromString(action), to: nil, from: self) { return true }
             if event.charactersIgnoringModifiers == "o", owner?.hub.page == .music { owner?.hub.player.pickLocal(); return true }
+            if event.charactersIgnoringModifiers == "," { owner?.hub.openSettings(); return true }
             if event.charactersIgnoringModifiers == "w" { owner?.collapse(); return true }
         }
         return super.performKeyEquivalent(with: event)
@@ -76,6 +77,7 @@ final class IslandController: NSObject {
     let panel = EdgePanel(contentRect: NSRect(x:0,y:0,width:280,height:32),
                           styleMask: [.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
     let surface = DropSurface()
+    private lazy var settings = SettingsController(hub: hub)
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
     private var resize: DispatchWorkItem?
@@ -118,6 +120,14 @@ final class IslandController: NSObject {
         surface.addSubview(host)
         surface.registerForDraggedTypes([.fileURL])
         hub.close = { [weak self] in self?.collapse() }
+        hub.openSettings = { [weak self] in
+            guard let self else { return }
+            self.collapse()
+            self.settings.show()
+        }
+        hub.$options.dropFirst().removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.applyPreferences() }
+            .store(in: &observations)
         let nc = NotificationCenter.default
         nc.addObserver(self,selector:#selector(screenChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
         nc.addObserver(self,selector:#selector(holdChanged),name:.init("NotchlyHold"),object:nil)
@@ -129,8 +139,9 @@ final class IslandController: NSObject {
         hub.beforePageChange = { [weak self] next in
             guard let self else { return }
             self.editing = false
-            guard self.hub.open, next.panelSize != self.hub.largeSize else { return }
-            self.prepareTransition(to: next.panelSize)
+            let nextSize = self.hub.options.appearance.size(for: next)
+            guard self.hub.open, nextSize != self.hub.largeSize else { return }
+            self.prepareTransition(to: nextSize)
         }
         Publishers.Merge(hub.shelf.objectWillChange, hub.player.objectWillChange)
             .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
@@ -175,12 +186,22 @@ final class IslandController: NSObject {
         panel.makeKey()
     }
 
+    private var reduceMotion: Bool {
+        !hub.options.behavior.animations || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    private func applyPreferences() {
+        if !hub.options.behavior.hover { hoverTask?.cancel() }
+        updateSize()
+        if hub.open {
+            pendingShrink?.cancel()
+            pendingShrink = nil
+            fit(hub.largeSize)
+        }
+    }
+
     private func updateSize() {
-        let visible = UserDefaults.standard.object(forKey:"compact") as? Bool ?? true
-        let side: CGFloat
-        if !visible && hub.cameraWidth > 0 && !hub.player.isPlaying { side = 0 }
-        else { side = 39 }
-        let newWidth = hub.cameraWidth + 2 * side + 20
+        let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying)
         if newWidth != hub.collapsedWidth {
             hub.collapsedWidth = newWidth
             if !hub.open && resize == nil { fit(hub.smallSize) }
@@ -199,7 +220,7 @@ final class IslandController: NSObject {
     private func prepareTransition(to size: CGSize) {
         pendingShrink?.cancel()
         pendingShrink = nil
-        if size.height >= panel.frame.height || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if size.height >= panel.frame.height || reduceMotion {
             fit(size)
             return
         }
@@ -213,21 +234,21 @@ final class IslandController: NSObject {
     }
 
     func hoverBegan() {
-        guard !hub.open, !ignoreHover, resize == nil, UserDefaults.standard.object(forKey:"hover") as? Bool ?? true else { return }
+        guard !hub.open, !ignoreHover, resize == nil, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
             expand(nil, for:0.36)
         }
         hoverTask = work
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.16,execute:work)
+        DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
     }
 
     func hoverEnded() { hoverTask?.cancel(); ignoreHover = false }
 
     func compactClick(_ offset: CGFloat) {
         let side = hub.cameraWidth / 2
-        if abs(offset) > side && hub.player.isPlaying { expand(.music) }
+        if abs(offset) > side && hub.showsMusic { expand(.music) }
         else if offset > side && hub.shelf.count > 0 { expand(.shelf) }
         else { expand(nil) }
     }
@@ -246,7 +267,7 @@ final class IslandController: NSObject {
         grace = now + seconds
         outsideSince = nil
         lastMouseInside = containsMouse()
-        if let target { hub.go(target) }
+        if let target = target ?? (hub.open ? nil : hub.options.behavior.startPage) { hub.go(target) }
         if !hub.open {
             fit(hub.largeSize)
             hub.open = true
@@ -279,7 +300,7 @@ final class IslandController: NSObject {
             outsideSince = nil; return
         }
         if outsideSince == nil { outsideSince = now }
-        if now > grace && now - (outsideSince ?? now) > 0.42 { collapse() }
+        if now > grace && now - (outsideSince ?? now) > hub.options.behavior.closeMS / 1000 { collapse() }
     }
 
     @objc func collapse() {
@@ -308,6 +329,6 @@ final class IslandController: NSObject {
             if !containsMouse() { ignoreHover = false }
         }
         resize = work
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.36,execute:work)
+        DispatchQueue.main.asyncAfter(deadline:.now() + (reduceMotion ? 0 : 0.36), execute:work)
     }
 }

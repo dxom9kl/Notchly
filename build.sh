@@ -5,7 +5,21 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
 APP="${1:-$BUILD/Notchly.app}"
 DEST="$APP/Contents"
-mkdir -p "$DEST/MacOS" "$DEST/Resources"
+mkdir -p "$DEST/MacOS" "$DEST/Resources" "$DEST/Frameworks"
+# Verify the pinned distribution before extracting the framework and release tools.
+archive="$BUILD/Sparkle-2.11.0.tar.xz"
+if [[ ! -f "$archive" ]]; then
+    curl --fail --location --silent --show-error --retry 3 --proto '=https' \
+        https://github.com/sparkle-project/Sparkle/releases/download/2.11.0/Sparkle-2.11.0.tar.xz -o "$archive.part"
+    mv "$archive.part" "$archive"
+fi
+echo "34940e60a4f8a0b1c3bcbb8a6ecc15a0708b55d0b667e9a3bfc732df354bb89e  $archive" | shasum -a 256 -c -
+sparkle="$BUILD/Sparkle-2.11.0"
+mkdir -p "$sparkle"
+tar -xf "$archive" -C "$sparkle" Sparkle.framework LICENSE bin
+ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$DEST/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$DEST/Resources/Sparkle-LICENSE.txt"
+codesign --verify --strict --deep "$DEST/Frameworks/Sparkle.framework"
 if [[ "${REGENERATE_ICON:-0}" == 1 ]]; then
     mkdir -p "$BUILD/Notchly.iconset"
     swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" Icon.swift -o "$BUILD/icon"
@@ -24,6 +38,7 @@ for arch in $ARCHS; do
     case "$arch" in arm64|x86_64) ;; *) echo "Unsupported CPU: $arch" >&2; exit 1 ;; esac
     part="$BUILD/Notchly-$arch"
     swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
+        -F "$DEST/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
         -O -whole-module-optimization -module-name Notchly Sources/*.swift -o "$part"
     parts+=("$part")
 done
@@ -32,5 +47,5 @@ chmod +x "$DEST/MacOS/Notchly"
 # Cloud folders sometimes attach Finder metadata to the new bundle.
 xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
 codesign --force --sign - "$APP"
-codesign --verify --strict "$APP"
+codesign --verify --all-architectures --deep --strict "$APP"
 echo "$APP"

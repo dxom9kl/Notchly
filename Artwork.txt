@@ -1,4 +1,4 @@
-Фон годинника — Resources/Dusk.jpg
-Створено у вбудованому ImageGen. Використаний запит
+Resources/Dusk.jpg is the background for the clock and settings preview.
+It was generated with ImageGen using the following prompt.
 
 Create a 2:1 full-bleed illustration for a small premium desktop clock wallpaper, landscape, no UI, no lettering. A cinematic dream of the Carpathian mountains at purple dusk. Soft layers of deep indigo and blue-violet pine-covered ridges, warm apricot and pink light caught in the far mist, and a single luminous pale peach round setting sun on the RIGHT at x=73%, y=45%, disk diameter 19% of image height. Tiny stars in lavender sky, a few narrow, wisp-like pink clouds catching the last light, clear graphic pine silhouettes on a foreground slope. Left 48 percent is deliberately darker, a simple quiet indigo region for later overlay. Clean, striking, modern travel print, luminous gradients, deep velvety silhouettes, gentle fine screen print grain, elegant stylized forms, atmospheric perspective, spare detail. No borders, no type, no people, no devices, no logos, no text, no mockup.

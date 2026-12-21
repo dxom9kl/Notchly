@@ -1,0 +1,483 @@
+import AppKit
+import SwiftUI
+import Combine
+
+var advancedTitle: String { tr("Додаткові налаштування", "Advanced Settings") }
+
+@MainActor
+final class SettingsController: NSWindowController {
+    private var language: AnyCancellable?
+
+    init(hub: Hub) {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 884, height: 608),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        super.init(window: window)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .none
+        // Only the title bar should move the window. The rest belongs to its controls.
+        window.isMovableByWindowBackground = false
+        window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        window.minSize = NSSize(width: 760, height: 504)
+        let host = NSHostingView(rootView: SettingsView(hub: hub))
+        host.sizingOptions = []
+        window.contentView = host
+        window.center()
+        window.setFrameAutosaveName("NotchlySettings")
+        language = hub.$language.receive(on: DispatchQueue.main).sink { [weak window] _ in
+            window?.title = "Notchly — " + advancedTitle
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("Notchly uses programmatic windows") }
+
+    func show() {
+        guard let window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
+private enum SettingsPage: CaseIterable {
+    case appearance, compact, behavior, home, about
+
+    var title: String {
+        switch self {
+        case .appearance: tr("Вигляд", "Appearance")
+        case .compact: tr("Згорнута чолка", "Compact notch")
+        case .behavior: tr("Поведінка", "Behavior")
+        case .home: tr("Огляд", "Home")
+        case .about: tr("Про Notchly", "About Notchly")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .appearance: "paintpalette.fill"
+        case .compact: "rectangle.compress.vertical"
+        case .behavior: "cursorarrow.rays"
+        case .home: "house.fill"
+        case .about: "info.circle.fill"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .appearance: obLilac
+        case .compact: obBlue
+        case .behavior: Color(red: 1, green: 0.68, blue: 0.46)
+        case .home: Color(red: 0.45, green: 0.85, blue: 0.73)
+        case .about: .white.opacity(0.7)
+        }
+    }
+}
+
+private let secondaryText = Color.white.opacity(0.63)
+private let surfaceColor = Color.white.opacity(0.055)
+private let rule = Color.white.opacity(0.08)
+
+private struct SettingsView: View {
+    @ObservedObject var hub: Hub
+    @ObservedObject private var updates = AppUpdates.shared
+    @State private var page = SettingsPage.appearance
+    @State private var hovered: SettingsPage?
+    @State private var edit: PreviewEdit?
+    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            sidebar
+            rule.frame(width: 1)
+            VStack(spacing: 0) {
+                HStack {
+                    Text(page.title).font(.system(size: 25, weight: .bold))
+                    Spacer()
+                    if page != .about {
+                        Button(action: reset) {
+                            Label(tr("Скинути", "Reset"), systemImage: "arrow.counterclockwise")
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 12).frame(height: 28)
+                                .background(surfaceColor, in: Capsule())
+                        }
+                        .buttonStyle(SoftAction())
+                        .help(tr("Відновити початкові значення цього розділу", "Restore defaults for this section"))
+                    }
+                }
+                .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 18)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        switch page {
+                        case .appearance: appearance
+                        case .compact: compact
+                        case .behavior: behavior
+                        case .home: home
+                        case .about: about
+                        }
+                        if page != .about {
+                            Label(tr("Зміни зберігаються автоматично", "Changes are saved automatically"),
+                                  systemImage: "checkmark.circle")
+                                .font(.system(size: 12)).foregroundStyle(secondaryText).padding(.leading, 3)
+                        }
+                    }
+                    .frame(maxWidth: 800).frame(maxWidth: .infinity)
+                    .padding(.horizontal, 28).padding(.bottom, 24)
+                }.id(page)
+            }
+        }
+        .id(hub.language)
+        .onChange(of: page) { edit = nil }
+        .task(id: edit) {
+            guard let edit, !edit.held else { return }
+            do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+            if self.edit == edit { self.edit = nil }
+        }
+        .ignoresSafeArea()
+        .background(Color(red: 0.079, green: 0.079, blue: 0.10).ignoresSafeArea())
+        .font(.system(size: 13, weight: .medium))
+        .foregroundStyle(.white)
+        .tint(obLilac).toggleStyle(.switch)
+        .environment(\.locale, hub.language.locale)
+        .preferredColorScheme(.dark)
+    }
+
+    private var brand: some View {
+        HStack(spacing: 8) {
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 49, height: 49)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Notchly").font(.system(size: 21, weight: .bold, design: .rounded))
+                Text("by xom9k").font(.system(size: 12, weight: .medium)).foregroundStyle(secondaryText)
+            }
+        }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            brand.padding(.leading, 4).padding(.bottom, 22)
+            ForEach(SettingsPage.allCases, id: \.self) { item in
+                let selected = item == page
+                if item == .about { rule.frame(height: 1).padding(.horizontal, 8).padding(.vertical, 10) }
+                Button { page = item } label: {
+                    HStack(spacing: 11) {
+                        Image(systemName: item.symbol).font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(item.color).frame(width: 20)
+                        Text(item.title).foregroundStyle(.white.opacity(selected ? 1 : 0.84))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 11).frame(height: 39)
+                    .background(selected ? obLilac.opacity(0.17) : (hovered == item ? surfaceColor : .clear),
+                                in: .rect(cornerRadius: 10))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { over in hovered = over ? item : nil }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            Spacer(minLength: 18)
+            Menu {
+                Picker(tr("Мова", "Language"), selection: $hub.language) {
+                    ForEach(AppLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
+                }.pickerStyle(.inline)
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "globe").frame(width: 20)
+                    Text(hub.language.name)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
+                }.padding(.horizontal, 11).frame(height: 33).contentShape(Rectangle())
+            }
+            .menuIndicator(.hidden).menuStyle(.borderlessButton)
+            .foregroundStyle(secondaryText).help(tr("Змінити мову", "Change language"))
+        }
+        .padding(.horizontal, 14).padding(.top, 48).padding(.bottom, 18)
+        .frame(width: 204)
+        .background(LinearGradient(colors: [obLilac.opacity(0.10), .white.opacity(0.028)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
+    }
+
+    private func reset() {
+        edit = nil
+        switch page {
+        case .appearance: hub.options.appearance = .init()
+        case .compact: hub.options.compact = .init()
+        case .behavior: hub.options.behavior = .init()
+        case .home: hub.options.home = .init()
+        case .about: break
+        }
+    }
+
+    private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .padding(.horizontal, 17).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(surfaceColor, in: .rect(cornerRadius: 15))
+    }
+
+    private var divider: some View { rule.frame(height: 1) }
+
+    private func row<Control: View>(_ title: String, _ subtitle: String? = nil,
+                                    @ViewBuilder _ control: () -> Control) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 13.5, weight: .medium))
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            control()
+        }.padding(.vertical, 9).frame(minHeight: 52)
+    }
+
+    private func toggle(_ title: String, _ value: Binding<Bool>, _ detail: String? = nil) -> some View {
+        row(title, detail) {
+            Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title).controlSize(.small)
+        }
+    }
+
+    private func liveSlider(_ field: PreviewField) -> some View {
+        let value = $hub.options[dynamicMember: field.key]
+        return row(field.title) {
+            LiveSlider(field: field, value: value, edit: $edit)
+            Text(field.label(value.wrappedValue)).monospacedDigit().foregroundStyle(obLilac)
+                .frame(width: 62, alignment: .trailing)
+        }
+    }
+
+    private var appearance: some View {
+        Group {
+            NotchPreview(hub: hub, edit: edit)
+            group {
+                liveSlider(.size)
+                HStack(spacing: 7) {
+                    ForEach([85, 100, 115, 130], id: \.self) { percent in
+                        let selected = hub.options.appearance.percent == Double(percent)
+                        Button {
+                            hub.options.appearance.percent = Double(percent)
+                            edit = PreviewEdit(field: .size, held: false, value: Double(percent))
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "rectangle.fill")
+                                    .resizable().frame(width: CGFloat(percent) * 0.155, height: CGFloat(percent) * 0.066)
+                                Text("\(percent)%").monospacedDigit()
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(maxWidth: .infinity).frame(height: 32)
+                            .foregroundStyle(selected ? .black : .white.opacity(0.8))
+                            .background(selected ? obLilac : surfaceColor, in: .rect(cornerRadius: 9))
+                        }.buttonStyle(SoftAction()).accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }.padding(.bottom, 12)
+            }
+            group {
+                liveSlider(.corner)
+                divider
+                liveSlider(.opacity)
+            }
+        }
+    }
+
+    private var compact: some View {
+        Group {
+            NotchPreview(hub: hub, compact: true, edit: edit)
+            group {
+                toggle(tr("Значки обабіч камери", "Icons beside the camera"), $hub.options.compact.icons,
+                       tr("Коли музика не грає, видно сонце й кількість файлів.", "Show the sun and file count when music is idle."))
+                divider
+                liveSlider(.width)
+            }
+            group {
+                toggle(tr("Музика біля камери", "Music beside the camera"), $hub.options.compact.music,
+                       tr("Під час відтворення натисни на обкладинку, щоб відкрити плеєр.",
+                          "Click the cover during playback to open the player."))
+                divider
+                toggle(tr("Анімація звукової хвилі", "Animate waveform"), $hub.options.compact.wave)
+                    .disabled(!hub.options.compact.music)
+                    .opacity(hub.options.compact.music ? 1 : 0.45)
+            }
+        }
+    }
+
+    private var behavior: some View {
+        Group {
+            group {
+                row(tr("Початкова вкладка", "Start page")) {
+                    Picker(tr("Початкова вкладка", "Start page"), selection: $hub.options.behavior.startPage) {
+                        Text(tr("Остання відкрита", "Last opened")).tag(SectionID?.none)
+                        ForEach(SectionID.allCases, id: \.self) { item in
+                            Text(item.title).tag(Optional(item))
+                        }
+                    }.labelsHidden().frame(width: 191)
+                }
+                divider
+                toggle(tr("Анімації панелі", "Panel animations"), $hub.options.behavior.animations,
+                       tr("Також враховується системне зменшення руху.", "Respects Reduce Motion in macOS."))
+            }
+            group {
+                toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover,
+                       tr("Чолку завжди можна відкрити кліком.", "You can always click the notch to open it."))
+                divider
+                liveSlider(.opening)
+                    .disabled(!hub.options.behavior.hover).opacity(hub.options.behavior.hover ? 1 : 0.45)
+                divider
+                liveSlider(.closing)
+            }
+        }
+    }
+
+    private var home: some View {
+        Group {
+            NotchPreview(hub: hub)
+            group {
+                ForEach(0..<3, id: \.self) { index in
+                    let tool = hub.options.home.tools[index]
+                    let name = [tr("Ліва кнопка", "Left shortcut"), tr("Центральна кнопка", "Middle shortcut"),
+                                tr("Права кнопка", "Right shortcut")][index]
+                    if index != 0 { divider }
+                    row(name) {
+                        Image(systemName: tool.style.symbol).foregroundStyle(tool.style.color)
+                        Picker(name, selection: Binding(get: { hub.options.home.tools[index] },
+                                                         set: { hub.options.home.assign($0, at: index) })) {
+                            ForEach(KitTool.allCases, id: \.self) { Text($0.title).tag($0) }
+                        }.labelsHidden().frame(width: 168)
+                    }
+                }
+            }
+            group {
+                row(tr("Годинник", "Clock")) {
+                    Picker(tr("Формат часу", "Time format"), selection: $hub.options.home.twelveHour) {
+                        Text(tr("24 год", "24 h")).tag(false)
+                        Text(tr("12 год", "12 h")).tag(true)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 156)
+                    Toggle(tr("Дата", "Date"), isOn: $hub.options.home.showDate).controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var about: some View {
+        Group {
+            ZStack {
+                DuskBackdrop()
+                Color.black.opacity(0.23)
+                VStack(spacing: 4) {
+                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 66, height: 66)
+                    Text("Notchly").font(.system(size: 31, weight: .bold, design: .rounded))
+                    Text("by xom9k").font(.system(size: 15, weight: .medium))
+                }.shadow(color: .black.opacity(0.42), radius: 7, y: 3)
+            }.frame(height: 145).clipShape(.rect(cornerRadius: 16))
+            group {
+                row(tr("Версія ", "Version ") + version) {
+                    Button { updates.check() } label: {
+                        Label(updates.buttonTitle, systemImage: "arrow.down.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 14).frame(height: 29)
+                            .foregroundStyle(.black).background(obLilac, in: Capsule())
+                    }.buttonStyle(SoftAction()).disabled(!updates.canCheck && updates.available == nil)
+                }
+                divider
+                toggle(tr("Автоматична перевірка", "Automatic update checks"),
+                       Binding(get: { updates.automatic }, set: updates.setAutomatic),
+                       tr("Щогодини. Ти обираєш, коли встановити оновлення.",
+                          "Checks hourly. You choose when to install."))
+            }
+            group {
+                row(tr("Відкрити або згорнути панель", "Toggle panel")) {
+                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Меню ☀", "Menu ☀")).foregroundStyle(obLilac)
+                }
+                divider
+                row(advancedTitle) { Text("⌘  ,").foregroundStyle(obLilac) }
+                divider
+                row(tr("Згорнути панель", "Collapse panel")) { Text("Esc").foregroundStyle(obLilac) }
+            }
+        }
+    }
+}
+
+private struct DuskBackdrop: View {
+    var body: some View {
+        GeometryReader { proxy in
+            if let image = ScenicClock.image {
+                Image(nsImage: image).resizable().scaledToFill()
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
+            }
+        }.clipped()
+    }
+}
+
+private struct NotchPreview: View {
+    @ObservedObject var hub: Hub
+    var compact = false
+    var edit: PreviewEdit? = nil
+
+    var body: some View {
+        let appearance = hub.options.appearance
+        let base = SectionID.overview.panelSize
+        let size = compact ? hub.smallSize : appearance.size(for: .overview)
+        ZStack(alignment: .top) {
+            DuskBackdrop()
+            GeometryReader { proxy in
+                if compact {
+                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf)
+                        .frame(width: size.width, height: size.height)
+                        .background(.black).clipShape(Island(radius: 14))
+                        .scaleEffect(1.15, anchor: .top)
+                        .frame(maxWidth: .infinity, alignment: .top)
+                } else {
+                    let factor = min(0.71, (proxy.size.width - 30) / (base.width * PanelOptions.Appearance.sizes.upperBound / 100))
+                    let radius = appearance.corner * appearance.scale
+                    let outline = Island(radius: radius)
+                    VStack(spacing: 0) {
+                        NavStrip(hub: hub, shelf: hub.shelf, preview: true)
+                            .frame(width: 466, height: SectionID.headerHeight)
+                        Overview(hub: hub).frame(width: 466, height: SectionID.overview.contentHeight)
+                    }
+                    .frame(width: base.width, height: base.height, alignment: .top)
+                    .scaleEffect(appearance.scale, anchor: .top)
+                    .frame(width: size.width, height: size.height, alignment: .top)
+                    .background(PanelFill(appearance: appearance)).clipShape(outline)
+                    .overlay {
+                        if edit?.field == .corner {
+                            outline.stroke(obLilac, lineWidth: 2 / factor).mask(alignment: .bottom) {
+                                HStack(spacing: 0) {
+                                    Rectangle().frame(width: radius + 15)
+                                    Spacer()
+                                    Rectangle().frame(width: radius + 15)
+                                }.frame(height: radius + 3)
+                            }
+                        }
+                    }
+                    .scaleEffect(factor, anchor: .top)
+                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+                }
+            }
+            .allowsHitTesting(false).accessibilityHidden(true)
+            HStack {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    Text("\(Int(size.width)) × \(Int(size.height)) pt").monospacedDigit()
+                }
+                .padding(.horizontal, 10).frame(height: 24)
+                .background(.black.opacity(0.44), in: Capsule())
+                Spacer()
+                if let edit {
+                    HStack(spacing: 6) {
+                        Image(systemName: edit.field.symbol).foregroundStyle(obLilac)
+                        Text(edit.field.title)
+                        Text(edit.field.label(edit.value)).monospacedDigit().bold().foregroundStyle(obLilac)
+                    }
+                    .padding(.horizontal, 11).frame(height: 24)
+                    .background(.black.opacity(0.74), in: Capsule())
+                    .accessibilityHidden(true)
+                }
+            }
+            .font(.system(size: 11, weight: .medium)).padding(13)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+        }
+        .frame(height: compact ? 154 : 196)
+        .clipShape(.rect(cornerRadius: 16))
+    }
+}

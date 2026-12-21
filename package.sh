@@ -1,0 +1,23 @@
+#!/bin/bash
+# Run after a universal build. This signs local artifacts only.
+set -euo pipefail
+cd "$(dirname "$0")"
+BUILD="${BUILD_DIR:-$PWD/.build}"
+app="$BUILD/Notchly.app"
+tools="$BUILD/Sparkle-2.11.0/bin"
+info="$app/Contents/Info.plist"
+version=$(plutil -extract CFBundleShortVersionString raw "$info")
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+test "$(plutil -extract CFBundleIdentifier raw "$info")" = ua.obriy.notch
+codesign --verify --deep --strict --all-architectures "$app"
+lipo "$app/Contents/MacOS/Notchly" -verify_arch arm64 x86_64
+out="$BUILD/release-$version"
+mkdir "$out"
+name="Notchly-$version-macOS-universal"
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$out/$name.zip"
+if [[ -n "${1:-}" ]]; then cp "$1" "$out/$name.html"; fi
+"$tools/generate_appcast" --account dxom9kl.Notchly --maximum-deltas 0 --embed-release-notes \
+    --download-url-prefix "https://github.com/dxom9kl/Notchly/releases/download/v$version/" \
+    --link "https://github.com/dxom9kl/Notchly/releases/tag/v$version" "$out"
+(cd "$out" && shasum -a 256 "$name.zip" > SHA256SUMS.txt)
+echo "$out"
