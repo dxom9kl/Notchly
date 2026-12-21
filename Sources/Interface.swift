@@ -316,6 +316,20 @@ struct ScenicClock: View {
     }
 }
 
+struct VersionBadge: View {
+    static let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
+    var body: some View {
+        Text(verbatim: Self.version)
+            .font(.system(size: 10, weight: .semibold, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.85)
+            .foregroundStyle(obLilac)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(obLilac.opacity(0.16), in: Capsule())
+            .accessibilityLabel(tr("Версія ", "Version ") + Self.version)
+    }
+}
+
 private struct PrefsPage: View {
     @ObservedObject var hub: Hub
     @State private var atLogin = SMAppService.mainApp.status == .enabled
@@ -328,7 +342,10 @@ private struct PrefsPage: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Notchly").font(.system(size: 18, weight: .semibold))
-                        Text("by xom9k").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                        HStack(spacing: 5) {
+                            Text("by xom9k").font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+                            VersionBadge()
+                        }
                     }
                 }
                 HStack {

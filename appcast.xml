@@ -5,18 +5,18 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.4.0</title>
-            <pubDate>Tue, 22 Dec 2026 00:27:16 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.4.0</link>
-            <sparkle:version>8</sparkle:version>
-            <sparkle:shortVersionString>1.4.0</sparkle:shortVersionString>
+            <title>1.4.1</title>
+            <pubDate>Tue, 22 Dec 2026 00:56:20 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.4.1</link>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p>Drag any settings slider without moving the window. Preview changes to size, corners and opacity as you drag. Notchly can now check for updates and let you choose when to install them.</p>
+            <description><![CDATA[<p>See your installed version at a glance. A small badge next to <strong>by xom9k</strong> now shows the version number in Settings and in the Advanced Settings sidebar.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.4.0/Notchly-1.4.0-macOS-universal.zip" length="4042903" type="application/octet-stream" sparkle:edSignature="KWOSDhs9op0mCNRHLvjrge8P/XUAGFT1AveDD2IFMkhq3KtqC910cXJahj3z7NqjMKC6l0KOHq6WiBosrjEACw=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.4.1/Notchly-1.4.1-macOS-universal.zip" length="4050702" type="application/octet-stream" sparkle:edSignature="7HgCKYyDGFebjUqsZUzx5UIbde0kIupcv9B6naTnRNPw4pGe7+UcTq4a4euZd24PzpWKcLEXl8DPmbIEFzgaDA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Fe4LVUIsIoSptSM61znBEr0MRAKSW9Uz2Krj2if5TpeM4DpFmvJaD+5dwFPCQpRDiWN2ZByzJfL1B5nkBOqJCQ==
-length: 1453
+edSignature: KOSTI2AHD/lkmBv/tQOBYRF2ssmGkOqoXz+JGLnW4HUbOmYoXUkjolz4aWqyUrE4Lbf9517oBTrArbmICKREAA==
+length: 1435
 -->

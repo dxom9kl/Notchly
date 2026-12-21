@@ -86,7 +86,6 @@ private struct SettingsView: View {
     @State private var page = SettingsPage.appearance
     @State private var hovered: SettingsPage?
     @State private var edit: PreviewEdit?
-    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -149,7 +148,10 @@ private struct SettingsView: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 49, height: 49)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Notchly").font(.system(size: 21, weight: .bold, design: .rounded))
-                Text("by xom9k").font(.system(size: 12, weight: .medium)).foregroundStyle(secondaryText)
+                HStack(spacing: 6) {
+                    Text("by xom9k").font(.system(size: 12, weight: .medium)).foregroundStyle(secondaryText)
+                    VersionBadge()
+                }
             }
         }
     }
@@ -370,7 +372,7 @@ private struct SettingsView: View {
                 }.shadow(color: .black.opacity(0.42), radius: 7, y: 3)
             }.frame(height: 145).clipShape(.rect(cornerRadius: 16))
             group {
-                row(tr("Версія ", "Version ") + version) {
+                row(tr("Версія ", "Version ") + VersionBadge.version) {
                     Button { updates.check() } label: {
                         Label(updates.buttonTitle, systemImage: "arrow.down.circle.fill")
                             .font(.system(size: 12, weight: .semibold))
