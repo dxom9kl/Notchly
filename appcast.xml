@@ -5,23 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.6.0</title>
-            <pubDate>Tue, 22 Dec 2026 06:38:22 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.6.0</link>
-            <sparkle:version>12</sparkle:version>
-            <sparkle:shortVersionString>1.6.0</sparkle:shortVersionString>
+            <title>1.6.1</title>
+            <pubDate>Tue, 22 Dec 2026 21:11:07 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.6.1</link>
+            <sparkle:version>13</sparkle:version>
+            <sparkle:shortVersionString>1.6.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Watch your Mac.</strong> The new Monitor page shows the processor, memory and temperature. The numbers can stand next to the hamster in the menu bar too.</p>
-<p><strong>Hide the menu bar icons.</strong> Notchly can hide the icons and open them from the Monitor page. Opening them needs the Accessibility permission, which macOS asks for again after each update.</p>
-<p><strong>A card for the charger.</strong> Connect MagSafe or USB-C and the plug snaps on, the ring fills up and the hamster wakes up.</p>
-<p><strong>Downloads in the notch.</strong> The progress of a browser download stands beside the camera. The finished file waits in Files, where you can now paste files and pictures too.</p>
-<p><strong>Your apps on Home.</strong> Choose up to six. The clipboard and the apps have their own pages, and the other tools are gone. Your note stays as a pinned card in the clipboard.</p>
-<p><strong>Less work for the processor.</strong> The sound wave beside the camera used to keep it busy while music played.</p>
+            <description><![CDATA[<p><strong>Open apps from the hidden icons.</strong> A click on an icon on the Monitor page now opens its app, and the menu bar stays hidden. Wi-Fi, Focus and other items of macOS open their page in System Settings.</p>
+<p><strong>Permissions stay after updates.</strong> This time you have to allow Accessibility once more: click Allow on the Monitor page. From now on macOS remembers it.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.6.0/Notchly-1.6.0-macOS-universal.zip" length="4188435" type="application/octet-stream" sparkle:edSignature="VXq1+g1v12joS3ZFM2hhzZlHHu6M0uzVjip6eUNwGjaPnSCGe0dbqDSk5kdUyIti77NCb3u5PEIZpSrSZKAPDw=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.6.1/Notchly-1.6.1-macOS-universal.zip" length="4199947" type="application/octet-stream" sparkle:edSignature="nCi8CeCzwldJCLX/VRrEYXeDuVdE85aWm0IDBYSDwZxTeDYTsAHq89h/p9KjMat/cVf0RXN6lhezuW8B90VABQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 3S2kY0UOl4z1Ts1MQ3pamvNLBzHIlNmK6IbHkN+WMDyI1svctynhAElOWBY1jB3Xyr5IdU3BeGaT7rZvv3orCQ==
-length: 2288
+edSignature: pSjiKel1T3Qb2mL+LA+17U97TfYTzK1ZLPI5+nflgPC5Erx8m/Eyl2jgyageVCF9jQ7rb5cM9YOD0eDwas6nDg==
+length: 1656
 -->
