@@ -14,6 +14,21 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if Installation.current.isNeeded {
+            InstallerWindow.show { [weak self] in self?.takeOver() }
+        } else {
+            takeOver()
+        }
+    }
+
+    private func takeOver() {
+        Task {
+            await OtherCopies.quit()
+            start()
+        }
+    }
+
+    private func start() {
         UserDefaults.standard.register(defaults: ["hover":true, "compact":true])
         controller = IslandController()
         AppUpdates.shared.start()
@@ -48,7 +63,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        controller?.expand(nil,for:8)
+        if let controller { controller.expand(nil,for:8) } else { InstallerWindow.bringForward() }
         return true
     }
 

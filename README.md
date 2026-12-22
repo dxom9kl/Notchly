@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dxom9kl/Notchly/releases/latest"><img src="docs/download.png" width="280" alt="Download Notchly for Mac"></a>
+  <a href="https://github.com/dxom9kl/Notchly/releases/latest/download/Notchly.dmg"><img src="docs/download.png" width="280" alt="Download Notchly for Mac"></a>
 </p>
 
 <p align="center">
@@ -89,9 +89,13 @@ Pick a clock for Home: a sky that follows the time of day, a dial, the hamster o
 
 ## Install
 
-1. Download the **macOS-universal.zip** asset from the [latest release](https://github.com/dxom9kl/Notchly/releases/latest).
-2. Quit any previous version, unzip the archive and move **Notchly.app** to **Applications**.
-3. Open Notchly. Hover over the notch, click the hamster in the menu bar or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd>.
+<p align="center">
+  <img src="docs/install.gif" width="640" alt="The hamster is dragged into the Applications folder">
+</p>
+
+1. [Download Notchly](https://github.com/dxom9kl/Notchly/releases/latest/download/Notchly.dmg) and open the file.
+2. Drag the hamster into **Applications**. If you open it right there instead, Notchly offers to install itself.
+3. Open Notchly from **Applications**. Hover over the notch, click the hamster in the menu bar or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd>.
 
 > [!NOTE]
 > Notchly is signed with its own certificate and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
@@ -100,7 +104,7 @@ Pick a clock for Home: a sky that follows the time of day, a dial, the hamster o
 
 [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
-Versions older than 1.4.0 have to be replaced by hand once. From 1.6.1 on, updates keep the permissions that you gave Notchly.
+If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. From 1.6.1 on, updates also keep the permissions that you gave Notchly.
 
 ## Privacy
 
@@ -123,7 +127,7 @@ With Xcode Command Line Tools and the macOS 26 SDK installed, run the following 
 open .build/Notchly.app
 ```
 
-For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the ZIP and signed feed.
+For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. `./installer.sh` puts the built app into a disk image. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the image, the ZIP and the signed feed.
 
 <p align="center">
   Built by <b>xom9k</b> with SwiftUI and AppKit.
