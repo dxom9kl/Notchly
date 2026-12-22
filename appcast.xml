@@ -5,19 +5,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.5.0</title>
-            <pubDate>Tue, 22 Dec 2026 03:51:38 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.5.0</link>
-            <sparkle:version>11</sparkle:version>
-            <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
+            <title>1.6.0</title>
+            <pubDate>Tue, 22 Dec 2026 06:38:22 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.6.0</link>
+            <sparkle:version>12</sparkle:version>
+            <sparkle:shortVersionString>1.6.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>See the charge of your AirPods.</strong> A card opens in the notch when they connect and shows the charge of the left one, the right one and the case. It comes back as a reminder at 20% and 10%. While no music is playing, the closed notch shows the hamster in headphones and the lowest charge.</p>
-<p><strong>A smoother opening.</strong> The panel now grows from the middle of the notch instead of starting to the left of it.</p>
+            <description><![CDATA[<p><strong>Watch your Mac.</strong> The new Monitor page shows the processor, memory and temperature. The numbers can stand next to the hamster in the menu bar too.</p>
+<p><strong>Hide the menu bar icons.</strong> Notchly can hide the icons and open them from the Monitor page. Opening them needs the Accessibility permission, which macOS asks for again after each update.</p>
+<p><strong>A card for the charger.</strong> Connect MagSafe or USB-C and the plug snaps on, the ring fills up and the hamster wakes up.</p>
+<p><strong>Downloads in the notch.</strong> The progress of a browser download stands beside the camera. The finished file waits in Files, where you can now paste files and pictures too.</p>
+<p><strong>Your apps on Home.</strong> Choose up to six. The clipboard and the apps have their own pages, and the other tools are gone. Your note stays as a pinned card in the clipboard.</p>
+<p><strong>Less work for the processor.</strong> The sound wave beside the camera used to keep it busy while music played.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.5.0/Notchly-1.5.0-macOS-universal.zip" length="3879609" type="application/octet-stream" sparkle:edSignature="ZNp01zpOVkdsImCrddhxWX3HsJ7IgbCA53kTFdShsAvksDp1SYx8NcRwIsCGx4As+jyknsxYnJCDyMDggGGqCQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.6.0/Notchly-1.6.0-macOS-universal.zip" length="4188435" type="application/octet-stream" sparkle:edSignature="VXq1+g1v12joS3ZFM2hhzZlHHu6M0uzVjip6eUNwGjaPnSCGe0dbqDSk5kdUyIti77NCb3u5PEIZpSrSZKAPDw=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: wJHaJir3lxEQktlZbm13Yjf3aJzNK6z9q5GdosqeqCng35Ab3tpIixjfWjw6E57oE450nirO+mIE6sg0tz4QAQ==
-length: 1703
+edSignature: 3S2kY0UOl4z1Ts1MQ3pamvNLBzHIlNmK6IbHkN+WMDyI1svctynhAElOWBY1jB3Xyr5IdU3BeGaT7rZvv3orCQ==
+length: 2288
 -->
