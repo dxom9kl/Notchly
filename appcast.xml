@@ -5,18 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.4.1</title>
-            <pubDate>Tue, 22 Dec 2026 00:56:20 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.4.1</link>
-            <sparkle:version>9</sparkle:version>
-            <sparkle:shortVersionString>1.4.1</sparkle:shortVersionString>
+            <title>1.4.2</title>
+            <pubDate>Tue, 22 Dec 2026 02:04:15 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.4.2</link>
+            <sparkle:version>10</sparkle:version>
+            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p>See your installed version at a glance. A small badge next to <strong>by xom9k</strong> now shows the version number in Settings and in the Advanced Settings sidebar.</p>
+            <description><![CDATA[<p><strong>Choose your clock.</strong> Pick a sky that changes with the time of day, a classic dial, the Notchly hamster or your own photo in Advanced Settings → Home. They replace the sunset picture.</p>
+<p><strong>Meet the Notchly hamster.</strong> It replaces the sun icon in Finder, the menu bar, Settings and the compact notch.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.4.1/Notchly-1.4.1-macOS-universal.zip" length="4050702" type="application/octet-stream" sparkle:edSignature="7HgCKYyDGFebjUqsZUzx5UIbde0kIupcv9B6naTnRNPw4pGe7+UcTq4a4euZd24PzpWKcLEXl8DPmbIEFzgaDA=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.4.2/Notchly-1.4.2-macOS-universal.zip" length="3782328" type="application/octet-stream" sparkle:edSignature="9TsC2J2J4TQpVynEdv4brWvjT4AwHMha7x7jXdW3MxZbQM/LbwZ8HIl5e8IO3bIRajTSVxGath7NiepyC7bkAQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: KOSTI2AHD/lkmBv/tQOBYRF2ssmGkOqoXz+JGLnW4HUbOmYoXUkjolz4aWqyUrE4Lbf9517oBTrArbmICKREAA==
-length: 1435
+edSignature: TBclPPMdmTiUE+8ltGvBC1S0AljPPdZUCEstFYgIDjhsnaQ4hoFH/3m5FAldL7h17b4sA+QsLPUG8vMDi7KOAA==
+length: 1601
 -->
