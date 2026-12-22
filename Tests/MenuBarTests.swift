@@ -57,14 +57,18 @@ struct MenuBarTests {
 
     static func drawsTiles() {
         for kind in SystemIcon.allCases {
-            var area = NSRect(x: 0, y: 0, width: 48, height: 48)
-            let bitmap = kind.tile().cgImage(forProposedRect: &area, context: nil, hints: nil).map(NSBitmapImageRep.init)!
+            // The same number of points on every display.
+            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 96, pixelsHigh: 96, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                          isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+            kind.tile().draw(in: NSRect(x: 0, y: 0, width: 96, height: 96))
+            NSGraphicsContext.current = nil
             var glyph = 0, color = 0
             for x in 0..<bitmap.pixelsWide { for y in 0..<bitmap.pixelsHigh {
                 guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.9 else { continue }
                 if min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.95 { glyph += 1 } else { color += 1 }
             } }
-            precondition(glyph > 40 && color > 800, "\(kind): \(glyph) white and \(color) colored points")
+            precondition(glyph > 60 && color > 3000, "\(kind): \(glyph) white and \(color) colored points")
         }
     }
 }
