@@ -20,6 +20,7 @@ This build is ad hoc signed and has not been notarized by Apple. If macOS blocks
 
 - Control Spotify, Apple Music and YouTube in Chrome or Safari. Some browser controls depend on macOS Automation permissions and the active playback queue.
 - Drop files onto the notch, then drag them into another app or share them with AirDrop.
+- See the charge of your AirPods when they connect and when it runs low. It stays beside the camera while no music is playing.
 - Open **Settings → Advanced Settings** to customize size, corners, opacity, hover timing, shortcuts and the clock, which can show your own photo. Switch languages using the gear icon.
 
 [Preview the customization window](docs/settings.png)
@@ -30,7 +31,7 @@ Install 1.4.0 or newer manually once. [Sparkle](https://sparkle-project.org/) ch
 
 ## Privacy
 
-Settings, notes, file references and the clock photo stay on your Mac. Media detection can read browser tab URLs and fetch artwork from YouTube or Spotify. Update checks contact GitHub. Camera, calendar and clipboard history are optional.
+Settings, notes, file references and the clock photo stay on your Mac. Media detection can read browser tab URLs and fetch artwork from YouTube or Spotify. The AirPods charge comes from the macOS system report, needs no Bluetooth permission and isn’t saved. Update checks contact GitHub. Camera, calendar and clipboard history are optional.
 
 ## Build
 

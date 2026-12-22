@@ -36,11 +36,13 @@ struct OptionsTests {
             precondition(options.appearance.size(for: .prefs) == options.appearance.size(for: .tools))
             precondition(options.appearance.size(for: .tools).height > size.height)
         }
-        precondition(options.compact.width(camera: 179, playing: false) == 199)
-        precondition(options.compact.width(camera: 179, playing: true) == 277)
+        precondition(options.compact.width(camera: 179, playing: false, listening: false) == 199)
+        precondition(options.compact.width(camera: 179, playing: true, listening: false) == 277)
+        precondition(options.compact.width(camera: 179, playing: false, listening: true) == 277)
         options.compact.music = false
-        precondition(options.compact.width(camera: 179, playing: true) == 199)
-        precondition(options.compact.width(camera: 0, playing: false) == 98)
+        options.compact.airpods = false
+        precondition(options.compact.width(camera: 179, playing: true, listening: true) == 199)
+        precondition(options.compact.width(camera: 0, playing: false, listening: false) == 98)
         options.behavior.startPage = .music
         options.behavior.openMS = 0
         options.behavior.hover = true
@@ -62,6 +64,16 @@ struct OptionsTests {
         options.home = .init()
         precondition(PanelOptions.load(defaults) == options)
 
+        // Settings from 1.4.2 don't mention AirPods. That must not reset the rest.
+        options.compact = .init()
+        options.compact.icons = false
+        options.compact.side = 50
+        for extra in ["", #","airpods":7"#] {
+            defaults.set(Data(#"{"icons":false,"music":true,"wave":true,"side":50\#(extra)}"#.utf8), forKey: "panel.compact")
+            precondition(PanelOptions.load(defaults) == options)
+        }
+        precondition(options.compact.airpods)
+
         // Settings from 1.4.1 have no clock. An unknown clock or position must not reset the shortcuts either.
         options.home.assign(.water, at: 0)
         options.home.showDate = false
@@ -72,6 +84,6 @@ struct OptionsTests {
         precondition(options.home.clock == .sky && options.home.photoPosition == 50)
         precondition(ClockStyle.allCases.map(\.rawValue) == ["sky", "dial", "hamster", "photo"])
         precondition(defaults.string(forKey: "kit.notes") == "keep")
-        print("PASS — migration, live slider positions, panel geometry, shortcut swaps, clock choice, persistence and invalid values")
+        print("PASS — migration, live slider positions, panel geometry, shortcut swaps, clock choice, AirPods switch, persistence and invalid values")
     }
 }

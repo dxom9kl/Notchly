@@ -51,9 +51,10 @@ struct PanelOptions: Equatable {
         var music = true
         var wave = true
         var side = 39.0
+        var airpods = true
 
-        func width(camera: CGFloat, playing: Bool) -> CGFloat {
-            let visible = icons || camera == 0 || (music && playing)
+        func width(camera: CGFloat, playing: Bool, listening: Bool) -> CGFloat {
+            let visible = icons || camera == 0 || (music && playing) || (airpods && listening)
             return camera + (visible ? 2 * side : 0) + 20
         }
     }
@@ -111,6 +112,18 @@ struct PanelOptions: Equatable {
             defaults.set(compact.icons, forKey: "compact")
         }
         if home != old.home { write(home, "panel.home") }
+    }
+}
+
+extension PanelOptions.Compact {
+    // Settings saved before 1.5.0 don't mention AirPods. That must not reset the rest.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        icons = try values.decode(Bool.self, forKey: .icons)
+        music = try values.decode(Bool.self, forKey: .music)
+        wave = try values.decode(Bool.self, forKey: .wave)
+        side = try values.decode(Double.self, forKey: .side)
+        if let saved = try? values.decode(Bool.self, forKey: .airpods) { airpods = saved }
     }
 }
 
