@@ -18,8 +18,9 @@ struct SoftAction: ButtonStyle {
             configuration.label
                 .contentShape(Rectangle())
                 .brightness(hovered ? 0.09 : 0)
-                .scaleEffect(configuration.isPressed ? 0.95 : 1)
-                .animation(.easeOut(duration: 0.13), value: configuration.isPressed)
+                .scaleEffect(configuration.isPressed ? 0.93 : 1)
+                .animation(.spring(response: 0.24, dampingFraction: 0.58), value: configuration.isPressed)
+                .animation(.easeOut(duration: 0.12), value: hovered)
                 .onHover { hovered = $0 }
         }
     }
@@ -34,17 +35,27 @@ final class Hub: ObservableObject {
         didSet { options.save(changesFrom: oldValue) }
     }
     @Published private(set) var clockPhoto = UserDefaults.standard.data(forKey: ClockPhoto.key).flatMap(NSImage.init(data:))
-    @Published var open = false
+    @Published var open = false { didSet { follow() } }
     /// The news on the screen, if there is any.
     @Published var card: NotchCard?
     @Published var pinned = false
     @Published var dropping = false
     @Published private(set) var page = SectionID(rawValue: UserDefaults.standard.string(forKey:"lastTab") ?? "") ?? .overview {
-        didSet { UserDefaults.standard.set(page.rawValue,forKey:"lastTab") }
+        didSet {
+            UserDefaults.standard.set(page.rawValue,forKey:"lastTab")
+            follow()
+        }
+    }
+    /// What works only for one page. The pages can't tell by themselves: while they change, both are there.
+    private func follow() {
+        monitor.onPage = open && page == .monitor
+        agents.onPage = open && page == .agents
+        if page != .apps { apps.choosing = false }
     }
     @Published var cameraWidth: CGFloat = 179
     @Published var cameraHeight: CGFloat = 32
     @Published var shortcut = false
+    @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
     let player = Player()
     let shelf = Shelf()
@@ -55,6 +66,7 @@ final class Hub: ObservableObject {
     let apps = AppCatalog()
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
+    let agents = Agents()
     var close: () -> Void = {}
     var beforePageChange: (SectionID) -> Void = { _ in }
     var openSettings: () -> Void = {}
@@ -71,9 +83,14 @@ final class Hub: ObservableObject {
     /// The size of what the notch shows now.
     var size: CGSize { open ? largeSize : card == nil ? smallSize : cardSize }
 
+    /// Pages come from the side where their button is.
+    private(set) var forward = true
+
     func go(_ next: SectionID) {
         guard next != page else { return }
         beforePageChange(next)
+        let order = SectionID.allCases
+        forward = order.firstIndex(of: next)! > order.firstIndex(of: page)!
         page = next
     }
     /// Selects the new photo. Without one, the clock returns to its default look.
@@ -116,13 +133,50 @@ struct Island: Shape {
     }
 }
 
+/// What the panel is made of. The upper strip always blends into the physical camera cutout.
 struct PanelFill: View {
     let appearance: PanelOptions.Appearance
+    /// The closed notch is black like the camera.
+    var closed = false
+    var still = false
+    @Environment(\.accessibilityReduceTransparency) private var plain
+
     var body: some View {
-        // The upper strip always blends into the physical camera cutout.
-        LinearGradient(stops: [.init(color: .black, location: 0.2),
-                               .init(color: .black.opacity(appearance.opacity / 100), location: 0.54)],
-                       startPoint: .top, endPoint: .bottom)
+        let glass = appearance.isGlass && !plain, outline = Island(radius: appearance.corner * appearance.scale)
+        ZStack {
+            if glass, !closed {
+                // The glass comes and goes under black, because half of it would show what is behind without the blur.
+                Color.clear.liquidGlass(in: outline)
+                    .transition(.asymmetric(insertion: .identity, removal: still ? .identity : .opacity.animation(.linear(duration: 0.04).delay(0.2))))
+                GlassRim(shape: outline, line: 2).mask(LinearGradient(colors: [.clear, .black], startPoint: .init(x: 0.5, y: 0.2), endPoint: .bottom)).transition(.opacity)
+            }
+            LinearGradient(stops: [.init(color: .black, location: 0.2),
+                                   .init(color: .black.opacity(glass ? 0.36 : appearance.opacity / 100), location: glass ? 0.62 : 0.54)],
+                           startPoint: .top, endPoint: .bottom)
+            Color.black.animation(still ? nil : closed ? .easeOut(duration: 0.1) : .easeOut(duration: 0.34).delay(0.1)) { $0.opacity(closed ? 1 : 0) }
+        }
+    }
+}
+
+/// How the panel moves. The window around it has to know how long that takes and how far a spring swings.
+enum Motion {
+    static let opening = Animation.spring(response: 0.44, dampingFraction: 0.77)
+    static let closing = Animation.spring(response: 0.36, dampingFraction: 0.93)
+    static let page = Animation.spring(response: 0.36, dampingFraction: 0.84)
+    /// After this time nothing moves visibly any more.
+    static let settled = 0.44
+    /// Room for the swing, in points.
+    static let swing: CGFloat = 12
+}
+
+/// Pages and cards come out of a blur, like something that gets into focus.
+private struct Focus: Transition {
+    var from = CGSize.zero, to = CGSize.zero
+    var scale = 0.94
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content.blur(radius: phase.isIdentity ? 0 : 9).scaleEffect(phase.isIdentity ? 1 : scale, anchor: .top)
+            .offset(phase == .willAppear ? from : phase == .didDisappear ? to : .zero).opacity(phase.isIdentity ? 1 : 0)
     }
 }
 
@@ -132,27 +186,25 @@ struct IslandRoot: View {
     private var lowMotion: Bool { systemLowMotion || !hub.options.behavior.animations }
     private var pageFade: AnyTransition {
         guard !lowMotion else { return .identity }
-        let duration = SectionID.transitionDuration
-        return .asymmetric(
-            insertion: .opacity.animation(.easeOut(duration: duration * 0.65).delay(duration * 0.35)),
-            removal: .opacity.animation(.easeIn(duration: duration * 0.45))
-        )
+        let way: CGFloat = hub.forward ? 26 : -26
+        return .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: way, height: 0), scale: 0.98)).animation(Motion.page.delay(0.05)),
+                           removal: AnyTransition(Focus(scale: 1)).animation(.easeOut(duration: 0.12)))
     }
     private var contentFade: AnyTransition {
-        lowMotion ? .identity : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)),
-                                            removal: .opacity.animation(.easeOut(duration: 0.09)))
+        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -10), scale: 0.9)).animation(.spring(response: 0.4, dampingFraction: 0.86).delay(0.05)),
+                                            removal: AnyTransition(Focus(scale: 0.93)).animation(.easeOut(duration: 0.11)))
     }
 
     var body: some View {
         let size = hub.size
         let closed = !hub.open && hub.card == nil
         ZStack(alignment: .top) {
-            PanelFill(appearance: closed ? .init() : hub.options.appearance)
+            PanelFill(appearance: hub.options.appearance, closed: closed, still: lowMotion)
             if hub.open {
                 VStack(spacing: 0) {
-                    NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads)
+                    NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, agents: hub.agents)
                         .frame(width: 466, height: SectionID.headerHeight)
-                        .animation(nil, value: hub.page)
+                        .animation(lowMotion ? nil : Motion.page, value: hub.page)
                     ZStack(alignment: .top) {
                         Group {
                             switch hub.page {
@@ -160,6 +212,7 @@ struct IslandRoot: View {
                             case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads)
                             case .music: PlayerPage(player: hub.player)
                             case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
+                            case .agents: AgentsPage(agents: hub.agents, hub: hub)
                             case .clipboard: ClipboardPage(clipboard: hub.clipboard)
                             case .apps: AppsPage(catalog: hub.apps, hub: hub)
                             case .prefs: PrefsPage(hub: hub)
@@ -196,9 +249,10 @@ struct IslandRoot: View {
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(Island(radius: closed ? 14 : hub.options.appearance.corner * hub.options.appearance.scale))
-        .animation(lowMotion ? nil : .easeInOut(duration: SectionID.transitionDuration), value: hub.page)
-        .animation(lowMotion ? nil : .spring(response: 0.34,dampingFraction: 0.89), value: hub.open)
-        .animation(lowMotion ? nil : .spring(response: 0.34, dampingFraction: 0.89), value: hub.card?.kind)
+        .animation(lowMotion ? nil : Motion.page, value: hub.page)
+        .animation(lowMotion ? nil : hub.open ? Motion.opening : Motion.closing, value: hub.open)
+        .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
+        .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)
@@ -233,6 +287,7 @@ struct CompactStrip: View {
                 Group {
                     if playing, let art = player.picture {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
+                            .id(ObjectIdentifier(art)).transition(.blurReplace)
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
                     } else if downloading {
@@ -276,15 +331,19 @@ struct NavStrip: View {
     @ObservedObject var hub: Hub
     @ObservedObject var shelf: Shelf
     @ObservedObject var downloads: Downloads
+    @ObservedObject var agents: Agents
     var preview = false
     @State private var hovered: String?
+    @Namespace private var space
 
     var body: some View {
         // Keep both groups outside the physical camera, even at a scaled resolution.
         let gap = hub.cameraWidth / hub.options.appearance.scale
         let side = (466 - gap) / 2
         let page = preview ? SectionID.overview : hub.page
-        let hit = min(28, floor(side / 5))
+        // Whoever has no AI agents doesn't need their page.
+        let tools = [SectionID.monitor, .agents, .clipboard, .apps].filter { $0 != .agents || !agents.shown.isEmpty || page == .agents }
+        let hit = min(28, floor(side / CGFloat(tools.count + 2)))
         HStack(spacing: 0) {
             HStack(spacing: 1) {
                 ForEach([SectionID.overview, .shelf, .music], id: \.self) { item in
@@ -298,7 +357,7 @@ struct NavStrip: View {
             }.frame(width: side, alignment: .leading)
             Color.clear.frame(width: gap)
             HStack(spacing: 0) {
-                ForEach([SectionID.monitor, .clipboard, .apps], id: \.self) { item in
+                ForEach(tools, id: \.self) { item in
                     nav(item.glyph, item.title, on: page == item, width: hit) { hub.go(item) }
                 }
                 nav("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"),
@@ -326,7 +385,11 @@ struct NavStrip: View {
             }
             .foregroundStyle(.white.opacity(on || hovered == symbol ? 1 : 0.68))
             .frame(width: width, height: 22)
-            .background(.white.opacity(on ? 0.09 : (hovered == symbol ? 0.07 : 0)), in: Capsule())
+            .background {
+                // The mark of the open page glides from button to button.
+                if on { Capsule().fill(.white.opacity(0.12)).matchedGeometryEffect(id: symbol == "pin.fill" ? "pin" : "page", in: space) }
+                else if hovered == symbol { Capsule().fill(.white.opacity(0.08)) }
+            }
             .frame(height: 30).contentShape(Rectangle())
         }.buttonStyle(.plain)
             .onHover { hovered = $0 ? symbol : nil }.help(text).accessibilityLabel(text)

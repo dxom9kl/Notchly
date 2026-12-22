@@ -45,8 +45,6 @@ struct MonitorPage: View {
             TrayStrip(tray: tray, hub: hub).frame(height: 64)
         }
         .frame(width: 466, height: SectionID.monitor.contentHeight)
-        .onAppear { monitor.onPage = true }
-        .onDisappear { monitor.onPage = false }
     }
 
     private var load: SystemLoad? { monitor.load }

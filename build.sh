@@ -28,6 +28,8 @@ if [[ "${REGENERATE_ICON:-0}" == 1 ]]; then
     iconutil -c icns "$BUILD/Notchly.iconset" -o Resources/Notchly.icns
 fi
 cp Resources/{Notchly.icns,NotchlyMark.png} "$DEST/Resources/"
+# The plugin that passes the limits of Claude on.
+ditto --noextattr --norsrc Resources/claude-plugin "$DEST/Resources/claude-plugin"
 for locale in uk en; do
     mkdir -p "$DEST/Resources/$locale.lproj"
     cp "Resources/$locale.lproj/InfoPlist.strings" "$DEST/Resources/$locale.lproj/"
