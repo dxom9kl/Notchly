@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The hamster in big headphones. It dozes when their charge is low.
-/// The headphones are drawn over NotchlyMark.png in its own 512-point space.
-struct ListeningHamster: View {
+/// The hamster of the app icon. It can wear big headphones and doze.
+/// Everything is drawn over NotchlyMark.png in its own 512-point space.
+struct Hamster: View {
     let side: CGFloat
+    var headphones = false
     var asleep = false
     /// Only the head in a circle, for the narrow strip beside the camera.
     var headOnly = false
@@ -20,7 +21,7 @@ struct ListeningHamster: View {
             }
             Self.artwork(c)
             if asleep { Self.closeEyes(c) }
-            Self.headphones(c)
+            if headphones { Self.headphones(c) }
             if asleep { Self.snore(c) }
         }
         .frame(width: side, height: side)

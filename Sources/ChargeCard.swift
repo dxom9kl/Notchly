@@ -12,7 +12,7 @@ struct ChargeCard: View {
 
     var body: some View {
         HStack(spacing: 13) {
-            ListeningHamster(side: 68, asleep: charge.isLow)
+            Hamster(side: 68, headphones: true, asleep: charge.isLow)
             VStack(alignment: .leading, spacing: 5) {
                 Text(charge.isLow ? tr("Заряду мало", "Low battery") : model.rawValue)
                     .font(.system(size: 15.5, weight: .semibold))

@@ -31,8 +31,6 @@
     <key>LSUIElement</key><true/>
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSCalendarsFullAccessUsageDescription</key><string>Notchly показує події вибраного дня у твоєму календарі. Програма не змінює події.</string>
-    <key>NSCameraUsageDescription</key><string>Notchly використовує камеру лише для дзеркала. Зображення не записується.</string>
     <key>NSAppleEventsUsageDescription</key><string>Notchly визначає активний трек у плеєрі або вкладку YouTube в браузері, щоб показати назву, обкладинку й керувати відтворенням.</string>
 </dict>
 </plist>

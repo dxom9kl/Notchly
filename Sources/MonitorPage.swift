@@ -1,0 +1,204 @@
+import SwiftUI
+
+let obGreen = Color(red: 0.55, green: 0.87, blue: 0.62)
+let obAmber = Color(red: 1, green: 0.76, blue: 0.40)
+
+/// How the numbers look in words and colors, the same way on the page and in the menu bar.
+extension SystemLoad {
+    enum Level { case calm, raised, high }
+
+    var processorLevel: Level { processor >= 0.9 ? .high : processor >= 0.7 ? .raised : .calm }
+    var memoryLevel: Level { pressure == .critical ? .high : pressure == .warning ? .raised : .calm }
+    var temperatureLevel: Level { (temperature ?? 0) >= 90 ? .high : (temperature ?? 0) >= 75 ? .raised : .calm }
+
+    static func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+    var degrees: String { temperature.map { "\(Int($0.rounded()))°" } ?? "—" }
+
+    static func gigabytes(_ bytes: UInt64) -> String {
+        (Double(bytes) / 1_073_741_824).formatted(.number.precision(.fractionLength(0...1)).locale(AppLanguage.current.locale))
+    }
+}
+
+extension SystemLoad.Level {
+    func color(_ calm: Color) -> Color {
+        switch self {
+        case .calm: calm
+        case .raised: obAmber
+        case .high: obCoral
+        }
+    }
+}
+
+/// The monitor on top and the hidden menu bar icons below it.
+struct MonitorPage: View {
+    @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var tray: MenuBarIcons
+    @ObservedObject var hub: Hub
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                processor
+                memory
+                temperature
+            }.frame(height: 100)
+            TrayStrip(tray: tray, hub: hub).frame(height: 64)
+        }
+        .frame(width: 466, height: SectionID.monitor.contentHeight)
+        .onAppear { monitor.onPage = true }
+        .onDisappear { monitor.onPage = false }
+    }
+
+    private var load: SystemLoad? { monitor.load }
+
+    private var processor: some View {
+        MonitorCard(symbol: "cpu", title: tr("Процесор", "Processor"),
+                    value: load.map { SystemLoad.percent($0.processor) } ?? "—",
+                    note: load?.busiest.map { "\($0.name) \(SystemLoad.percent($0.processor))" } ?? " ",
+                    tint: (load?.processorLevel ?? .calm).color(obLilac), points: monitor.history.map(\.processor))
+            .help(tr("Унизу програма, яка навантажує процесор найбільше", "The app below uses the processor most"))
+    }
+
+    private var memory: some View {
+        let total = SystemLoad.gigabytes(ProcessInfo.processInfo.physicalMemory)
+        let used = SystemLoad.gigabytes(load?.usedMemory ?? 0)
+        return MonitorCard(symbol: "memorychip", title: tr("Пам’ять", "Memory"),
+                           value: load.map { SystemLoad.percent($0.memory) } ?? "—",
+                           note: load == nil ? " " : tr("\(used) із \(total) ГБ", "\(used) of \(total) GB"),
+                           tint: (load?.memoryLevel ?? .calm).color(obBlue), points: monitor.history.map(\.memory))
+            .help(tr("Колір змінюється, коли macOS справді бракує пам’яті", "The color changes when macOS really runs short of memory"))
+    }
+
+    private var temperature: some View {
+        let words = switch load?.temperature == nil ? nil : load?.temperatureLevel {
+        case .calm: (load?.temperature ?? 0) < 60 ? tr("Прохолодно", "Cool") : tr("Тепло", "Warm")
+        case .raised: tr("Гаряче", "Hot")
+        case .high: tr("Дуже гаряче", "Very hot")
+        case nil: tr("Немає даних", "Not available")
+        }
+        return MonitorCard(symbol: "thermometer.medium", title: tr("Температура", "Temperature"),
+                           value: load?.degrees ?? "—", note: load == nil ? " " : words,
+                           tint: (load?.temperatureLevel ?? .calm).color(obGreen),
+                           points: monitor.history.map { (($0.temperature ?? 20) - 20) / 85 })
+    }
+}
+
+private struct MonitorCard: View {
+    let symbol, title, value, note: String
+    let tint: Color
+    let points: [Double]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Image(systemName: symbol).symbolRenderingMode(.monochrome).foregroundStyle(tint)
+                Text(title).foregroundStyle(.white.opacity(0.72))
+            }.font(.system(size: 11, weight: .semibold))
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(value).font(.system(size: 25, weight: .semibold, design: .rounded)).monospacedDigit()
+                Spacer(minLength: 0)
+            }.padding(.top, 2)
+            Text(note).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                .lineLimit(1).truncationMode(.middle)
+        }
+        .padding(.horizontal, 12).padding(.top, 9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(alignment: .bottom) { Trend(points: points, tint: tint).frame(height: 30) }
+        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .clipShape(.rect(cornerRadius: 14))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The last minute as a soft line along the bottom edge of the card.
+private struct Trend: View {
+    let points: [Double]
+    let tint: Color
+
+    var body: some View {
+        Canvas { context, size in
+            guard points.count > 1 else { return }
+            let step = size.width / CGFloat(SystemMonitor.samples - 1)
+            let spots = points.enumerated().map { index, value in
+                CGPoint(x: size.width - CGFloat(points.count - 1 - index) * step,
+                        y: 2 + (size.height - 3) * (1 - min(1, max(0, value))))
+            }
+            var line = Path()
+            line.move(to: spots[0])
+            for (a, b) in zip(spots, spots.dropFirst()) {
+                let middle = (a.x + b.x) / 2
+                line.addCurve(to: b, control1: CGPoint(x: middle, y: a.y), control2: CGPoint(x: middle, y: b.y))
+            }
+            var area = line
+            area.addLine(to: CGPoint(x: spots.last!.x, y: size.height))
+            area.addLine(to: CGPoint(x: spots[0].x, y: size.height))
+            area.closeSubpath()
+            context.fill(area, with: .linearGradient(Gradient(colors: [tint.opacity(0.34), tint.opacity(0.03)]),
+                                                     startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            context.stroke(line, with: .color(tint.opacity(0.9)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        }.accessibilityHidden(true)
+    }
+}
+
+/// The icons that Notchly hid from the menu bar, ready to be opened from here.
+private struct TrayStrip: View {
+    @ObservedObject var tray: MenuBarIcons
+    @ObservedObject var hub: Hub
+
+    var body: some View {
+        let hides = hub.options.menuBar.hidesIcons
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "menubar.rectangle").foregroundStyle(obLilac)
+                Text(tr("Значки рядка меню", "Menu bar icons")).foregroundStyle(.white.opacity(0.72))
+                Spacer(minLength: 4)
+                if hides {
+                    Button(tr("Показати вгорі", "Show in the menu bar")) { tray.reveal() }
+                        .buttonStyle(.plain).foregroundStyle(obLilac)
+                        .help(tr("Повернути значки в рядок меню на 15 секунд", "Bring the icons back to the menu bar for 15 seconds"))
+                        .padding(.trailing, 4)
+                }
+                Text(tr("Сховати", "Hide")).foregroundStyle(.white.opacity(0.6))
+                Toggle(tr("Сховати значки", "Hide the icons"), isOn: $hub.options.menuBar.hidesIcons)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+            }.font(.system(size: 11, weight: .semibold)).frame(height: 16)
+            Group {
+                if !hides {
+                    note(tr("Увімкни, і значки інших програм переїдуть сюди. Wi-Fi, батарея й годинник лишаться вгорі.",
+                            "Turn it on to move the icons of other apps here. Wi-Fi, battery and the clock stay in place."))
+                } else if !tray.allowed {
+                    HStack(spacing: 10) {
+                        note(tr("Щоб відкривати значки звідси, macOS просить дозвіл «Універсальний доступ».",
+                                "To open the icons from here, macOS asks for the Accessibility permission."))
+                        Button(action: tray.ask) {
+                            Text(tr("Дозволити", "Allow")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black)
+                                .padding(.horizontal, 12).frame(height: 24).background(obLilac, in: Capsule())
+                        }.buttonStyle(SoftAction())
+                    }
+                } else if tray.icons.isEmpty {
+                    note(tr("Схованих значків немає.", "There are no hidden icons."))
+                } else {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(tray.icons) { icon in
+                                Button { tray.open(icon) } label: {
+                                    Image(nsImage: icon.image).resizable().interpolation(.high).frame(width: 25, height: 25)
+                                        .frame(width: 31, height: 31)
+                                        .background(.white.opacity(0.07), in: .rect(cornerRadius: 9))
+                                }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name)
+                            }
+                        }
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .onAppear { tray.refresh() }
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+            .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+    }
+}

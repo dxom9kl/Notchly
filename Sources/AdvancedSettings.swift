@@ -23,7 +23,7 @@ final class SettingsController: NSWindowController {
         window.isMovableByWindowBackground = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.minSize = NSSize(width: 760, height: 504)
-        let host = NSHostingView(rootView: SettingsView(hub: hub))
+        let host = NSHostingView(rootView: SettingsView(hub: hub, tray: hub.tray))
         host.sizingOptions = []
         window.contentView = host
         window.center()
@@ -44,7 +44,7 @@ final class SettingsController: NSWindowController {
 }
 
 private enum SettingsPage: CaseIterable {
-    case appearance, compact, behavior, home, about
+    case appearance, compact, home, menuBar, behavior, about
 
     var title: String {
         switch self {
@@ -52,6 +52,7 @@ private enum SettingsPage: CaseIterable {
         case .compact: tr("Згорнута чолка", "Compact notch")
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
+        case .menuBar: tr("Рядок меню", "Menu bar")
         case .about: tr("Про Notchly", "About Notchly")
         }
     }
@@ -62,6 +63,7 @@ private enum SettingsPage: CaseIterable {
         case .compact: "rectangle.compress.vertical"
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
+        case .menuBar: "menubar.rectangle"
         case .about: "info.circle.fill"
         }
     }
@@ -72,6 +74,7 @@ private enum SettingsPage: CaseIterable {
         case .compact: obBlue
         case .behavior: Color(red: 1, green: 0.68, blue: 0.46)
         case .home: Color(red: 0.45, green: 0.85, blue: 0.73)
+        case .menuBar: Color(red: 0.98, green: 0.60, blue: 0.74)
         case .about: .white.opacity(0.7)
         }
     }
@@ -83,6 +86,7 @@ private let rule = Color.white.opacity(0.08)
 
 private struct SettingsView: View {
     @ObservedObject var hub: Hub
+    @ObservedObject var tray: MenuBarIcons
     @ObservedObject private var updates = AppUpdates.shared
     @State private var page = SettingsPage.appearance
     @State private var hovered: SettingsPage?
@@ -116,6 +120,7 @@ private struct SettingsView: View {
                         case .compact: compact
                         case .behavior: behavior
                         case .home: home
+                        case .menuBar: menuBar
                         case .about: about
                         }
                         if page != .about {
@@ -209,6 +214,7 @@ private struct SettingsView: View {
         case .compact: hub.options.compact = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
+        case .menuBar: hub.options.menuBar = .init()
         case .about: break
         }
     }
@@ -306,6 +312,18 @@ private struct SettingsView: View {
                 toggle(tr("Заряд AirPods", "AirPods charge"), $hub.options.compact.airpods,
                        tr("Картка з’являється, коли навушники підключились або сідають. Поки музика не грає, заряд видно біля камери.",
                           "A card appears when they connect or run low. The charge stays beside the camera while no music is playing."))
+                divider
+                row(tr("Анімація зарядки", "Charging animation"),
+                    tr("Картка з’являється, коли під’єднуєш зарядку.", "A card appears when you connect a charger.")) {
+                    Button(tr("Показати", "Preview")) {
+                        hub.showCard(.power(hub.power.state ?? PowerState(level: PowerSystem.level() ?? 64)))
+                    }.controlSize(.small)
+                    Toggle(tr("Анімація зарядки", "Charging animation"), isOn: $hub.options.compact.power).labelsHidden().controlSize(.small)
+                }
+                divider
+                toggle(tr("Завантаження з браузера", "Browser downloads"), $hub.options.compact.downloads,
+                       tr("Прогрес видно біля камери. Останні шість файлів самі з’являються у «Файлах».",
+                          "The progress stays beside the camera. The last six files appear in Files by themselves."))
             }
         }
     }
@@ -340,23 +358,51 @@ private struct SettingsView: View {
     private var home: some View {
         Group {
             NotchPreview(hub: hub, edit: edit)
-            clock
             group {
-                ForEach(0..<3, id: \.self) { index in
-                    let tool = hub.options.home.tools[index]
-                    let name = [tr("Ліва кнопка", "Left shortcut"), tr("Центральна кнопка", "Middle shortcut"),
-                                tr("Права кнопка", "Right shortcut")][index]
-                    if index != 0 { divider }
-                    row(name) {
-                        Image(systemName: tool.style.symbol).foregroundStyle(tool.style.color)
-                        Picker(name, selection: Binding(get: { hub.options.home.tools[index] },
-                                                         set: { hub.options.home.assign($0, at: index) })) {
-                            ForEach(KitTool.allCases, id: \.self) { Text($0.title).tag($0) }
-                        }.labelsHidden().frame(width: 168)
+                Text(tr("Програми", "Apps")).font(.system(size: 13.5, weight: .medium)).padding(.top, 11)
+                let shown = min(PanelOptions.Home.places, hub.options.home.apps.count + 1)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: PanelOptions.Home.places)) {
+                    ForEach(0..<shown, id: \.self) { HomeAppTile(hub: hub, index: $0) }
+                }.padding(.top, 9).padding(.bottom, 13)
+            }
+            clock
+        }
+    }
+
+    private var menuBar: some View {
+        Group {
+            MenuBarPreview(monitor: hub.monitor, options: hub.options.menuBar)
+            group {
+                toggle(tr("Сховати значки інших програм", "Hide the icons of other apps"), $hub.options.menuBar.hidesIcons,
+                       tr("Вони переїдуть на сторінку «Монітор». Wi-Fi, батарея й годинник залишаться вгорі.",
+                          "They move to the Monitor page. Wi-Fi, battery and the clock stay in the menu bar."))
+                if hub.options.menuBar.hidesIcons {
+                    divider
+                    row(tr("Відкривати значки з Notchly", "Open the icons from Notchly"),
+                        tray.allowed ? tr("Натисни на значок на сторінці «Монітор».", "Click an icon on the Monitor page.")
+                            : tr("Для цього macOS просить дозвіл «Універсальний доступ».", "macOS asks for the Accessibility permission for this.")) {
+                        if tray.allowed {
+                            Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(obGreen)
+                        } else { Button(tr("Дозволити…", "Allow…"), action: tray.ask) }
+                    }
+                    divider
+                    row(tr("Залишити значок угорі", "Keep an icon in the menu bar"),
+                        tr("Покажи значки, затисни ⌘ і перетягни потрібний праворуч від значка Notchly.",
+                           "Show the icons, then hold ⌘ and drag one to the right of the Notchly icon.")) {
+                        Button(tray.revealed ? tr("Сховати", "Hide") : tr("Показати", "Show"), action: tray.reveal)
                     }
                 }
             }
+            group {
+                toggle(tr("Процесор, пам’ять і температура", "Processor, memory and temperature"), $hub.options.menuBar.monitor,
+                       tr("Клік по цифрах відкриває сторінку «Монітор».", "Click the numbers to open the Monitor page."))
+                divider
+                toggle(tr("Значок Notchly", "Notchly icon"), $hub.options.menuBar.icon,
+                       tr("Без нього панель відкривається наведенням на чолку або через ⌃ ⌥ O.",
+                          "Without it, the notch and ⌃ ⌥ O still open the panel."))
+            }
         }
+        .onAppear(perform: tray.refresh)
     }
 
     private var clock: some View {
@@ -477,7 +523,7 @@ private struct SettingsView: View {
 }
 
 // Light enough to show the panel's opacity in the preview.
-private struct Backdrop: View {
+struct Backdrop: View {
     var body: some View {
         LinearGradient(colors: [Color(red: 0.37, green: 0.32, blue: 0.60), Color(red: 0.17, green: 0.17, blue: 0.33)],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -497,7 +543,7 @@ private struct NotchPreview: View {
             Backdrop()
             GeometryReader { proxy in
                 if compact {
-                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods)
+                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
                         .frame(width: size.width, height: size.height)
                         .background(.black).clipShape(Island(radius: 14))
                         .scaleEffect(1.15, anchor: .top)
@@ -507,7 +553,7 @@ private struct NotchPreview: View {
                     let radius = appearance.corner * appearance.scale
                     let outline = Island(radius: radius)
                     VStack(spacing: 0) {
-                        NavStrip(hub: hub, shelf: hub.shelf, preview: true)
+                        NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, preview: true)
                             .frame(width: 466, height: SectionID.headerHeight)
                         Overview(hub: hub).frame(width: 466, height: SectionID.overview.contentHeight)
                     }

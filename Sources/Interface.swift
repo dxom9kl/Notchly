@@ -35,8 +35,8 @@ final class Hub: ObservableObject {
     }
     @Published private(set) var clockPhoto = UserDefaults.standard.data(forKey: ClockPhoto.key).flatMap(NSImage.init(data:))
     @Published var open = false
-    /// The pair on the charge card while the card is on the screen.
-    @Published var card: AirPods.Pair?
+    /// The news on the screen, if there is any.
+    @Published var card: NotchCard?
     @Published var pinned = false
     @Published var dropping = false
     @Published private(set) var page = SectionID(rawValue: UserDefaults.standard.string(forKey:"lastTab") ?? "") ?? .overview {
@@ -49,12 +49,19 @@ final class Hub: ObservableObject {
     let player = Player()
     let shelf = Shelf()
     let airpods = AirPods()
-    let kit = Toolkit()
+    let power = Power()
+    let downloads = Downloads()
+    let clipboard = Clipboard()
+    let apps = AppCatalog()
+    let monitor = SystemMonitor()
+    let tray = MenuBarIcons()
     var close: () -> Void = {}
     var beforePageChange: (SectionID) -> Void = { _ in }
     var openSettings: () -> Void = {}
+    var showCard: (NotchCard) -> Void = { _ in }
     var largeSize: CGSize { options.appearance.size(for: page) }
     var showsMusic: Bool { options.compact.music && player.isPlaying }
+    var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
     var cardSize: CGSize {
         let scale = options.appearance.scale
@@ -65,14 +72,9 @@ final class Hub: ObservableObject {
     var size: CGSize { open ? largeSize : card == nil ? smallSize : cardSize }
 
     func go(_ next: SectionID) {
-        if next == .tools { kit.grid() } else if page == .tools { kit.dismiss() }
         guard next != page else { return }
         beforePageChange(next)
         page = next
-    }
-    func showTool(_ tool: KitTool) {
-        go(.tools)
-        kit.open(tool)
     }
     /// Selects the new photo. Without one, the clock returns to its default look.
     func setClockPhoto(_ data: Data?) {
@@ -148,16 +150,18 @@ struct IslandRoot: View {
             PanelFill(appearance: closed ? .init() : hub.options.appearance)
             if hub.open {
                 VStack(spacing: 0) {
-                    NavStrip(hub: hub, shelf: hub.shelf)
+                    NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads)
                         .frame(width: 466, height: SectionID.headerHeight)
                         .animation(nil, value: hub.page)
                     ZStack(alignment: .top) {
                         Group {
                             switch hub.page {
                             case .overview: Overview(hub: hub)
-                            case .shelf: ShelfPage(shelf: hub.shelf)
+                            case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads)
                             case .music: PlayerPage(player: hub.player)
-                            case .tools: ToolkitPage(kit: hub.kit)
+                            case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
+                            case .clipboard: ClipboardPage(clipboard: hub.clipboard)
+                            case .apps: AppsPage(catalog: hub.apps, hub: hub)
                             case .prefs: PrefsPage(hub: hub)
                             }
                         }
@@ -177,14 +181,15 @@ struct IslandRoot: View {
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.largeSize.width, height: hub.largeSize.height, alignment: .top)
                     .transition(contentFade)
-            } else if let pair = hub.card, let charge = pair.charge {
-                ChargeCard(model: pair.model, charge: charge)
+            } else if let card = hub.card {
+                NotchCardView(card: card, still: lowMotion)
+                    .id(card.kind)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height - hub.cameraHeight, alignment: .top)
                     .padding(.top, hub.cameraHeight)
                     .transition(contentFade)
             } else {
-                CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods)
+                CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
                     .transition(.opacity)
             }
@@ -193,7 +198,7 @@ struct IslandRoot: View {
         .clipShape(Island(radius: closed ? 14 : hub.options.appearance.corner * hub.options.appearance.scale))
         .animation(lowMotion ? nil : .easeInOut(duration: SectionID.transitionDuration), value: hub.page)
         .animation(lowMotion ? nil : .spring(response: 0.34,dampingFraction: 0.89), value: hub.open)
-        .animation(lowMotion ? nil : .spring(response: 0.34, dampingFraction: 0.89), value: hub.card == nil)
+        .animation(lowMotion ? nil : .spring(response: 0.34, dampingFraction: 0.89), value: hub.card?.kind)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)
@@ -206,14 +211,6 @@ struct NotchlyMark: View {
         .flatMap(NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage!
     let side: CGFloat
 
-    static func statusImage() -> NSImage {
-        let image = artwork.copy() as! NSImage
-        image.size = NSSize(width: 19, height: 19)
-        image.isTemplate = false
-        image.accessibilityDescription = "Notchly"
-        return image
-    }
-
     var body: some View {
         Image(nsImage: Self.artwork).resizable().interpolation(.high)
             .frame(width: side, height: side).accessibilityHidden(true)
@@ -225,9 +222,11 @@ struct CompactStrip: View {
     @ObservedObject var player: Player
     @ObservedObject var shelf: Shelf
     @ObservedObject var airpods: AirPods
+    @ObservedObject var downloads: Downloads
     var body: some View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
         let playing = hub.options.compact.music && player.isPlaying
+        let downloading = hub.showsDownloads
         let charge = airpods.pair?.charge
         HStack(spacing: 0) {
             if width >= 24 {
@@ -236,15 +235,24 @@ struct CompactStrip: View {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
+                    } else if downloading {
+                        DownloadRing(share: downloads.share, side: 20)
                     } else if airpods.pair != nil {
-                        ListeningHamster(side: min(24, hub.cameraHeight - 3), asleep: charge?.isLow == true, headOnly: true)
+                        Hamster(side: min(24, hub.cameraHeight - 3), headphones: true, asleep: charge?.isLow == true, headOnly: true)
                     } else {
                         NotchlyMark(side: min(22, hub.cameraHeight - 3))
                     }
                 }.frame(width: width)
                 Color.clear.frame(width: hub.cameraWidth)
                 Group {
-                    if playing {
+                    if downloading && playing {
+                        // The music keeps its cover, the download takes the place of the wave.
+                        DownloadRing(share: downloads.share, side: 19)
+                    } else if downloading {
+                        Text(downloads.share.map(SystemLoad.percent) ?? FileIcon.size(downloads.items.reduce(0) { $0 + $1.done }))
+                            .font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(obBlue).lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 4)
+                    } else if playing {
                         Image(systemName: "waveform")
                             .symbolEffect(.variableColor.iterative, options: .repeating, isActive: hub.options.compact.wave)
                             .foregroundStyle(obLilac)
@@ -269,6 +277,7 @@ struct CompactStrip: View {
 struct NavStrip: View {
     @ObservedObject var hub: Hub
     @ObservedObject var shelf: Shelf
+    @ObservedObject var downloads: Downloads
     var preview = false
     @State private var hovered: String?
 
@@ -277,7 +286,7 @@ struct NavStrip: View {
         let gap = hub.cameraWidth / hub.options.appearance.scale
         let side = (466 - gap) / 2
         let page = preview ? SectionID.overview : hub.page
-        let hit = min(28, floor(side / 4))
+        let hit = min(28, floor(side / 5))
         HStack(spacing: 0) {
             HStack(spacing: 1) {
                 ForEach([SectionID.overview, .shelf, .music], id: \.self) { item in
@@ -291,10 +300,11 @@ struct NavStrip: View {
             }.frame(width: side, alignment: .leading)
             Color.clear.frame(width: gap)
             HStack(spacing: 0) {
-                nav(SectionID.tools.glyph, SectionID.tools.title, on: page == .tools, width: hit) { hub.go(.tools) }
+                ForEach([SectionID.monitor, .clipboard, .apps], id: \.self) { item in
+                    nav(item.glyph, item.title, on: page == item, width: hit) { hub.go(item) }
+                }
                 nav("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"),
                     on: hub.pinned, width: hit) { hub.pinned.toggle() }
-                nav("chevron.up", tr("Згорнути  ⎋", "Collapse  ⎋"), width: hit) { hub.close() }
                 nav(SectionID.prefs.glyph, SectionID.prefs.title, on: page == .prefs, width: hit) { hub.go(.prefs) }
             }.frame(width: side, alignment: .trailing)
         }
@@ -304,10 +314,14 @@ struct NavStrip: View {
                      label: Bool = false, marked: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: label ? 10.5 : 12, weight: .semibold))
-                    .overlay(alignment: .topTrailing) {
-                        if marked { Circle().fill(obBlue).frame(width: 5, height: 5).offset(x: 2, y: -2) }
-                    }
+                if symbol == SectionID.shelf.glyph, !preview, hub.showsDownloads {
+                    DownloadRing(share: downloads.share, side: 13, line: 2.2, arrow: false)
+                } else {
+                    Image(systemName: symbol).font(.system(size: label ? 10.5 : 12, weight: .semibold))
+                        .overlay(alignment: .topTrailing) {
+                            if marked { Circle().fill(obBlue).frame(width: 5, height: 5).offset(x: 2, y: -2) }
+                        }
+                }
                 if label {
                     Text(text).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.94)
                 }
@@ -327,23 +341,8 @@ struct Overview: View {
     var body: some View {
         HStack(spacing: 12) {
             PlayerCard(player: hub.player) { hub.go(.music) }
-            VStack(spacing: 9) {
-                Text(tr("Швидкий доступ", "Shortcuts"))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.64))
-                HStack(spacing: 7) {
-                    ForEach(hub.options.home.tools, id: \.self) { item in
-                        Button { hub.showTool(item) } label: {
-                            Image(systemName: item.style.symbol)
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(item.style.color)
-                                .frame(width: 32, height: 32)
-                                .background(item.style.color.opacity(0.14), in: Circle())
-                        }.buttonStyle(SoftAction()).help(item.title).accessibilityLabel(item.title)
-                    }
-                }
-            }.frame(maxWidth: .infinity)
-            Button { hub.showTool(.dates) } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
+            HomeApps(hub: hub).frame(maxWidth: .infinity)
+            Button { AppCatalog.open("/System/Applications/Calendar.app") } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
                 .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
         }
     }

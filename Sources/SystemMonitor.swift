@@ -1,0 +1,309 @@
+import Darwin
+import Foundation
+import IOKit
+
+/// One look at the Mac. Shares go from 0 to 1.
+struct SystemLoad: Equatable, Sendable {
+    /// What macOS itself says about memory. A high share alone is normal and not a problem.
+    enum Pressure: Int32, Sendable { case normal = 1, warning = 2, critical = 4 }
+    struct App: Equatable, Sendable {
+        let name: String
+        let processor: Double
+    }
+
+    var processor = 0.0
+    var memory = 0.0
+    var usedMemory: UInt64 = 0
+    var pressure = Pressure.normal
+    /// Degrees Celsius. Some Macs don't report it.
+    var temperature: Double?
+    /// The app that keeps the processor busiest. Only the page asks for it.
+    var busiest: App?
+}
+
+/// Measures only while the numbers are on the screen: in the menu bar or on the open page.
+@MainActor
+final class SystemMonitor: ObservableObject {
+    static let samples = 40
+
+    @Published private(set) var load: SystemLoad?
+    @Published private(set) var history: [SystemLoad] = []
+    var inMenuBar = false { didSet { if inMenuBar != oldValue { restart() } } }
+    var onPage = false { didSet { if onPage != oldValue { restart() } } }
+
+    private let measure: @Sendable (_ withApps: Bool) async -> SystemLoad
+    private let pace: Double
+    private var loop: Task<Void, Never>?
+    private var lastLook = 0.0
+
+    /// The tests replace the source and run faster than real time.
+    init(measure: (@Sendable (_ withApps: Bool) async -> SystemLoad)? = nil, pace: Double = 1) {
+        let sampler = SystemSampler()
+        self.measure = measure ?? { await sampler.sample(withApps: $0) }
+        self.pace = pace
+    }
+
+    /// Shows made-up numbers in pictures.
+    func preview(_ samples: [SystemLoad]) {
+        history = samples
+        load = samples.last
+    }
+
+    private func restart() {
+        loop?.cancel()
+        loop = nil
+        guard inMenuBar || onPage else { return }
+        // After a pause the line would join numbers from different times.
+        if ProcessInfo.processInfo.systemUptime - lastLook > 10 * pace { history = [] }
+        loop = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let next = await measure(onPage)
+                guard !Task.isCancelled else { return }
+                lastLook = ProcessInfo.processInfo.systemUptime
+                load = next
+                history = history.suffix(Self.samples - 1) + [next]
+                try? await Task.sleep(for: .seconds((onPage ? 1.5 : 3) * pace))
+            }
+        }
+    }
+}
+
+/// Reads the kernel's counters and the system controller. None of this needs a permission.
+final class SystemSampler: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "ua.obriy.notch.monitor", qos: .utility)
+    private let host = mach_host_self()
+    private var ticks: Ticks?
+    private var apps = ProcessTimes()
+    private var thermometer: Thermometer??
+    private var last = (moment: -Double.infinity, withApps: false)
+
+    func sample(withApps: Bool) async -> SystemLoad {
+        await withCheckedContinuation { reply in
+            queue.async { [self] in reply.resume(returning: look(withApps: withApps)) }
+        }
+    }
+
+    private func look(withApps: Bool) -> SystemLoad {
+        // A share compares two looks. If the last one is missing or old, both happen now.
+        let moment = ProcessInfo.processInfo.systemUptime
+        if moment - last.moment > 10 || withApps && !last.withApps {
+            ticks = Ticks(host: host)
+            if withApps { _ = apps.busiest() }
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        last = (moment, withApps)
+        var load = SystemLoad()
+        if let now = Ticks(host: host) {
+            if let ticks { load.processor = now.share(since: ticks) }
+            ticks = now
+        }
+        if let used = Self.usedMemory(host) {
+            load.usedMemory = used
+            load.memory = min(1, Double(used) / Double(ProcessInfo.processInfo.physicalMemory))
+        }
+        var level: Int32 = 0
+        var size = MemoryLayout<Int32>.size
+        if sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &size, nil, 0) == 0 {
+            load.pressure = .init(rawValue: level) ?? .normal
+        }
+        if thermometer == nil { thermometer = .some(Thermometer()) }
+        load.temperature = thermometer??.celsius()
+        if withApps { load.busiest = apps.busiest() }
+        return load
+    }
+
+    /// The same sum as "Memory Used" in Activity Monitor.
+    private static func usedMemory(_ host: mach_port_t) -> UInt64? {
+        var info = vm_statistics64()
+        var count = mach_msg_type_number_t(MemoryLayout<vm_statistics64>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics64(host, HOST_VM_INFO64, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let app = UInt64(info.internal_page_count) - min(UInt64(info.purgeable_count), UInt64(info.internal_page_count))
+        return (app + UInt64(info.wire_count) + UInt64(info.compressor_page_count)) * UInt64(getpagesize())
+    }
+}
+
+/// How long all the cores have worked and rested since the Mac started. The counters wrap around.
+struct Ticks {
+    var busy: UInt32
+    var idle: UInt32
+
+    init(busy: UInt32, idle: UInt32) {
+        self.busy = busy
+        self.idle = idle
+    }
+
+    init?(host: mach_port_t) {
+        var info = host_cpu_load_info()
+        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                host_statistics(host, HOST_CPU_LOAD_INFO, $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return nil }
+        let (user, system, idle, nice) = info.cpu_ticks
+        self.init(busy: user &+ system &+ nice, idle: idle)
+    }
+
+    func share(since old: Ticks) -> Double {
+        let work = Double(busy &- old.busy), rest = Double(idle &- old.idle)
+        return work + rest > 0 ? work / (work + rest) : 0
+    }
+}
+
+/// Finds the app that uses the processor most. An app's helper processes count as the app.
+struct ProcessTimes {
+    private var last: [pid_t: UInt64] = [:]
+    private var moment: UInt64 = 0
+
+    mutating func busiest() -> SystemLoad.App? {
+        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+        let found = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
+        let now = mach_absolute_time()
+        var times: [pid_t: UInt64] = [:]
+        for pid in pids.prefix(max(0, found)) where pid > 0 {
+            var usage = rusage_info_v2()
+            let result = withUnsafeMutablePointer(to: &usage) {
+                $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
+            }
+            // Processes of other users stay out of reach, and that is fine.
+            if result == 0 { times[pid] = usage.ri_user_time + usage.ri_system_time }
+        }
+        defer { last = times; moment = now }
+        guard moment > 0, now > moment else { return nil }
+        // Both values are in the same units, so the share needs no conversion.
+        let whole = Double(now - moment) * Double(ProcessInfo.processInfo.activeProcessorCount)
+        var shares: [String: Double] = [:]
+        for (pid, time) in times {
+            guard let old = last[pid], time > old, let path = Self.path(of: pid) else { continue }
+            shares[Self.app(path), default: 0] += Double(time - old) / whole
+        }
+        return shares.max { $0.value < $1.value }.map { .init(name: Self.name($0.key), processor: min(1, $0.value)) }
+    }
+
+    private static func path(of pid: pid_t) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        return proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : nil
+    }
+
+    /// The outermost app that contains the program, or the program itself.
+    static func app(_ path: String) -> String {
+        guard let end = path.range(of: ".app/") else { return path }
+        return String(path[..<end.lowerBound]) + ".app"
+    }
+
+    static func name(_ path: String) -> String {
+        guard path.hasSuffix(".app") else { return (path as NSString).lastPathComponent }
+        let shown = FileManager.default.displayName(atPath: path)
+        return shown.hasSuffix(".app") ? String(shown.dropLast(4)) : shown
+    }
+}
+
+/// Reads the processor's temperature from the system controller.
+final class Thermometer {
+    private let controller: Controller
+    private let sensors: [Controller.Sensor]
+
+    init?() {
+        guard let controller = Controller() else { return nil }
+        self.controller = controller
+        sensors = controller.processorSensors()
+        if sensors.isEmpty { return nil }
+    }
+
+    func celsius() -> Double? {
+        Self.middle(sensors.compactMap(controller.degrees))
+    }
+
+    /// A single sensor jumps by tens of degrees within a second. The middle of all of them is steady.
+    static func middle(_ values: [Double]) -> Double? {
+        values.isEmpty ? nil : values.sorted()[values.count / 2]
+    }
+
+    /// Apple silicon answers with a number, Intel with 1/256 of a degree.
+    static func degrees(_ value: (type: String, bytes: [UInt8])) -> Double? {
+        let result: Double
+        switch (value.type, value.bytes.count) {
+        case ("flt ", 4): result = Double(value.bytes.withUnsafeBytes { $0.loadUnaligned(as: Float.self) })
+        case ("sp78", 2): result = Double(Int16(bitPattern: UInt16(value.bytes[0]) << 8 | UInt16(value.bytes[1]))) / 256
+        default: return nil
+        }
+        // A sleeping core reports zero or nonsense.
+        return (5...125).contains(result) ? result : nil
+    }
+
+    /// The controller's own protocol: an 80 byte structure in both directions.
+    private final class Controller {
+        struct Sensor {
+            let key: UInt32
+            let type: String
+            let size: UInt32
+        }
+
+        private var port: io_connect_t = 0
+
+        init?() {
+            let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("AppleSMC"))
+            guard service != 0 else { return nil }
+            defer { IOObjectRelease(service) }
+            guard IOServiceOpen(service, mach_task_self_, 0, &port) == KERN_SUCCESS else { return nil }
+        }
+
+        deinit { IOServiceClose(port) }
+
+        private func call(_ command: UInt8, key: UInt32 = 0, size: UInt32 = 0, index: UInt32 = 0) -> [UInt8]? {
+            var input = [UInt8](repeating: 0, count: 80), output = input, length = 80
+            input.withUnsafeMutableBytes {
+                $0.storeBytes(of: key, toByteOffset: 0, as: UInt32.self)
+                $0.storeBytes(of: size, toByteOffset: 28, as: UInt32.self)
+                $0[42] = command
+                $0.storeBytes(of: index, toByteOffset: 44, as: UInt32.self)
+            }
+            let result = IOConnectCallStructMethod(port, 2, input, 80, &output, &length)
+            return result == KERN_SUCCESS && output[40] == 0 ? output : nil
+        }
+
+        private func number(_ bytes: [UInt8], at offset: Int) -> UInt32 {
+            bytes.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self) }
+        }
+
+        /// The type and the size of a value never change, so this question is asked once.
+        private func sensor(_ key: UInt32) -> Sensor? {
+            guard let info = call(9, key: key), number(info, at: 28) <= 32 else { return nil }
+            return Sensor(key: key, type: Self.text(number(info, at: 32)), size: number(info, at: 28))
+        }
+
+        private func read(_ sensor: Sensor) -> [UInt8]? {
+            call(5, key: sensor.key, size: sensor.size).map { Array($0[48 ..< 48 + Int(sensor.size)]) }
+        }
+
+        func degrees(_ sensor: Sensor) -> Double? {
+            read(sensor).flatMap { Thermometer.degrees((sensor.type, $0)) }
+        }
+
+        /// Names differ between chips, so on Apple silicon the list comes from the controller.
+        func processorSensors() -> [Sensor] {
+            func working(_ keys: [UInt32]) -> [Sensor] { keys.compactMap(sensor).filter { degrees($0) != nil } }
+            #if arch(arm64)
+            guard let count = sensor(Self.code("#KEY")).flatMap(read) else { return [] }
+            let total = count.reduce(0) { $0 << 8 | UInt32($1) }
+            return working((0 ..< min(total, 6000)).compactMap { call(8, index: $0).map { number($0, at: 0) } }
+                .filter { ["Tp", "Te"].contains(Self.text($0).prefix(2)) })
+            #else
+            let cores = working((0 ..< 10).map { Self.code("TC\($0)C") })
+            return cores.isEmpty ? working(["TC0F", "TC0E", "TC0D", "TC0P"].map(Self.code)) : cores
+            #endif
+        }
+
+        private static func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UInt32($1) } }
+        private static func text(_ code: UInt32) -> String {
+            String(decoding: [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: code >> $0) }, as: UTF8.self)
+        }
+    }
+}
