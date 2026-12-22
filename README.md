@@ -14,7 +14,7 @@ A MacBook notch panel for music, files, apps and the menu bar. Built by **xom9k*
 2. Quit any previous version, unzip the archive and move **Notchly.app** to **Applications**.
 3. Open Notchly. Hover over the notch, click the Notchly icon in the menu bar or press **Control + Option + O**.
 
-This build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
+Notchly is signed with its own certificate and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
 
 ## Features
 
@@ -34,7 +34,7 @@ This build is ad hoc signed and has not been notarized by Apple. If macOS blocks
 
 ## Updates
 
-Install 1.4.0 or newer manually once. [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running. You choose when to install. Right-click the menu bar icon to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
+Install 1.4.0 or newer manually once. From 1.6.1 on, updates keep the permissions that you gave Notchly. [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running. You choose when to install. Right-click the menu bar icon to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
 ## Privacy
 

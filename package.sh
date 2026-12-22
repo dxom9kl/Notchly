@@ -10,6 +10,9 @@ version=$(plutil -extract CFBundleShortVersionString raw "$info")
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
 test "$(plutil -extract CFBundleIdentifier raw "$info")" = ua.obriy.notch
 codesign --verify --deep --strict --all-architectures "$app"
+# Every release needs this certificate. With another one people would have to give Notchly their permissions again.
+certificate=f2de7c33abd1cceb2ef9c96abd69d7ccd6863ace
+codesign --verify -R="identifier \"ua.obriy.notch\" and certificate leaf = H\"$certificate\"" "$app"
 lipo "$app/Contents/MacOS/Notchly" -verify_arch arm64 x86_64
 out="$BUILD/release-$version"
 mkdir "$out"

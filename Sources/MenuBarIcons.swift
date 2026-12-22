@@ -111,8 +111,8 @@ final class MenuBarIcons: ObservableObject {
         close()
         waiting?.cancel()
         waiting = Task {
-            // macOS ties the answer to one exact copy of the app. After an update the switch looks on but does
-            // nothing, so Notchly first forgets its own old answer.
+            // Before 1.6.1 macOS tied the answer to one exact copy of the app, and it still does so for builds without
+            // the certificate. Then the switch looks on but does nothing, so Notchly first forgets its own old answer.
             await Task.detached { Self.forgetOldAnswer() }.value
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             for _ in 0 ..< 300 {
