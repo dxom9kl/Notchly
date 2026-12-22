@@ -1,6 +1,30 @@
 import AppKit
 import UniformTypeIdentifiers
 
+/// What a click on a hidden menu bar icon opens.
+enum IconTarget: Equatable {
+    /// An app, by its path.
+    case app(String)
+    /// A page of System Settings, by its identifier.
+    case settings(String)
+    /// Notchly's own player.
+    case music
+    /// The search field of Spotlight, which appears in the middle of the screen.
+    case search
+    /// Only the icon's own menu.
+    case menu
+
+    /// The app of an icon. Helpers that own an icon often live inside the app that the user knows.
+    init(owner path: String) {
+        var app = ""
+        for part in (path as NSString).pathComponents {
+            app = (app as NSString).appendingPathComponent(part)
+            if part.lowercased().hasSuffix(".app") { break }
+        }
+        self = .app(app)
+    }
+}
+
 /// The menu bar items of macOS itself. A few of its processes own them all and have no icon worth showing,
 /// so each item gets the one from System Settings.
 enum SystemIcon: CaseIterable {
@@ -47,6 +71,30 @@ enum SystemIcon: CaseIterable {
         case .accessibility: ["accessibility"]
         case .users: ["user"]
         case .other: []
+        }
+    }
+
+    /// These items have no app of their own, so most of them open their page in System Settings.
+    var target: IconTarget {
+        switch self {
+        case .wifi: .settings("com.apple.wifi-settings-extension")
+        case .bluetooth: .settings("com.apple.BluetoothSettings")
+        case .sound: .settings("com.apple.Sound-Settings.extension")
+        case .battery: .settings("com.apple.Battery-Settings.extension")
+        case .focus: .settings("com.apple.Focus-Settings.extension")
+        case .airdrop: .settings("com.apple.AirDrop-Handoff-Settings.extension")
+        case .mirroring, .display: .settings("com.apple.Displays-Settings.extension")
+        case .stageManager: .settings("com.apple.Desktop-Settings.extension")
+        case .keyboardLight, .inputSource: .settings("com.apple.Keyboard-Settings.extension")
+        case .nowPlaying: .music
+        case .siri: .app("/System/Applications/Siri.app")
+        case .spotlight: .search
+        case .timeMachine: .settings("com.apple.Time-Machine-Settings.extension")
+        case .vpn: .settings("com.apple.NetworkExtensionSettingsUI.NESettingsUIExtension")
+        case .weather: .app("/System/Applications/Weather.app")
+        case .hearing, .accessibility: .settings("com.apple.Accessibility-Settings.extension")
+        case .users: .settings("com.apple.Users-Groups-Settings.extension")
+        case .other: .settings("com.apple.ControlCenter-Settings.extension")
         }
     }
 

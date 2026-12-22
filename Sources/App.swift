@@ -81,6 +81,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] _ in self?.refreshMenus() }.store(in: &observations)
         hub.tray.bar = menuBar
         hub.tray.show = { [weak self] in self?.controller.expand(.monitor, for: 6) }
+        hub.tray.showMusic = { [weak self] in self?.controller.expand(.music) }
         hub.$options.map(\.menuBar).removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] options in
                 self?.menuBar.apply(options)

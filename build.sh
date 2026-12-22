@@ -47,6 +47,9 @@ lipo -create "${parts[@]}" -output "$DEST/MacOS/Notchly"
 chmod +x "$DEST/MacOS/Notchly"
 # Cloud folders sometimes attach Finder metadata to the new bundle.
 xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
-codesign --force --sign - "$APP"
+# Builds with the same certificate are one app to macOS, so an update keeps the permissions that people gave.
+# Only the maintainer has the certificate. Every other build is signed ad hoc.
+identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Notchly Signing"/ { hash = $2 } END { print hash }')
+codesign --force --sign "${identity:--}" "$APP"
 codesign --verify --all-architectures --deep --strict "$APP"
 echo "$APP"

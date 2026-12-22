@@ -9,6 +9,7 @@ final class MenuBarIcons: ObservableObject {
         let id: String
         let name: String
         let image: NSImage
+        let target: IconTarget
         let pid: pid_t
         let element: AXUIElement?
     }
@@ -20,12 +21,14 @@ final class MenuBarIcons: ObservableObject {
         didSet { bar?.revealed = revealed }
     }
     weak var bar: MenuBar?
-    /// Closes the panel, or opens it on this page.
-    var close: () -> Void = {}, show: () -> Void = {}
+    /// Closes the panel, opens it on this page or on the page of the player.
+    var close: () -> Void = {}, show: () -> Void = {}, showMusic: () -> Void = {}
     private var waiting: Task<Void, Never>?
     private var showing: Task<Void, Never>?
     private var looking: Task<Void, Never>?
     private var pictures: [Source: NSImage] = [:]
+    /// Apps that turned out to have no window of their own.
+    private var onlyIcons: Set<String> = []
 
     /// Where the picture of an icon comes from.
     private enum Source: Hashable {
@@ -63,7 +66,8 @@ final class MenuBarIcons: ObservableObject {
             pictures.merge(drawn) { _, new in new }
             icons = list.map { item, app, source in
                 Icon(id: "\(item.pid).\(item.index)", name: Self.name(item, of: app, in: found),
-                     image: source.flatMap { pictures[$0] } ?? app.icon ?? NSImage(), pid: item.pid, element: item.element)
+                     image: source.flatMap { pictures[$0] } ?? app.icon ?? NSImage(), target: Self.target(source),
+                     pid: item.pid, element: item.element)
             }
         }
     }
@@ -81,8 +85,17 @@ final class MenuBarIcons: ObservableObject {
     }
 
     private static func source(_ item: MenuBarScan.Item, of app: NSRunningApplication) -> Source? {
-        SystemIcon(owner: app.bundleIdentifier, identifier: item.identifier, label: item.label).map(Source.system)
-            ?? app.bundleURL.map { .app($0.path) }
+        if let system = SystemIcon(owner: app.bundleIdentifier, identifier: item.identifier, label: item.label) { return .system(system) }
+        guard let path = app.bundleURL?.path, case .app(let main) = IconTarget(owner: path) else { return nil }
+        return .app(main)
+    }
+
+    private static func target(_ source: Source?) -> IconTarget {
+        switch source {
+        case .system(let icon): icon.target
+        case .app(let path): .app(path)
+        case nil: .menu
+        }
     }
 
     private static func name(_ item: MenuBarScan.Item, of app: NSRunningApplication, in all: [MenuBarScan.Item]) -> String {
@@ -98,8 +111,8 @@ final class MenuBarIcons: ObservableObject {
         close()
         waiting?.cancel()
         waiting = Task {
-            // macOS ties the answer to one exact copy of the app. After an update the switch looks on but does
-            // nothing, so Notchly first forgets its own old answer.
+            // Before 1.6.1 macOS tied the answer to one exact copy of the app, and it still does so for builds without
+            // the certificate. Then the switch looks on but does nothing, so Notchly first forgets its own old answer.
             await Task.detached { Self.forgetOldAnswer() }.value
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
             for _ in 0 ..< 300 {
@@ -134,27 +147,58 @@ final class MenuBarIcons: ObservableObject {
         }
     }
 
-    /// Opens the icon's own menu. The menu appears next to the icon, so the icon comes back until it closes.
+    /// Opens the app of an icon, or its page in System Settings. The menu bar stays as it is.
     func open(_ icon: Icon) {
-        guard let element = icon.element else { return }
         showing?.cancel()
+        revealed = false
+        guard icon.target != .music else { return showMusic() }
         close()
+        switch icon.target {
+        case .settings(let page):
+            if let url = URL(string: "x-apple.systempreferences:\(page)") { NSWorkspace.shared.open(url) }
+        case .app(let path) where !onlyIcons.contains(path):
+            showing = Task {
+                if await Self.launch(path, owner: icon.pid) || Task.isCancelled { return }
+                onlyIcons.insert(path)
+                await openMenu(icon)
+            }
+        case .search:
+            if let element = icon.element { Task.detached { MenuBarScan.press(element) } }
+        case .app, .menu, .music:
+            showing = Task { await openMenu(icon) }
+        }
+    }
+
+    /// Asks an app to come forward, the way a click in the Dock does. False when it has nothing to show except its icon.
+    private static func launch(_ path: String, owner: pid_t) async -> Bool {
+        guard let app = try? await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init()) else { return false }
+        for _ in 0 ..< 15 {
+            if app.activationPolicy == .regular || MenuBarScan.hasWindow(app.processIdentifier) || MenuBarScan.hasWindow(owner) { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return true }
+        }
+        return false
+    }
+
+    /// Opens the icon's own menu. The menu appears next to the icon, so the icons come back until it closes.
+    private func openMenu(_ icon: Icon) async {
+        guard let element = icon.element else { return }
         let hidden = MenuBarScan.position(of: element)
         let moves = bar?.hides == true && !revealed
         revealed = true
-        showing = Task {
-            if moves { await Self.settle(element, from: hidden) }
-            let before = MenuBarScan.windows(of: icon.pid)
-            // The call can last as long as the menu is open.
-            Task.detached { MenuBarScan.press(element) }
-            try? await Task.sleep(for: .milliseconds(700))
-            var quiet = 0
-            for _ in 0 ..< 400 where quiet < 3 && !Task.isCancelled {
-                quiet = MenuBarScan.windows(of: icon.pid).subtracting(before).isEmpty ? quiet + 1 : 0
-                try? await Task.sleep(for: .milliseconds(150))
-            }
-            if !Task.isCancelled { revealed = false }
+        if moves { await Self.settle(element, from: hidden) }
+        let before = MenuBarScan.windows(of: icon.pid)
+        // The call can last as long as the menu is open.
+        Task.detached { MenuBarScan.press(element) }
+        var opened = false, quiet = 0
+        // Some icons only listen to a real click. They stay for eight seconds, so that the user can do it.
+        while !Task.isCancelled, quiet < (opened ? 4 : 80) {
+            try? await Task.sleep(for: .milliseconds(100))
+            let isOpen = !MenuBarScan.windows(of: icon.pid).subtracting(before).isEmpty
+            opened = opened || isOpen
+            quiet = isOpen ? 0 : quiet + 1
         }
+        if !Task.isCancelled { revealed = false }
     }
 
     /// Waits until the icon has left its hidden place and stands still.
@@ -171,7 +215,7 @@ final class MenuBarIcons: ObservableObject {
     /// Shows made-up icons in pictures.
     func preview(_ icons: [(name: String, image: NSImage)], allowed: Bool) {
         self.allowed = allowed
-        self.icons = icons.map { Icon(id: $0.name, name: $0.name, image: $0.image, pid: 0, element: nil) }
+        self.icons = icons.map { Icon(id: $0.name, name: $0.name, image: $0.image, target: .menu, pid: 0, element: nil) }
     }
 }
 
@@ -225,6 +269,16 @@ enum MenuBarScan {
     static func press(_ element: AXUIElement) {
         let result = AXUIElementPerformAction(element, kAXPressAction as CFString)
         if result == .actionUnsupported { AXUIElementPerformAction(element, kAXShowMenuAction as CFString) }
+    }
+
+    /// Whether an app shows a normal window, not just a menu or something invisible.
+    static func hasWindow(_ pid: pid_t) -> Bool {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.contains { window in
+            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0,
+                  window[kCGWindowAlpha as String] as? Double ?? 1 > 0.1, let bounds = window[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
+            return (bounds["Width"] ?? 0) > 60 && (bounds["Height"] ?? 0) > 40
+        }
     }
 
     /// Open menus and popovers of an app. Its normal windows stay out, because they don't close with a click elsewhere.
