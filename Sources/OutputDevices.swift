@@ -6,7 +6,10 @@ enum AudioOutputs {
     struct Client: Equatable {
         let bundle: String
         let pid: pid_t
+        /// Whether the process plays something.
         var active: Bool
+        /// Whether it listens to a microphone.
+        var recording = false
     }
 
     static func objects(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
@@ -25,6 +28,9 @@ enum AudioOutputs {
             var prop = AudioObjectPropertyAddress(mSelector:kAudioProcessPropertyIsRunningOutput,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
             var flag: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &flag) == noErr else { return nil }
+            var input: UInt32 = 0
+            prop.mSelector = kAudioProcessPropertyIsRunningInput
+            if AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &input) != noErr { input = 0 }
             prop.mSelector = kAudioProcessPropertyPID
             var pid: pid_t = 0
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &pid) == noErr,
@@ -34,7 +40,7 @@ enum AudioOutputs {
             size = UInt32(MemoryLayout.size(ofValue: bundle))
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &bundle) == noErr,
                   let name = bundle?.takeRetainedValue() as String?, !name.isEmpty else { return nil }
-            return Client(bundle: name, pid: pid, active: flag != 0)
+            return Client(bundle: name, pid: pid, active: flag != 0, recording: input != 0)
         }
     }
 
@@ -52,7 +58,22 @@ enum AudioOutputs {
 struct SourceSelection {
     static let browsers: Set<String> = ["com.google.Chrome","com.apple.Safari"]
     static let supported: Set<String> = browsers.union(["com.spotify.client","com.apple.Music"])
+    /// Parts of macOS that make sounds, and Notchly itself.
+    private static let silent: Set<String> = ["com.apple.systemuiserver", "com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.finder",
+                                              "com.apple.systemsoundserver", "com.apple.Siri", "ua.obriy.notch"]
+    /// Beginnings of the bundle IDs of apps that people talk in. Their sound is never music.
+    private static let talks = ["com.hnc.Discord", "us.zoom.", "com.microsoft.teams", "com.apple.FaceTime", "com.apple.mobilephone", "com.skype.", "com.cisco.webex",
+                                "Cisco-Systems.Spark", "com.tinyspeck.slackmacgap", "net.whatsapp.", "com.viber.", "org.whispersystems.signal", "com.teamspeak.", "info.mumble."]
     private(set) var previous = Set<String>()
+
+    /// The apps whose sound belongs in the player. An app that listens to the microphone is in a call,
+    /// unless it already shows a video that plays beside the call.
+    static func music(_ clients: [AudioOutputs.Client], watching: String? = nil) -> Set<String> {
+        let calls = Set(clients.filter(\.recording).map { AudioOutputs.normalize($0.bundle) })
+        return Set(clients.filter(\.active).map { AudioOutputs.normalize($0.bundle) }).filter { id in
+            !silent.contains(id) && !talks.contains(where: id.hasPrefix) && (!calls.contains(id) || id == watching)
+        }
+    }
 
     mutating func choose(active: Set<String>, front: String?, current: String?) -> String? {
         defer { previous = active }

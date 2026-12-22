@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Music, files, downloads, a system monitor and your hidden menu bar icons, one hover away.
+  Music, files, a system monitor, the limits of your AI agents and hidden menu bar icons, one hover away.
 </p>
 
 <p align="center">
@@ -15,12 +15,22 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home, the monitor, the clipboard, apps, files and music">
+  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home, the monitor, the limits of AI agents, the clipboard, apps, files and music">
 </p>
 
 ## Features
 
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/bubble.gif" alt="A dragged file is shaken, a bubble appears, keeps the file and gives it away again">
+      <p><b>A bubble for files</b><br>Shake a file while you drag it and a bubble appears beside the pointer. It floats above your windows and keeps the files until you drag them where they belong.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/agents.gif" alt="Rings show how much of the limits of Claude and Codex is used">
+      <p><b>AI limits</b><br>See how much of your Claude and Codex limits is used and when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
@@ -63,7 +73,7 @@
   </tr>
 </table>
 
-Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission.
+Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
 
 ## Make it yours
 
@@ -71,7 +81,7 @@ Some browser controls depend on the Automation permission and the active playbac
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
 </p>
 
-Pick a clock for Home: a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has the size, corners, opacity, hover timing and apps. Switch languages using the gear icon.
+Pick a clock for Home: a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass or black, the size, corners, hover timing, vibration and apps. Switch languages using the gear icon.
 
 <p align="center">
   <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
@@ -94,10 +104,11 @@ Versions older than 1.4.0 have to be replaced by hand once. From 1.6.1 on, updat
 
 ## Privacy
 
-- **Stays on your Mac:** settings, file references, pictures you paste, pinned clips and the clock photo.
+- **Stays on your Mac:** settings, file references, pictures you paste or drop, pinned clips and the clock photo.
 - **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
+- **AI limits:** Notchly reads those of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset. API keys stay in the Keychain, and each one goes only to its own service.
 - **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons.
-- **Goes online:** update checks contact GitHub, and artwork can come from YouTube or Spotify.
+- **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it.
 - **Reads browser tabs:** media detection can see their URLs to find out what is playing.
 
 ## Build

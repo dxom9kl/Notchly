@@ -196,7 +196,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard !scanning else { return }
         scanning = true
         outputs.async { [weak self] in
-            let clients = AudioOutputs.clients().filter(\.active)
+            let clients = AudioOutputs.clients()
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
@@ -216,13 +216,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func detect(_ clients: [AudioOutputs.Client]) {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        var live = Set<String>()
-        for client in clients {
-            let id = AudioOutputs.normalize(client.bundle)
-            guard !["com.apple.systemuiserver","com.apple.notificationcenterui","com.apple.controlcenter","com.apple.finder","com.apple.systemsoundserver","com.apple.Siri","ua.obriy.notch"].contains(id),
-                  let running = app(id), running.activationPolicy == .regular else { continue }
-            live.insert(id)
-        }
+        let live = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter { app($0)?.activationPolicy == .regular }
         let fresh = live.subtracting(lastAudible)
         lastAudible = live
         let candidate = choice.choose(active:live,front:front,current:bundle)

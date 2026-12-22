@@ -4,7 +4,7 @@ import Combine
 import Carbon.HIToolbox
 
 @MainActor
-final class EdgePanel: NSPanel {
+final class EdgePanel: GlassPanel {
     weak var owner: IslandController?
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -45,7 +45,10 @@ final class DropSurface: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let tracker { removeTrackingArea(tracker) }
-        let area = NSTrackingArea(rect:.zero, options:[.activeAlways, .inVisibleRect, .mouseEnteredAndExited],owner:self,userInfo:nil)
+        // The empty room around an open panel doesn't count.
+        let room = owner?.room ?? 0
+        let shape = NSRect(x: room, y: room, width: max(0, bounds.width - 2 * room), height: max(0, bounds.height - room))
+        let area = NSTrackingArea(rect: shape, options: [.activeAlways, .mouseEnteredAndExited], owner: self, userInfo: nil)
         tracker = area
         addTrackingArea(area)
     }
@@ -53,7 +56,7 @@ final class DropSurface: NSView {
     override func mouseExited(with event: NSEvent) { owner?.hoverEnded() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingSource == nil, sender.draggingPasteboard.canReadObject(forClasses:[NSURL.self],
+        guard sender.draggingSource == nil || sender.draggingSource is FileGripView, sender.draggingPasteboard.canReadObject(forClasses:[NSURL.self],
             options:[.urlReadingFileURLsOnly:true]) else { return [] }
         owner?.dragBegan()
         return .copy
@@ -79,11 +82,13 @@ final class IslandController: NSObject {
     let panel = EdgePanel(contentRect: NSRect(x:0,y:0,width:280,height:32),
                           styleMask: [.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
     let surface = DropSurface()
+    let bubble = BubbleController()
     private lazy var settings = SettingsController(hub: hub)
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
     private var resize: DispatchWorkItem?
     private var pendingShrink: DispatchWorkItem?
+    private var settling: DispatchWorkItem?
     private var hoverTask: DispatchWorkItem?
     private var cardTask: DispatchWorkItem?
     private var cardWaits = false
@@ -155,7 +160,7 @@ final class IslandController: NSObject {
             }.store(in:&observations)
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.hub.open, !self.hub.pinned, self.holds == 0,
-                  !self.panel.frame.contains(NSEvent.mouseLocation), NSApp.modalWindow == nil else { return }
+                  !self.containsMouse(), NSApp.modalWindow == nil else { return }
             self.collapse()
         }
         screenChanged()
@@ -171,7 +176,11 @@ final class IslandController: NSObject {
             self?.hub.shelf.add(download: file.url)
             self?.show(.download(file))
         }
+        hub.agents.announce = { [weak self] in self?.show(.agent($0)) }
+        bubble.toShelf = { [weak self] in self?.drop($0) }
+        bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
+        bubble.restore()
         hub.apps.prepare(hub.options.home.apps)
     }
 
@@ -179,6 +188,9 @@ final class IslandController: NSObject {
         hub.airpods.enabled = hub.options.compact.airpods
         hub.power.enabled = hub.options.compact.power
         hub.downloads.enabled = hub.options.compact.downloads
+        hub.agents.options = hub.options.agents
+        bubble.options = hub.options.bubble
+        Haptics.enabled = hub.options.behavior.haptics
     }
 
     @objc func screenChanged() {
@@ -229,28 +241,43 @@ final class IslandController: NSObject {
     private func updateSize() {
         let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying,
                                                  listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty)
-        if newWidth != hub.collapsedWidth {
-            hub.collapsedWidth = newWidth
-            if !hub.open && resize == nil { fit(hub.size) }
+        guard newWidth != hub.collapsedWidth else { return }
+        let grows = newWidth > hub.collapsedWidth, alone = !hub.open && hub.card == nil && resize == nil
+        // The window makes room before the notch gets wider, and follows after it got narrower.
+        if alone, grows, !reduceMotion { fit(CGSize(width: newWidth, height: hub.cameraHeight), swinging: true) }
+        hub.collapsedWidth = newWidth
+        guard alone else { return }
+        settling?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !hub.open, hub.card == nil, resize == nil else { return }
+            fit(hub.size)
         }
+        settling = work
+        if reduceMotion { work.perform() } else { DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settled, execute: work) }
     }
 
-    private func fit(_ size: CGSize) {
-        let frame = NSRect(x: (screenTop.x - size.width / 2).rounded(), y:screenTop.y-size.height,
-                           width:size.width,height:size.height)
+    /// The closed notch fills its window exactly, so that nothing around it is covered.
+    /// An open one has some room to swing. That room is empty and lets clicks through.
+    private func fit(_ size: CGSize, swinging: Bool? = nil) {
+        room = swinging ?? (hub.open || hub.card != nil) ? Motion.swing : 0
+        let frame = NSRect(x: (screenTop.x - size.width / 2).rounded() - room, y: screenTop.y - size.height - room,
+                           width: size.width + 2 * room, height: size.height + room)
         guard frame != panel.frame else { return }
         panel.setFrame(frame,display:true,animate:false)
         // SwiftUI has to know the new size before an animation starts. Otherwise the black shape
         // begins at the corner of the bigger window instead of growing out of the notch.
         surface.layoutSubtreeIfNeeded()
+        surface.updateTrackingAreas()
     }
+    /// How much empty room the window has at the sides and below now.
+    private(set) var room: CGFloat = 0
 
     // SwiftUI animates the black silhouette. Keep its transparent AppKit host big
     // enough for both endpoints so the bottom edge is never cut off mid-transition.
     private func prepareTransition(to size: CGSize) {
         pendingShrink?.cancel()
         pendingShrink = nil
-        if size.height >= panel.frame.height || reduceMotion {
+        if size.height + Motion.swing >= panel.frame.height || reduceMotion {
             fit(size)
             return
         }
@@ -268,6 +295,7 @@ final class IslandController: NSObject {
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
+            Haptics.tap()
             expand(cardPage, for:0.36)
         }
         hoverTask = work
@@ -287,7 +315,13 @@ final class IslandController: NSObject {
     }
 
     /// The page with more about the card on the screen.
-    private var cardPage: SectionID? { hub.card?.kind == .download ? .shelf : nil }
+    private var cardPage: SectionID? {
+        switch hub.card?.kind {
+        case .download: .shelf
+        case .agent: .agents
+        default: nil
+        }
+    }
 
     private func showAirPods() {
         guard let pair = hub.airpods.pair, let charge = pair.charge else { return }
@@ -301,7 +335,7 @@ final class IslandController: NSObject {
         guard !hub.open, resize == nil else { return }
         updateSize()
         let hovered = containsMouse()
-        fit(hub.cardSize)
+        fit(hub.cardSize, swinging: true)
         hub.card = card
         // The card may open under a mouse that is busy with the window below.
         if !hovered { ignoreHover = containsMouse() }
@@ -320,9 +354,16 @@ final class IslandController: NSObject {
     }
 
     func didInteract() { grace = now + 0.4; outsideSince = nil }
-    func dragBegan() { hub.dropping = true; if !hub.open { expand(nil) } }
+    func dragBegan() {
+        hub.dropping = true
+        Haptics.tap()
+        if !hub.open { expand(nil) }
+    }
     func dragEnded() { hub.dropping = false }
-    func drop(_ urls: [URL]) { hub.shelf.add(urls); expand(.shelf,for:1.4) }
+    func drop(_ urls: [URL]) {
+        hub.shelf.add(urls.map { bubble.bubble.isOwn($0) ? hub.shelf.adopt($0) : $0 })
+        expand(.shelf, for: 1.4)
+    }
     /// Without a page it opens the last one. A second click on the same place closes the panel.
     func toggle(_ page: SectionID? = nil) {
         if hub.open && (page == nil || page == hub.page) { collapse() } else { expand(page, for: 6) }
@@ -339,7 +380,7 @@ final class IslandController: NSObject {
         lastMouseInside = containsMouse()
         if let target = target ?? (hub.open ? nil : hub.options.behavior.startPage) { hub.go(target) }
         if !hub.open {
-            fit(hub.largeSize)
+            fit(hub.largeSize, swinging: true)
             hub.card = nil
             hub.open = true
             hub.player.visible = true
@@ -354,9 +395,10 @@ final class IslandController: NSObject {
         panel.orderFrontRegardless()
     }
 
+    /// Only the visible shape counts, not the empty room around it.
     private func containsMouse() -> Bool {
-        let mouse = NSEvent.mouseLocation
-        return panel.frame.insetBy(dx:-1,dy:-1).contains(mouse)
+        let mouse = NSEvent.mouseLocation, size = hub.size
+        return NSRect(x: screenTop.x - size.width / 2, y: screenTop.y - size.height, width: size.width, height: size.height).insetBy(dx:-1,dy:-1).contains(mouse)
     }
 
     private func monitor() {
@@ -408,6 +450,6 @@ final class IslandController: NSObject {
             cardWaits = false
         }
         resize = work
-        DispatchQueue.main.asyncAfter(deadline:.now() + (reduceMotion ? 0 : 0.36), execute:work)
+        DispatchQueue.main.asyncAfter(deadline:.now() + (reduceMotion ? 0 : Motion.settled), execute:work)
     }
 }

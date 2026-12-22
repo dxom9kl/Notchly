@@ -20,6 +20,22 @@ struct MediaTests {
         precondition(choice.choose(active:[music],front:nil,current:safari) == music)
         precondition(choice.choose(active:[music,"another.app"],front:"another.app",current:music) == music)
         precondition(choice.choose(active:[],front:nil,current:music) == nil)
+        // Conversations are not music.
+        func client(_ bundle: String, plays: Bool = true, records: Bool = false) -> AudioOutputs.Client {
+            .init(bundle: bundle, pid: 1, active: plays, recording: records)
+        }
+        precondition(SourceSelection.music([client(spotify), client(chrome + ".helper"), client("com.apple.finder")]) == [spotify, chrome])
+        for app in ["com.hnc.Discord", "com.hnc.DiscordPTB", "com.hnc.Discord.helper.Renderer", "us.zoom.xos", "com.microsoft.teams2", "com.apple.FaceTime"] {
+            precondition(SourceSelection.music([client(app), client(music)]) == [music])
+        }
+        let messenger = "ru.keepcoder.Telegram"
+        precondition(SourceSelection.music([client(messenger)]) == [messenger])
+        precondition(SourceSelection.music([client(messenger, records: true)]).isEmpty)
+        // The microphone often belongs to another process of the same app.
+        let meeting = [client(chrome), client(chrome + ".helper", plays: false, records: true)]
+        precondition(SourceSelection.music(meeting).isEmpty)
+        precondition(SourceSelection.music(meeting, watching: chrome) == [chrome])
+        precondition(SourceSelection.music([client(safari, plays: false)]).isEmpty)
         let id = "aBcd3_Fg-56"
         for path in ["watch?v="+id+"&list=abc","shorts/"+id,"live/"+id,"embed/"+id] {
             precondition(YouTubeBridge.video("https://www.youtube.com/"+path)?.0 == id)
@@ -56,6 +72,6 @@ struct MediaTests {
         js.evaluateScript("location.origin = 'https://example.org'")
         precondition(invoke("read") == "")
         precondition(invoke("next") == "")
-        print("PASS — source priority, browser helper IDs, video URLs, titles, origin checks, simulated YouTube controls")
+        print("PASS — source priority, calls, browser helper IDs, video URLs, titles, origin checks, simulated YouTube controls")
     }
 }

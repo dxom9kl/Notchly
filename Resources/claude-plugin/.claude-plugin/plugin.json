@@ -1,0 +1,6 @@
+{
+  "name": "notchly-limits",
+  "version": "1.0.0",
+  "description": "Tells Notchly on this Mac how much of the five-hour and weekly limits is used. It reads nothing else and sends nothing anywhere.",
+  "author": { "name": "xom9k", "url": "https://github.com/dxom9kl/Notchly" }
+}

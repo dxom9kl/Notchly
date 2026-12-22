@@ -17,6 +17,8 @@ struct PanelOptions: Equatable {
         var percent = 100.0
         var corner = 29.0
         var opacity = 100.0
+        /// Liquid Glass instead of black, from macOS 26 on.
+        var glass = true
         var scale: CGFloat { percent / 100 }
 
         func size(for page: SectionID) -> CGSize {
@@ -37,6 +39,8 @@ struct PanelOptions: Equatable {
         var closeMS = 420.0
         var animations = true
         var startPage: SectionID? = nil
+        /// Taps of the trackpad.
+        var haptics = true
 
         var valid: Bool { Self.opening.contains(openMS) && Self.closing.contains(closeMS) }
     }
@@ -69,6 +73,22 @@ struct PanelOptions: Equatable {
             get { hidesIcons ? numbersAlone : numbersBeside }
             set { if hidesIcons { numbersAlone = newValue } else { numbersBeside = newValue } }
         }
+    }
+
+    /// The round shelf that a shake with files brings to the mouse.
+    struct Bubble: Codable, Equatable {
+        enum Shake: String, Codable, CaseIterable { case light, normal, strong }
+        var enabled = true
+        var shake = Shake.normal
+        /// Files stay in the bubble after they were dragged out of it.
+        var keeps = false
+    }
+
+    struct Agents: Codable, Equatable {
+        /// Cards about limits that are almost used up, gone or back.
+        var cards = true
+        /// Agents that the user doesn't want to see.
+        var hidden = Set<String>()
     }
 
     struct Home: Codable, Equatable {
@@ -107,6 +127,8 @@ struct PanelOptions: Equatable {
     var compact = Compact()
     var home = Home()
     var menuBar = MenuBar()
+    var bubble = Bubble()
+    var agents = Agents()
 
     static func load(_ defaults: UserDefaults = .standard) -> Self {
         func read<T: Decodable>(_ key: String) -> T? {
@@ -127,6 +149,8 @@ struct PanelOptions: Equatable {
             for app in pinned + old { result.home.add(app) }
         }
         if let value: MenuBar = read("panel.menuBar") { result.menuBar = value }
+        if let value: Bubble = read("panel.bubble") { result.bubble = value }
+        if let value: Agents = read("panel.agents") { result.agents = value }
         return result
     }
 
@@ -145,6 +169,48 @@ struct PanelOptions: Equatable {
         }
         if home != old.home { write(home, "panel.home") }
         if menuBar != old.menuBar { write(menuBar, "panel.menuBar") }
+        if bubble != old.bubble { write(bubble, "panel.bubble") }
+        if agents != old.agents { write(agents, "panel.agents") }
+    }
+}
+
+// Glass, vibration, the bubble and the agents came with 1.7.0. Older settings don't mention them.
+extension PanelOptions.Appearance {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        percent = try values.decode(Double.self, forKey: .percent)
+        corner = try values.decode(Double.self, forKey: .corner)
+        opacity = try values.decode(Double.self, forKey: .opacity)
+        if let saved = try? values.decode(Bool.self, forKey: .glass) { glass = saved }
+    }
+}
+
+extension PanelOptions.Behavior {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hover = try values.decode(Bool.self, forKey: .hover)
+        openMS = try values.decode(Double.self, forKey: .openMS)
+        closeMS = try values.decode(Double.self, forKey: .closeMS)
+        animations = try values.decode(Bool.self, forKey: .animations)
+        startPage = try? values.decode(SectionID.self, forKey: .startPage)
+        if let saved = try? values.decode(Bool.self, forKey: .haptics) { haptics = saved }
+    }
+}
+
+extension PanelOptions.Bubble {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try values.decode(Bool.self, forKey: .enabled)
+        if let saved = try? values.decode(Shake.self, forKey: .shake) { shake = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .keeps) { keeps = saved }
+    }
+}
+
+extension PanelOptions.Agents {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        cards = try values.decode(Bool.self, forKey: .cards)
+        if let saved = try? values.decode(Set<String>.self, forKey: .hidden) { hidden = saved }
     }
 }
 

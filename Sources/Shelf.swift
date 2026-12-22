@@ -60,6 +60,21 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         save()
     }
 
+    /// A copy that belongs to the shelf, for files that would disappear together with somebody else.
+    func adopt(_ url: URL) -> URL {
+        let name = url.deletingPathExtension().lastPathComponent, kind = url.pathExtension.isEmpty ? "" : "." + url.pathExtension
+        var copy = Self.pastedFolder.appendingPathComponent(name + kind), number = 2
+        while FileManager.default.fileExists(atPath: copy.path) {
+            copy = Self.pastedFolder.appendingPathComponent("\(name) \(number)\(kind)")
+            number += 1
+        }
+        do {
+            try FileManager.default.createDirectory(at: Self.pastedFolder, withIntermediateDirectories: true)
+            try FileManager.default.copyItem(at: url, to: copy)
+            return copy
+        } catch { return url }
+    }
+
     /// Keeps the last few downloads at hand. Older ones leave the shelf, their files stay where they are.
     func add(download url: URL) {
         guard downloads.contains(url.path) || !items.contains(where: { $0.path == url.path }) else { return }
@@ -522,7 +537,8 @@ private final class ShelfDragView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
-        context == .outsideApplication ? .copy : []
+        // Inside Notchly only the bubble takes them.
+        .copy
     }
 
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }

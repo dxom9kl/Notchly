@@ -4,14 +4,15 @@ import UniformTypeIdentifiers
 
 /// News that drops out of the notch for a few seconds.
 enum NotchCard: Equatable {
-    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File)
+    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News)
 
-    enum Kind { case airpods, power, download }
+    enum Kind { case airpods, power, download, agent }
     var kind: Kind {
         switch self {
         case .airpods: .airpods
         case .power: .power
         case .download: .download
+        case .agent: .agent
         }
     }
 
@@ -20,6 +21,7 @@ enum NotchCard: Equatable {
         case .airpods: 4.5
         case .power: 5.6
         case .download: 5
+        case .agent: 6
         }
     }
 }
@@ -34,6 +36,7 @@ struct NotchCardView: View {
             if let charge = pair.charge { ChargeCard(model: pair.model, charge: charge) }
         case .power(let state): PowerCard(state: state, still: still)
         case .download(let file): DownloadCard(file: file, still: still)
+        case .agent(let news): AgentNewsCard(news: news, still: still)
         }
     }
 }

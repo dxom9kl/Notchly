@@ -7,9 +7,11 @@ var advancedTitle: String { tr("Додаткові налаштування", "A
 
 @MainActor
 final class SettingsController: NSWindowController {
-    private var language: AnyCancellable?
+    private var observations = Set<AnyCancellable>()
+    private let hub: Hub
 
     init(hub: Hub) {
+        self.hub = hub
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 884, height: 608),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -22,20 +24,36 @@ final class SettingsController: NSWindowController {
         // Only the title bar should move the window. The rest belongs to its controls.
         window.isMovableByWindowBackground = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        window.minSize = NSSize(width: 760, height: 504)
+        window.minSize = NSSize(width: 760, height: 548)
         let host = NSHostingView(rootView: SettingsView(hub: hub, tray: hub.tray))
         host.sizingOptions = []
         window.contentView = host
         window.center()
         window.setFrameAutosaveName("NotchlySettings")
-        language = hub.$language.receive(on: DispatchQueue.main).sink { [weak window] _ in
-            window?.title = "Notchly — " + advancedTitle
+        // A window saved by an older version can be too low for all pages in the sidebar.
+        if window.frame.height < window.minSize.height {
+            var frame = window.frame
+            frame.origin.y -= window.minSize.height - frame.height
+            frame.size.height = window.minSize.height
+            window.setFrame(frame, display: false)
         }
+        hub.$language.receive(on: DispatchQueue.main).sink { [weak window] _ in
+            window?.title = "Notchly — " + advancedTitle
+        }.store(in: &observations)
+        // Agents are asked only while their page is in front of the user. A closed window keeps its views.
+        hub.$settingsPage.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.follow(closing: false) }.store(in: &observations)
+        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+            .sink { [weak self] _ in self?.follow(closing: true) }.store(in: &observations)
     }
 
     required init?(coder: NSCoder) { fatalError("Notchly uses programmatic windows") }
 
+    private func follow(closing: Bool) {
+        hub.agents.inSettings = !closing && window?.isVisible == true && hub.settingsPage == .agents
+    }
+
     func show() {
+        defer { follow(closing: false) }
         guard let window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
@@ -43,8 +61,8 @@ final class SettingsController: NSWindowController {
     }
 }
 
-private enum SettingsPage: CaseIterable {
-    case appearance, compact, home, menuBar, behavior, about
+enum SettingsPage: CaseIterable {
+    case appearance, compact, home, bubble, agents, menuBar, behavior, about
 
     var title: String {
         switch self {
@@ -52,6 +70,8 @@ private enum SettingsPage: CaseIterable {
         case .compact: tr("Згорнута чолка", "Compact notch")
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
+        case .bubble: tr("Бульбашка", "Bubble")
+        case .agents: tr("Ліміти ШІ", "AI limits")
         case .menuBar: tr("Рядок меню", "Menu bar")
         case .about: tr("Про Notchly", "About Notchly")
         }
@@ -63,6 +83,8 @@ private enum SettingsPage: CaseIterable {
         case .compact: "rectangle.compress.vertical"
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
+        case .bubble: "bubbles.and.sparkles.fill"
+        case .agents: "sparkles"
         case .menuBar: "menubar.rectangle"
         case .about: "info.circle.fill"
         }
@@ -74,21 +96,56 @@ private enum SettingsPage: CaseIterable {
         case .compact: obBlue
         case .behavior: Color(red: 1, green: 0.68, blue: 0.46)
         case .home: Color(red: 0.45, green: 0.85, blue: 0.73)
+        case .bubble: Color(red: 0.55, green: 0.80, blue: 1)
+        case .agents: Color(red: 0.98, green: 0.83, blue: 0.45)
         case .menuBar: Color(red: 0.98, green: 0.60, blue: 0.74)
         case .about: .white.opacity(0.7)
         }
     }
 }
 
-private let secondaryText = Color.white.opacity(0.63)
-private let surfaceColor = Color.white.opacity(0.055)
+let secondaryText = Color.white.opacity(0.63)
+let surfaceColor = Color.white.opacity(0.055)
 private let rule = Color.white.opacity(0.08)
 
-private struct SettingsView: View {
+/// The groups and rows that every settings page is built of.
+protocol SettingsPart: View {}
+extension SettingsPart {
+    func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0, content: content)
+            .padding(.horizontal, 17).padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(surfaceColor, in: .rect(cornerRadius: 15))
+    }
+
+    var divider: some View { Color.white.opacity(0.08).frame(height: 1) }
+
+    func row<Control: View>(_ title: String, _ subtitle: String? = nil,
+                            @ViewBuilder _ control: () -> Control) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title).font(.system(size: 13.5, weight: .medium))
+                if let subtitle {
+                    Text(subtitle).font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
+            control()
+        }.padding(.vertical, 9).frame(minHeight: 52)
+    }
+
+    func toggle(_ title: String, _ value: Binding<Bool>, _ detail: String? = nil) -> some View {
+        row(title, detail) {
+            Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title).controlSize(.small)
+        }
+    }
+}
+
+private struct SettingsView: SettingsPart {
     @ObservedObject var hub: Hub
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject private var updates = AppUpdates.shared
-    @State private var page = SettingsPage.appearance
+    private var page: SettingsPage { hub.settingsPage }
     @State private var hovered: SettingsPage?
     @State private var edit: PreviewEdit?
     @State private var photoFailed = false
@@ -120,6 +177,8 @@ private struct SettingsView: View {
                         case .compact: compact
                         case .behavior: behavior
                         case .home: home
+                        case .bubble: BubbleSettings(hub: hub)
+                        case .agents: AgentSettings(hub: hub, agents: hub.agents)
                         case .menuBar: menuBar
                         case .about: about
                         }
@@ -169,14 +228,14 @@ private struct SettingsView: View {
             ForEach(SettingsPage.allCases, id: \.self) { item in
                 let selected = item == page
                 if item == .about { rule.frame(height: 1).padding(.horizontal, 8).padding(.vertical, 10) }
-                Button { page = item } label: {
+                Button { hub.settingsPage = item } label: {
                     HStack(spacing: 11) {
                         Image(systemName: item.symbol).font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(item.color).frame(width: 20)
                         Text(item.title).foregroundStyle(.white.opacity(selected ? 1 : 0.84))
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 11).frame(height: 39)
+                    .padding(.horizontal, 11).frame(height: 36)
                     .background(selected ? obLilac.opacity(0.17) : (hovered == item ? surfaceColor : .clear),
                                 in: .rect(cornerRadius: 10))
                     .contentShape(Rectangle())
@@ -214,37 +273,10 @@ private struct SettingsView: View {
         case .compact: hub.options.compact = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
+        case .bubble: hub.options.bubble = .init()
+        case .agents: hub.options.agents = .init()
         case .menuBar: hub.options.menuBar = .init()
         case .about: break
-        }
-    }
-
-    private func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0, content: content)
-            .padding(.horizontal, 17).padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(surfaceColor, in: .rect(cornerRadius: 15))
-    }
-
-    private var divider: some View { rule.frame(height: 1) }
-
-    private func row<Control: View>(_ title: String, _ subtitle: String? = nil,
-                                    @ViewBuilder _ control: () -> Control) -> some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 13.5, weight: .medium))
-                if let subtitle {
-                    Text(subtitle).font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            Spacer(minLength: 0)
-            control()
-        }.padding(.vertical, 9).frame(minHeight: 52)
-    }
-
-    private func toggle(_ title: String, _ value: Binding<Bool>, _ detail: String? = nil) -> some View {
-        row(title, detail) {
-            Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title).controlSize(.small)
         }
     }
 
@@ -283,9 +315,21 @@ private struct SettingsView: View {
                 }.padding(.bottom, 12)
             }
             group {
+                if LiquidGlass.available {
+                    row(tr("Матеріал", "Material"), hub.options.appearance.glass
+                        ? tr("Панель просвічує, а вгорі зливається з камерою.", "The panel shows what is behind it and blends into the camera at the top.") : nil) {
+                        Picker(tr("Матеріал", "Material"), selection: $hub.options.appearance.glass) {
+                            Text(tr("Рідке скло", "Liquid Glass")).tag(true)
+                            Text(tr("Чорний", "Black")).tag(false)
+                        }.labelsHidden().pickerStyle(.segmented).frame(width: 196)
+                    }
+                    divider
+                }
                 liveSlider(.corner)
-                divider
-                liveSlider(.opacity)
+                if !hub.options.appearance.isGlass {
+                    divider
+                    liveSlider(.opacity)
+                }
             }
         }
     }
@@ -342,6 +386,10 @@ private struct SettingsView: View {
                 divider
                 toggle(tr("Анімації панелі", "Panel animations"), $hub.options.behavior.animations,
                        tr("Також враховується системне зменшення руху.", "Respects Reduce Motion in macOS."))
+                divider
+                toggle(tr("Вібрація", "Vibration"), $hub.options.behavior.haptics,
+                       tr("Легкий дотик трекпада, коли панель відкривається наведенням, з’являється бульбашка або файл уже над нею.",
+                          "A light tap of the trackpad when the panel opens on hover, when the bubble comes and when a file is over it."))
             }
             group {
                 toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover,
@@ -553,7 +601,7 @@ private struct NotchPreview: View {
                     let radius = appearance.corner * appearance.scale
                     let outline = Island(radius: radius)
                     VStack(spacing: 0) {
-                        NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, preview: true)
+                        NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, agents: hub.agents, preview: true)
                             .frame(width: 466, height: SectionID.headerHeight)
                         Overview(hub: hub).frame(width: 466, height: SectionID.overview.contentHeight)
                     }

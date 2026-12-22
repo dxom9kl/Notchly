@@ -33,7 +33,7 @@ struct OptionsTests {
             precondition(size.width == (514 * Double(percent) / 100).rounded())
             precondition(options.appearance.size(for: .music) == size)
             precondition(options.appearance.size(for: .shelf) == size)
-            for page in [SectionID.monitor, .clipboard, .apps] {
+            for page in [SectionID.monitor, .agents, .clipboard, .apps] {
                 precondition(options.appearance.size(for: page) == options.appearance.size(for: .prefs))
             }
             precondition(options.appearance.size(for: .prefs).height > size.height)
@@ -82,6 +82,10 @@ struct OptionsTests {
         precondition(options.menuBar.monitor)
         options.menuBar.hidesIcons = true
         precondition(!options.menuBar.monitor)
+        options.appearance.glass = false
+        options.behavior.haptics = false
+        options.bubble = .init(enabled: true, shake: .strong, keeps: true)
+        options.agents = .init(cards: false, hidden: ["kimi"])
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -95,6 +99,20 @@ struct OptionsTests {
         defaults.set(Data(#"{"hidesIcons":1}"#.utf8), forKey: "panel.menuBar")
         options.menuBar = .init()
         precondition(PanelOptions.load(defaults) == options)
+
+        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents.
+        options.bubble = .init()
+        options.agents = .init()
+        for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#)] as [(String?, String?)] {
+            defaults.set(bubble.map { Data($0.utf8) }, forKey: "panel.bubble")
+            defaults.set(agents.map { Data($0.utf8) }, forKey: "panel.agents")
+            precondition(PanelOptions.load(defaults) == options)
+        }
+        defaults.set(Data(#"{"percent":115,"corner":20,"opacity":90}"#.utf8), forKey: "panel.appearance")
+        defaults.set(Data(#"{"hover":true,"openMS":200,"closeMS":500,"animations":false,"startPage":"A page of a newer version"}"#.utf8), forKey: "panel.behavior")
+        options.appearance = .init(percent: 115, corner: 20, opacity: 90)
+        options.behavior = .init(hover: true, openMS: 200, closeMS: 500, animations: false)
+        precondition(PanelOptions.load(defaults) == options && options.appearance.glass && options.behavior.haptics)
 
         // Settings from 1.4.2 don't mention AirPods, those from 1.5.0 the charger and downloads. That must not reset the rest.
         options.compact = .init()

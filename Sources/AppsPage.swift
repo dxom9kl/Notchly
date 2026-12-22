@@ -52,7 +52,6 @@ struct AppsPage: View {
             catalog.refresh(first: hub.options.home.apps)
             typing = true
         }
-        .onDisappear { catalog.choosing = false }
     }
 
     private func choose(_ path: String) {
