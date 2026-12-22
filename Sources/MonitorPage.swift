@@ -147,58 +147,70 @@ private struct TrayStrip: View {
 
     var body: some View {
         let hides = hub.options.menuBar.hidesIcons
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Image(systemName: "menubar.rectangle").foregroundStyle(obLilac)
                 Text(tr("Значки рядка меню", "Menu bar icons")).foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
-                if hides {
-                    Button(tr("Показати вгорі", "Show in the menu bar")) { tray.reveal() }
-                        .buttonStyle(.plain).foregroundStyle(obLilac)
-                        .help(tr("Повернути значки в рядок меню на 15 секунд", "Bring the icons back to the menu bar for 15 seconds"))
-                        .padding(.trailing, 4)
-                }
-                Text(tr("Сховати", "Hide")).foregroundStyle(.white.opacity(0.6))
-                Toggle(tr("Сховати значки", "Hide the icons"), isOn: $hub.options.menuBar.hidesIcons)
-                    .labelsHidden().toggleStyle(.switch).controlSize(.mini)
-            }.font(.system(size: 11, weight: .semibold)).frame(height: 16)
+                SmallButton(title: hides ? tr("Повернути вгору", "Show in the menu bar") : tr("Сховати", "Hide"),
+                            symbol: hides ? "eye" : "eye.slash", bright: !hides) { hub.options.menuBar.hidesIcons.toggle() }
+            }.font(.system(size: 11, weight: .semibold)).frame(height: 21)
             Group {
                 if !hides {
-                    note(tr("Увімкни, і значки інших програм переїдуть сюди. Wi-Fi, батарея й годинник лишаться вгорі.",
-                            "Turn it on to move the icons of other apps here. Wi-Fi, battery and the clock stay in place."))
+                    note(tr("Сховай значки, і вони переїдуть сюди. Годинник і Центр керування лишаться вгорі.",
+                            "Hide the icons and they move here. The clock and Control Center stay at the top."))
                 } else if !tray.allowed {
                     HStack(spacing: 10) {
                         note(tr("Щоб відкривати значки звідси, macOS просить дозвіл «Універсальний доступ».",
                                 "To open the icons from here, macOS asks for the Accessibility permission."))
-                        Button(action: tray.ask) {
-                            Text(tr("Дозволити", "Allow")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black)
-                                .padding(.horizontal, 12).frame(height: 24).background(obLilac, in: Capsule())
-                        }.buttonStyle(SoftAction())
+                        Spacer(minLength: 0)
+                        SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: tray.ask)
                     }
-                } else if tray.icons.isEmpty {
-                    note(tr("Схованих значків немає.", "There are no hidden icons."))
-                } else {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(tray.icons) { icon in
-                                Button { tray.open(icon) } label: {
-                                    Image(nsImage: icon.image).resizable().interpolation(.high).frame(width: 25, height: 25)
-                                        .frame(width: 31, height: 31)
-                                        .background(.white.opacity(0.07), in: .rect(cornerRadius: 9))
-                                }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name)
-                            }
-                        }
-                    }
+                } else if let icons = tray.icons {
+                    if icons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) } else { row(icons) }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, 12).padding(.vertical, 6)
+        .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 5)
         .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
         .onAppear { tray.refresh() }
+    }
+
+    private func row(_ icons: [MenuBarIcons.Icon]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(icons) { icon in
+                    Button { tray.open(icon) } label: {
+                        Image(nsImage: icon.image).resizable().interpolation(.high).frame(width: 30, height: 30)
+                    }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name)
+                }
+            }
+        }
     }
 
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A capsule that is easy to hit: the clicks count a little around it too.
+private struct SmallButton: View {
+    let title: String
+    var symbol: String?
+    let bright: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 9.5, weight: .semibold)) }
+                Text(title)
+            }
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(bright ? .black : .white)
+            .padding(.horizontal, 10).frame(height: 21)
+            .background(bright ? AnyShapeStyle(obLilac) : AnyShapeStyle(.white.opacity(0.13)), in: Capsule())
+            .padding(5)
+        }.buttonStyle(SoftAction()).padding(-5).fixedSize()
     }
 }

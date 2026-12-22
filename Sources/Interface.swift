@@ -438,9 +438,14 @@ private struct PrefsPage: View {
 
     private func setting(_ name: String, _ symbol: String, _ value: Binding<Bool>) -> some View {
         HStack(spacing: 6) {
-            Image(systemName: symbol).frame(width: 18).foregroundStyle(obLilac)
-            Text(name)
-            Spacer()
+            HStack(spacing: 6) {
+                Image(systemName: symbol).frame(width: 18).foregroundStyle(obLilac)
+                Text(name)
+                Spacer(minLength: 0)
+            }
+            .frame(maxHeight: .infinity).contentShape(Rectangle())
+            // The words work too, not only the switch.
+            .onTapGesture { value.wrappedValue.toggle() }.accessibilityHidden(true)
             Toggle(name, isOn: value).labelsHidden().accessibilityLabel(name)
         }.frame(maxHeight: .infinity)
     }

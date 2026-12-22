@@ -95,7 +95,7 @@ private struct AppPicker: View {
 struct MenuBarPreview: View {
     @ObservedObject var monitor: SystemMonitor
     let options: PanelOptions.MenuBar
-    private let others = ["paperplane.fill", "message.fill", "drop.fill", "moon.stars.fill", "shield.lefthalf.filled", "command"]
+    private let others = ["paperplane.fill", "message.fill", "drop.fill", "shield.lefthalf.filled", "command", "moon.fill", "wifi"]
 
     var body: some View {
         HStack(spacing: 14) {
@@ -108,7 +108,6 @@ struct MenuBarPreview: View {
                 Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil))
             }
             Image(systemName: "battery.75percent")
-            Image(systemName: "wifi")
             Image(systemName: "switch.2")
             Text(verbatim: "9:41").monospacedDigit().padding(.trailing, 15)
         }

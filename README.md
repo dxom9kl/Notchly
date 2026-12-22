@@ -22,7 +22,7 @@ This build is ad hoc signed and has not been notarized by Apple. If macOS blocks
 - Drop files onto the notch or paste them with **Command + V**, then drag them into another app or share them with AirDrop.
 - Follow browser downloads beside the camera and find the finished files in Files. This works with browsers that report downloads to macOS, such as Chrome and Safari.
 - Watch the processor, memory and temperature on the Monitor page or in the menu bar.
-- Hide the menu bar icons of other apps and open them from the Monitor page. Opening them needs the Accessibility permission.
+- Hide the menu bar icons and open them from the Monitor page. Opening them needs the Accessibility permission.
 - See the charge when you connect MagSafe or USB-C, and when your AirPods connect or run low.
 - Keep up to six apps on Home, search the others and bring back what you copied earlier.
 - Open **Settings → Advanced Settings** to customize size, corners, opacity, hover timing, apps and the clock, which can show your own photo. Switch languages using the gear icon.

@@ -69,14 +69,19 @@ struct OptionsTests {
         options.home.twelveHour = true
         options.home.clock = .photo
         options.home.photoPosition = 12
-        // The numbers come and go with the hidden icons, but each switch also works alone.
-        precondition(options.menuBar == .init() && options.menuBar.icon)
+        // The numbers come and go with the hidden icons. What the user changes stays for each of the two states.
+        precondition(options.menuBar == .init() && options.menuBar.icon && !options.menuBar.monitor)
         options.menuBar.hidesIcons = true
         precondition(options.menuBar.monitor)
         options.menuBar.hidesIcons = false
         precondition(!options.menuBar.monitor)
+        options.menuBar.monitor = true
         options.menuBar.hidesIcons = true
         options.menuBar.monitor = false
+        options.menuBar.hidesIcons = false
+        precondition(options.menuBar.monitor)
+        options.menuBar.hidesIcons = true
+        precondition(!options.menuBar.monitor)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)

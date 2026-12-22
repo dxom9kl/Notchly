@@ -58,14 +58,17 @@ struct PanelOptions: Equatable {
     }
 
     struct MenuBar: Codable, Equatable {
-        /// Moves the icons of other apps out of the menu bar. The monitor takes their place.
-        var hidesIcons = false {
-            didSet { if hidesIcons != oldValue { monitor = hidesIcons } }
-        }
-        /// Shows the load of the processor, memory and the temperature.
-        var monitor = false
+        /// Moves the icons out of the menu bar.
+        var hidesIcons = false
         /// Shows the hamster.
         var icon = true
+        // The numbers take the place of hidden icons. Beside visible ones there is often no room for them.
+        private var numbersAlone = true, numbersBeside = false
+        /// Shows the load of the processor, memory and the temperature.
+        var monitor: Bool {
+            get { hidesIcons ? numbersAlone : numbersBeside }
+            set { if hidesIcons { numbersAlone = newValue } else { numbersBeside = newValue } }
+        }
     }
 
     struct Home: Codable, Equatable {
@@ -157,6 +160,16 @@ extension PanelOptions.Compact {
         // Added in 1.6.0.
         if let saved = try? values.decode(Bool.self, forKey: .power) { power = saved }
         if let saved = try? values.decode(Bool.self, forKey: .downloads) { downloads = saved }
+    }
+}
+
+extension PanelOptions.MenuBar {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
+        icon = try values.decode(Bool.self, forKey: .icon)
+        if let saved = try? values.decode(Bool.self, forKey: .numbersAlone) { numbersAlone = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .numbersBeside) { numbersBeside = saved }
     }
 }
 

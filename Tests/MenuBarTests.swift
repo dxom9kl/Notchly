@@ -1,0 +1,70 @@
+import AppKit
+
+@main
+struct MenuBarTests {
+    static func main() {
+        findsPlaces()
+        repairsPlaces()
+        knowsSystemItems()
+        drawsTiles()
+        print("PASS — places of the hamster, order after dragging, items of macOS and their icons")
+    }
+
+    static func updated(_ places: MenuBarPlaces, hides: Bool, numbers: Bool) -> MenuBarPlaces {
+        var places = places
+        places.update(hides: hides, numbers: numbers)
+        return places
+    }
+
+    static func findsPlaces() {
+        // macOS chooses the place of a lonely hamster. The numbers need one that the camera can't cover.
+        precondition(updated(.init(), hides: false, numbers: false) == .init())
+        precondition(updated(.init(), hides: false, numbers: true) == .init(hamster: 0))
+        precondition(updated(.init(hamster: 412), hides: false, numbers: true) == .init(hamster: 412))
+
+        // Hiding remembers the user's own place and gives it back. Without one the hamster stays in sight.
+        let hidden = updated(.init(hamster: 412), hides: true, numbers: true)
+        precondition(hidden == .init(hamster: 0, line: 1, before: 412) && hidden.inOrder)
+        precondition(updated(hidden, hides: true, numbers: false) == hidden)
+        precondition(updated(hidden, hides: false, numbers: false) == .init(hamster: 412))
+        precondition(updated(updated(.init(), hides: true, numbers: true), hides: false, numbers: false) == .init(hamster: 0))
+    }
+
+    static func repairsPlaces() {
+        // The user can drag icons across the line. Only a hamster on the wrong side has to return.
+        let dragged = MenuBarPlaces(hamster: 286, line: 324)
+        precondition(updated(dragged, hides: true, numbers: true) == dragged)
+        precondition(updated(.init(hamster: 340, line: 324, before: 412), hides: true, numbers: true) == .init(hamster: 0, line: 1, before: 412))
+        // A place can be missing.
+        precondition(updated(.init(line: 1), hides: true, numbers: true) == .init(hamster: 0, line: 1))
+        precondition(!MenuBarPlaces(line: 1).inOrder && !MenuBarPlaces(hamster: 0).inOrder && !MenuBarPlaces(hamster: 1, line: 1).inOrder)
+    }
+
+    static func knowsSystemItems() {
+        let control = "com.apple.controlcenter"
+        for (item, kind) in [("wifi", SystemIcon.wifi), ("bluetooth", .bluetooth), ("sound", .sound), ("battery", .battery), ("focusmode", .focus),
+                             ("now-playing", .nowPlaying), ("screen-mirroring", .mirroring), ("stage-manager", .stageManager), ("airdrop", .airdrop),
+                             ("keyboard-brightness", .keyboardLight), ("display", .display), ("something-new", .other)] {
+            precondition(SystemIcon(owner: control, identifier: "com.apple.menuextra.\(item)", label: nil) == kind)
+        }
+        precondition(SystemIcon(owner: "com.apple.systemuiserver", identifier: nil, label: "Siri") == .siri)
+        precondition(SystemIcon(owner: "com.apple.systemuiserver", identifier: nil, label: "Time Machine") == .timeMachine)
+        precondition(SystemIcon(owner: "com.apple.TextInputMenuAgent", identifier: nil, label: "Ukrainian") == .inputSource)
+        precondition(SystemIcon(owner: "com.apple.Spotlight", identifier: nil, label: "Search") == .spotlight)
+        // Other apps, also Apple's own ones, keep their icons.
+        for owner in ["com.example.wifi", "com.apple.iCal", nil] { precondition(SystemIcon(owner: owner, identifier: nil, label: "Wi-Fi") == nil) }
+    }
+
+    static func drawsTiles() {
+        for kind in SystemIcon.allCases {
+            var area = NSRect(x: 0, y: 0, width: 48, height: 48)
+            let bitmap = kind.tile().cgImage(forProposedRect: &area, context: nil, hints: nil).map(NSBitmapImageRep.init)!
+            var glyph = 0, color = 0
+            for x in 0..<bitmap.pixelsWide { for y in 0..<bitmap.pixelsHigh {
+                guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB), pixel.alphaComponent > 0.9 else { continue }
+                if min(pixel.redComponent, pixel.greenComponent, pixel.blueComponent) > 0.95 { glyph += 1 } else { color += 1 }
+            } }
+            precondition(glyph > 40 && color > 800, "\(kind): \(glyph) white and \(color) colored points")
+        }
+    }
+}

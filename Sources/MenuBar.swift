@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Notchly's part of the menu bar: the hamster with the monitor's numbers and, to its left, an empty
-/// item that gets longer than the screen and pushes the icons of other apps out of sight.
+/// item that gets longer than the screen and pushes the other icons out of sight.
 @MainActor
 final class MenuBar {
     // The first item had this name before 1.6.0 too, so the icon stays where the user put it.
@@ -19,18 +19,23 @@ final class MenuBar {
     init(options: PanelOptions.MenuBar, configure: @escaping (NSStatusBarButton) -> Void) {
         self.options = options
         self.configure = configure
-        // The user can have moved icons around the hamster, so a normal start keeps the saved places.
-        if options.hidesIcons && Self.place(of: Self.spacer) == nil { Self.takePlaces() }
         build()
     }
 
-    /// The icons on the left of this line are the hidden ones.
-    var edge: CGFloat? { spacer?.button?.window?.frame.minX }
+    var hides: Bool { spacer != nil }
+
+    /// The icons on the left of this line are the hidden ones. Nil until they are out of sight.
+    var edge: CGFloat? {
+        guard !revealed, let frame = spacer?.button?.window?.frame, frame.width > 1000 else { return nil }
+        return frame.minX
+    }
 
     /// Brings the hidden icons back for a moment. The numbers leave them more room.
     var revealed = false {
         didSet {
             guard revealed != oldValue else { return }
+            // While the icons were visible, the user can have moved the hamster to their side.
+            if !revealed, hides, item != nil, !Self.places.inOrder { return build() }
             spacer?.length = revealed ? 1 : Self.hiding
             draw()
         }
@@ -40,10 +45,8 @@ final class MenuBar {
         let old = self.options
         guard options != old else { return }
         self.options = options
-        if options.hidesIcons != old.hidesIcons {
-            options.hidesIcons ? Self.takePlaces() : Self.returnPlaces()
-            build()
-        } else if (options.icon || options.monitor) != (item != nil) {
+        let needsPlace = options.monitor && Self.places.hamster == nil
+        if options.hidesIcons != old.hidesIcons || (options.icon || options.monitor) != (item != nil) || needsPlace {
             build()
         } else {
             draw()
@@ -63,9 +66,14 @@ final class MenuBar {
     }
 
     private func build() {
+        var places = Self.places
+        places.update(hides: options.hidesIcons, numbers: options.monitor)
         for item in [spacer, item].compactMap({ $0 }) { NSStatusBar.system.removeStatusItem(item) }
         item = nil
         spacer = nil
+        // A running app loses the saved place of every item that it removes. So the places are written
+        // here, after the old items are gone and before the new ones look for them.
+        Self.places = places
         if options.icon || options.monitor {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.autosaveName = Self.main
@@ -91,21 +99,20 @@ final class MenuBar {
         if item?.button?.image?.accessibilityDescription != image.accessibilityDescription { item?.button?.image = image }
     }
 
-    // macOS keeps the place of every item in the app's settings, counted from the right end of the bar.
+    /// macOS keeps the place of every item in the app's settings and updates it when the user drags one.
+    private static var places: MenuBarPlaces {
+        get {
+            let read = { (name: String) in UserDefaults.standard.object(forKey: name) as? Double }
+            return MenuBarPlaces(hamster: read(key(main)), line: read(key(spacer)), before: read("panel.menuBar.place"))
+        }
+        set {
+            UserDefaults.standard.set(newValue.hamster, forKey: key(main))
+            UserDefaults.standard.set(newValue.line, forKey: key(spacer))
+            UserDefaults.standard.set(newValue.before, forKey: "panel.menuBar.place")
+        }
+    }
+
     private static func key(_ name: String) -> String { "NSStatusItem Preferred Position \(name)" }
-    private static func place(of name: String) -> Double? { UserDefaults.standard.object(forKey: key(name)) as? Double }
-
-    /// Both items stand right beside the system's own icons, so that everything else is on their left.
-    private static func takePlaces() {
-        UserDefaults.standard.set(place(of: main), forKey: "panel.menuBar.place")
-        UserDefaults.standard.set(0.0, forKey: key(main))
-        UserDefaults.standard.set(1.0, forKey: key(spacer))
-    }
-
-    private static func returnPlaces() {
-        UserDefaults.standard.set(UserDefaults.standard.object(forKey: "panel.menuBar.place"), forKey: key(main))
-        UserDefaults.standard.removeObject(forKey: key(spacer))
-    }
 }
 
 /// The picture for the menu bar. Its colors follow the bar, which can be dark or light.

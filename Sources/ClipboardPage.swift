@@ -15,6 +15,7 @@ struct ClipboardPage: View {
                         .accessibilityLabel(tr("Очистити історію", "Clear history")).padding(.trailing, 4)
                 }
                 Text(tr("Запам’ятовувати", "Keep history")).foregroundStyle(.white.opacity(0.6))
+                    .contentShape(Rectangle()).onTapGesture { clipboard.setRecording(!clipboard.recording) }.accessibilityHidden(true)
                 Toggle(tr("Запам’ятовувати скопійоване", "Keep clipboard history"),
                        isOn: Binding(get: { clipboard.recording }, set: clipboard.setRecording))
                     .labelsHidden().toggleStyle(.switch).controlSize(.mini)

@@ -26,3 +26,4 @@ run PowerTests Sources/Power.swift
 run DownloadsTests Sources/Downloads.swift
 run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
+run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift

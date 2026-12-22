@@ -373,9 +373,9 @@ private struct SettingsView: View {
         Group {
             MenuBarPreview(monitor: hub.monitor, options: hub.options.menuBar)
             group {
-                toggle(tr("Сховати значки інших програм", "Hide the icons of other apps"), $hub.options.menuBar.hidesIcons,
-                       tr("Вони переїдуть на сторінку «Монітор». Wi-Fi, батарея й годинник залишаться вгорі.",
-                          "They move to the Monitor page. Wi-Fi, battery and the clock stay in the menu bar."))
+                toggle(tr("Сховати значки", "Hide the icons"), $hub.options.menuBar.hidesIcons,
+                       tr("Вони переїдуть на сторінку «Монітор». Годинник і Центр керування залишаться вгорі.",
+                          "They move to the Monitor page. The clock and Control Center stay in the menu bar."))
                 if hub.options.menuBar.hidesIcons {
                     divider
                     row(tr("Відкривати значки з Notchly", "Open the icons from Notchly"),
