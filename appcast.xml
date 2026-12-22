@@ -5,19 +5,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.6.1</title>
-            <pubDate>Tue, 22 Dec 2026 21:11:07 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.6.1</link>
-            <sparkle:version>13</sparkle:version>
-            <sparkle:shortVersionString>1.6.1</sparkle:shortVersionString>
+            <title>1.7.0</title>
+            <pubDate>Wed, 23 Dec 2026 00:19:19 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.7.0</link>
+            <sparkle:version>14</sparkle:version>
+            <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Open apps from the hidden icons.</strong> A click on an icon on the Monitor page now opens its app, and the menu bar stays hidden. Wi-Fi, Focus and other items of macOS open their page in System Settings.</p>
-<p><strong>Permissions stay after updates.</strong> This time you have to allow Accessibility once more: click Allow on the Monitor page. From now on macOS remembers it.</p>
+            <description><![CDATA[<p><strong>A bubble for files.</strong> Drag a file, shake the mouse, and a bubble appears beside the pointer. Drop files into it, go wherever you like and drag them out again.</p>
+<p><strong>The limits of your AI agents.</strong> A new page shows how much of the limits of Claude and Codex is used and when they reset. For Claude press Connect Claude and start a new chat on its Code tab. DeepSeek, Kimi, MiniMax and OpenRouter show the balance with an API key.</p>
+<p><strong>Liquid Glass.</strong> On macOS 26 the panel, its cards and the bubble are made of glass. Black is still there under Settings → Advanced Settings → Appearance.</p>
+<p><strong>Smoother and with a feel.</strong> The panel opens on a spring, pages come into focus, and the trackpad taps lightly. You can turn that off under Behavior.</p>
+<p><strong>No calls in the notch.</strong> Discord, Zoom, Teams and other apps are no longer shown as music while you talk.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.6.1/Notchly-1.6.1-macOS-universal.zip" length="4199947" type="application/octet-stream" sparkle:edSignature="nCi8CeCzwldJCLX/VRrEYXeDuVdE85aWm0IDBYSDwZxTeDYTsAHq89h/p9KjMat/cVf0RXN6lhezuW8B90VABQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.7.0/Notchly-1.7.0-macOS-universal.zip" length="5162056" type="application/octet-stream" sparkle:edSignature="SYYIK5wzeYmkNUjj+nBLa13EjkglD9FA5XfIIA3dB87JYsC1Qr68wsoU+1rQcAe+HOARpofcQnmNpdAyUhczAQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: pSjiKel1T3Qb2mL+LA+17U97TfYTzK1ZLPI5+nflgPC5Erx8m/Eyl2jgyageVCF9jQ7rb5cM9YOD0eDwas6nDg==
-length: 1656
+edSignature: PbpY7IvSogKlXvqCoeVU99PVILnk8r5VBKYIh2kFVWBDIO2wGI+BaytisxoeQ5nKm3wzKyP/UR2tBiiBLfe0AQ==
+length: 2207
 -->
