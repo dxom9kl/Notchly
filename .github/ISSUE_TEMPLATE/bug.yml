@@ -1,0 +1,31 @@
+name: Bug
+description: Something in Notchly doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        You can write in English or Ukrainian. Можна писати українською.
+        Issues are public, so hide private details in screenshots.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: List the steps and say what you expected instead. If it is about music, name the player or browser.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Notchly version
+      description: You can find it under Advanced Settings → About Notchly.
+      placeholder: 1.4.2
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Mac and macOS version
+      placeholder: MacBook Air M3, macOS 26
+    validations:
+      required: true
