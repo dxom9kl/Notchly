@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import Combine
 
 @main
 @MainActor
@@ -24,13 +25,23 @@ struct AppsTests {
     }
 
     static func readsTheFolders() {
-        let catalog = AppCatalog()
-        catalog.refresh()
-        let end = Date() + 60
-        while !catalog.scanned, Date() < end { RunLoop.main.run(until: Date() + 0.02) }
+        let catalog = AppCatalog(), start = Date(), notes = "/System/Applications/Notes.app"
+        func passed(until done: () -> Bool) -> String {
+            while !done(), Date() < start + 120 { RunLoop.main.run(until: Date() + 0.01) }
+            return String(format: "%.1f s", Date().timeIntervalSince(start))
+        }
+        var early: Int?, batch: [String: NSImage]?
+        let watching = [catalog.$scanned.sink { if $0 { early = catalog.icons.count } }, catalog.$icons.dropFirst().sink { batch = batch ?? $0 }]
+        catalog.refresh(first: [notes])
+        let list = passed { catalog.scanned }
         let paths = catalog.entries.map(\.id)
-        for path in ["/System/Library/CoreServices/Finder.app", "/Applications/Safari.app", "/System/Applications/Notes.app"] { precondition(paths.contains(path)) }
+        for path in ["/System/Library/CoreServices/Finder.app", "/Applications/Safari.app", notes] { precondition(paths.contains(path)) }
         precondition(Set(paths).count == paths.count && catalog.entries.allSatisfy { !$0.name.isEmpty && !$0.name.hasSuffix(".app") })
-        precondition(catalog.icon("/System/Applications/Notes.app").isValid)
+
+        // The list doesn't wait for the icons, and the chosen apps get theirs first.
+        let icons = passed { batch != nil }
+        precondition(early == 0 && batch!.count == 7 && batch![notes]?.size == CGSize(width: 48, height: 48))
+        withExtendedLifetime(watching) {}
+        print("\(paths.count) apps after \(list), the first icons after \(icons)")
     }
 }

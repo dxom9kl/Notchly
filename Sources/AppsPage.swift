@@ -40,7 +40,7 @@ struct AppsPage: View {
                 ScrollView {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
                         ForEach(found) { app in
-                            AppCell(app: app, icon: catalog.icon(app.id), onHome: hub.options.home.apps.contains(app.id), hasRoom: hub.options.home.hasRoom,
+                            AppCell(app: app, icon: catalog.icons[app.id], onHome: hub.options.home.apps.contains(app.id), hasRoom: hub.options.home.hasRoom,
                                     choosing: catalog.choosing, open: { choose(app.id) }, pin: { hub.options.home.toggle(app.id) })
                         }
                     }
@@ -49,7 +49,7 @@ struct AppsPage: View {
         }
         .frame(width: 466, height: SectionID.apps.contentHeight, alignment: .top)
         .onAppear {
-            catalog.refresh()
+            catalog.refresh(first: hub.options.home.apps)
             typing = true
         }
         .onDisappear { catalog.choosing = false }
@@ -68,7 +68,7 @@ struct AppsPage: View {
 
 private struct AppCell: View {
     let app: AppCatalog.Entry
-    let icon: NSImage
+    let icon: NSImage?
     let onHome: Bool, hasRoom: Bool, choosing: Bool
     let open: () -> Void, pin: () -> Void
     @State private var hovered = false
@@ -76,7 +76,7 @@ private struct AppCell: View {
     var body: some View {
         Button(action: open) {
             VStack(spacing: 3) {
-                Image(nsImage: icon).resizable().interpolation(.high).frame(width: 38, height: 38)
+                AppIcon(image: icon, side: 38)
                 Text(app.name).font(.system(size: 10, weight: .medium)).lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 3)
             }
@@ -97,6 +97,20 @@ private struct AppCell: View {
             }
         }
         .onHover { hovered = $0 }
+    }
+}
+
+/// An empty tile stands in for an icon that isn't ready yet.
+struct AppIcon: View {
+    let image: NSImage?
+    let side: CGFloat
+
+    var body: some View {
+        if let image {
+            Image(nsImage: image).resizable().interpolation(.high).frame(width: side, height: side)
+        } else {
+            RoundedRectangle(cornerRadius: side * 0.23).fill(.white.opacity(0.09)).padding(side * 0.09).frame(width: side, height: side)
+        }
     }
 }
 

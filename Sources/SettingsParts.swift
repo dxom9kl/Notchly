@@ -71,7 +71,7 @@ private struct AppPicker: View {
                     ForEach(found) { app in
                         Button { choose(app.id) } label: {
                             HStack(spacing: 8) {
-                                Image(nsImage: catalog.icon(app.id)).resizable().interpolation(.high).frame(width: 18, height: 18)
+                                AppIcon(image: catalog.icons[app.id], side: 18)
                                 Text(app.name).font(.system(size: 13)).lineLimit(1)
                                 Spacer(minLength: 0)
                             }

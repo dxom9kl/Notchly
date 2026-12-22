@@ -13,25 +13,31 @@ final class AppCatalog: ObservableObject {
     @Published private(set) var scanned = false
     /// The next click on an app puts it on Home.
     @Published var choosing = false
-    private var icons: [String: NSImage] = [:]
-    private var scanning = false
+    /// The icons that are ready, by path.
+    @Published private(set) var icons: [String: NSImage] = [:]
+    private var refreshing = false
 
-    func refresh() {
-        guard !scanning else { return }
-        scanning = true
-        let known = Set(icons.keys)
+    /// Looks for the installed apps, then draws their icons, beginning with the ones in `first`.
+    func refresh(first: [String] = []) {
+        guard !refreshing else { return }
+        refreshing = true
         Task {
-            let found = await Task.detached(priority: .userInitiated) {
-                let entries = Self.scan()
-                return (entries, entries.filter { !known.contains($0.id) }.map { ($0.id, Self.picture($0.id)) })
-            }.value
-            icons.merge(found.1) { _, new in new }
-            if found.0 != entries { entries = found.0 }
+            let found = await Task.detached(priority: .userInitiated) { Self.scan() }.value
+            if found != entries { entries = found }
+            // The list doesn't wait for the icons. A slow Mac can need a second for each one that it has never drawn.
             scanned = true
-            scanning = false
+            var missing = Self.search(found, "", first: first).map(\.id).filter { icons[$0] == nil }
+            while !missing.isEmpty {
+                let next = Array(missing.prefix(7))
+                missing.removeFirst(next.count)
+                let drawn = await Task.detached(priority: .userInitiated) { next.map { ($0, Self.picture($0)) } }.value
+                icons.merge(drawn) { _, new in new }
+            }
+            refreshing = false
         }
     }
 
+    /// For the few apps on Home, which don't wait.
     func icon(_ path: String) -> NSImage { icons[path] ?? Self.fileIcon(path) }
 
     /// Safari is a link into the system. The icon of a link itself has an arrow.

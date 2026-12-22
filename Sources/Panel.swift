@@ -342,7 +342,7 @@ final class IslandController: NSObject {
             hub.card = nil
             hub.open = true
             hub.player.visible = true
-            if !hub.apps.scanned { hub.apps.refresh() }
+            if !hub.apps.scanned { hub.apps.refresh(first: hub.options.home.apps) }
             let timer = Timer(timeInterval:0.1,repeats:true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.monitor() }
             }
