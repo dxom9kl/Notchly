@@ -21,12 +21,13 @@ ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$DEST/Frameworks/Sparkl
 cp "$sparkle/LICENSE" "$DEST/Resources/Sparkle-LICENSE.txt"
 codesign --verify --strict --deep "$DEST/Frameworks/Sparkle.framework"
 if [[ "${REGENERATE_ICON:-0}" == 1 ]]; then
+    rm -rf "$BUILD/Notchly.iconset"
     mkdir -p "$BUILD/Notchly.iconset"
     swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" Icon.swift -o "$BUILD/icon"
-    "$BUILD/icon" "$BUILD/Notchly.iconset"
+    "$BUILD/icon" Resources/NotchlyMark.png "$BUILD/Notchly.iconset"
     iconutil -c icns "$BUILD/Notchly.iconset" -o Resources/Notchly.icns
 fi
-cp Resources/{Dusk.jpg,Notchly.icns} "$DEST/Resources/"
+cp Resources/{Notchly.icns,NotchlyMark.png} "$DEST/Resources/"
 for locale in uk en; do
     mkdir -p "$DEST/Resources/$locale.lproj"
     cp "Resources/$locale.lproj/InfoPlist.strings" "$DEST/Resources/$locale.lproj/"

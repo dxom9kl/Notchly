@@ -69,8 +69,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func makeMenu() {
         buttonItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = buttonItem.button {
-            button.image = NSImage(systemSymbolName:"sun.horizon.fill",accessibilityDescription:"Notchly")
-            button.image?.isTemplate = true
+            button.image = NotchlyMark.statusImage()
             button.target = self
             button.action = #selector(menuClick(_:))
             button.sendAction(on:[.leftMouseUp,.rightMouseUp])

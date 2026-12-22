@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 var advancedTitle: String { tr("Додаткові налаштування", "Advanced Settings") }
 
@@ -86,6 +87,7 @@ private struct SettingsView: View {
     @State private var page = SettingsPage.appearance
     @State private var hovered: SettingsPage?
     @State private var edit: PreviewEdit?
+    @State private var photoFailed = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -145,7 +147,7 @@ private struct SettingsView: View {
 
     private var brand: some View {
         HStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 49, height: 49)
+            NotchlyMark(side: 43).frame(width: 49, height: 49)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Notchly").font(.system(size: 21, weight: .bold, design: .rounded))
                 HStack(spacing: 6) {
@@ -287,7 +289,7 @@ private struct SettingsView: View {
             NotchPreview(hub: hub, compact: true, edit: edit)
             group {
                 toggle(tr("Значки обабіч камери", "Icons beside the camera"), $hub.options.compact.icons,
-                       tr("Коли музика не грає, видно сонце й кількість файлів.", "Show the sun and file count when music is idle."))
+                       tr("Коли музика не грає, видно значок Notchly й кількість файлів.", "Show the Notchly icon and file count when music is idle."))
                 divider
                 liveSlider(.width)
             }
@@ -332,7 +334,8 @@ private struct SettingsView: View {
 
     private var home: some View {
         Group {
-            NotchPreview(hub: hub)
+            NotchPreview(hub: hub, edit: edit)
+            clock
             group {
                 ForEach(0..<3, id: \.self) { index in
                     let tool = hub.options.home.tools[index]
@@ -348,25 +351,94 @@ private struct SettingsView: View {
                     }
                 }
             }
-            group {
-                row(tr("Годинник", "Clock")) {
-                    Picker(tr("Формат часу", "Time format"), selection: $hub.options.home.twelveHour) {
-                        Text(tr("24 год", "24 h")).tag(false)
-                        Text(tr("12 год", "12 h")).tag(true)
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 156)
-                    Toggle(tr("Дата", "Date"), isOn: $hub.options.home.showDate).controlSize(.small)
+        }
+    }
+
+    private var clock: some View {
+        let style = hub.options.home.clock
+        return group {
+            Text(tr("Годинник", "Clock")).font(.system(size: 13.5, weight: .medium)).padding(.top, 11)
+            HStack(spacing: 8) { ForEach(ClockStyle.allCases, id: \.self, content: clockTile) }
+                .padding(.top, 9).padding(.bottom, 12)
+            if style == .photo, let photo = hub.clockPhoto {
+                divider
+                row(tr("Своє фото", "Your photo"), tr("Notchly зберігає зменшену копію на цьому Mac.",
+                                                      "Notchly keeps a small copy on this Mac.")) {
+                    Button(tr("Інше фото…", "Choose another…"), action: choosePhoto)
+                    Button { hub.setClockPhoto(nil) } label: { Image(systemName: "trash") }
+                        .help(tr("Видалити фото з Notchly", "Remove the photo from Notchly"))
+                        .accessibilityLabel(tr("Видалити фото", "Remove photo"))
+                }
+                if photo.size.width != photo.size.height {
+                    divider
+                    liveSlider(.photo)
                 }
             }
+            divider
+            row(tr("Час і дата", "Time and date")) {
+                Picker(tr("Формат часу", "Time format"), selection: $hub.options.home.twelveHour) {
+                    Text(tr("24 год", "24 h")).tag(false)
+                    Text(tr("12 год", "12 h")).tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 156).disabled(!style.hasDigits)
+                Toggle(tr("Дата", "Date"), isOn: $hub.options.home.showDate).controlSize(.small).disabled(!style.hasDate)
+            }
         }
+        .alert(tr("Не вдалося відкрити це фото", "This photo couldn’t be opened"), isPresented: $photoFailed) {
+            Button("OK") {}
+        } message: {
+            Text(tr("Вибери інший файл, наприклад JPEG, PNG або HEIC.", "Choose another file, such as JPEG, PNG or HEIC."))
+        }
+    }
+
+    private func clockTile(_ style: ClockStyle) -> some View {
+        let selected = hub.options.home.clock == style
+        var sample = hub.options.home
+        sample.clock = style
+        return Button {
+            if style == .photo && hub.clockPhoto == nil { choosePhoto() } else { hub.options.home.clock = style }
+        } label: {
+            VStack(spacing: 8) {
+                Group {
+                    if style == .photo && hub.clockPhoto == nil {
+                        Image(systemName: "photo.badge.plus").font(.system(size: 20)).foregroundStyle(obLilac)
+                            .frame(width: 62, height: 62)
+                            .overlay(Circle().strokeBorder(.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
+                    } else {
+                        HomeClock(options: sample, photo: hub.clockPhoto).scaleEffect(62 / ClockFace.side).frame(width: 62, height: 62)
+                    }
+                }
+                Text(style.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(selected ? 1 : 0.8))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 10)
+            .background(selected ? obLilac.opacity(0.17) : surfaceColor, in: .rect(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? obLilac : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(SoftAction()).accessibilityLabel(style.title).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func choosePhoto() {
+        let dialog = NSOpenPanel()
+        dialog.allowedContentTypes = [.image]
+        dialog.prompt = tr("Вибрати", "Choose")
+        dialog.message = tr("Вибери фото для годинника", "Choose a photo for the clock")
+        let finish: (NSApplication.ModalResponse) -> Void = { result in
+            guard result == .OK, let url = dialog.url else { return }
+            Task {
+                // Large photos take a moment to decode.
+                let copy = await Task.detached(priority: .userInitiated) { ClockPhoto.copy(of: url) }.value
+                if let copy { hub.setClockPhoto(copy) } else { photoFailed = true }
+            }
+        }
+        if let window = NSApp.keyWindow { dialog.beginSheetModal(for: window, completionHandler: finish) }
+        else { dialog.begin(completionHandler: finish) }
     }
 
     private var about: some View {
         Group {
             ZStack {
-                DuskBackdrop()
-                Color.black.opacity(0.23)
+                Backdrop()
                 VStack(spacing: 4) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 66, height: 66)
+                    NotchlyMark(side: 66)
                     Text("Notchly").font(.system(size: 31, weight: .bold, design: .rounded))
                     Text("by xom9k").font(.system(size: 15, weight: .medium))
                 }.shadow(color: .black.opacity(0.42), radius: 7, y: 3)
@@ -388,7 +460,7 @@ private struct SettingsView: View {
             }
             group {
                 row(tr("Відкрити або згорнути панель", "Toggle panel")) {
-                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Меню ☀", "Menu ☀")).foregroundStyle(obLilac)
+                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Рядок меню", "Menu bar")).foregroundStyle(obLilac)
                 }
                 divider
                 row(advancedTitle) { Text("⌘  ,").foregroundStyle(obLilac) }
@@ -399,14 +471,11 @@ private struct SettingsView: View {
     }
 }
 
-private struct DuskBackdrop: View {
+// Light enough to show the panel's opacity in the preview.
+private struct Backdrop: View {
     var body: some View {
-        GeometryReader { proxy in
-            if let image = ScenicClock.image {
-                Image(nsImage: image).resizable().scaledToFill()
-                    .frame(width: proxy.size.width, height: proxy.size.height, alignment: .center)
-            }
-        }.clipped()
+        LinearGradient(colors: [Color(red: 0.37, green: 0.32, blue: 0.60), Color(red: 0.17, green: 0.17, blue: 0.33)],
+                       startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 }
 
@@ -420,7 +489,7 @@ private struct NotchPreview: View {
         let base = SectionID.overview.panelSize
         let size = compact ? hub.smallSize : appearance.size(for: .overview)
         ZStack(alignment: .top) {
-            DuskBackdrop()
+            Backdrop()
             GeometryReader { proxy in
                 if compact {
                     CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf)

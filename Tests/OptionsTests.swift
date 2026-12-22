@@ -49,6 +49,8 @@ struct OptionsTests {
         options.home.assign(.water, at: 2)
         precondition(options.home.tools == [.mirror, .apps, .water])
         options.home.twelveHour = true
+        options.home.clock = .photo
+        options.home.photoPosition = 12
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -59,7 +61,17 @@ struct OptionsTests {
         defaults.set(Data(#"{"tools":["notes"],"twelveHour":true,"showDate":false}"#.utf8), forKey: "panel.home")
         options.home = .init()
         precondition(PanelOptions.load(defaults) == options)
+
+        // Settings from 1.4.1 have no clock. An unknown clock or position must not reset the shortcuts either.
+        options.home.assign(.water, at: 0)
+        options.home.showDate = false
+        for extra in ["", #","clock":"sundial","photoPosition":140"#, #","clock":7,"photoPosition":"left""#] {
+            defaults.set(Data(#"{"tools":["water","apps","mirror"],"twelveHour":false,"showDate":false\#(extra)}"#.utf8), forKey: "panel.home")
+            precondition(PanelOptions.load(defaults) == options)
+        }
+        precondition(options.home.clock == .sky && options.home.photoPosition == 50)
+        precondition(ClockStyle.allCases.map(\.rawValue) == ["sky", "dial", "hamster", "photo"])
         precondition(defaults.string(forKey: "kit.notes") == "keep")
-        print("PASS — migration, live slider positions, panel geometry, shortcut swaps, persistence and invalid values")
+        print("PASS — migration, live slider positions, panel geometry, shortcut swaps, clock choice, persistence and invalid values")
     }
 }

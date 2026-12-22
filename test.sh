@@ -9,3 +9,5 @@ swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)
 "$BUILD/LanguageTests"
 swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Tests/OptionsTests.swift -o "$BUILD/OptionsTests"
 "$BUILD/OptionsTests"
+swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/ClockPhoto.swift Tests/ClockTests.swift -o "$BUILD/ClockTests"
+"$BUILD/ClockTests"
