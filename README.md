@@ -1,5 +1,7 @@
 # Notchly
 
+[![CI](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml/badge.svg)](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml)
+
 A MacBook notch panel for music, files and shortcuts. Built by **xom9k** with SwiftUI and AppKit.
 
 **[Download Notchly for macOS](https://github.com/dxom9kl/Notchly/releases/latest)** · macOS 14+ · Apple silicon and Intel · English and Ukrainian
