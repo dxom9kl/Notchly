@@ -94,12 +94,11 @@ Versions older than 1.4.0 have to be replaced by hand once. From 1.6.1 on, updat
 
 ## Privacy
 
-- **On your Mac:** settings, file references, pictures you paste, pinned clips and the clock photo stay there.
-- **Not saved:** the charge, the monitor’s numbers and the progress of downloads come from macOS and need no permission.
-- **Clipboard history** is optional. It lives only in memory and skips what password managers mark as private.
-- **Accessibility** is optional too. Notchly uses it only to list and open the hidden menu bar icons.
-- **Music:** media detection can read browser tab URLs and fetch artwork from YouTube or Spotify.
-- **Updates:** the checks contact GitHub.
+- **Stays on your Mac:** settings, file references, pictures you paste, pinned clips and the clock photo.
+- **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
+- **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons.
+- **Goes online:** update checks contact GitHub, and artwork can come from YouTube or Spotify.
+- **Reads browser tabs:** media detection can see their URLs to find out what is playing.
 
 ## Build
 
