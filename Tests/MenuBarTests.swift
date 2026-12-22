@@ -6,8 +6,9 @@ struct MenuBarTests {
         findsPlaces()
         repairsPlaces()
         knowsSystemItems()
+        opensTheRightThing()
         drawsTiles()
-        print("PASS — places of the hamster, order after dragging, items of macOS and their icons")
+        print("PASS — places of the hamster, order after dragging, items of macOS, their icons and what they open")
     }
 
     static func updated(_ places: MenuBarPlaces, hides: Bool, numbers: Bool) -> MenuBarPlaces {
@@ -53,6 +54,22 @@ struct MenuBarTests {
         precondition(SystemIcon(owner: "com.apple.Spotlight", identifier: nil, label: "Search") == .spotlight)
         // Other apps, also Apple's own ones, keep their icons.
         for owner in ["com.example.wifi", "com.apple.iCal", nil] { precondition(SystemIcon(owner: owner, identifier: nil, label: "Wi-Fi") == nil) }
+    }
+
+    static func opensTheRightThing() {
+        let app = "/Applications/Example.app"
+        precondition(IconTarget(owner: app) == .app(app))
+        // A helper leads to the app around it.
+        precondition(IconTarget(owner: app + "/Contents/Library/LoginItems/Example Helper.app") == .app(app))
+        precondition(SystemIcon.nowPlaying.target == .music && SystemIcon.spotlight.target == .search)
+
+        // Every page and every app is really there on this macOS.
+        let pages = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: "/System/Library/ExtensionKit/Extensions"), includingPropertiesForKeys: nil)) ?? []
+        let known = Set(pages.compactMap { Bundle(url: $0)?.bundleIdentifier })
+        for icon in SystemIcon.allCases {
+            if case .settings(let page) = icon.target { precondition(known.contains(page), "\(icon): \(page)") }
+            if case .app(let path) = icon.target { precondition(FileManager.default.fileExists(atPath: path), "\(icon): \(path)") }
+        }
     }
 
     static func drawsTiles() {

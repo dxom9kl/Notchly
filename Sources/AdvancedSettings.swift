@@ -379,7 +379,7 @@ private struct SettingsView: View {
                 if hub.options.menuBar.hidesIcons {
                     divider
                     row(tr("Відкривати значки з Notchly", "Open the icons from Notchly"),
-                        tray.allowed ? tr("Натисни на значок на сторінці «Монітор».", "Click an icon on the Monitor page.")
+                        tray.allowed ? tr("Натисни на значок на сторінці «Монітор», і відкриється його програма.", "Click an icon on the Monitor page to open its app.")
                             : tr("Для цього macOS просить дозвіл «Універсальний доступ».", "macOS asks for the Accessibility permission for this.")) {
                         if tray.allowed {
                             Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(obGreen)
