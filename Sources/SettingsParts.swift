@@ -4,6 +4,7 @@ import SwiftUI
 /// One place on Home. A click chooses the app for it.
 struct HomeAppTile: View {
     @ObservedObject var hub: Hub
+    @ObservedObject var catalog: AppCatalog
     let index: Int
     @State private var choosing = false
     @State private var hovered = false
@@ -15,7 +16,7 @@ struct HomeAppTile: View {
         Button { choosing = true } label: {
             VStack(spacing: 7) {
                 if let path {
-                    Image(nsImage: hub.apps.icon(path)).resizable().interpolation(.high).frame(width: 46, height: 46)
+                    AppIcon(image: catalog.icons[path], side: 46, gone: !FileManager.default.fileExists(atPath: path))
                 } else {
                     Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(obLilac)
                         .frame(width: 40, height: 40)
@@ -41,7 +42,7 @@ struct HomeAppTile: View {
         .onHover { hovered = $0 }
         .help(path == nil ? tr("Додати програму", "Add an app") : tr("Вибрати іншу програму", "Choose another app"))
         .popover(isPresented: $choosing, arrowEdge: .bottom) {
-            AppPicker(catalog: hub.apps) {
+            AppPicker(catalog: catalog) {
                 hub.options.home.assign($0, at: index)
                 choosing = false
             }

@@ -100,13 +100,17 @@ private struct AppCell: View {
     }
 }
 
-/// An empty tile stands in for an icon that isn't ready yet.
+/// An empty tile stands in for an icon that isn't ready yet, a question mark for an app that is gone.
 struct AppIcon: View {
     let image: NSImage?
     let side: CGFloat
+    var gone = false
 
     var body: some View {
-        if let image {
+        if gone {
+            Image(systemName: "questionmark.app.dashed").font(.system(size: side * 0.78, weight: .light))
+                .foregroundStyle(.white.opacity(0.5)).frame(width: side, height: side)
+        } else if let image {
             Image(nsImage: image).resizable().interpolation(.high).frame(width: side, height: side)
         } else {
             RoundedRectangle(cornerRadius: side * 0.23).fill(.white.opacity(0.09)).padding(side * 0.09).frame(width: side, height: side)
@@ -117,6 +121,7 @@ struct AppIcon: View {
 /// The chosen apps in the middle of Home and a place for the next one.
 struct HomeApps: View {
     @ObservedObject var hub: Hub
+    @ObservedObject var catalog: AppCatalog
 
     var body: some View {
         let apps = hub.options.home.apps
@@ -125,12 +130,7 @@ struct HomeApps: View {
                 let exists = FileManager.default.fileExists(atPath: path)
                 let name = AppCatalog.name(path) + (exists ? "" : tr(" немає на цьому Mac. Натисни, щоб забрати.", " isn’t on this Mac. Click to remove it."))
                 Button { exists ? AppCatalog.open(path) : hub.options.home.remove(path) } label: {
-                    if exists {
-                        Image(nsImage: hub.apps.icon(path)).resizable().interpolation(.high).frame(width: 36, height: 36)
-                    } else {
-                        Image(systemName: "questionmark.app.dashed").font(.system(size: 28, weight: .light))
-                            .foregroundStyle(.white.opacity(0.5)).frame(width: 36, height: 36)
-                    }
+                    AppIcon(image: catalog.icons[path], side: 36, gone: !exists)
                 }
                 .buttonStyle(SoftAction()).help(name).accessibilityLabel(name)
                 .contextMenu {
@@ -140,7 +140,7 @@ struct HomeApps: View {
             }
             if hub.options.home.hasRoom {
                 Button {
-                    hub.apps.choosing = true
+                    catalog.choosing = true
                     hub.go(.apps)
                 } label: {
                     Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.6))

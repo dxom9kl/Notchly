@@ -362,7 +362,7 @@ private struct SettingsView: View {
                 Text(tr("Програми", "Apps")).font(.system(size: 13.5, weight: .medium)).padding(.top, 11)
                 let shown = min(PanelOptions.Home.places, hub.options.home.apps.count + 1)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: PanelOptions.Home.places)) {
-                    ForEach(0..<shown, id: \.self) { HomeAppTile(hub: hub, index: $0) }
+                    ForEach(0..<shown, id: \.self) { HomeAppTile(hub: hub, catalog: hub.apps, index: $0) }
                 }.padding(.top, 9).padding(.bottom, 13)
             }
             clock

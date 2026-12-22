@@ -339,7 +339,7 @@ struct Overview: View {
     var body: some View {
         HStack(spacing: 12) {
             PlayerCard(player: hub.player) { hub.go(.music) }
-            HomeApps(hub: hub).frame(maxWidth: .infinity)
+            HomeApps(hub: hub, catalog: hub.apps).frame(maxWidth: .infinity)
             Button { AppCatalog.open("/System/Applications/Calendar.app") } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
                 .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
         }

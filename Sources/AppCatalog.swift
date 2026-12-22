@@ -16,38 +16,41 @@ final class AppCatalog: ObservableObject {
     /// The icons that are ready, by path.
     @Published private(set) var icons: [String: NSImage] = [:]
     private var refreshing = false
+    private let picture: @Sendable (_ path: String) -> NSImage
+
+    init(picture: @escaping @Sendable (_ path: String) -> NSImage = { AppCatalog.picture($0) }) { self.picture = picture }
+
+    /// Gets the icons of the apps on Home ready, wherever these apps are.
+    func prepare(_ paths: [String]) {
+        if !scanned || paths.contains(where: { icons[$0] == nil && FileManager.default.fileExists(atPath: $0) }) { refresh(first: paths) }
+    }
 
     /// Looks for the installed apps, then draws their icons, beginning with the ones in `first`.
     func refresh(first: [String] = []) {
         guard !refreshing else { return }
         refreshing = true
+        let picture = picture
         Task {
             let found = await Task.detached(priority: .userInitiated) { Self.scan() }.value
             if found != entries { entries = found }
-            // The list doesn't wait for the icons. A slow Mac can need a second for each one that it has never drawn.
+            // The list doesn't wait for the icons. They come from a service of macOS, which can be slow to answer.
             scanned = true
-            var missing = Self.search(found, "", first: first).map(\.id).filter { icons[$0] == nil }
+            var missing = first.filter(FileManager.default.fileExists) + found.map(\.id).filter { !first.contains($0) }
+            missing.removeAll { icons[$0] != nil }
             while !missing.isEmpty {
                 let next = Array(missing.prefix(7))
                 missing.removeFirst(next.count)
-                let drawn = await Task.detached(priority: .userInitiated) { next.map { ($0, Self.picture($0)) } }.value
+                let drawn = await Task.detached(priority: .userInitiated) { next.map { ($0, picture($0)) } }.value
                 icons.merge(drawn) { _, new in new }
             }
             refreshing = false
         }
     }
 
-    /// For the few apps on Home, which don't wait.
-    func icon(_ path: String) -> NSImage { icons[path] ?? Self.fileIcon(path) }
-
-    /// Safari is a link into the system. The icon of a link itself has an arrow.
-    private nonisolated static func fileIcon(_ path: String) -> NSImage {
-        NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
-    }
-
     /// Draws an icon once in the background. A page full of icon files would open with a hitch.
-    private nonisolated static func picture(_ path: String) -> NSImage {
-        let icon = fileIcon(path), side = 96
+    nonisolated static func picture(_ path: String) -> NSImage {
+        // Safari is a link into the system. The icon of a link itself has an arrow.
+        let icon = NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path), side = 96
         guard let space = CGColorSpace(name: CGColorSpace.displayP3),
               let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return icon }
