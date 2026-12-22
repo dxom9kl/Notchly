@@ -11,3 +11,5 @@ swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)
 "$BUILD/OptionsTests"
 swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/ClockPhoto.swift Tests/ClockTests.swift -o "$BUILD/ClockTests"
 "$BUILD/ClockTests"
+swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/OutputDevices.swift Sources/AirPods.swift Tests/AirPodsTests.swift -o "$BUILD/AirPodsTests"
+"$BUILD/AirPodsTests"

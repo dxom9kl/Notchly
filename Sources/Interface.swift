@@ -35,6 +35,8 @@ final class Hub: ObservableObject {
     }
     @Published private(set) var clockPhoto = UserDefaults.standard.data(forKey: ClockPhoto.key).flatMap(NSImage.init(data:))
     @Published var open = false
+    /// The pair on the charge card while the card is on the screen.
+    @Published var card: AirPods.Pair?
     @Published var pinned = false
     @Published var dropping = false
     @Published private(set) var page = SectionID(rawValue: UserDefaults.standard.string(forKey:"lastTab") ?? "") ?? .overview {
@@ -46,6 +48,7 @@ final class Hub: ObservableObject {
     @Published var collapsedWidth: CGFloat = 281
     let player = Player()
     let shelf = Shelf()
+    let airpods = AirPods()
     let kit = Toolkit()
     var close: () -> Void = {}
     var beforePageChange: (SectionID) -> Void = { _ in }
@@ -53,6 +56,13 @@ final class Hub: ObservableObject {
     var largeSize: CGSize { options.appearance.size(for: page) }
     var showsMusic: Bool { options.compact.music && player.isPlaying }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
+    var cardSize: CGSize {
+        let scale = options.appearance.scale
+        return .init(width: max(collapsedWidth, (ChargeCard.size.width * scale).rounded()),
+                     height: cameraHeight + (ChargeCard.size.height * scale).rounded())
+    }
+    /// The size of what the notch shows now.
+    var size: CGSize { open ? largeSize : card == nil ? smallSize : cardSize }
 
     func go(_ next: SectionID) {
         if next == .tools { kit.grid() } else if page == .tools { kit.dismiss() }
@@ -126,11 +136,16 @@ struct IslandRoot: View {
             removal: .opacity.animation(.easeIn(duration: duration * 0.45))
         )
     }
+    private var contentFade: AnyTransition {
+        lowMotion ? .identity : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)),
+                                            removal: .opacity.animation(.easeOut(duration: 0.09)))
+    }
 
     var body: some View {
-        let size = hub.open ? hub.largeSize : hub.smallSize
+        let size = hub.size
+        let closed = !hub.open && hub.card == nil
         ZStack(alignment: .top) {
-            PanelFill(appearance: hub.open ? hub.options.appearance : .init())
+            PanelFill(appearance: closed ? .init() : hub.options.appearance)
             if hub.open {
                 VStack(spacing: 0) {
                     NavStrip(hub: hub, shelf: hub.shelf)
@@ -161,17 +176,24 @@ struct IslandRoot: View {
                     .frame(width: hub.page.panelSize.width, height: hub.page.panelSize.height, alignment: .top)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.largeSize.width, height: hub.largeSize.height, alignment: .top)
-                    .transition(lowMotion ? .identity : .asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.14).delay(0.08)), removal: .opacity.animation(.easeOut(duration: 0.09))))
+                    .transition(contentFade)
+            } else if let pair = hub.card, let charge = pair.charge {
+                ChargeCard(model: pair.model, charge: charge)
+                    .scaleEffect(hub.options.appearance.scale, anchor: .top)
+                    .frame(width: hub.cardSize.width, height: hub.cardSize.height - hub.cameraHeight, alignment: .top)
+                    .padding(.top, hub.cameraHeight)
+                    .transition(contentFade)
             } else {
-                CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf)
+                CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
                     .transition(.opacity)
             }
         }
         .frame(width: size.width, height: size.height, alignment: .top)
-        .clipShape(Island(radius: hub.open ? hub.options.appearance.corner * hub.options.appearance.scale : 14))
+        .clipShape(Island(radius: closed ? 14 : hub.options.appearance.corner * hub.options.appearance.scale))
         .animation(lowMotion ? nil : .easeInOut(duration: SectionID.transitionDuration), value: hub.page)
         .animation(lowMotion ? nil : .spring(response: 0.34,dampingFraction: 0.89), value: hub.open)
+        .animation(lowMotion ? nil : .spring(response: 0.34, dampingFraction: 0.89), value: hub.card == nil)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)
@@ -202,9 +224,11 @@ struct CompactStrip: View {
     @ObservedObject var hub: Hub
     @ObservedObject var player: Player
     @ObservedObject var shelf: Shelf
+    @ObservedObject var airpods: AirPods
     var body: some View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
         let playing = hub.options.compact.music && player.isPlaying
+        let charge = airpods.pair?.charge
         HStack(spacing: 0) {
             if width >= 24 {
                 Group {
@@ -212,6 +236,8 @@ struct CompactStrip: View {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
+                    } else if airpods.pair != nil {
+                        ListeningHamster(side: min(24, hub.cameraHeight - 3), asleep: charge?.isLow == true, headOnly: true)
                     } else {
                         NotchlyMark(side: min(22, hub.cameraHeight - 3))
                     }
@@ -222,6 +248,10 @@ struct CompactStrip: View {
                         Image(systemName: "waveform")
                             .symbolEffect(.variableColor.iterative, options: .repeating, isActive: hub.options.compact.wave)
                             .foregroundStyle(obLilac)
+                    } else if let charge, let level = charge.lowest {
+                        Text(verbatim: "\(level)%").font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
+                            .foregroundStyle(charge.isLow ? obCoral : obLilac)
+                            .accessibilityLabel("\(airpods.pair?.model.rawValue ?? ""): \(level)%")
                     } else if shelf.count > 0 {
                         HStack(spacing: 3) {
                             Image(systemName: "tray.fill").foregroundStyle(obBlue)
