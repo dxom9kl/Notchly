@@ -213,6 +213,9 @@ final class IslandController: NSObject {
                            width:size.width,height:size.height)
         guard frame != panel.frame else { return }
         panel.setFrame(frame,display:true,animate:false)
+        // SwiftUI has to know the new size before an animation starts. Otherwise the black shape
+        // begins at the corner of the bigger window instead of growing out of the notch.
+        surface.layoutSubtreeIfNeeded()
     }
 
     // SwiftUI animates the black silhouette. Keep its transparent AppKit host big
