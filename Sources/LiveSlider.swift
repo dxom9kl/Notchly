@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum PreviewField {
-    case size, corner, opacity, width, opening, closing
+    case size, corner, opacity, width, opening, closing, photo
 
     var step: Double { self == .opening || self == .closing ? 10 : 1 }
 
@@ -13,6 +13,7 @@ enum PreviewField {
         case .width: tr("Ширина з кожного боку", "Width on each side")
         case .opening: tr("Затримка відкриття", "Open delay")
         case .closing: tr("Затримка згортання", "Collapse delay")
+        case .photo: tr("Положення фото", "Photo position")
         }
     }
 
@@ -23,6 +24,7 @@ enum PreviewField {
         case .opacity: "circle.lefthalf.filled"
         case .width: "arrow.left.and.right"
         case .opening, .closing: "timer"
+        case .photo: "photo"
         }
     }
 
@@ -34,6 +36,7 @@ enum PreviewField {
         case .width: \.compact.side
         case .opening: \.behavior.openMS
         case .closing: \.behavior.closeMS
+        case .photo: \.home.photoPosition
         }
     }
 
@@ -45,6 +48,7 @@ enum PreviewField {
         case .width: PanelOptions.Compact.widths
         case .opening: PanelOptions.Behavior.opening
         case .closing: PanelOptions.Behavior.closing
+        case .photo: PanelOptions.Home.positions
         }
     }
 
@@ -52,7 +56,7 @@ enum PreviewField {
         let number = String(Int(value.rounded()))
         switch self {
         case .opening, .closing: return number + tr(" мс", " ms")
-        case .size, .opacity: return number + "%"
+        case .size, .opacity, .photo: return number + "%"
         default: return number + " pt"
         }
     }

@@ -98,7 +98,7 @@ private struct UpdateNotice: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 43, height: 43)
+            NotchlyMark(side: 39).frame(width: 43, height: 43)
             VStack(alignment: .leading, spacing: 4) {
                 Text("Notchly \(version)").font(.system(size: 14, weight: .semibold))
                 Text(tr("Доступне оновлення", "Update available")).foregroundStyle(.secondary).font(.system(size: 12))

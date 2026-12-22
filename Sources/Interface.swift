@@ -33,6 +33,7 @@ final class Hub: ObservableObject {
     @Published var options = PanelOptions.load() {
         didSet { options.save(changesFrom: oldValue) }
     }
+    @Published private(set) var clockPhoto = UserDefaults.standard.data(forKey: ClockPhoto.key).flatMap(NSImage.init(data:))
     @Published var open = false
     @Published var pinned = false
     @Published var dropping = false
@@ -62,6 +63,17 @@ final class Hub: ObservableObject {
     func showTool(_ tool: KitTool) {
         go(.tools)
         kit.open(tool)
+    }
+    /// Selects the new photo. Without one, the clock returns to its default look.
+    func setClockPhoto(_ data: Data?) {
+        let image = data.flatMap(NSImage.init(data:))
+        UserDefaults.standard.set(image == nil ? nil : data, forKey: ClockPhoto.key)
+        clockPhoto = image
+        var home = options.home
+        home.clock = image == nil ? PanelOptions.Home().clock : .photo
+        // Faces are usually in the upper part of a tall photo.
+        if let size = image?.size { home.photoPosition = size.height > size.width ? 25 : 50 }
+        options.home = home
     }
 }
 
@@ -167,6 +179,25 @@ struct IslandRoot: View {
     }
 }
 
+struct NotchlyMark: View {
+    static let artwork = Bundle.main.url(forResource: "NotchlyMark", withExtension: "png")
+        .flatMap(NSImage.init(contentsOf:)) ?? NSApp.applicationIconImage!
+    let side: CGFloat
+
+    static func statusImage() -> NSImage {
+        let image = artwork.copy() as! NSImage
+        image.size = NSSize(width: 19, height: 19)
+        image.isTemplate = false
+        image.accessibilityDescription = "Notchly"
+        return image
+    }
+
+    var body: some View {
+        Image(nsImage: Self.artwork).resizable().interpolation(.high)
+            .frame(width: side, height: side).accessibilityHidden(true)
+    }
+}
+
 struct CompactStrip: View {
     @ObservedObject var hub: Hub
     @ObservedObject var player: Player
@@ -182,8 +213,7 @@ struct CompactStrip: View {
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
                     } else {
-                        Image(systemName:"sun.horizon.fill")
-                            .symbolRenderingMode(.palette).foregroundStyle(obLilac, Color(red: 1,green: 0.7,blue: 0.47))
+                        NotchlyMark(side: min(22, hub.cameraHeight - 3))
                     }
                 }.frame(width: width)
                 Color.clear.frame(width: hub.cameraWidth)
@@ -283,35 +313,8 @@ struct Overview: View {
                     }
                 }
             }.frame(maxWidth: .infinity)
-            Button { hub.showTool(.dates) } label: { ScenicClock(options: hub.options.home) }
+            Button { hub.showTool(.dates) } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
                 .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
-        }
-    }
-}
-
-struct ScenicClock: View {
-    let options: PanelOptions.Home
-    @Environment(\.locale) private var locale
-    static let image = Bundle.main.url(forResource: "Dusk", withExtension: "jpg").flatMap(NSImage.init(contentsOf:))
-
-    var body: some View {
-        TimelineView(.everyMinute) { ctx in
-            let time = options.twelveHour ? ctx.date.formatted(.dateTime.hour().minute().locale(Locale(identifier: "en_US"))) : ctx.date.formatted(.verbatim("\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits)", timeZone: .current, calendar: .current))
-            let day = ctx.date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
-            ZStack {
-                if let image = Self.image {
-                    Image(nsImage: image).resizable().scaledToFill().frame(width: 86, height: 86).offset(x: -9)
-                }
-                LinearGradient(colors: [.black.opacity(0.05), .black.opacity(0.38)], startPoint: .top, endPoint: .bottom)
-                VStack(spacing: 1) {
-                    Text(time).font(.system(size: options.twelveHour ? 14 : 21, weight: .semibold, design: .rounded))
-                        .monospacedDigit().tracking(-0.7)
-                    if options.showDate { Text(day).font(.system(size: 10.5, weight: .medium)) }
-                }.shadow(color: .black.opacity(0.54), radius: 2, y: 1)
-            }
-            .frame(width: 86, height: 86).clipShape(Circle())
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(time + ", " + ctx.date.formatted(.dateTime.weekday(.wide).day().month(.wide).locale(locale)))
         }
     }
 }
@@ -339,7 +342,7 @@ private struct PrefsPage: View {
         HStack(spacing: 27) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 40, height: 40)
+                    NotchlyMark(side: 36).frame(width: 40, height: 40)
                     VStack(alignment: .leading, spacing: 3) {
                         Text("Notchly").font(.system(size: 18, weight: .semibold))
                         HStack(spacing: 5) {
@@ -351,7 +354,7 @@ private struct PrefsPage: View {
                 HStack {
                     Text(tr("Панель", "Toggle panel"))
                     Spacer()
-                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Меню ☀", "Menu ☀")).foregroundStyle(obLilac)
+                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Рядок меню", "Menu bar")).foregroundStyle(obLilac)
                 }
                 HStack {
                     Text(tr("Згорнути", "Collapse"))
@@ -383,7 +386,7 @@ private struct PrefsPage: View {
                     }.padding(2).background(.white.opacity(0.09), in: Capsule())
                 }.frame(maxHeight: .infinity)
                 setting(tr("Відкриття наведенням", "Open on hover"), "cursorarrow.rays", $hub.options.behavior.hover)
-                setting(tr("Значки обабіч камери", "Icons beside the camera"), "sun.horizon.fill", $hub.options.compact.icons)
+                setting(tr("Значки обабіч камери", "Icons beside the camera"), "macbook", $hub.options.compact.icons)
                 setting(tr("Запуск під час входу", "Open at login"), "power", Binding(get: { atLogin }, set: updateLogin))
                 if loginError || SMAppService.mainApp.status == .requiresApproval {
                     Button(tr("Перевір програми для входу ↗", "Check Login Items in System Settings ↗")) {

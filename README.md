@@ -10,7 +10,7 @@ A MacBook notch panel for music, files and shortcuts. Built by **xom9k** with Sw
 
 1. Download the **macOS-universal.zip** asset from the [latest release](https://github.com/dxom9kl/Notchly/releases/latest).
 2. Quit any previous version, unzip the archive and move **Notchly.app** to **Applications**.
-3. Open Notchly. Hover over the notch, click the menu bar sun or press **Control + Option + O**.
+3. Open Notchly. Hover over the notch, click the Notchly icon in the menu bar or press **Control + Option + O**.
 
 This build is ad hoc signed and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
 
@@ -18,7 +18,7 @@ This build is ad hoc signed and has not been notarized by Apple. If macOS blocks
 
 - Control Spotify, Apple Music and YouTube in Chrome or Safari. Some browser controls depend on macOS Automation permissions and the active playback queue.
 - Drop files onto the notch, then drag them into another app or share them with AirDrop.
-- Open **Settings → Advanced Settings** to customize size, corners, opacity, hover timing and shortcuts. Switch languages using the gear icon.
+- Open **Settings → Advanced Settings** to customize size, corners, opacity, hover timing, shortcuts and the clock, which can show your own photo. Switch languages using the gear icon.
 
 [Preview the customization window](docs/settings.png)
 
@@ -28,7 +28,7 @@ Install 1.4.0 or newer manually once. [Sparkle](https://sparkle-project.org/) ch
 
 ## Privacy
 
-Settings, notes and file references stay on your Mac. Media detection can read browser tab URLs and fetch artwork from YouTube or Spotify. Update checks contact GitHub. Camera, calendar and clipboard history are optional.
+Settings, notes, file references and the clock photo stay on your Mac. Media detection can read browser tab URLs and fetch artwork from YouTube or Spotify. Update checks contact GitHub. Camera, calendar and clipboard history are optional.
 
 ## Build
 

@@ -4,6 +4,14 @@ enum KitTool: String, CaseIterable, Codable {
     case notes, apps, clip, web, counter, dates, mirror, speed, water, until
 }
 
+enum ClockStyle: String, CaseIterable, Codable {
+    case sky, dial, hamster, photo
+
+    // The dial has hands instead of digits, and the hamster leaves no room for a date.
+    var hasDigits: Bool { self != .dial }
+    var hasDate: Bool { self != .hamster }
+}
+
 // Keep each section independent so a reset never touches files, notes or login items.
 struct PanelOptions: Equatable {
     struct Appearance: Codable, Equatable {
@@ -51,9 +59,13 @@ struct PanelOptions: Equatable {
     }
 
     struct Home: Codable, Equatable {
+        static let positions = 0.0 ... 100.0
         private(set) var tools: [KitTool] = [.notes, .apps, .mirror]
         var twelveHour = false
         var showDate = true
+        var clock = ClockStyle.sky
+        // Which part of a photo that is not square stays in the round clock.
+        var photoPosition = 50.0
 
         mutating func assign(_ tool: KitTool, at index: Int) {
             guard tools.indices.contains(index) else { return }
@@ -99,6 +111,20 @@ struct PanelOptions: Equatable {
             defaults.set(compact.icons, forKey: "compact")
         }
         if home != old.home { write(home, "panel.home") }
+    }
+}
+
+extension PanelOptions.Home {
+    // Settings saved before 1.4.2 have no clock. A missing or unknown one must not reset the shortcuts.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        tools = try values.decode([KitTool].self, forKey: .tools)
+        twelveHour = try values.decode(Bool.self, forKey: .twelveHour)
+        showDate = try values.decode(Bool.self, forKey: .showDate)
+        if let saved = try? values.decode(ClockStyle.self, forKey: .clock) { clock = saved }
+        if let saved = try? values.decode(Double.self, forKey: .photoPosition), Self.positions.contains(saved) {
+            photoPosition = saved
+        }
     }
 }
 
