@@ -7,11 +7,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var controller: IslandController!
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
-    private var buttonItem: NSStatusItem!
+    private var menuBar: MenuBar!
     private var pendingAudio: [URL] = []
     private let quickMenu = NSMenu()
-    private var languageObservation: AnyCancellable?
-    private var updateObservation: AnyCancellable?
+    private var observations = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -63,27 +62,35 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
-        controller?.hub.kit.dismiss()
     }
 
     private func makeMenu() {
-        buttonItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let button = buttonItem.button {
-            button.image = NotchlyMark.statusImage()
+        let hub = controller.hub
+        menuBar = MenuBar(options: hub.options.menuBar) { [unowned self] button in
+            button.toolTip = Self.tip
             button.target = self
             button.action = #selector(menuClick(_:))
             button.sendAction(on:[.leftMouseUp,.rightMouseUp])
         }
         quickMenu.delegate = self
-        updateObservation = AppUpdates.shared.$available.removeDuplicates().dropFirst()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshMenus() }
         refreshMenus()
         // @Published emits before didSet persists the selected language.
-        languageObservation = controller.hub.$language.removeDuplicates().dropFirst()
+        hub.$language.removeDuplicates().dropFirst().map { _ in }
+            .merge(with: AppUpdates.shared.$available.removeDuplicates().dropFirst().map { _ in })
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.refreshMenus() }
+            .sink { [weak self] _ in self?.refreshMenus() }.store(in: &observations)
+        hub.tray.bar = menuBar
+        hub.tray.show = { [weak self] in self?.controller.expand(.monitor, for: 6) }
+        hub.$options.map(\.menuBar).removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak self] options in
+                self?.menuBar.apply(options)
+                hub.monitor.inMenuBar = options.monitor
+                hub.tray.refresh()
+            }.store(in: &observations)
+        hub.monitor.$load.sink { [weak self] in self?.menuBar.show($0) }.store(in: &observations)
     }
+
+    private static var tip: String { tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu") }
 
     private func refreshMenus() {
         let quit = tr("Вийти з Notchly", "Quit Notchly")
@@ -108,7 +115,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             editMenu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
         }
         NSApp.mainMenu = bar
-        buttonItem.button?.toolTip = tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu")
+        menuBar.item?.button?.toolTip = Self.tip
         quickMenu.removeAllItems()
         for (id,page) in SectionID.allCases.enumerated() {
             let item = quickMenu.addItem(withTitle: page.title, action: #selector(show(_:)), keyEquivalent: "")
@@ -135,12 +142,14 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func menuClick(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSEvent.modifierFlags.contains(.control) {
-            buttonItem.menu = quickMenu
+            menuBar.item?.menu = quickMenu
             sender.performClick(nil)
+        } else if let event = NSApp.currentEvent, menuBar.isMonitor(at: event.locationInWindow) {
+            controller.toggle(.monitor)
         } else { controller.toggle() }
     }
 
-    func menuDidClose(_ menu: NSMenu) { buttonItem.menu = nil }
+    func menuDidClose(_ menu: NSMenu) { menuBar.item?.menu = nil }
     @objc private func show(_ sender: NSMenuItem) {
         controller.expand(SectionID.allCases[sender.tag], for: 6)
     }

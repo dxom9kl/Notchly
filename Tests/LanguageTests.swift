@@ -32,7 +32,10 @@ struct LanguageTests {
             let data = try Data(contentsOf: file)
             prompts[language] = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: String]
         }
-        for key in ["NSCalendarsFullAccessUsageDescription", "NSCameraUsageDescription", "NSAppleEventsUsageDescription"] {
+        let info = try PropertyListSerialization.propertyList(from: Data(contentsOf: URL(fileURLWithPath: "Info.plist")), format: nil)
+        let permissions = (info as? [String: Any] ?? [:]).keys.filter { $0.hasSuffix("UsageDescription") }
+        precondition(permissions == ["NSAppleEventsUsageDescription"])
+        for key in permissions {
             guard let uk = prompts[.uk]?[key], let en = prompts[.en]?[key], uk != en, !uk.isEmpty, !en.isEmpty
             else { fatalError("Missing permission translation for \(key)") }
         }

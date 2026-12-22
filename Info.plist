@@ -15,8 +15,8 @@
         <key>LSHandlerRank</key><string>Alternate</string>
         <key>LSItemContentTypes</key><array><string>public.audio</string></array>
     </dict></array>
-    <key>CFBundleVersion</key><string>11</string>
-    <key>CFBundleShortVersionString</key><string>1.5.0</string>
+    <key>CFBundleVersion</key><string>12</string>
+    <key>CFBundleShortVersionString</key><string>1.6.0</string>
     <key>CFBundleDevelopmentRegion</key><string>uk</string>
     <key>CFBundleLocalizations</key><array><string>uk</string><string>en</string></array>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
@@ -31,8 +31,6 @@
     <key>LSUIElement</key><true/>
     <key>LSMultipleInstancesProhibited</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSCalendarsFullAccessUsageDescription</key><string>Notchly показує події вибраного дня у твоєму календарі. Програма не змінює події.</string>
-    <key>NSCameraUsageDescription</key><string>Notchly використовує камеру лише для дзеркала. Зображення не записується.</string>
     <key>NSAppleEventsUsageDescription</key><string>Notchly визначає активний трек у плеєрі або вкладку YouTube в браузері, щоб показати назву, обкладинку й керувати відтворенням.</string>
 </dict>
 </plist>

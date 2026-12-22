@@ -28,6 +28,8 @@ final class EdgePanel: NSPanel {
             let actions = ["c":"copy:", "v":"paste:", "x":"cut:", "a":"selectAll:", "z":"undo:"]
             if let action = actions[event.charactersIgnoringModifiers ?? ""],
                NSApp.sendAction(NSSelectorFromString(action), to: nil, from: self) { return true }
+            // Without a text field in the way, copied files go to the shelf from every page.
+            if event.charactersIgnoringModifiers == "v", let hub = owner?.hub, hub.open { hub.go(.shelf); hub.shelf.paste(); return true }
             if event.charactersIgnoringModifiers == "o", owner?.hub.page == .music { owner?.hub.player.pickLocal(); return true }
             if event.charactersIgnoringModifiers == "," { owner?.hub.openSettings(); return true }
             if event.charactersIgnoringModifiers == "w" { owner?.collapse(); return true }
@@ -122,6 +124,7 @@ final class IslandController: NSObject {
         surface.addSubview(host)
         surface.registerForDraggedTypes([.fileURL])
         hub.close = { [weak self] in self?.collapse() }
+        hub.tray.close = { [weak self] in self?.collapse() }
         hub.openSettings = { [weak self] in
             guard let self else { return }
             self.collapse()
@@ -145,7 +148,7 @@ final class IslandController: NSObject {
             guard self.hub.open, nextSize != self.hub.largeSize else { return }
             self.prepareTransition(to: nextSize)
         }
-        Publishers.Merge3(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange)
+        Publishers.MergeMany(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange, hub.downloads.objectWillChange)
             .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.updateSize() }
@@ -156,8 +159,26 @@ final class IslandController: NSObject {
             self.collapse()
         }
         screenChanged()
-        hub.airpods.announce = { [weak self] in self?.showCard() }
+        hub.showCard = { [weak self] in self?.show($0) }
+        hub.airpods.announce = { [weak self] in self?.showAirPods() }
+        hub.power.announce = { [weak self] in self?.show(.power($0)) }
+        hub.power.$state.dropFirst().sink { [weak self] state in
+            guard let self, case .power = hub.card else { return }
+            // The card gets the details that arrive later, and leaves together with the charger.
+            if let state { hub.card = .power(state) } else { hideCard() }
+        }.store(in: &observations)
+        hub.downloads.finished = { [weak self] file in
+            self?.hub.shelf.add(download: file.url)
+            self?.show(.download(file))
+        }
+        startSources()
+        hub.apps.prepare(hub.options.home.apps)
+    }
+
+    private func startSources() {
         hub.airpods.enabled = hub.options.compact.airpods
+        hub.power.enabled = hub.options.compact.power
+        hub.downloads.enabled = hub.options.compact.downloads
     }
 
     @objc func screenChanged() {
@@ -196,7 +217,7 @@ final class IslandController: NSObject {
 
     private func applyPreferences() {
         if !hub.options.behavior.hover { hoverTask?.cancel() }
-        hub.airpods.enabled = hub.options.compact.airpods
+        startSources()
         updateSize()
         if hub.open || hub.card != nil {
             pendingShrink?.cancel()
@@ -207,7 +228,7 @@ final class IslandController: NSObject {
 
     private func updateSize() {
         let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying,
-                                                 listening: hub.airpods.pair != nil)
+                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty)
         if newWidth != hub.collapsedWidth {
             hub.collapsedWidth = newWidth
             if !hub.open && resize == nil { fit(hub.size) }
@@ -247,7 +268,7 @@ final class IslandController: NSObject {
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
-            expand(nil, for:0.36)
+            expand(cardPage, for:0.36)
         }
         hoverTask = work
         DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
@@ -257,44 +278,55 @@ final class IslandController: NSObject {
 
     func compactClick(_ offset: CGFloat) {
         let side = hub.cameraWidth / 2
-        if hub.card != nil { expand(nil) }
+        if hub.card != nil { expand(cardPage) }
+        else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
         else if abs(offset) > side && hub.showsMusic { expand(.music) }
         // The charge takes the place of the number of files.
         else if offset > side && hub.shelf.count > 0 && hub.airpods.pair?.charge == nil { expand(.shelf) }
         else { expand(nil) }
     }
 
-    /// Opens the charge card for a few seconds. It never covers an open panel.
-    private func showCard() {
+    /// The page with more about the card on the screen.
+    private var cardPage: SectionID? { hub.card?.kind == .download ? .shelf : nil }
+
+    private func showAirPods() {
         guard let pair = hub.airpods.pair, let charge = pair.charge else { return }
-        guard !hub.open, resize == nil else {
-            // A reminder can wait until the panel closes. The news about a connection can't.
-            cardWaits = charge.isLow
-            return
-        }
-        cardWaits = false
+        // A reminder can wait until the panel closes. The news about a connection can't.
+        cardWaits = charge.isLow && (hub.open || resize != nil)
+        show(.airpods(pair))
+    }
+
+    /// Opens a card for a few seconds. It never covers an open panel, and a newer card takes the place of an older one.
+    private func show(_ card: NotchCard) {
+        guard !hub.open, resize == nil else { return }
         updateSize()
         let hovered = containsMouse()
         fit(hub.cardSize)
-        hub.card = pair
+        hub.card = card
         // The card may open under a mouse that is busy with the window below.
         if !hovered { ignoreHover = containsMouse() }
         panel.orderFrontRegardless()
         cardTask?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, hub.card != nil else { return }
-            hub.card = nil
-            shrink()
-        }
+        let work = DispatchWorkItem { [weak self] in self?.hideCard() }
         cardTask = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4.5, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + card.seconds, execute: work)
+    }
+
+    private func hideCard() {
+        cardTask?.cancel()
+        guard hub.card != nil else { return }
+        hub.card = nil
+        shrink()
     }
 
     func didInteract() { grace = now + 0.4; outsideSince = nil }
     func dragBegan() { hub.dropping = true; if !hub.open { expand(nil) } }
     func dragEnded() { hub.dropping = false }
     func drop(_ urls: [URL]) { hub.shelf.add(urls); expand(.shelf,for:1.4) }
-    func toggle() { if hub.open { collapse() } else { expand(nil,for:6) } }
+    /// Without a page it opens the last one. A second click on the same place closes the panel.
+    func toggle(_ page: SectionID? = nil) {
+        if hub.open && (page == nil || page == hub.page) { collapse() } else { expand(page, for: 6) }
+    }
 
     func expand(_ target: SectionID?, for seconds: TimeInterval = 0.8) {
         hoverTask?.cancel()
@@ -311,6 +343,7 @@ final class IslandController: NSObject {
             hub.card = nil
             hub.open = true
             hub.player.visible = true
+            hub.apps.prepare(hub.options.home.apps)
             let timer = Timer(timeInterval:0.1,repeats:true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.monitor() }
             }
@@ -354,7 +387,7 @@ final class IslandController: NSObject {
             panel.orderOut(nil)
             panel.orderFrontRegardless()
         }
-        hub.kit.dismiss()
+        hub.apps.choosing = false
         hub.player.visible = false
         hub.pinned = false
         hub.dropping = false
@@ -371,7 +404,7 @@ final class IslandController: NSObject {
             fit(hub.smallSize)
             resize = nil
             if !containsMouse() { ignoreHover = false }
-            if cardWaits, hub.airpods.pair?.charge?.isLow == true { showCard() }
+            if cardWaits, hub.airpods.pair?.charge?.isLow == true { showAirPods() }
             cardWaits = false
         }
         resize = work

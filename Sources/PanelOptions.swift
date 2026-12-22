@@ -1,8 +1,4 @@
-import Foundation
-
-enum KitTool: String, CaseIterable, Codable {
-    case notes, apps, clip, web, counter, dates, mirror, speed, water, until
-}
+import AppKit
 
 enum ClockStyle: String, CaseIterable, Codable {
     case sky, dial, hamster, photo
@@ -52,27 +48,57 @@ struct PanelOptions: Equatable {
         var wave = true
         var side = 39.0
         var airpods = true
+        var power = true
+        var downloads = true
 
-        func width(camera: CGFloat, playing: Bool, listening: Bool) -> CGFloat {
-            let visible = icons || camera == 0 || (music && playing) || (airpods && listening)
+        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool) -> CGFloat {
+            let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
             return camera + (visible ? 2 * side : 0) + 20
+        }
+    }
+
+    struct MenuBar: Codable, Equatable {
+        /// Moves the icons out of the menu bar.
+        var hidesIcons = false
+        /// Shows the hamster.
+        var icon = true
+        // The numbers take the place of hidden icons. Beside visible ones there is often no room for them.
+        private var numbersAlone = true, numbersBeside = false
+        /// Shows the load of the processor, memory and the temperature.
+        var monitor: Bool {
+            get { hidesIcons ? numbersAlone : numbersBeside }
+            set { if hidesIcons { numbersAlone = newValue } else { numbersBeside = newValue } }
         }
     }
 
     struct Home: Codable, Equatable {
         static let positions = 0.0 ... 100.0
-        private(set) var tools: [KitTool] = [.notes, .apps, .mirror]
+        static let places = 6
+        static let firstApps = [browser, "/System/Applications/Notes.app", "/System/Applications/Calendar.app"]
+        /// The default one. Safari really lives deep inside the system, but everybody knows it by the link to it.
+        private static var browser: String {
+            let path = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://apple.com")!)?.path
+            return path.flatMap { $0.hasSuffix("/Safari.app") ? nil : $0 } ?? "/Applications/Safari.app"
+        }
+        /// Paths of the apps on Home, in their order.
+        private(set) var apps = firstApps
         var twelveHour = false
         var showDate = true
         var clock = ClockStyle.sky
         // Which part of a photo that is not square stays in the round clock.
         var photoPosition = 50.0
 
-        mutating func assign(_ tool: KitTool, at index: Int) {
-            guard tools.indices.contains(index) else { return }
-            if let other = tools.firstIndex(of: tool) {
-                tools.swapAt(other, index)
-            } else { tools[index] = tool }
+        var hasRoom: Bool { apps.count < Self.places }
+
+        mutating func add(_ app: String) {
+            if hasRoom && !apps.contains(app) { apps.append(app) }
+        }
+        mutating func remove(_ app: String) { apps.removeAll { $0 == app } }
+        mutating func toggle(_ app: String) { apps.contains(app) ? remove(app) : add(app) }
+        /// An app that is already on Home swaps places with the one it replaces.
+        mutating func assign(_ app: String, at index: Int) {
+            guard apps.indices.contains(index) else { return add(app) }
+            if let other = apps.firstIndex(of: app) { apps.swapAt(other, index) } else { apps[index] = app }
         }
     }
 
@@ -80,6 +106,7 @@ struct PanelOptions: Equatable {
     var behavior = Behavior()
     var compact = Compact()
     var home = Home()
+    var menuBar = MenuBar()
 
     static func load(_ defaults: UserDefaults = .standard) -> Self {
         func read<T: Decodable>(_ key: String) -> T? {
@@ -92,9 +119,14 @@ struct PanelOptions: Equatable {
         else { result.behavior.hover = defaults.object(forKey: "hover") as? Bool ?? true }
         if let value: Compact = read("panel.compact"), Compact.widths.contains(value.side) { result.compact = value }
         else { result.compact.icons = defaults.object(forKey: "compact") as? Bool ?? true }
-        if let value: Home = read("panel.home"), value.tools.count == 3, Set(value.tools).count == 3 {
-            result.home = value
+        if let value: Home = read("panel.home") { result.home = value }
+        // Until 1.6.0 pinned apps were a list of their own. They become the first ones on Home.
+        if !Home.hasApps(defaults.data(forKey: "panel.home")), let pinned = defaults.stringArray(forKey: "kit.favorites") {
+            let old = result.home.apps
+            for app in old { result.home.remove(app) }
+            for app in pinned + old { result.home.add(app) }
         }
+        if let value: MenuBar = read("panel.menuBar") { result.menuBar = value }
         return result
     }
 
@@ -112,6 +144,7 @@ struct PanelOptions: Equatable {
             defaults.set(compact.icons, forKey: "compact")
         }
         if home != old.home { write(home, "panel.home") }
+        if menuBar != old.menuBar { write(menuBar, "panel.menuBar") }
     }
 }
 
@@ -124,14 +157,44 @@ extension PanelOptions.Compact {
         wave = try values.decode(Bool.self, forKey: .wave)
         side = try values.decode(Double.self, forKey: .side)
         if let saved = try? values.decode(Bool.self, forKey: .airpods) { airpods = saved }
+        // Added in 1.6.0.
+        if let saved = try? values.decode(Bool.self, forKey: .power) { power = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .downloads) { downloads = saved }
+    }
+}
+
+extension PanelOptions.MenuBar {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
+        icon = try values.decode(Bool.self, forKey: .icon)
+        if let saved = try? values.decode(Bool.self, forKey: .numbersAlone) { numbersAlone = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .numbersBeside) { numbersBeside = saved }
     }
 }
 
 extension PanelOptions.Home {
-    // Settings saved before 1.4.2 have no clock. A missing or unknown one must not reset the shortcuts.
+    private enum OldKeys: String, CodingKey { case tools }
+    // Home had three of Notchly's own tools until 1.6.0. These apps do the same job.
+    private static let successors = ["notes": "/System/Applications/Notes.app", "dates": "/System/Applications/Calendar.app",
+                                     "mirror": "/System/Applications/Photo Booth.app", "web": firstApps[0]]
+
+    /// Whether the saved settings already know the apps.
+    static func hasApps(_ data: Data?) -> Bool {
+        data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["apps"] is [String]
+    }
+
+    // Settings saved before 1.4.2 have no clock. A missing or unknown value must not reset the rest.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        tools = try values.decode([KitTool].self, forKey: .tools)
+        if let saved = try? values.decode([String].self, forKey: .apps) {
+            apps = []
+            for app in saved where app.hasPrefix("/") { add(app) }
+        } else if let tools = try? decoder.container(keyedBy: OldKeys.self).decode([String].self, forKey: .tools) {
+            let same = tools.compactMap { Self.successors[$0] }
+            // Nobody chose the tools that were there from the start.
+            if !same.isEmpty, tools != ["notes", "apps", "mirror"] { apps = same }
+        }
         twelveHour = try values.decode(Bool.self, forKey: .twelveHour)
         showDate = try values.decode(Bool.self, forKey: .showDate)
         if let saved = try? values.decode(ClockStyle.self, forKey: .clock) { clock = saved }

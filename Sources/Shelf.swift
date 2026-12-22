@@ -7,14 +7,20 @@ private func shelfHold(_ held: Bool) {
     NotificationCenter.default.post(name: Notification.Name("NotchlyHold"), object: held)
 }
 
-/// Only paths are stored. No file is moved or removed when an item leaves the shelf.
+/// Only paths are stored. No file is moved or removed when an item leaves the shelf,
+/// except pictures from the clipboard, which exist only for the shelf.
 @MainActor
 final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
-    private static let key = "Obriy.shelf.paths"
+    private static let key = "Obriy.shelf.paths", downloadsKey = "panel.shelf.downloads"
+    private static let downloadLimit = 6
+    private static let pastedFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("Notchly/Pasted", isDirectory: true)
     @Published fileprivate private(set) var items: [URL] = []
     @Published fileprivate private(set) var selected: Set<URL> = []
     @Published fileprivate private(set) var notice: (uk: String, en: String)?
     @Published fileprivate private(set) var refresh = 0
+    /// Paths of the downloads that came here by themselves, the newest first.
+    private var downloads = UserDefaults.standard.stringArray(forKey: Shelf.downloadsKey) ?? []
     private var anchor: URL?
     private var dismissal: Task<Void, Never>?
     private var service: NSSharingService?
@@ -35,6 +41,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     private func save() {
         let paths = items.map { $0.hasDirectoryPath && $0.path != "/" ? $0.path + "/" : $0.path }
         UserDefaults.standard.set(paths, forKey: Self.key)
+        UserDefaults.standard.set(downloads, forKey: Self.downloadsKey)
     }
 
     func add(_ urls: [URL]) {
@@ -44,11 +51,50 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         }.filter { seen.insert($0.path).inserted }
         guard !incoming.isEmpty else { return }
         items = incoming + items.filter { !seen.contains($0.path) }
+        // What the user adds stays until the user removes it.
+        downloads.removeAll(where: seen.contains)
         selected = Set(incoming)
         anchor = incoming.first
         notice = nil
         refresh += 1
         save()
+    }
+
+    /// Keeps the last few downloads at hand. Older ones leave the shelf, their files stay where they are.
+    func add(download url: URL) {
+        guard downloads.contains(url.path) || !items.contains(where: { $0.path == url.path }) else { return }
+        downloads = [url.path] + downloads.filter { $0 != url.path }
+        let old = Set(downloads.dropFirst(Self.downloadLimit) + [url.path])
+        downloads = Array(downloads.prefix(Self.downloadLimit))
+        items = [url] + items.filter { !old.contains($0.path) }
+        selected.formIntersection(items)
+        refresh += 1
+        save()
+    }
+
+    /// Adds copied files. A copied picture becomes a file first.
+    func paste(from board: NSPasteboard = .general) {
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            add(urls)
+        } else if let picture = Clipboard.picture(on: board) {
+            if let url = Self.save(picture) { add([url]) } else { message("Не вдалося зберегти зображення", "Couldn’t save the picture") }
+        } else if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny {
+            message("Дозволь доступ до буфера в Системних параметрах", "Allow access to the clipboard in System Settings")
+        } else {
+            message("Спершу скопіюй файл або зображення", "Copy a file or a picture first")
+        }
+    }
+
+    private static func save(_ picture: Data) -> URL? {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
+        let url = pastedFolder.appendingPathComponent("\(tr("Зображення", "Picture")) \(format.string(from: Date())).png")
+        do {
+            try FileManager.default.createDirectory(at: pastedFolder, withIntermediateDirectories: true)
+            try picture.write(to: url, options: .atomic)
+            return url
+        } catch { return nil }
     }
 
     fileprivate func select(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
@@ -71,6 +117,10 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     }
 
     fileprivate func removeSelected() {
+        for url in selected where url.deletingLastPathComponent().path == Self.pastedFolder.path {
+            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
+        downloads.removeAll { path in selected.contains { $0.path == path } }
         items.removeAll(where: selected.contains)
         selected = []
         anchor = nil
@@ -147,10 +197,11 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
 
 struct ShelfPage: View {
     @ObservedObject var shelf: Shelf
+    @ObservedObject var downloads: Downloads
 
     var body: some View {
         Group {
-            if shelf.items.isEmpty {
+            if shelf.items.isEmpty && downloads.items.isEmpty {
                 empty
             } else {
                 VStack(spacing: 6) {
@@ -158,6 +209,9 @@ struct ShelfPage: View {
                     ScrollViewReader { reader in
                         ScrollView {
                             LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 4) {
+                                ForEach(downloads.items) { item in
+                                    DownloadCell(item: item) { downloads.cancel(item) }
+                                }
                                 ForEach(shelf.items, id: \.self) { url in
                                     ShelfCell(shelf: shelf, url: url).id(url)
                                 }
@@ -193,29 +247,40 @@ struct ShelfPage: View {
                 Text(tr("Перенеси їх у потрібну програму\nабо надішли через AirDrop.",
                         "Drag them into another app\nor share them via AirDrop."))
                     .foregroundStyle(.white.opacity(0.66)).font(.system(size: 12.5)).lineSpacing(2)
-                Button(action: shelf.choose) {
-                    Label(tr("Вибрати файли", "Choose files"), systemImage: "plus")
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.black).padding(.horizontal, 14).frame(height: 30)
-                        .background(.white, in: Capsule())
-                        .contentShape(Capsule())
+                HStack(spacing: 8) {
+                    Button(action: shelf.choose) {
+                        Label(tr("Вибрати файли", "Choose files"), systemImage: "plus")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.black).padding(.horizontal, 14).frame(height: 30)
+                            .background(.white, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    Button { shelf.paste() } label: {
+                        Label(tr("Вставити", "Paste"), systemImage: "doc.on.clipboard")
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .padding(.horizontal, 14).frame(height: 30)
+                            .background(.white.opacity(0.13), in: Capsule())
+                            .contentShape(Capsule())
+                    }.help(pasteHint)
                 }.padding(.top, 3)
             }
         }
     }
 
     private var toolbar: some View {
-        HStack(spacing: 6) {
+        let all = shelf.count > 0 && shelf.selected.count == shelf.count
+        return HStack(spacing: 6) {
             Button(action: shelf.toggleAll) {
                 HStack(spacing: 7) {
-                    Image(systemName: shelf.selected.count == shelf.count ? "checkmark.circle.fill" : "circle")
+                    Image(systemName: all ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(shelfTint).font(.system(size: 16))
                     Text(shelf.selected.isEmpty ? tr("Вибрати всі", "Select all") :
                             tr("Вибрано \(shelf.selected.count) з \(shelf.count)", "\(shelf.selected.count) of \(shelf.count) selected"))
                         .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.9)
                 }.padding(.horizontal, 5).frame(height: 30).contentShape(Rectangle())
-            }.help(shelf.selected.count == shelf.count ? tr("Зняти вибір", "Deselect all") : tr("Вибрати всі файли", "Select all files"))
+            }.help(all ? tr("Зняти вибір", "Deselect all") : tr("Вибрати всі файли", "Select all files"))
+                .disabled(shelf.count == 0).opacity(shelf.count == 0 ? 0.42 : 1)
             Spacer(minLength: 0)
             Group {
                 Button(action: shelf.reveal) { tool("magnifyingglass") }
@@ -242,6 +307,8 @@ struct ShelfPage: View {
                         .contentShape(Capsule())
                 }.help(tr("Надіслати через AirDrop", "Send via AirDrop"))
             }.disabled(shelf.selected.isEmpty).opacity(shelf.selected.isEmpty ? 0.42 : 1)
+            Button { shelf.paste() } label: { tool("doc.on.clipboard") }
+                .accessibilityLabel(tr("Вставити з буфера", "Paste from the clipboard")).help(pasteHint)
             Button(action: shelf.choose) {
                 Label(tr("Додати", "Add"), systemImage: "plus").font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 11).frame(height: 30).foregroundStyle(.black)
@@ -249,6 +316,10 @@ struct ShelfPage: View {
             }
         }
         .frame(height: 30)
+    }
+
+    private var pasteHint: String {
+        tr("Додати скопійовані файли або зображення  ⌘V", "Add copied files or a picture  ⌘V")
     }
 
     private func tool(_ symbol: String) -> some View {
@@ -301,6 +372,40 @@ private struct ShelfIllustration: View {
             Image(systemName: "sparkle").font(.system(size: 15)).foregroundStyle(shelfTint).offset(x: -69, y: -25)
             Image(systemName: "sparkles").font(.system(size: 19)).foregroundStyle(shelfTint).offset(x: 66, y: -46)
         }.rotationEffect(.degrees(-6)).accessibilityHidden(true)
+    }
+}
+
+/// A file that is still on its way.
+private struct DownloadCell: View {
+    let item: Downloads.Item
+    let cancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 7) {
+            DownloadRing(share: item.share, side: 26, line: 3).frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name).font(.system(size: 12.5, weight: .medium))
+                Text(status).font(.system(size: 11)).monospacedDigit().foregroundStyle(.white.opacity(0.56))
+            }.lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 0)
+            Button(action: cancel) {
+                Image(systemName: "xmark").font(.system(size: 10.5, weight: .bold)).frame(width: 24, height: 24).contentShape(Circle())
+            }
+            .foregroundStyle(.white.opacity(0.7)).help(tr("Скасувати завантаження", "Cancel the download"))
+            .accessibilityLabel(tr("Скасувати завантаження", "Cancel the download"))
+        }
+        .padding(.leading, 9).padding(.trailing, 5).frame(height: 37)
+        .background(obBlue.opacity(0.10), in: RoundedRectangle(cornerRadius: 11))
+        .help(item.name)
+    }
+
+    private var status: String {
+        let done = FileIcon.size(item.done)
+        guard item.total > 0 else { return done }
+        let amount = tr("\(done) із \(FileIcon.size(item.total))", "\(done) of \(FileIcon.size(item.total))")
+        guard let seconds = item.seconds else { return amount }
+        let left = seconds < 60 ? tr("\(Int(seconds.rounded(.up))) с", "\(Int(seconds.rounded(.up))) s") : PowerScene.duration(Int((seconds / 60).rounded(.up)))
+        return amount + " · " + left
     }
 }
 

@@ -1,15 +1,29 @@
 #!/bin/bash
+# Runs all tests, or only the named ones: ./test.sh PowerTests ClockTests
 set -euo pipefail
 cd "$(dirname "$0")"
 BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
-swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/OutputDevices.swift Sources/YouTube.swift Tests/MediaTests.swift -o "$BUILD/MediaTests"
-"$BUILD/MediaTests"
-swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/Language.swift Sources/SectionID.swift Tests/LanguageTests.swift -o "$BUILD/LanguageTests"
-"$BUILD/LanguageTests"
-swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Tests/OptionsTests.swift -o "$BUILD/OptionsTests"
-"$BUILD/OptionsTests"
-swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/ClockPhoto.swift Tests/ClockTests.swift -o "$BUILD/ClockTests"
-"$BUILD/ClockTests"
-swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" Sources/OutputDevices.swift Sources/AirPods.swift Tests/AirPodsTests.swift -o "$BUILD/AirPodsTests"
-"$BUILD/AirPodsTests"
+only=" $* "
+
+# Every test is a small program of its own, built from just the sources that it needs.
+run() {
+    local name="$1"
+    shift
+    [[ "$only" == "  " || "$only" == *" $name "* ]] || return 0
+    swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" \
+        "$@" "Tests/$name.swift" -o "$BUILD/$name"
+    "$BUILD/$name"
+}
+
+run MediaTests Sources/OutputDevices.swift Sources/YouTube.swift
+run LanguageTests Sources/Language.swift Sources/SectionID.swift
+run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift
+run ClockTests Sources/ClockPhoto.swift
+run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
+run MonitorTests Sources/SystemMonitor.swift
+run PowerTests Sources/Power.swift
+run DownloadsTests Sources/Downloads.swift
+run ClipboardTests Sources/Clipboard.swift
+run AppsTests Sources/AppCatalog.swift
+run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift

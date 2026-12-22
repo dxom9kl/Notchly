@@ -33,26 +33,55 @@ struct OptionsTests {
             precondition(size.width == (514 * Double(percent) / 100).rounded())
             precondition(options.appearance.size(for: .music) == size)
             precondition(options.appearance.size(for: .shelf) == size)
-            precondition(options.appearance.size(for: .prefs) == options.appearance.size(for: .tools))
-            precondition(options.appearance.size(for: .tools).height > size.height)
+            for page in [SectionID.monitor, .clipboard, .apps] {
+                precondition(options.appearance.size(for: page) == options.appearance.size(for: .prefs))
+            }
+            precondition(options.appearance.size(for: .prefs).height > size.height)
         }
-        precondition(options.compact.width(camera: 179, playing: false, listening: false) == 199)
-        precondition(options.compact.width(camera: 179, playing: true, listening: false) == 277)
-        precondition(options.compact.width(camera: 179, playing: false, listening: true) == 277)
+        precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false) == 199)
+        precondition(options.compact.width(camera: 179, playing: true, listening: false, downloading: false) == 277)
+        precondition(options.compact.width(camera: 179, playing: false, listening: true, downloading: false) == 277)
+        precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: true) == 277)
         options.compact.music = false
         options.compact.airpods = false
-        precondition(options.compact.width(camera: 179, playing: true, listening: true) == 199)
-        precondition(options.compact.width(camera: 0, playing: false, listening: false) == 98)
+        options.compact.downloads = false
+        precondition(options.compact.width(camera: 179, playing: true, listening: true, downloading: true) == 199)
+        precondition(options.compact.width(camera: 0, playing: false, listening: false, downloading: false) == 98)
         options.behavior.startPage = .music
         options.behavior.openMS = 0
         options.behavior.hover = true
-        options.home.assign(.mirror, at: 0)
-        precondition(options.home.tools == [.mirror, .apps, .notes])
-        options.home.assign(.water, at: 2)
-        precondition(options.home.tools == [.mirror, .apps, .water])
+        let browser = PanelOptions.Home.firstApps[0], notes = "/System/Applications/Notes.app", calendar = "/System/Applications/Calendar.app"
+        let chess = "/System/Applications/Chess.app"
+        precondition(options.home.apps == [browser, notes, calendar])
+        // An app from another place swaps with the old one, a new app takes its place.
+        options.home.assign(calendar, at: 0)
+        precondition(options.home.apps == [calendar, notes, browser])
+        options.home.assign(chess, at: 2)
+        options.home.assign(browser, at: 5)
+        precondition(options.home.apps == [calendar, notes, chess, browser])
+        options.home.add(chess)
+        for number in 1...9 { options.home.add("/Applications/\(number).app") }
+        precondition(options.home.apps == [calendar, notes, chess, browser, "/Applications/1.app", "/Applications/2.app"] && !options.home.hasRoom)
+        options.home.toggle("/Applications/1.app")
+        options.home.toggle("/Applications/3.app")
+        options.home.remove(notes)
+        precondition(options.home.apps == [calendar, chess, browser, "/Applications/2.app", "/Applications/3.app"])
         options.home.twelveHour = true
         options.home.clock = .photo
         options.home.photoPosition = 12
+        // The numbers come and go with the hidden icons. What the user changes stays for each of the two states.
+        precondition(options.menuBar == .init() && options.menuBar.icon && !options.menuBar.monitor)
+        options.menuBar.hidesIcons = true
+        precondition(options.menuBar.monitor)
+        options.menuBar.hidesIcons = false
+        precondition(!options.menuBar.monitor)
+        options.menuBar.monitor = true
+        options.menuBar.hidesIcons = true
+        options.menuBar.monitor = false
+        options.menuBar.hidesIcons = false
+        precondition(options.menuBar.monitor)
+        options.menuBar.hidesIcons = true
+        precondition(!options.menuBar.monitor)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -60,30 +89,45 @@ struct OptionsTests {
         defaults.set(Data(#"{"percent":0,"corner":3,"opacity":30}"#.utf8), forKey: "panel.appearance")
         options.appearance = .init()
         precondition(PanelOptions.load(defaults) == options)
-        defaults.set(Data(#"{"tools":["notes"],"twelveHour":true,"showDate":false}"#.utf8), forKey: "panel.home")
+        defaults.set(Data(#"{"apps":7,"showDate":"no"}"#.utf8), forKey: "panel.home")
         options.home = .init()
         precondition(PanelOptions.load(defaults) == options)
+        defaults.set(Data(#"{"hidesIcons":1}"#.utf8), forKey: "panel.menuBar")
+        options.menuBar = .init()
+        precondition(PanelOptions.load(defaults) == options)
 
-        // Settings from 1.4.2 don't mention AirPods. That must not reset the rest.
+        // Settings from 1.4.2 don't mention AirPods, those from 1.5.0 the charger and downloads. That must not reset the rest.
         options.compact = .init()
         options.compact.icons = false
         options.compact.side = 50
-        for extra in ["", #","airpods":7"#] {
+        for extra in ["", #","airpods":7"#, #","airpods":true,"power":"on""#] {
             defaults.set(Data(#"{"icons":false,"music":true,"wave":true,"side":50\#(extra)}"#.utf8), forKey: "panel.compact")
             precondition(PanelOptions.load(defaults) == options)
         }
-        precondition(options.compact.airpods)
+        precondition(options.compact.airpods && options.compact.power && options.compact.downloads)
 
         // Settings from 1.4.1 have no clock. An unknown clock or position must not reset the shortcuts either.
-        options.home.assign(.water, at: 0)
         options.home.showDate = false
         for extra in ["", #","clock":"sundial","photoPosition":140"#, #","clock":7,"photoPosition":"left""#] {
-            defaults.set(Data(#"{"tools":["water","apps","mirror"],"twelveHour":false,"showDate":false\#(extra)}"#.utf8), forKey: "panel.home")
+            defaults.set(Data(#"{"tools":["notes","apps","mirror"],"twelveHour":false,"showDate":false\#(extra)}"#.utf8), forKey: "panel.home")
             precondition(PanelOptions.load(defaults) == options)
         }
+
+        // Until 1.6.0 Home had Notchly's own tools. Chosen ones become apps, the first three were nobody's choice.
+        func apps(_ saved: String) -> [String] {
+            defaults.set(Data(#"{\#(saved),"twelveHour":false,"showDate":false}"#.utf8), forKey: "panel.home")
+            return PanelOptions.load(defaults).home.apps
+        }
+        precondition(apps(#""tools":["dates","water","notes"]"#) == [calendar, notes])
+        precondition(apps(#""tools":["water","timer","apps"]"#) == options.home.apps)
+        // Pinned apps come first, once. The new list replaces them as soon as it is saved.
+        defaults.set(["/Applications/My.app", notes], forKey: "kit.favorites")
+        precondition(apps(#""tools":["notes","apps","mirror"]"#) == ["/Applications/My.app", notes, browser, calendar])
+        precondition(apps(#""apps":[]"#) == [])
+        precondition(apps(#""apps":["Notes.app","\#(notes)","\#(notes)"]"#) == [notes])
         precondition(options.home.clock == .sky && options.home.photoPosition == 50)
         precondition(ClockStyle.allCases.map(\.rawValue) == ["sky", "dial", "hamster", "photo"])
         precondition(defaults.string(forKey: "kit.notes") == "keep")
-        print("PASS — migration, live slider positions, panel geometry, shortcut swaps, clock choice, AirPods switch, persistence and invalid values")
+        print("PASS — migration, live slider positions, panel geometry, apps on Home, clock choice, menu bar, compact switches, persistence and invalid values")
     }
 }
