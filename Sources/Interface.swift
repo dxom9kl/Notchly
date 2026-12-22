@@ -253,9 +253,7 @@ struct CompactStrip: View {
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(obBlue).lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 4)
                     } else if playing {
-                        Image(systemName: "waveform")
-                            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: hub.options.compact.wave)
-                            .foregroundStyle(obLilac)
+                        SoundWave(moves: hub.options.compact.wave).accessibilityHidden(true)
                     } else if let charge, let level = charge.lowest {
                         Text(verbatim: "\(level)%").font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(charge.isLow ? obCoral : obLilac)
