@@ -1,48 +1,108 @@
-# Notchly
+<p align="center">
+  <img src="docs/banner.gif" width="100%" alt="Notchly. Your notch has a new boss.">
+</p>
 
-[![CI](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml/badge.svg)](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml)
+<p align="center">
+  Music, files, downloads, a system monitor and your hidden menu bar icons, one hover away.
+</p>
 
-A MacBook notch panel for music, files, apps and the menu bar. Built by **xom9k** with SwiftUI and AppKit.
+<p align="center">
+  <a href="https://github.com/dxom9kl/Notchly/releases/latest"><img src="docs/download.png" width="280" alt="Download Notchly for Mac"></a>
+</p>
 
-**[Download Notchly for macOS](https://github.com/dxom9kl/Notchly/releases/latest)** · macOS 14+ · Apple silicon and Intel · English and Ukrainian
+<p align="center">
+  macOS 14 or newer · Apple silicon and Intel · English and Ukrainian
+</p>
 
-<p align="center"><img src="docs/overview.png" width="514" alt="Notchly with music controls, six apps and a clock"></p>
+<p align="center">
+  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home, the monitor, the clipboard, apps, files and music">
+</p>
+
+## Features
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
+      <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
+      <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. Finished downloads are waiting there too.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/monitor.gif" alt="The monitor with the processor, memory and temperature">
+      <p><b>Monitor</b><br>Processor, memory and temperature on one page. You can keep the numbers in the menu bar as well.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/menubar.gif" alt="Icons leave the menu bar and move into Notchly">
+      <p><b>A tidy menu bar</b><br>One click hides the menu bar icons. They move into Notchly, and a click there opens their app.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/charging.gif" alt="A charger snaps on, the ring fills up and the hamster wakes up">
+      <p><b>Charging</b><br>Connect MagSafe or USB-C, and the hamster shows the charge, the power and the time left.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/airpods.gif" alt="AirPods connect and the notch shows the charge of both buds and the case">
+      <p><b>AirPods</b><br>The hamster puts on headphones when your AirPods connect and tells you when they run low.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/clipboard.png" alt="Copied text, a link, a picture and a color as cards">
+      <p><b>Clipboard</b><br>Bring back the text, links, pictures and colors that you copied earlier, and pin what you need often.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/apps.png" alt="Installed apps with a search field">
+      <p><b>Apps</b><br>Keep up to six favorites on Home and find the others by name.</p>
+    </td>
+  </tr>
+</table>
+
+Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission.
+
+## Make it yours
+
+<p align="center">
+  <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
+</p>
+
+Pick a clock for Home: a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has the size, corners, opacity, hover timing and apps. Switch languages using the gear icon.
+
+<p align="center">
+  <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
+</p>
 
 ## Install
 
 1. Download the **macOS-universal.zip** asset from the [latest release](https://github.com/dxom9kl/Notchly/releases/latest).
 2. Quit any previous version, unzip the archive and move **Notchly.app** to **Applications**.
-3. Open Notchly. Hover over the notch, click the Notchly icon in the menu bar or press **Control + Option + O**.
+3. Open Notchly. Hover over the notch, click the hamster in the menu bar or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd>.
 
-Notchly is signed with its own certificate and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
-
-## Features
-
-- Control Spotify, Apple Music and YouTube in Chrome or Safari. Some browser controls depend on macOS Automation permissions and the active playback queue.
-- Drop files onto the notch or paste them with **Command + V**, then drag them into another app or share them with AirDrop.
-- Follow browser downloads beside the camera and find the finished files in Files. This works with browsers that report downloads to macOS, such as Chrome and Safari.
-- Watch the processor, memory and temperature on the Monitor page or in the menu bar.
-- Hide the menu bar icons and open their apps from the Monitor page. This needs the Accessibility permission.
-- See the charge when you connect MagSafe or USB-C, and when your AirPods connect or run low.
-- Keep up to six apps on Home, search the others and bring back what you copied earlier.
-- Open **Settings → Advanced Settings** to customize size, corners, opacity, hover timing, apps and the clock, which can show your own photo. Switch languages using the gear icon.
-
-<p align="center"><img src="docs/monitor.png" width="514" alt="The Monitor page with the processor, memory, temperature and hidden menu bar icons"></p>
-<p align="center"><img src="docs/charging.gif" width="500" alt="A charger snaps on, the ring fills up and the hamster wakes up"></p>
-
-[Preview the customization window](docs/settings.png)
+> [!NOTE]
+> Notchly is signed with its own certificate and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
 
 ## Updates
 
-Install 1.4.0 or newer manually once. From 1.6.1 on, updates keep the permissions that you gave Notchly. [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running. You choose when to install. Right-click the menu bar icon to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
+[Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
+
+Versions older than 1.4.0 have to be replaced by hand once. From 1.6.1 on, updates keep the permissions that you gave Notchly.
 
 ## Privacy
 
-Settings, file references, pictures you paste, pinned clips and the clock photo stay on your Mac. Media detection can read browser tab URLs and fetch artwork from YouTube or Spotify. The charge, the monitor’s numbers and the progress of downloads come from macOS, need no permission and aren’t saved. Update checks contact GitHub.
-
-Clipboard history is optional. It lives only in memory and skips what password managers mark as private. The Accessibility permission is optional too. Notchly uses it only to list and open the hidden menu bar icons.
+- **Stays on your Mac:** settings, file references, pictures you paste, pinned clips and the clock photo.
+- **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
+- **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons.
+- **Goes online:** update checks contact GitHub, and artwork can come from YouTube or Spotify.
+- **Reads browser tabs:** media detection can see their URLs to find out what is playing.
 
 ## Build
+
+[![CI](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml/badge.svg)](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml)
 
 With Xcode Command Line Tools and the macOS 26 SDK installed, run the following from the repository root. The build script downloads Sparkle 2.11.0 and verifies its SHA-256 checksum.
 
@@ -53,3 +113,7 @@ open .build/Notchly.app
 ```
 
 For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the ZIP and signed feed.
+
+<p align="center">
+  Built by <b>xom9k</b> with SwiftUI and AppKit.
+</p>
