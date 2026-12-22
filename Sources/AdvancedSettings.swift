@@ -302,6 +302,11 @@ private struct SettingsView: View {
                     .disabled(!hub.options.compact.music)
                     .opacity(hub.options.compact.music ? 1 : 0.45)
             }
+            group {
+                toggle(tr("Заряд AirPods", "AirPods charge"), $hub.options.compact.airpods,
+                       tr("Картка з’являється, коли навушники підключились або сідають. Поки музика не грає, заряд видно біля камери.",
+                          "A card appears when they connect or run low. The charge stays beside the camera while no music is playing."))
+            }
         }
     }
 
@@ -492,7 +497,7 @@ private struct NotchPreview: View {
             Backdrop()
             GeometryReader { proxy in
                 if compact {
-                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf)
+                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods)
                         .frame(width: size.width, height: size.height)
                         .background(.black).clipShape(Island(radius: 14))
                         .scaleEffect(1.15, anchor: .top)

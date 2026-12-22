@@ -9,9 +9,9 @@ enum AudioOutputs {
         var active: Bool
     }
 
-    private static func list() -> [AudioObjectID] {
+    static func objects(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
         let system = AudioObjectID(kAudioObjectSystemObject)
-        var property = AudioObjectPropertyAddress(mSelector:kAudioHardwarePropertyProcessObjectList, mScope:kAudioObjectPropertyScopeGlobal, mElement:kAudioObjectPropertyElementMain)
+        var property = AudioObjectPropertyAddress(mSelector:selector, mScope:kAudioObjectPropertyScopeGlobal, mElement:kAudioObjectPropertyElementMain)
         var bytes: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &bytes) == noErr, bytes > 0 else { return [] }
         let stride = MemoryLayout<AudioObjectID>.stride
@@ -21,7 +21,7 @@ enum AudioOutputs {
     }
 
     static func clients() -> [Client] {
-        list().compactMap { id in
+        objects(kAudioHardwarePropertyProcessObjectList).compactMap { id in
             var prop = AudioObjectPropertyAddress(mSelector:kAudioProcessPropertyIsRunningOutput,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
             var flag: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &flag) == noErr else { return nil }

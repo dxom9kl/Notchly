@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 // The colors of NotchlyMark.png, so the drawn clocks match the hamster.
-private let ink = Color(.sRGB, red: 21/255, green: 19/255, blue: 26/255)
-private let cream = Color(.sRGB, red: 244/255, green: 241/255, blue: 234/255)
+let ink = Color(.sRGB, red: 21/255, green: 19/255, blue: 26/255)
+let cream = Color(.sRGB, red: 244/255, green: 241/255, blue: 234/255)
 
 extension ClockStyle {
     var title: String {
