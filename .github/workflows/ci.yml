@@ -1,0 +1,42 @@
+# Tests, builds and opens the app on an Apple silicon Mac and an Intel Mac.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests and build (${{ matrix.mac }})
+    strategy:
+      # A failure on one Mac doesn't stop the check on the other.
+      fail-fast: false
+      matrix:
+        # The code needs the macOS 26 SDK.
+        include:
+          - { mac: Apple silicon, os: macos-26 }
+          - { mac: Intel, os: macos-26-intel }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Run tests
+        run: ./test.sh
+
+      - name: Build the app
+        run: ./build.sh
+
+      # The tests don't cover the interface, so make sure that the app starts and stays open.
+      - name: Open the app
+        run: |
+          open .build/Notchly.app
+          sleep 10
+          pgrep -x Notchly
