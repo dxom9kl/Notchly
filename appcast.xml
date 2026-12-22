@@ -5,19 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.4.2</title>
-            <pubDate>Tue, 22 Dec 2026 02:04:15 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.4.2</link>
-            <sparkle:version>10</sparkle:version>
-            <sparkle:shortVersionString>1.4.2</sparkle:shortVersionString>
+            <title>1.5.0</title>
+            <pubDate>Tue, 22 Dec 2026 03:51:38 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.5.0</link>
+            <sparkle:version>11</sparkle:version>
+            <sparkle:shortVersionString>1.5.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Choose your clock.</strong> Pick a sky that changes with the time of day, a classic dial, the Notchly hamster or your own photo in Advanced Settings → Home. They replace the sunset picture.</p>
-<p><strong>Meet the Notchly hamster.</strong> It replaces the sun icon in Finder, the menu bar, Settings and the compact notch.</p>
+            <description><![CDATA[<p><strong>See the charge of your AirPods.</strong> A card opens in the notch when they connect and shows the charge of the left one, the right one and the case. It comes back as a reminder at 20% and 10%. While no music is playing, the closed notch shows the hamster in headphones and the lowest charge.</p>
+<p><strong>A smoother opening.</strong> The panel now grows from the middle of the notch instead of starting to the left of it.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.4.2/Notchly-1.4.2-macOS-universal.zip" length="3782328" type="application/octet-stream" sparkle:edSignature="9TsC2J2J4TQpVynEdv4brWvjT4AwHMha7x7jXdW3MxZbQM/LbwZ8HIl5e8IO3bIRajTSVxGath7NiepyC7bkAQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.5.0/Notchly-1.5.0-macOS-universal.zip" length="3879609" type="application/octet-stream" sparkle:edSignature="ZNp01zpOVkdsImCrddhxWX3HsJ7IgbCA53kTFdShsAvksDp1SYx8NcRwIsCGx4As+jyknsxYnJCDyMDggGGqCQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: TBclPPMdmTiUE+8ltGvBC1S0AljPPdZUCEstFYgIDjhsnaQ4hoFH/3m5FAldL7h17b4sA+QsLPUG8vMDi7KOAA==
-length: 1601
+edSignature: wJHaJir3lxEQktlZbm13Yjf3aJzNK6z9q5GdosqeqCng35Ab3tpIixjfWjw6E57oE450nirO+mIE6sg0tz4QAQ==
+length: 1703
 -->
