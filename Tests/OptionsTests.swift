@@ -64,6 +64,7 @@ struct OptionsTests {
         precondition(options.compact.width(camera: 179, playing: true, listening: false, downloading: false) == 277)
         precondition(options.compact.width(camera: 179, playing: false, listening: true, downloading: false) == 277)
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: true) == 277)
+        precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false, working: true) == 277)
         options.compact.music = false
         options.compact.airpods = false
         options.compact.downloads = false
@@ -109,7 +110,7 @@ struct OptionsTests {
         options.compact.volume = false
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
-        options.agents = .init(cards: false, hidden: ["kimi"])
+        options.agents = .init(cards: false, hidden: ["kimi"], sessions: false)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -126,10 +127,12 @@ struct OptionsTests {
         options.menuBar = .init()
         precondition(PanelOptions.load(defaults) == options)
 
-        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents, those from 1.7.0 the shade of the glass and the volume.
+        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents, those from 1.7.0 the shade of the glass and the volume,
+        // those from 1.8.0 the sessions of Claude Code.
         options.bubble = .init()
         options.agents = .init()
-        for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#)] as [(String?, String?)] {
+        for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#),
+                                 (#"{"enabled":true}"#, #"{"cards":true,"hidden":[],"sessions":"no"}"#)] as [(String?, String?)] {
             defaults.set(bubble.map { Data($0.utf8) }, forKey: "panel.bubble")
             defaults.set(agents.map { Data($0.utf8) }, forKey: "panel.agents")
             precondition(PanelOptions.load(defaults) == options)
