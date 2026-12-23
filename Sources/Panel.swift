@@ -22,8 +22,11 @@ final class EdgePanel: GlassPanel {
         }
         if event.type == .keyDown && event.keyCode == 53 { owner?.collapse(); return }
         if event.type == .keyDown, owner?.typed(event) == true { return }
+        if event.type == .scrollWheel, owner?.scrolled(event) == true { return }
         super.sendEvent(event)
     }
+    /// Gives the lists what they had to wait for.
+    func scroll(_ event: NSEvent) { super.sendEvent(event) }
     override func cancelOperation(_ sender: Any?) { owner?.collapse() }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         // The arrows carry flags of their own, and a Ukrainian keyboard has Latin letters only together with ⌘.
@@ -104,6 +107,11 @@ final class IslandController: NSObject {
     private var lastMouseInside = false
     private var editing = false
     private var screenTop = CGPoint.zero
+    private var swipe = SwipeReader()
+    private var waiting: [NSEvent] = []
+    /// Where the panel was before it became smaller under a resting mouse. As long as the mouse stays there, it counts as inside.
+    private var before: [NSRect] = []
+    private let catcher = NSView()
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     override init() {
@@ -131,6 +139,10 @@ final class IslandController: NSObject {
         host.frame = surface.bounds
         host.autoresizingMask = [.width,.height]
         surface.addSubview(host)
+        catcher.wantsLayer = true
+        catcher.layer?.backgroundColor = NSColor.black.withAlphaComponent(GlassPanel.trace).cgColor
+        catcher.isHidden = true
+        surface.addSubview(catcher, positioned: .below, relativeTo: host)
         surface.registerForDraggedTypes([.fileURL])
         hub.close = { [weak self] in self?.collapse() }
         hub.tray.close = { [weak self] in self?.collapse() }
@@ -296,17 +308,20 @@ final class IslandController: NSObject {
     private func prepareTransition(to size: CGSize) {
         pendingShrink?.cancel()
         pendingShrink = nil
+        let mouse = mouse
+        if containsMouse() { before = areas(hub.size) }
+        let left = before.contains { $0.contains(mouse) } && !areas(size).contains { $0.contains(mouse) }
+        if !left { before = [] }
         let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room - hub.menuSize.height)
         let both = CGSize(width: max(now.width, size.width), height: max(now.height, size.height))
-        if reduceMotion || both == size {
-            fit(size)
-            return
-        }
-        fit(both)
+        fit(reduceMotion && !left ? size : both)
+        catcher.isHidden = !left
+        if left { catcher.frame = NSRect(x: mouse.x - panel.frame.minX - 24, y: mouse.y - panel.frame.minY - 24, width: 48, height: 48) }
+        guard both != size, !reduceMotion || left else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.hub.open, self.hub.largeSize == size else { return }
-            self.fit(size)
-            self.pendingShrink = nil
+            guard let self else { return }
+            pendingShrink = nil
+            if hub.open, before.isEmpty { fit(hub.largeSize) }
         }
         pendingShrink = work
         DispatchQueue.main.asyncAfter(deadline: .now() + SectionID.transitionDuration + 0.03, execute: work)
@@ -426,6 +441,51 @@ final class IslandController: NSObject {
         guard let key else { return false }
         return hub.keys.press(key, text: (panel.firstResponder as? NSTextView)?.string, held: event.isARepeat)
     }
+
+    /// Two fingers to the side turn the page. True if the lists don't get the event, at least not yet.
+    func scrolled(_ event: NSEvent) -> Bool {
+        // The wheel of a mouse has no phases.
+        guard hub.open, !event.phase.isEmpty || !event.momentumPhase.isEmpty else { return false }
+        if event.phase == .mayBegin {
+            waiting = [event]
+            return true
+        }
+        let step: SwipeReader.Step = !event.momentumPhase.isEmpty ? .coasts : event.phase == .began ? .began : event.phase.contains(.ended) || event.phase.contains(.cancelled) ? .ended : .moved
+        let answer = swipe.read(step, event.scrollingDeltaX, event.scrollingDeltaY, at: event.timestamp,
+                                scrolls: { canScroll($0, at: event.locationInWindow) }, leads: { hub.neighbor($0) != nil })
+        let held = waiting
+        waiting = answer == .wait ? held + [event] : []
+        switch answer {
+        case .wait, .nothing: break
+        case .scroll:
+            held.forEach(panel.scroll)
+            return false
+        case .follow(let way):
+            if !reduceMotion { hub.swipe.follow(way, page: hub.page.rawValue, free: hub.neighbor(way < 0 ? 1 : -1) != nil) }
+        case .turn(let step):
+            didInteract()
+            if let next = hub.neighbor(step) {
+                let page = hub.page.rawValue
+                hub.go(next, swiped: true)
+                if !reduceMotion { withAnimation(.easeOut(duration: 0.17)) { hub.swipe.leave(step, page: page) } }
+            }
+        case .back: withAnimation(Motion.page) { hub.swipe.release() }
+        }
+        return true
+    }
+
+    /// Whether something under the mouse can still scroll to this side, like the cards of the clipboard.
+    private func canScroll(_ way: CGFloat, at point: NSPoint) -> Bool {
+        func look(_ view: NSView) -> Bool {
+            if let list = view as? NSScrollView, let content = list.documentView, list.convert(list.bounds, to: nil).contains(point) {
+                let seen = list.contentView.bounds, end = content.frame.maxX - seen.width
+                if way < 0 ? seen.minX < end - 1 : seen.minX > content.frame.minX + 1 { return true }
+            }
+            return view.subviews.contains(where: look)
+        }
+        return look(surface)
+    }
+
     func dragBegan() {
         hub.dropping = true
         Haptics.tap()
@@ -485,15 +545,28 @@ final class IslandController: NSObject {
     }
 
     /// Only the visible shape counts, not the empty room around it.
-    private func containsMouse() -> Bool {
-        let mouse = NSEvent.mouseLocation, size = hub.size
-        if NSRect(x: screenTop.x - size.width / 2, y: screenTop.y - size.height, width: size.width, height: size.height).insetBy(dx:-1,dy:-1).contains(mouse) { return true }
-        // The gap between the panel and its menu belongs to them.
-        let menu = hub.menuSize
-        return hub.open && NSRect(x: screenTop.x - menu.width / 2, y: screenTop.y - size.height - menu.height - 1, width: menu.width, height: menu.height + 1).contains(mouse)
+    private func containsMouse() -> Bool { areas(hub.size).contains { $0.contains(mouse) } }
+    private var mouse: NSPoint { NSEvent.mouseLocation }
+
+    /// The panel, and its menu together with the gap between them.
+    private func areas(_ size: CGSize) -> [NSRect] {
+        let panel = NSRect(x: screenTop.x - size.width / 2, y: screenTop.y - size.height, width: size.width, height: size.height).insetBy(dx: -1, dy: -1), menu = hub.menuSize
+        return hub.open ? [panel, NSRect(x: screenTop.x - menu.width / 2, y: screenTop.y - size.height - menu.height - 1, width: menu.width, height: menu.height + 1)] : [panel]
+    }
+
+    /// The mouse has moved on, so the place where the panel was is free again.
+    private func leaveBehind() {
+        before = []
+        catcher.isHidden = true
+        if hub.open, pendingShrink == nil { fit(hub.largeSize) }
     }
 
     private func monitor() {
+        if !before.isEmpty {
+            // Whoever moves the mouse may want something from the window behind.
+            if !catcher.isHidden, !catcher.frame.offsetBy(dx: panel.frame.minX, dy: panel.frame.minY).contains(mouse) { catcher.isHidden = true }
+            if containsMouse() || !before.contains(where: { $0.contains(mouse) }) { leaveBehind() } else { outsideSince = nil; return }
+        }
         if containsMouse() {
             if !lastMouseInside { grace = min(grace,now + 0.4) }
             lastMouseInside = true
@@ -515,6 +588,10 @@ final class IslandController: NSObject {
         pendingShrink = nil
         tracking?.invalidate()
         tracking = nil
+        before = []
+        catcher.isHidden = true
+        waiting = []
+        hub.swipe.release()
         editing = false
         panel.makeFirstResponder(nil)
         if panel.isKeyWindow {

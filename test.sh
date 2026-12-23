@@ -34,3 +34,4 @@ run LyricsTests Sources/Lyrics.swift
 run VolumeTests Sources/Volume.swift
 run KeysTests Sources/Keys.swift
 run OutputsTests Sources/Volume.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/AirPods.swift Sources/Power.swift
+run SwipeTests Sources/Swipe.swift

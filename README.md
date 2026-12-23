@@ -87,7 +87,9 @@ Home shows up to five parts, and you choose them: music, apps, AI limits, the mo
   <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
 </p>
 
-## Keyboard
+## Trackpad and keyboard
+
+Swipe left or right with two fingers over the panel to turn its pages.
 
 Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, and Notchly listens to the arrow keys.
 

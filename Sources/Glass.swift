@@ -62,6 +62,8 @@ private struct Tile<S: Shape>: ViewModifier {
 class GlassPanel: NSPanel {
     // AppKit asks this while it draws, but doesn't mention it in its headers. If a newer macOS stops asking, the glass is only flatter.
     @objc(hasKeyAppearance) func looksActive() -> Bool { true }
+    /// Events over an empty part of a window go to the app behind it. With this much black it isn't empty, and nobody can see it.
+    static let trace = 0.005
 }
 
 /// Where windows are. macOS tells that without any permission, but not what is in them.

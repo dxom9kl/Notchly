@@ -55,6 +55,7 @@ final class Hub: ObservableObject {
             UserDefaults.standard.set(page.rawValue,forKey:"lastTab")
             follow()
             keys.turned(to: page.rawValue)
+            swipe.turned(to: page.rawValue)
         }
     }
     /// What works only for one page. The pages can't tell by themselves: while they change, both are there.
@@ -86,6 +87,7 @@ final class Hub: ObservableObject {
     let words = SongWords()
     let sound = SoundOutputs()
     let keys = KeyPilot()
+    let swipe = PageSwipe()
     var close: () -> Void = {}
     /// Tells the window how big the panel is going to be.
     var beforeResize: (CGSize) -> Void = { _ in }
@@ -127,13 +129,21 @@ final class Hub: ObservableObject {
 
     /// Pages come from the side where their button is.
     private(set) var forward = true
+    /// After a swipe they come from further away.
+    private(set) var swiped = false
 
-    func go(_ next: SectionID) {
+    func go(_ next: SectionID, swiped: Bool = false) {
         guard next != page else { return }
+        self.swiped = swiped
         beforeResize(options.appearance.size(around: contentSize(of: next)))
         let order = SectionID.allCases
         forward = order.firstIndex(of: next)! > order.firstIndex(of: page)!
         page = next
+    }
+    /// The page beside the open one. At both ends of the menu there is none.
+    func neighbor(_ step: Int) -> SectionID? {
+        let pages = NavPill.pages(self), place = (pages.firstIndex(of: page) ?? 0) + step
+        return pages.indices.contains(place) ? pages[place] : nil
     }
     /// One page further in the menu, and from its end back to the beginning.
     func turn(_ step: Int) {
@@ -266,14 +276,21 @@ private struct Focus: Transition {
     }
 }
 
+/// The open page goes along with two fingers a little, before it turns.
+private struct SwipeShift: ViewModifier {
+    @ObservedObject var swipe: PageSwipe
+    let page: String
+    func body(content: Content) -> some View { content.offset(x: swipe.shift.page == page ? swipe.shift.x : 0) }
+}
+
 struct IslandRoot: View {
     @ObservedObject var hub: Hub
     @Environment(\.accessibilityReduceMotion) var systemLowMotion
     private var lowMotion: Bool { systemLowMotion || !hub.options.behavior.animations }
     private var pageFade: AnyTransition {
         guard !lowMotion else { return .identity }
-        let way: CGFloat = hub.forward ? 26 : -26
-        return .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: way, height: 0), scale: 0.98)).animation(Motion.page.delay(0.05)),
+        let way: CGFloat = (hub.forward ? 1 : -1) * (hub.swiped ? 84 : 26)
+        return .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: way, height: 0), scale: hub.swiped ? 1 : 0.98)).animation(Motion.page.delay(hub.swiped ? 0.02 : 0.05)),
                            removal: AnyTransition(Focus(scale: 1)).animation(.easeOut(duration: 0.12)))
     }
     private var contentFade: AnyTransition {
@@ -288,6 +305,7 @@ struct IslandRoot: View {
                 NavPill(hub: hub, shelf: hub.shelf, downloads: hub.downloads, keys: hub.keys)
                     .scaleEffect(hub.options.appearance.scale, anchor: .bottom)
                     .frame(width: hub.menuSize.width, height: hub.menuSize.height, alignment: .bottom)
+                    .background(.black.opacity(GlassPanel.trace))
                     .transition(menuFade)
             }
         }
@@ -334,6 +352,7 @@ struct IslandRoot: View {
                     .frame(width: content.width, height: content.height)
                     .legible(on: hub.options.appearance.isGlass)
                     .keyPage(hub.keys, page: hub.page, still: lowMotion)
+                    .modifier(SwipeShift(swipe: hub.swipe, page: hub.page.rawValue))
                     .id(hub.page)
                     .transition(pageFade)
                     if hub.dropping {

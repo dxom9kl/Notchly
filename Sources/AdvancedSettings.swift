@@ -590,7 +590,7 @@ private struct SettingsView: SettingsPart {
                 row(tr("Згорнути панель", "Collapse panel")) { Text("Esc").foregroundStyle(obLilac) }
             }
             group {
-                row(tr("Перегорнути сторінку", "Turn the page"), tr("Клавіатура працює після ⌃ ⌥ O або кліку по панелі.", "The keyboard works after ⌃ ⌥ O or a click on the panel.")) { Text("←  →").foregroundStyle(obLilac) }
+                row(tr("Гортати сторінки", "Turn the pages"), tr("Або двома пальцями по трекпаду. Клавіатура працює після ⌃ ⌥ O чи кліку по панелі.", "Or with two fingers on the trackpad. The keyboard works after ⌃ ⌥ O or a click on the panel.")) { Text("←  →").foregroundStyle(obLilac) }
                 divider
                 row(tr("Переходити між кнопками й натискати їх", "Move between buttons and press them")) { Text("↑  ↓  ←  →  ↩").foregroundStyle(obLilac) }
                 divider
