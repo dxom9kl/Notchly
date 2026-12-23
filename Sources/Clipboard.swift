@@ -30,6 +30,14 @@ struct Clip: Identifiable, Equatable {
     }
 
     static func == (a: Clip, b: Clip) -> Bool { a.text == b.text && a.picture == b.picture }
+
+    /// A copy of a picture for a small card.
+    static func small(_ picture: Data) -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(picture as CFData, nil) else { return nil }
+        let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                       kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: 480] as [CFString: Any]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
 }
 
 /// Keeps what was copied while Notchly runs. Only pinned texts are saved, because the user asked for them.

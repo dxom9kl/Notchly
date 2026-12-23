@@ -3,6 +3,7 @@ import SwiftUI
 
 struct ClipboardPage: View {
     @ObservedObject var clipboard: Clipboard
+    let keys: KeyPilot
     @State private var copied: UUID?
 
     var body: some View {
@@ -12,19 +13,23 @@ struct ClipboardPage: View {
                     Button(action: clipboard.clear) { Image(systemName: "trash").font(.system(size: 11.5, weight: .medium)) }
                         .buttonStyle(SoftAction()).foregroundStyle(.white.opacity(0.7))
                         .help(tr("Очистити історію. Закріплене залишиться.", "Clear the history. Pinned cards stay."))
-                        .accessibilityLabel(tr("Очистити історію", "Clear history")).padding(.trailing, 4)
+                        .accessibilityLabel(tr("Очистити історію", "Clear history")).keySpot("clip.clear", round: 6, act: clipboard.clear).padding(.trailing, 4)
                 }
                 Text(tr("Запам’ятовувати", "Keep history")).foregroundStyle(.white.opacity(0.6))
                     .contentShape(Rectangle()).onTapGesture { clipboard.setRecording(!clipboard.recording) }.accessibilityHidden(true)
                 Toggle(tr("Запам’ятовувати скопійоване", "Keep clipboard history"),
                        isOn: Binding(get: { clipboard.recording }, set: clipboard.setRecording))
-                    .labelsHidden().toggleStyle(.switch).controlSize(.mini)
+                    .labelsHidden().toggleStyle(.switch).controlSize(.mini).keySpot("clip.record", round: 9) { clipboard.setRecording(!clipboard.recording) }
             }
             if clipboard.clips.isEmpty { empty } else {
-                ScrollView(.horizontal, showsIndicators: false) {
+                KeyScroll(keys: keys, grid: KeyGrid(ids: clipboard.clips.map { "clip:\($0.id)" }, columns: max(1, clipboard.clips.count)), axis: .horizontal) {
                     LazyHStack(spacing: 8) {
                         ForEach(clipboard.clips) { clip in
                             ClipCard(clipboard: clipboard, clip: clip, copied: $copied)
+                                .keySpot("clip:\(clip.id)", round: 13, mark: clip.picture == nil ? { clipboard.togglePin(clip) } : nil, drop: { clipboard.remove(clip) }) {
+                                    clipboard.copy(clip)
+                                    copied = clip.id
+                                }.id("clip:\(clip.id)")
                         }
                     }
                 }
@@ -48,9 +53,32 @@ struct ClipboardPage: View {
                       "Allow Notchly to use the clipboard in System Settings, then turn this on again.")
                  : tr("Історія живе лише в пам’яті Mac і зникає, коли ти вимкнеш її або закриєш Notchly. Паролі з менеджерів паролів сюди не потрапляють.",
                       "The history lives only in memory and disappears when you turn it off or quit Notchly. Passwords from password managers stay out."))
-                .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+                .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.74)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(width: 390)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// A copied picture. It is made small in the background, because a picture of a whole display has many megabytes.
+struct ClipPicture: View {
+    let clip: Clip
+    @State private var image: CGImage?
+    private static let ready = NSCache<NSUUID, CGImage>()
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                if let image = Self.ready.object(forKey: clip.id as NSUUID) ?? image { Image(decorative: image, scale: 2).resizable().scaledToFill() }
+            }
+            .clipped()
+            .task(id: clip.id) {
+                image = nil
+                guard Self.ready.object(forKey: clip.id as NSUUID) == nil, let data = clip.picture else { return }
+                let small = await Task.detached(priority: .userInitiated) { Clip.small(data) }.value
+                guard let small, !Task.isCancelled else { return }
+                Self.ready.setObject(small, forKey: clip.id as NSUUID)
+                image = small
+            }
     }
 }
 
@@ -80,7 +108,7 @@ private struct ClipCard: View {
                 .padding(.horizontal, 10).frame(height: 24)
             }
             .frame(width: 128, height: 138)
-            .background(.white.opacity(hovered ? 0.11 : 0.065), in: .rect(cornerRadius: 13))
+            .background(.white.opacity(hovered ? 0.05 : 0), in: .rect(cornerRadius: 13)).tile(in: .rect(cornerRadius: 13))
             .overlay {
                 if done {
                     VStack(spacing: 5) {
@@ -112,9 +140,7 @@ private struct ClipCard: View {
     @ViewBuilder private var content: some View {
         switch clip.kind {
         case .picture:
-            if let image = clip.picture.flatMap(NSImage.init(data:)) {
-                Image(nsImage: image).resizable().scaledToFill().frame(width: 128, height: 114).clipped()
-            }
+            ClipPicture(clip: clip).frame(width: 128, height: 114)
         case .color:
             let value = Clip.hex(clip.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
             Color(red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)

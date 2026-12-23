@@ -36,6 +36,8 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
 
     func check() {
         hideNotice()
+        // Sparkle would only say that it can't update a copy in this place.
+        if Installation.current.isNeeded { return InstallerWindow.show() }
         NSApp.activate(ignoringOtherApps: true)
         controller.checkForUpdates(nil)
     }

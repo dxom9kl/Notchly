@@ -32,25 +32,41 @@ final class Hub: ObservableObject {
         didSet { AppLanguage.current = language }
     }
     @Published var options = PanelOptions.load() {
-        didSet { options.save(changesFrom: oldValue) }
+        didSet {
+            options.save(changesFrom: oldValue)
+            if options.home.blocks != oldValue.home.blocks { follow() }
+        }
     }
     @Published private(set) var clockPhoto = UserDefaults.standard.data(forKey: ClockPhoto.key).flatMap(NSImage.init(data:))
-    @Published var open = false { didSet { follow() } }
+    @Published var open = false {
+        didSet {
+            follow()
+            if !open { keys.rest() }
+        }
+    }
     /// The news on the screen, if there is any.
     @Published var card: NotchCard?
     @Published var pinned = false
+    /// Whether the panel hangs over a window of an app and not over the desktop.
+    @Published var overWindow = false
     @Published var dropping = false
     @Published private(set) var page = SectionID(rawValue: UserDefaults.standard.string(forKey:"lastTab") ?? "") ?? .overview {
         didSet {
             UserDefaults.standard.set(page.rawValue,forKey:"lastTab")
             follow()
+            keys.turned(to: page.rawValue)
+            swipe.turned(to: page.rawValue)
         }
     }
     /// What works only for one page. The pages can't tell by themselves: while they change, both are there.
     private func follow() {
-        monitor.onPage = open && page == .monitor
-        agents.onPage = open && page == .agents
+        let home = open && page == .overview
+        monitor.onPage = open && page == .monitor || home && homeBlocks.contains(.monitor)
+        // Somebody has to look for the agents, also while another part stands in for them.
+        agents.onPage = open && page == .agents || home && options.home.blocks.contains(.agents)
         if page != .apps { apps.choosing = false }
+        // The list of devices is there for a moment, the lyrics stay until somebody closes them.
+        if music == .outputs, !open || page != .music { music = Self.savedMusic }
     }
     @Published var cameraWidth: CGFloat = 179
     @Published var cameraHeight: CGFloat = 32
@@ -67,16 +83,44 @@ final class Hub: ObservableObject {
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()
+    let volume = Volume()
+    let words = SongWords()
+    let sound = SoundOutputs()
+    let keys = KeyPilot()
+    let swipe = PageSwipe()
     var close: () -> Void = {}
-    var beforePageChange: (SectionID) -> Void = { _ in }
+    /// Tells the window how big the panel is going to be.
+    var beforeResize: (CGSize) -> Void = { _ in }
+    @Published private(set) var music = Hub.savedMusic { didSet { follow() } }
+    private static var savedMusic: MusicView { MusicView(rawValue: UserDefaults.standard.string(forKey: "musicView") ?? "") ?? .player }
+    /// How many AI agents Home has to show, at most two.
+    @Published private(set) var agentCount = UserDefaults.standard.integer(forKey: "agentCount")
+    /// How many devices for sound the music page lists.
+    @Published private(set) var outputRows = 2
     var openSettings: () -> Void = {}
     var showCard: (NotchCard) -> Void = { _ in }
-    var largeSize: CGSize { options.appearance.size(for: page) }
+    var largeSize: CGSize { options.appearance.size(around: contentSize) }
+    var contentSize: CGSize { contentSize(of: page) }
+    private func contentSize(of page: SectionID) -> CGSize {
+        switch page {
+        case .overview: CGSize(width: HomeBlock.width(of: homeBlocks, agents: agentCount), height: page.contentHeight)
+        case .music: CGSize(width: SectionID.contentWidth, height: music.height(rows: outputRows))
+        default: CGSize(width: SectionID.contentWidth, height: page.contentHeight)
+        }
+    }
+    var homeBlocks: [HomeBlock] { options.home.blocks(withAgents: agentCount > 0) }
+    /// The menu hangs below the open panel. The window needs room for both.
+    var menuSize: CGSize {
+        let scale = options.appearance.scale
+        return .init(width: (NavPill.size.width * scale).rounded(), height: ((NavPill.gap + NavPill.size.height) * scale).rounded())
+    }
     var showsMusic: Bool { options.compact.music && player.isPlaying }
     var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
-    var cardSize: CGSize {
+    var cardSize: CGSize { size(of: card) }
+    func size(of card: NotchCard?) -> CGSize {
         let scale = options.appearance.scale
+        if card?.isSlim == true { return .init(width: max(collapsedWidth, cameraWidth + 2 * VolumeStrip.side), height: cameraHeight) }
         return .init(width: max(collapsedWidth, (ChargeCard.size.width * scale).rounded()),
                      height: cameraHeight + (ChargeCard.size.height * scale).rounded())
     }
@@ -85,13 +129,54 @@ final class Hub: ObservableObject {
 
     /// Pages come from the side where their button is.
     private(set) var forward = true
+    /// After a swipe they come from further away.
+    private(set) var swiped = false
 
-    func go(_ next: SectionID) {
+    func go(_ next: SectionID, swiped: Bool = false) {
         guard next != page else { return }
-        beforePageChange(next)
+        self.swiped = swiped
+        beforeResize(options.appearance.size(around: contentSize(of: next)))
         let order = SectionID.allCases
         forward = order.firstIndex(of: next)! > order.firstIndex(of: page)!
         page = next
+    }
+    /// The page beside the open one. At both ends of the menu there is none.
+    func neighbor(_ step: Int) -> SectionID? {
+        let pages = NavPill.pages(self), place = (pages.firstIndex(of: page) ?? 0) + step
+        return pages.indices.contains(place) ? pages[place] : nil
+    }
+    /// One page further in the menu, and from its end back to the beginning.
+    func turn(_ step: Int) {
+        let pages = NavPill.pages(self), place = pages.firstIndex(of: page) ?? 0
+        go(pages[(place + step + pages.count) % pages.count])
+    }
+    func show(_ view: MusicView) {
+        guard view != music else { return }
+        if view == .outputs { sound.look() }
+        resize(music: view, rows: neededRows)
+        if view != .outputs { UserDefaults.standard.set(view.rawValue, forKey: "musicView") }
+    }
+    /// The panel changes its size with these numbers. The window has to know before.
+    private func resize(music view: MusicView, rows: Int) {
+        if page == .music { beforeResize(options.appearance.size(around: CGSize(width: SectionID.contentWidth, height: view.height(rows: rows)))) }
+        if rows != outputRows { outputRows = rows }
+        if view != music { music = view }
+    }
+    /// One app needs no list: the player already shows it.
+    private var neededRows: Int { max(1, min(MusicView.rows, max(sound.devices.count, player.playing.count > 1 ? player.playing.count : 0))) }
+    func devicesChanged() {
+        if music == .outputs, neededRows != outputRows { resize(music: music, rows: neededRows) }
+    }
+    func agentsChanged() {
+        let count = min(2, agents.shown.count)
+        guard count != agentCount else { return }
+        if page == .overview {
+            let blocks = options.home.blocks(withAgents: count > 0)
+            beforeResize(options.appearance.size(around: CGSize(width: HomeBlock.width(of: blocks, agents: count), height: page.contentHeight)))
+        }
+        agentCount = count
+        UserDefaults.standard.set(count, forKey: "agentCount")
+        follow()
     }
     /// Selects the new photo. Without one, the clock returns to its default look.
     func setClockPhoto(_ data: Data?) {
@@ -138,6 +223,8 @@ struct PanelFill: View {
     let appearance: PanelOptions.Appearance
     /// The closed notch is black like the camera.
     var closed = false
+    /// A window can be white and full of text, so the glass over it is a little darker than over the desktop.
+    var overWindow = false
     var still = false
     @Environment(\.accessibilityReduceTransparency) private var plain
 
@@ -146,15 +233,24 @@ struct PanelFill: View {
         ZStack {
             if glass, !closed {
                 // The glass comes and goes under black, because half of it would show what is behind without the blur.
-                Color.clear.liquidGlass(in: outline)
+                Color.clear.liquidGlass(in: outline, clear: true)
                     .transition(.asymmetric(insertion: .identity, removal: still ? .identity : .opacity.animation(.linear(duration: 0.04).delay(0.2))))
                 GlassRim(shape: outline, line: 2).mask(LinearGradient(colors: [.clear, .black], startPoint: .init(x: 0.5, y: 0.2), endPoint: .bottom)).transition(.opacity)
             }
-            LinearGradient(stops: [.init(color: .black, location: 0.2),
-                                   .init(color: .black.opacity(glass ? 0.36 : appearance.opacity / 100), location: glass ? 0.62 : 0.54)],
+            LinearGradient(gradient: glass ? shade : Gradient(stops: [.init(color: .black, location: 0.2), .init(color: .black.opacity(appearance.opacity / 100), location: 0.54)]),
                            startPoint: .top, endPoint: .bottom)
             Color.black.animation(still ? nil : closed ? .easeOut(duration: 0.1) : .easeOut(duration: 0.34).delay(0.1)) { $0.opacity(closed ? 1 : 0) }
         }
+    }
+
+    /// Black where the camera is, almost nothing at the lower edge and no visible border in between.
+    private var shade: Gradient {
+        // Whoever wants no shade at all gets none.
+        let floor = min(0.85, (appearance.shade + (overWindow && appearance.shade > 0 ? 25 : 0)) / 100)
+        return Gradient(stops: (0...8).map { step in
+            let way = Double(step) / 8, soft = way * way * (3 - 2 * way)
+            return .init(color: .black.opacity(1 - (1 - floor) * soft), location: 0.2 + 0.8 * way)
+        })
     }
 }
 
@@ -180,14 +276,21 @@ private struct Focus: Transition {
     }
 }
 
+/// The open page goes along with two fingers a little, before it turns.
+private struct SwipeShift: ViewModifier {
+    @ObservedObject var swipe: PageSwipe
+    let page: String
+    func body(content: Content) -> some View { content.offset(x: swipe.shift.page == page ? swipe.shift.x : 0) }
+}
+
 struct IslandRoot: View {
     @ObservedObject var hub: Hub
     @Environment(\.accessibilityReduceMotion) var systemLowMotion
     private var lowMotion: Bool { systemLowMotion || !hub.options.behavior.animations }
     private var pageFade: AnyTransition {
         guard !lowMotion else { return .identity }
-        let way: CGFloat = hub.forward ? 26 : -26
-        return .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: way, height: 0), scale: 0.98)).animation(Motion.page.delay(0.05)),
+        let way: CGFloat = (hub.forward ? 1 : -1) * (hub.swiped ? 84 : 26)
+        return .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: way, height: 0), scale: hub.swiped ? 1 : 0.98)).animation(Motion.page.delay(hub.swiped ? 0.02 : 0.05)),
                            removal: AnyTransition(Focus(scale: 1)).animation(.easeOut(duration: 0.12)))
     }
     private var contentFade: AnyTransition {
@@ -196,50 +299,87 @@ struct IslandRoot: View {
     }
 
     var body: some View {
-        let size = hub.size
-        let closed = !hub.open && hub.card == nil
-        ZStack(alignment: .top) {
-            PanelFill(appearance: hub.options.appearance, closed: closed, still: lowMotion)
+        VStack(spacing: 0) {
+            shape
             if hub.open {
-                VStack(spacing: 0) {
-                    NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, agents: hub.agents)
-                        .frame(width: 466, height: SectionID.headerHeight)
-                        .animation(lowMotion ? nil : Motion.page, value: hub.page)
-                    ZStack(alignment: .top) {
-                        Group {
-                            switch hub.page {
-                            case .overview: Overview(hub: hub)
-                            case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads)
-                            case .music: PlayerPage(player: hub.player)
-                            case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
-                            case .agents: AgentsPage(agents: hub.agents, hub: hub)
-                            case .clipboard: ClipboardPage(clipboard: hub.clipboard)
-                            case .apps: AppsPage(catalog: hub.apps, hub: hub)
-                            case .prefs: PrefsPage(hub: hub)
-                            }
+                NavPill(hub: hub, shelf: hub.shelf, downloads: hub.downloads, keys: hub.keys)
+                    .scaleEffect(hub.options.appearance.scale, anchor: .bottom)
+                    .frame(width: hub.menuSize.width, height: hub.menuSize.height, alignment: .bottom)
+                    .background(.black.opacity(GlassPanel.trace))
+                    .transition(menuFade)
+            }
+        }
+        .animation(lowMotion ? nil : Motion.page, value: hub.page)
+        .animation(lowMotion ? nil : Motion.page, value: hub.music)
+        .animation(lowMotion ? nil : Motion.page, value: hub.outputRows)
+        .animation(lowMotion ? nil : Motion.page, value: hub.homeBlocks)
+        .animation(lowMotion ? nil : Motion.page, value: hub.agentCount)
+        .animation(lowMotion ? nil : hub.open ? Motion.opening : Motion.closing, value: hub.open)
+        .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
+        .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .foregroundStyle(.white).tint(obLilac)
+        .environment(\.locale, hub.language.locale)
+        .environment(\.tileLook, !hub.options.appearance.isGlass ? .black : hub.overWindow ? .shaded : .clear)
+        .preferredColorScheme(.dark)
+    }
+
+    /// The menu slides out from under the panel after it has opened, and is gone first.
+    private var menuFade: AnyTransition {
+        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -22), scale: 0.86)).animation(Motion.opening.delay(0.1)),
+                                            removal: AnyTransition(Focus(to: CGSize(width: 0, height: -16), scale: 0.9)).animation(.easeOut(duration: 0.1)))
+    }
+
+    private var shape: some View {
+        let size = hub.size, content = hub.contentSize, panel = SectionID.panel(around: content)
+        let closed = !hub.open && hub.card?.isSlim != false
+        return ZStack(alignment: .top) {
+            PanelFill(appearance: hub.options.appearance, closed: closed, overWindow: hub.overWindow, still: lowMotion)
+            if hub.open {
+                ZStack(alignment: .top) {
+                    Group {
+                        switch hub.page {
+                        case .overview: Overview(hub: hub)
+                        case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads, keys: hub.keys)
+                        case .music: PlayerPage(player: hub.player, hub: hub)
+                        case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
+                        case .agents: AgentsPage(agents: hub.agents, hub: hub)
+                        case .clipboard: ClipboardPage(clipboard: hub.clipboard, keys: hub.keys)
+                        case .apps: AppsPage(catalog: hub.apps, hub: hub)
+                        case .prefs: PrefsPage(hub: hub)
                         }
-                        .frame(width: 466, height: hub.page.contentHeight)
-                        .id(hub.page)
-                        .transition(pageFade)
-                        if hub.dropping {
-                            Color.black
-                            VStack(spacing: 7) {
-                                Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 30, weight: .medium)).foregroundStyle(obLilac)
-                                Text(tr("Відпусти, щоб додати на полицю", "Drop to add to Files")).font(.system(size: 17, weight: .medium))
-                            }.frame(maxHeight: .infinity)
-                        }
-                    }.frame(width: 466, height: hub.page.contentHeight, alignment: .top)
-                }.id(hub.language)
-                    .frame(width: hub.page.panelSize.width, height: hub.page.panelSize.height, alignment: .top)
-                    .scaleEffect(hub.options.appearance.scale, anchor: .top)
-                    .frame(width: hub.largeSize.width, height: hub.largeSize.height, alignment: .top)
-                    .transition(contentFade)
+                    }
+                    .frame(width: content.width, height: content.height)
+                    .legible(on: hub.options.appearance.isGlass)
+                    .keyPage(hub.keys, page: hub.page, still: lowMotion)
+                    .modifier(SwipeShift(swipe: hub.swipe, page: hub.page.rawValue))
+                    .id(hub.page)
+                    .transition(pageFade)
+                    if hub.dropping {
+                        Color.black
+                        VStack(spacing: 7) {
+                            Image(systemName: "tray.and.arrow.down.fill").font(.system(size: 30, weight: .medium)).foregroundStyle(obLilac)
+                            Text(tr("Відпусти, щоб додати на полицю", "Drop to add to Files")).font(.system(size: 17, weight: .medium))
+                        }.frame(maxHeight: .infinity)
+                    }
+                }
+                .frame(width: content.width, height: content.height, alignment: .top).padding(.top, SectionID.topHeight)
+                .id(hub.language)
+                .frame(width: panel.width, height: panel.height, alignment: .top)
+                .scaleEffect(hub.options.appearance.scale, anchor: .top)
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .transition(contentFade)
+            } else if case .volume(let level) = hub.card {
+                VolumeStrip(level: level, camera: hub.cameraWidth)
+                    .frame(width: hub.cardSize.width, height: hub.cardSize.height)
+                    .transition(lowMotion ? .identity : AnyTransition(.blurReplace))
             } else if let card = hub.card {
                 NotchCardView(card: card, still: lowMotion)
                     .id(card.kind)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height - hub.cameraHeight, alignment: .top)
                     .padding(.top, hub.cameraHeight)
+                    .legible(on: hub.options.appearance.isGlass)
                     .transition(contentFade)
             } else {
                 CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
@@ -249,14 +389,6 @@ struct IslandRoot: View {
         }
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(Island(radius: closed ? 14 : hub.options.appearance.corner * hub.options.appearance.scale))
-        .animation(lowMotion ? nil : Motion.page, value: hub.page)
-        .animation(lowMotion ? nil : hub.open ? Motion.opening : Motion.closing, value: hub.open)
-        .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
-        .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .foregroundStyle(.white).tint(obLilac)
-        .environment(\.locale, hub.language.locale)
-        .preferredColorScheme(.dark)
     }
 }
 
@@ -327,85 +459,73 @@ struct CompactStrip: View {
     }
 }
 
-struct NavStrip: View {
+/// The menu below the panel: a small piece of glass with all pages. Only the open one says its name.
+struct NavPill: View {
+    static let size = CGSize(width: 430, height: 37), gap: CGFloat = 9
     @ObservedObject var hub: Hub
     @ObservedObject var shelf: Shelf
     @ObservedObject var downloads: Downloads
-    @ObservedObject var agents: Agents
+    @ObservedObject var keys: KeyPilot
     var preview = false
     @State private var hovered: String?
     @Namespace private var space
 
-    var body: some View {
-        // Keep both groups outside the physical camera, even at a scaled resolution.
-        let gap = hub.cameraWidth / hub.options.appearance.scale
-        let side = (466 - gap) / 2
-        let page = preview ? SectionID.overview : hub.page
-        // Whoever has no AI agents doesn't need their page.
-        let tools = [SectionID.monitor, .agents, .clipboard, .apps].filter { $0 != .agents || !agents.shown.isEmpty || page == .agents }
-        let hit = min(28, floor(side / CGFloat(tools.count + 2)))
-        HStack(spacing: 0) {
-            HStack(spacing: 1) {
-                ForEach([SectionID.overview, .shelf, .music], id: \.self) { item in
-                    let selected = item == page
-                    // The click targets stay put even when the selected page changes.
-                    let showName = side >= 191 || (side >= 142 && item != .music)
-                    let labelWidth: CGFloat = side >= 191 ? 63 : 58
-                    nav(item.glyph, item.title, on: selected, width: showName ? labelWidth : min(24, (side - 2) / 3),
-                        label: showName, marked: item == .shelf && shelf.count > 0) { hub.go(item) }
-                }
-            }.frame(width: side, alignment: .leading)
-            Color.clear.frame(width: gap)
-            HStack(spacing: 0) {
-                ForEach(tools, id: \.self) { item in
-                    nav(item.glyph, item.title, on: page == item, width: hit) { hub.go(item) }
-                }
-                nav("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"),
-                    on: hub.pinned, width: hit) { hub.pinned.toggle() }
-                nav(SectionID.prefs.glyph, SectionID.prefs.title, on: page == .prefs, width: hit) { hub.go(.prefs) }
-            }.frame(width: side, alignment: .trailing)
-        }
+    /// Whoever has no AI agents doesn't need their page.
+    static func pages(_ hub: Hub) -> [SectionID] {
+        SectionID.allCases.filter { $0 != .prefs && ($0 != .agents || hub.agentCount > 0 || hub.page == .agents) } + [.prefs]
     }
 
-    private func nav(_ symbol: String, _ text: String, on: Bool = false, width: CGFloat,
-                     label: Bool = false, marked: Bool = false, action: @escaping () -> Void) -> some View {
+    var body: some View {
+        let page = preview ? SectionID.overview : hub.page
+        HStack(spacing: 2) {
+            ForEach(Self.pages(hub), id: \.self) { item in
+                if item == .prefs {
+                    button("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"), on: hub.pinned) { hub.pinned.toggle() }
+                }
+                button(item.glyph, item.title, on: item == page, named: item == page, marked: item == .shelf && shelf.count > 0) { hub.go(item) }
+            }
+        }
+        .padding(4)
+        .background(.black.opacity(!hub.options.appearance.isGlass ? 0.94 : hub.overWindow ? 0.66 : 0.5), in: Capsule())
+        .modifier(PillGlass(on: hub.options.appearance.isGlass))
+        .fixedSize()
+    }
+
+    private func button(_ symbol: String, _ title: String, on: Bool, named: Bool = false, marked: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            HStack(spacing: 3) {
+            HStack(spacing: 6) {
                 if symbol == SectionID.shelf.glyph, !preview, hub.showsDownloads {
-                    DownloadRing(share: downloads.share, side: 13, line: 2.2, arrow: false)
+                    DownloadRing(share: downloads.share, side: 15, line: 2.3, arrow: false)
                 } else {
-                    Image(systemName: symbol).font(.system(size: label ? 10.5 : 12, weight: .semibold))
+                    Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                         .overlay(alignment: .topTrailing) {
-                            if marked { Circle().fill(obBlue).frame(width: 5, height: 5).offset(x: 2, y: -2) }
+                            if marked { Circle().fill(obBlue).frame(width: 5, height: 5).offset(x: 2.5, y: -2) }
                         }
                 }
-                if label {
-                    Text(text).font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.94)
-                }
+                if named { Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).fixedSize().transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading))) }
             }
-            .foregroundStyle(.white.opacity(on || hovered == symbol ? 1 : 0.68))
-            .frame(width: width, height: 22)
+            .foregroundStyle(.white.opacity(on || hovered == symbol ? 1 : 0.8))
+            .padding(.horizontal, named ? 13 : 0).frame(minWidth: 34).frame(height: 29)
             .background {
                 // The mark of the open page glides from button to button.
-                if on { Capsule().fill(.white.opacity(0.12)).matchedGeometryEffect(id: symbol == "pin.fill" ? "pin" : "page", in: space) }
-                else if hovered == symbol { Capsule().fill(.white.opacity(0.08)) }
+                if named {
+                    Capsule().fill(.white.opacity(0.2))
+                        .overlay { if keys.active, keys.spot == nil, !preview { Capsule().strokeBorder(obLilac, lineWidth: 2) } }
+                        .matchedGeometryEffect(id: "page", in: space)
+                }
+                else if on || hovered == symbol { Capsule().fill(.white.opacity(on ? 0.2 : 0.1)) }
             }
-            .frame(height: 30).contentShape(Rectangle())
+            .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .onHover { hovered = $0 ? symbol : nil }.help(text).accessibilityLabel(text)
+            .onHover { hovered = $0 ? symbol : nil }.help(title).accessibilityLabel(title)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-struct Overview: View {
-    @ObservedObject var hub: Hub
-    var body: some View {
-        HStack(spacing: 12) {
-            PlayerCard(player: hub.player) { hub.go(.music) }
-            HomeApps(hub: hub, catalog: hub.apps).frame(maxWidth: .infinity)
-            Button { AppCatalog.open("/System/Applications/Calendar.app") } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
-                .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
-        }
+private struct PillGlass: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.liquidGlass(in: Capsule(), clear: true) } else { content }
     }
 }
 
@@ -451,12 +571,17 @@ private struct PrefsPage: View {
                     Spacer()
                     Text("Esc").foregroundStyle(obLilac)
                 }
+                HStack {
+                    Text(tr("Кнопки", "Buttons"))
+                    Spacer()
+                    Text("←  ↑  ↓  →").foregroundStyle(obLilac)
+                }
                 Spacer(minLength: 0)
                 Button { NSApp.terminate(nil) } label: {
                     Label(tr("Вийти з Notchly", "Quit Notchly"), systemImage: "power")
                         .frame(maxWidth: .infinity).frame(height: 28)
-                        .background(.white.opacity(0.09), in: Capsule())
-                }.buttonStyle(SoftAction())
+                        .tile(in: Capsule())
+                }.buttonStyle(SoftAction()).keySpot("prefs.quit", round: 14) { NSApp.terminate(nil) }
             }.padding(.vertical, 8).frame(width: 143)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
@@ -471,9 +596,9 @@ private struct PrefsPage: View {
                                     .foregroundStyle(on ? .black : .white.opacity(0.74))
                                     .padding(.horizontal, 10).frame(height: 23)
                                     .background(on ? Color.white : .clear, in: Capsule())
-                            }.buttonStyle(SoftAction()).accessibilityAddTraits(on ? .isSelected : [])
+                            }.buttonStyle(SoftAction()).accessibilityAddTraits(on ? .isSelected : []).keySpot("prefs." + lang.rawValue, round: 12) { hub.language = lang }
                         }
-                    }.padding(2).background(.white.opacity(0.09), in: Capsule())
+                    }.padding(2).tile(in: Capsule())
                 }.frame(maxHeight: .infinity)
                 setting(tr("Відкриття наведенням", "Open on hover"), "cursorarrow.rays", $hub.options.behavior.hover)
                 setting(tr("Значки обабіч камери", "Icons beside the camera"), "macbook", $hub.options.compact.icons)
@@ -492,8 +617,8 @@ private struct PrefsPage: View {
                     }
                     .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 13)
                     .frame(height: 28).foregroundStyle(obLilac)
-                    .background(obLilac.opacity(0.17), in: Capsule())
-                }.buttonStyle(SoftAction()).padding(.top, 4)
+                    .background(obLilac.opacity(0.17), in: Capsule()).tile(in: Capsule())
+                }.buttonStyle(SoftAction()).keySpot("prefs.more", round: 14, act: hub.openSettings).padding(.top, 4)
             }.toggleStyle(.switch).controlSize(.small).padding(.vertical, 8)
         }.font(.system(size: 12, weight: .medium))
             .padding(.horizontal, 10).frame(width: 466, height: SectionID.prefs.contentHeight)
@@ -510,7 +635,7 @@ private struct PrefsPage: View {
             // The words work too, not only the switch.
             .onTapGesture { value.wrappedValue.toggle() }.accessibilityHidden(true)
             Toggle(name, isOn: value).labelsHidden().accessibilityLabel(name)
-        }.frame(maxHeight: .infinity)
+        }.frame(maxHeight: .infinity).keySpot("prefs." + symbol, round: 8) { value.wrappedValue.toggle() }
     }
 
     private func updateLogin(_ enabled: Bool) {

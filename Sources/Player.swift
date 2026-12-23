@@ -129,7 +129,10 @@ private struct AudioBridge {
 
 @MainActor
 final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        // After a pause the time goes on from where it stood.
+        didSet { if isPlaying, !oldValue { base.stamp = Date() } }
+    }
     @Published private(set) var title = ""
     @Published private(set) var artwork: NSImage?
     @Published fileprivate private(set) var artist = ""
@@ -169,6 +172,10 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var idleSince: Date?
     private var base = (time: 0.0, stamp: Date())
     private var choice = SourceSelection()
+    /// The app that somebody picked, as long as it plays.
+    private var chosen: String?
+    /// All apps that play music now.
+    @Published private(set) var playing: [String] = []
     private var sourceName = ""
     private var lastAudible = Set<String>()
     private var wasRunning: Bool = false
@@ -177,6 +184,15 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private let local = "ua.obriy.audio"
     var visible = false { didSet { if visible { refresh() } } }
     var picture: NSImage? { artwork ?? sourceIcon }
+    /// Where the song is at this very moment, between two looks at the player.
+    var position: Double {
+        if let audio { return audio.currentTime }
+        return base.time + (isPlaying ? max(0, -base.stamp.timeIntervalSinceNow) : 0)
+    }
+    /// Nil if only the name of an app is known.
+    var song: Song? {
+        title.isEmpty || bundle == nil ? nil : Song(title: title, artist: artist, length: length, isVideo: videoID != nil && remoteLabel == "YouTube")
+    }
 
     override init() {
         super.init()
@@ -219,20 +235,16 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let live = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter { app($0)?.activationPolicy == .regular }
         let fresh = live.subtracting(lastAudible)
         lastAudible = live
-        let candidate = choice.choose(active:live,front:front,current:bundle)
+        let list = live.union(bundle.map { $0 == local ? [] : [$0] } ?? []).sorted()
+        if list != playing { playing = list }
+        if let chosen, !live.contains(chosen) { self.chosen = nil }
+        let automatic = choice.choose(active:live,front:front,current:bundle), candidate = chosen ?? automatic
         if bundle == local {
             if audio?.isPlaying == true && fresh.intersection(SourceSelection.supported).isEmpty { return }
             if candidate == nil { return }
         }
 
-        if let candidate, candidate != bundle, let running = app(candidate) {
-            clear()
-            bundle = candidate
-            sourceName = running.localizedName ?? candidate
-            remoteLabel = sourceName
-            sourceIcon = running.icon
-            isPlaying = true
-        }
+        if let candidate, candidate != bundle { take(candidate) }
         guard let id = bundle, id != local else { return }
         guard let running = app(id) else { clear(); return }
         let audible = live.contains(id)
@@ -256,6 +268,26 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if !audible && !visible && idle > 5 { return }
         fetch(id: id,pid: running.processIdentifier)
     }
+
+    private func take(_ id: String) {
+        guard let running = app(id) else { return }
+        clear()
+        bundle = id
+        sourceName = running.localizedName ?? id
+        remoteLabel = sourceName
+        sourceIcon = running.icon
+        isPlaying = true
+    }
+
+    /// Shows another app that plays at the same time.
+    func choose(_ id: String) {
+        guard id != bundle else { return }
+        chosen = id
+        take(id)
+        refresh()
+    }
+    func face(of id: String) -> (name: String, icon: NSImage?) { app(id).map { ($0.localizedName ?? id, $0.icon) } ?? (id, nil) }
+    func isShown(_ id: String) -> Bool { id == bundle }
 
     private func fetch(id: String, pid: pid_t) {
         let token = version
@@ -335,6 +367,11 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         elapsed = length * min(1,max(0,fraction))
         base = (elapsed, Date())
         if let audio { audio.currentTime = elapsed } else { send(.seek(elapsed)) }
+    }
+
+    func jump(to seconds: Double) {
+        guard length > 0 else { return }
+        seek(seconds / length)
     }
 
     private func send(_ command: PlayerCommand) {
@@ -509,6 +546,7 @@ private struct PlayerCover: View {
 private struct PlayerSlider: View {
     @ObservedObject var player: Player
     var timed: Bool
+    var small = false
     @State private var value: Double?
 
     private func time(_ seconds: Double) -> String {
@@ -517,7 +555,7 @@ private struct PlayerSlider: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: small ? 6 : 10) {
             if timed { Text(time(value.map { $0 * player.length } ?? player.elapsed)) }
             GeometryReader { geo in
                 let width = max(1, geo.size.width)
@@ -543,9 +581,10 @@ private struct PlayerSlider: View {
                 }
             }
             if timed { Text(time(player.length)) }
-        }.frame(height: 16)
-        .font(.system(size: 11, weight: .medium)).monospacedDigit()
-        .foregroundStyle(.white.opacity(0.65))
+        }.frame(height: small ? 13 : 16)
+        .font(.system(size: small ? 9.5 : 11, weight: .medium)).monospacedDigit()
+        .foregroundStyle(.white.opacity(0.82))
+        .keySpot("music.time", round: 7, turn: { player.jump(to: max(0, player.position + Double($0) * 5)) }, act: player.toggle)
     }
 }
 
@@ -569,7 +608,7 @@ private struct PlayerControls: View {
                 .font(.system(size: (large ? 16 : 12) + (primary ? 3 : 0), weight: .semibold))
                 .foregroundStyle(.white.opacity(primary ? 1 : 0.85))
                 .frame(width: large ? 39 : 27, height: large ? 30 : 24)
-        }.buttonStyle(SoftAction()).help(label).accessibilityLabel(label)
+        }.buttonStyle(SoftAction()).help(label).accessibilityLabel(label).keySpot("music." + (primary ? "play" : symbol), first: primary, act: action)
     }
 }
 
@@ -590,17 +629,34 @@ private struct OriginLabel: View {
     }
 }
 
+/// The way to the words of a song: a small letter beside its name.
+private struct LyricsBadge: View {
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let title = on ? tr("Сховати текст", "Hide lyrics") : tr("Текст пісні", "Lyrics")
+        Button(action: action) {
+            Text(verbatim: "L").font(.system(size: 10.5, weight: .heavy)).foregroundStyle(.black).frame(width: 17, height: 17)
+                .background(on ? playerPurple : .white.opacity(0.88), in: .rect(cornerRadius: 4.5)).padding(7).contentShape(Rectangle())
+        }.buttonStyle(SoftAction()).padding(-7).help(title).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : [])
+            .keySpot("music.lyrics", round: 5, act: action)
+    }
+}
+
 private struct SongName: View {
     @ObservedObject var player: Player
     var full: Bool
+    var badge: LyricsBadge?
     var body: some View {
         VStack(alignment:.leading,spacing:3) {
-            Text(player.title.isEmpty ? (player.bundle == nil ? tr("Музика", "Music") : player.sourceLabel) : player.title)
-                .font(.system(size: full ? 17 : 13,weight:.semibold)).lineLimit(full && player.length == 0 ? 2 : 1)
-                .help(player.title)
+            HStack(spacing: 8) {
+                name
+                if player.song != nil { badge }
+            }
             if player.denied {
                 Button(tr("Дати доступ ↗", "Allow access ↗")) { player.permissions() }
-                    .buttonStyle(.plain).foregroundStyle(playerPurple)
+                    .buttonStyle(.plain).foregroundStyle(playerPurple).keySpot("music.access", round: 6) { player.permissions() }
             } else if let notice = player.notice {
                 Text(notice.message).foregroundStyle(.orange)
             } else if player.bundle == nil {
@@ -621,6 +677,12 @@ private struct SongName: View {
             }
         }
         .lineLimit(1).font(.system(size:full ? 12 : 11)).frame(maxWidth:.infinity,alignment:.leading)
+    }
+
+    private var name: some View {
+        Text(player.title.isEmpty ? (player.bundle == nil ? tr("Музика", "Music") : player.sourceLabel) : player.title)
+            .font(.system(size: full ? 17 : 13.5, weight: .semibold)).lineLimit(full && player.length == 0 ? 2 : 1)
+            .help(player.title)
     }
 }
 
@@ -646,32 +708,162 @@ struct PlayerCard: View {
                         }
                     }
             }.buttonStyle(SoftAction()).help(tr("Відкрити плеєр", "Open player"))
-                .accessibilityLabel(SectionID.music.title)
-            VStack(alignment: .leading, spacing: 6) {
+                .accessibilityLabel(SectionID.music.title).keySpot("home.cover", round: 16, act: open)
+            VStack(alignment: .leading, spacing: 0) {
                 SongName(player: player, full: false)
+                Spacer(minLength: 2)
                 PlayerControls(player: player, large: false).padding(.leading, -5)
-            }
-        }.frame(width: 221, height: 86)
+                if player.length > 0 {
+                    Spacer(minLength: 2)
+                    PlayerSlider(player: player, timed: true, small: true)
+                }
+            }.frame(height: player.length > 0 ? 84 : 66)
+        }.frame(height: 86)
     }
 }
 
+/// The player and what belongs to it: the lyrics beside it or alone, or the devices for the sound below.
 struct PlayerPage: View {
     @ObservedObject var player: Player
+    @ObservedObject var hub: Hub
+    @Namespace private var space
+
+    private var readsLyrics: Bool { hub.music == .lyrics || hub.music == .words }
+    private var still: Bool { !hub.options.behavior.animations }
 
     var body: some View {
+        Group {
+            switch hub.music {
+            case .player, .outputs:
+                VStack(spacing: 0) {
+                    alone.frame(height: SectionID.music.contentHeight)
+                    if hub.music == .outputs {
+                        line(.horizontal).frame(height: 1).padding(.vertical, 6)
+                        OutputsList(sound: hub.sound, player: player, keys: hub.keys).transition(.opacity.combined(with: .offset(y: -14)))
+                    }
+                }.frame(maxHeight: .infinity, alignment: .top)
+            case .lyrics: beside
+            case .words: words(large: true).transition(.opacity)
+            }
+        }
+        .onAppear { hub.words.follow(readsLyrics ? player.song : nil) }
+        .onChange(of: readsLyrics) { _, reads in hub.words.follow(reads ? player.song : nil) }
+        .onChange(of: player.song) { _, song in if readsLyrics { hub.words.follow(song) } }
+    }
+
+    private var alone: some View {
         HStack(spacing: 18) {
-            PlayerCover(image: player.picture, size: 108)
+            PlayerCover(image: player.picture, size: 108).matchedGeometryEffect(id: "cover", in: space)
             VStack(alignment: .leading, spacing: 0) {
-                SongName(player: player, full: true)
+                SongName(player: player, full: true, badge: badge)
                 Spacer(minLength: 3)
                 if player.length > 0 {
                     PlayerSlider(player: player, timed: true)
                     Spacer(minLength: 3)
                 }
-                PlayerControls(player: player, large: true).frame(maxWidth: .infinity)
+                PlayerControls(player: player, large: true).frame(maxWidth: .infinity).overlay(alignment: .trailing) { outputs }
             }.frame(height: player.length > 0 ? 101 : 87)
+        }.padding(.trailing, 7)
+    }
+
+    private var beside: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    PlayerCover(image: player.picture, size: 74).matchedGeometryEffect(id: "cover", in: space)
+                    SongName(player: player, full: false, badge: badge)
+                }
+                Spacer(minLength: 6)
+                if player.length > 0 {
+                    PlayerSlider(player: player, timed: true)
+                    Spacer(minLength: 6)
+                }
+                HStack(spacing: 0) {
+                    PlayerControls(player: player, large: true)
+                    Spacer(minLength: 0)
+                    outputs
+                }
+            }.padding(.vertical, 8).frame(width: 204)
+            line(.vertical).frame(width: 1)
+            words(large: false).transition(.opacity.combined(with: .offset(x: 24)))
         }
-        .padding(.trailing, 7)
-        .frame(width: 466, height: SectionID.music.contentHeight)
+    }
+
+    private func words(large: Bool) -> some View {
+        LyricsColumn(words: hub.words, player: player, still: still, large: large)
+            .overlay(alignment: .topTrailing) {
+                let title = large ? tr("Показати плеєр", "Show the player") : tr("Текст на всю панель", "Lyrics on the whole panel")
+                let turn = { hub.show(large ? .lyrics : .words) }
+                Button(action: turn) {
+                    Image(systemName: large ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.9)).frame(width: 24, height: 24).tile(in: Circle()).padding(4).contentShape(Rectangle())
+                }.buttonStyle(SoftAction()).help(title).accessibilityLabel(title).keySpot("music.whole", first: large, round: 16, act: turn)
+                    // Beside the camera nothing is in its way.
+                    .offset(x: 6, y: -14)
+            }
+    }
+
+    private var badge: LyricsBadge { LyricsBadge(on: readsLyrics) { hub.show(readsLyrics ? .player : .lyrics) } }
+
+    /// Its picture tells which device plays.
+    private var outputs: some View {
+        let on = hub.music == .outputs, title = tr("Куди йде звук", "Sound output")
+        let turn = { hub.show(on ? .player : .outputs) }
+        return Button(action: turn) {
+            Image(systemName: hub.sound.symbol).font(.system(size: 14, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(on ? .black : .white).frame(width: 36, height: 28)
+                .background { if on { Capsule().fill(playerPurple) } }
+                .tile(in: Capsule())
+        }.buttonStyle(SoftAction()).help(title).accessibilityLabel(title).accessibilityAddTraits(on ? .isSelected : []).keySpot("music.outputs", round: 14, act: turn)
+    }
+
+    private func line(_ axis: Axis) -> some View {
+        LinearGradient(colors: [.white.opacity(0.05), .white.opacity(0.2), .white.opacity(0.05)], startPoint: axis == .vertical ? .top : .leading, endPoint: axis == .vertical ? .bottom : .trailing)
+    }
+}
+
+/// Where the sound goes. If several apps play, a second column says whose music the player shows.
+private struct OutputsList: View {
+    @ObservedObject var sound: SoundOutputs
+    @ObservedObject var player: Player
+    let keys: KeyPilot
+
+    var body: some View {
+        KeyScroll(keys: keys, grid: KeyGrid(ids: sound.devices.map { "output:\($0.id)" })) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(spacing: 0) {
+                    ForEach(sound.devices) { device in
+                        row("output:\(device.id)", device.name, on: device.id == sound.current, action: { sound.select(device) }) { selected in
+                            Image(systemName: device.symbol).font(.system(size: 13, weight: .semibold)).foregroundStyle(selected ? .black : .white)
+                                .frame(width: 28, height: 28)
+                                .background { if selected { RoundedRectangle(cornerRadius: 8).fill(playerPurple) } }
+                                .tile(in: .rect(cornerRadius: 8))
+                        }
+                    }
+                }.frame(maxWidth: .infinity)
+                if player.playing.count > 1 {
+                    VStack(spacing: 0) {
+                        ForEach(player.playing, id: \.self) { id in
+                            let face = player.face(of: id)
+                            row("player:" + id, face.name, on: player.isShown(id), action: { player.choose(id) }) { _ in
+                                if let icon = face.icon { Image(nsImage: icon).resizable().interpolation(.high).frame(width: 28, height: 28) }
+                                else { Image(systemName: "waveform").frame(width: 28, height: 28) }
+                            }
+                        }
+                    }.frame(maxWidth: .infinity)
+                }
+            }
+        }
+    }
+
+    private func row(_ id: String, _ name: String, on: Bool, action: @escaping () -> Void, @ViewBuilder picture: @escaping (Bool) -> some View) -> some View {
+        Button(action: action) {
+            HStack(spacing: 11) {
+                picture(on)
+                Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if on { Image(systemName: "checkmark").font(.system(size: 12, weight: .semibold)).foregroundStyle(playerPurple) }
+            }.padding(.horizontal, 4).frame(height: MusicView.row).contentShape(Rectangle())
+        }.buttonStyle(SoftAction()).accessibilityAddTraits(on ? .isSelected : []).keySpot(id, act: action).id(id)
     }
 }

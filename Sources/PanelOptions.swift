@@ -8,26 +8,56 @@ enum ClockStyle: String, CaseIterable, Codable {
     var hasDate: Bool { self != .hamster }
 }
 
+/// A part of Home. People choose what they want to see there.
+enum HomeBlock: String, Codable, CaseIterable {
+    case music, apps, agents, monitor, files, clipboard, clock
+
+    /// More of them don't fit on a small display.
+    static let places = 5
+    /// Between two parts, with a thin line in the middle.
+    static let gap: CGFloat = 41
+
+    func width(agents: Int) -> CGFloat {
+        switch self {
+        case .music: 221
+        case .apps: 124
+        case .agents: agents > 1 ? 142 : 84
+        case .monitor: 140
+        case .files: 96
+        case .clipboard: 132
+        case .clock: 86
+        }
+    }
+
+    /// Home is never narrower than the other pages.
+    static func width(of blocks: [HomeBlock], agents: Int) -> CGFloat {
+        max(SectionID.contentWidth, blocks.reduce(0) { $0 + $1.width(agents: agents) } + gap * CGFloat(max(0, blocks.count - 1)) + 12)
+    }
+}
+
 // Keep each section independent so a reset never touches files, notes or login items.
 struct PanelOptions: Equatable {
     struct Appearance: Codable, Equatable {
         static let sizes = 85.0 ... 130.0
         static let radii = 12.0 ... 42.0
         static let opacities = 80.0 ... 100.0
+        static let shades = 0.0 ... 70.0
         var percent = 100.0
         var corner = 29.0
         var opacity = 100.0
         /// Liquid Glass instead of black, from macOS 26 on.
         var glass = true
+        /// How much black is in the glass at the lower edge.
+        var shade = 10.0
         var scale: CGFloat { percent / 100 }
 
-        func size(for page: SectionID) -> CGSize {
-            let base = page.panelSize
-            return CGSize(width: (base.width * scale).rounded(), height: (base.height * scale).rounded())
+        func size(around content: CGSize) -> CGSize {
+            let panel = SectionID.panel(around: content)
+            return CGSize(width: (panel.width * scale).rounded(), height: (panel.height * scale).rounded())
         }
 
         var valid: Bool {
-            Self.sizes.contains(percent) && Self.radii.contains(corner) && Self.opacities.contains(opacity)
+            Self.sizes.contains(percent) && Self.radii.contains(corner) && Self.opacities.contains(opacity) && Self.shades.contains(shade)
         }
     }
 
@@ -54,6 +84,7 @@ struct PanelOptions: Equatable {
         var airpods = true
         var power = true
         var downloads = true
+        var volume = true
 
         func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool) -> CGFloat {
             let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
@@ -100,6 +131,8 @@ struct PanelOptions: Equatable {
             let path = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://apple.com")!)?.path
             return path.flatMap { $0.hasSuffix("/Safari.app") ? nil : $0 } ?? "/Applications/Safari.app"
         }
+        /// What Home shows, always in the order of the cases.
+        private(set) var blocks: [HomeBlock] = [.music, .apps, .agents, .monitor, .clock]
         /// Paths of the apps on Home, in their order.
         private(set) var apps = firstApps
         var twelveHour = false
@@ -114,6 +147,19 @@ struct PanelOptions: Equatable {
             if hasRoom && !apps.contains(app) { apps.append(app) }
         }
         mutating func remove(_ app: String) { apps.removeAll { $0 == app } }
+        mutating func toggle(_ block: HomeBlock) {
+            var chosen = Set(blocks)
+            if chosen.remove(block) == nil { chosen.insert(block) }
+            guard (1...HomeBlock.places).contains(chosen.count) else { return }
+            blocks = HomeBlock.allCases.filter(chosen.contains)
+        }
+        /// Whoever has no AI agents gets another part in their place.
+        func blocks(withAgents: Bool) -> [HomeBlock] {
+            guard !withAgents, let place = blocks.firstIndex(of: .agents) else { return blocks }
+            var shown = blocks
+            if let other = [HomeBlock.files, .clipboard, .monitor, .apps].first(where: { !shown.contains($0) }) { shown[place] = other } else { shown.remove(at: place) }
+            return shown
+        }
         mutating func toggle(_ app: String) { apps.contains(app) ? remove(app) : add(app) }
         /// An app that is already on Home swaps places with the one it replaces.
         mutating func assign(_ app: String, at index: Int) {
@@ -182,6 +228,8 @@ extension PanelOptions.Appearance {
         corner = try values.decode(Double.self, forKey: .corner)
         opacity = try values.decode(Double.self, forKey: .opacity)
         if let saved = try? values.decode(Bool.self, forKey: .glass) { glass = saved }
+        // Added in 1.8.0.
+        if let saved = try? values.decode(Double.self, forKey: .shade) { shade = saved }
     }
 }
 
@@ -226,6 +274,8 @@ extension PanelOptions.Compact {
         // Added in 1.6.0.
         if let saved = try? values.decode(Bool.self, forKey: .power) { power = saved }
         if let saved = try? values.decode(Bool.self, forKey: .downloads) { downloads = saved }
+        // Added in 1.8.0.
+        if let saved = try? values.decode(Bool.self, forKey: .volume) { volume = saved }
     }
 }
 
@@ -261,6 +311,9 @@ extension PanelOptions.Home {
             // Nobody chose the tools that were there from the start.
             if !same.isEmpty, tools != ["notes", "apps", "mirror"] { apps = same }
         }
+        // Added in 1.8.0.
+        let known = Set(((try? values.decode([String].self, forKey: .blocks)) ?? []).compactMap(HomeBlock.init))
+        if !known.isEmpty { blocks = Array(HomeBlock.allCases.filter(known.contains).prefix(HomeBlock.places)) }
         twelveHour = try values.decode(Bool.self, forKey: .twelveHour)
         showDate = try values.decode(Bool.self, forKey: .showDate)
         if let saved = try? values.decode(ClockStyle.self, forKey: .clock) { clock = saved }

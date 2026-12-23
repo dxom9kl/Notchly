@@ -4,19 +4,22 @@ enum SectionID: String, CaseIterable, Codable {
     // Raw values are the stable identifiers in saved settings. The monitor took the place of the old tools page.
     case overview = "Огляд", shelf = "Файли", music = "Музика", monitor = "Сервіси", agents = "Ліміти", clipboard = "Буфер", apps = "Програми", prefs = "Параметри"
 
-    static let headerHeight: CGFloat = 38
+    /// The black strip on both sides of the camera.
+    static let topHeight: CGFloat = 38
     /// How long the panel takes to change its height between two pages.
     static let transitionDuration: TimeInterval = 0.4
+    /// Home can be wider than the other pages. The margins are the same everywhere.
+    static let contentWidth: CGFloat = 466, margin: CGFloat = 24, tall: CGFloat = 172
 
     var contentHeight: CGFloat {
         switch self {
         case .overview, .shelf, .music: 114
-        case .monitor, .agents, .clipboard, .apps, .prefs: 172
+        case .monitor, .agents, .clipboard, .apps, .prefs: Self.tall
         }
     }
 
-    var panelSize: CGSize {
-        CGSize(width: 514, height: Self.headerHeight + contentHeight + 13)
+    static func panel(around content: CGSize) -> CGSize {
+        CGSize(width: content.width + 2 * margin, height: topHeight + content.height + 13)
     }
 
     var title: String {
@@ -41,6 +44,22 @@ enum SectionID: String, CaseIterable, Codable {
         case .clipboard: "list.clipboard.fill"
         case .apps: "square.grid.2x2.fill"
         case .prefs: "gearshape.fill"
+        }
+    }
+}
+
+/// What the music page shows.
+enum MusicView: String {
+    /// The player alone, with the lyrics beside it, only the lyrics, or with the devices below it.
+    case player, lyrics, words, outputs
+
+    static let rows = 4, row: CGFloat = 36
+
+    func height(rows: Int) -> CGFloat {
+        switch self {
+        case .player: SectionID.music.contentHeight
+        case .lyrics, .words: SectionID.tall
+        case .outputs: SectionID.music.contentHeight + 13 + CGFloat(rows) * Self.row
         }
     }
 }

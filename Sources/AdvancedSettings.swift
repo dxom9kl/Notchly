@@ -326,10 +326,8 @@ private struct SettingsView: SettingsPart {
                     divider
                 }
                 liveSlider(.corner)
-                if !hub.options.appearance.isGlass {
-                    divider
-                    liveSlider(.opacity)
-                }
+                divider
+                liveSlider(hub.options.appearance.isGlass ? .shade : .opacity)
             }
         }
     }
@@ -368,8 +366,21 @@ private struct SettingsView: SettingsPart {
                 toggle(tr("Завантаження з браузера", "Browser downloads"), $hub.options.compact.downloads,
                        tr("Прогрес видно біля камери. Останні шість файлів самі з’являються у «Файлах».",
                           "The progress stays beside the camera. The last six files appear in Files by themselves."))
-            }
+                divider
+                row(tr("Гучність", "Volume"), volumeNote) {
+                    if hub.options.compact.volume, !tray.allowed { Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) } }
+                    Toggle(tr("Гучність", "Volume"), isOn: $hub.options.compact.volume).labelsHidden().controlSize(.small)
+                }
+            }.onAppear(perform: tray.refresh)
         }
+    }
+
+    private var volumeNote: String {
+        !hub.options.compact.volume || tray.allowed
+            ? tr("Коли змінюєш гучність, вона з’являється обабіч камери замість індикатора macOS.",
+                 "When you change the volume, it appears beside the camera instead of the indicator of macOS.")
+            : tr("Поруч з’являється й індикатор macOS. Щоб його не було, дозволь «Універсальний доступ».",
+                 "The indicator of macOS appears too. Allow Accessibility to replace it.")
     }
 
     private var behavior: some View {
@@ -407,6 +418,18 @@ private struct SettingsView: SettingsPart {
         Group {
             NotchPreview(hub: hub, edit: edit)
             group {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(tr("Що показувати", "What to show")).font(.system(size: 13.5, weight: .medium))
+                    Spacer()
+                    Text(tr("До п’яти блоків", "Up to five parts")).font(.system(size: 12)).foregroundStyle(secondaryText)
+                }.padding(.top, 11)
+                HStack(spacing: 8) { ForEach(HomeBlock.allCases, id: \.self) { HomeBlockTile(home: $hub.options.home, block: $0) } }.padding(.top, 9).padding(.bottom, 12)
+                if hub.agentCount == 0, hub.options.home.blocks.contains(.agents), let other = hub.homeBlocks.first(where: { !hub.options.home.blocks.contains($0) }) {
+                    Text(tr("ШІ-агентів на цьому Mac поки немає, тому замість лімітів видно «\(other.title)».", "There are no AI agents on this Mac yet, so “\(other.title)” takes the place of their limits."))
+                        .font(.system(size: 12)).foregroundStyle(secondaryText).padding(.bottom, 12)
+                }
+            }
+            group {
                 Text(tr("Програми", "Apps")).font(.system(size: 13.5, weight: .medium)).padding(.top, 11)
                 let shown = min(PanelOptions.Home.places, hub.options.home.apps.count + 1)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: PanelOptions.Home.places)) {
@@ -431,7 +454,7 @@ private struct SettingsView: SettingsPart {
                             : tr("Для цього macOS просить дозвіл «Універсальний доступ».", "macOS asks for the Accessibility permission for this.")) {
                         if tray.allowed {
                             Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(obGreen)
-                        } else { Button(tr("Дозволити…", "Allow…"), action: tray.ask) }
+                        } else { Button(tr("Дозволити…", "Allow…"), action: { tray.ask() }) }
                     }
                     divider
                     row(tr("Залишити значок угорі", "Keep an icon in the menu bar"),
@@ -566,6 +589,17 @@ private struct SettingsView: SettingsPart {
                 divider
                 row(tr("Згорнути панель", "Collapse panel")) { Text("Esc").foregroundStyle(obLilac) }
             }
+            group {
+                row(tr("Гортати сторінки", "Turn the pages"), tr("Або двома пальцями по трекпаду. Клавіатура працює після ⌃ ⌥ O чи кліку по панелі.", "Or with two fingers on the trackpad. The keyboard works after ⌃ ⌥ O or a click on the panel.")) { Text("←  →").foregroundStyle(obLilac) }
+                divider
+                row(tr("Переходити між кнопками й натискати їх", "Move between buttons and press them")) { Text("↑  ↓  ←  →  ↩").foregroundStyle(obLilac) }
+                divider
+                row(tr("Відкрити сторінку за номером", "Open a page by its number")) { Text("⌘ 1 … ⌘ \(NavPill.pages(hub).count)").foregroundStyle(obLilac) }
+                divider
+                row(tr("Попередня або наступна пісня", "Previous or next song")) { Text("⌘ ←  ⌘ →").foregroundStyle(obLilac) }
+                divider
+                row(tr("Пауза або вибір файлу", "Pause, or select a file")) { Text(tr("Пробіл", "Space")).foregroundStyle(obLilac) }
+            }
         }
     }
 }
@@ -585,8 +619,8 @@ private struct NotchPreview: View {
 
     var body: some View {
         let appearance = hub.options.appearance
-        let base = SectionID.overview.panelSize
-        let size = compact ? hub.smallSize : appearance.size(for: .overview)
+        let content = CGSize(width: HomeBlock.width(of: hub.homeBlocks, agents: hub.agentCount), height: SectionID.overview.contentHeight)
+        let base = SectionID.panel(around: content), size = compact ? hub.smallSize : appearance.size(around: content)
         ZStack(alignment: .top) {
             Backdrop()
             GeometryReader { proxy in
@@ -597,29 +631,30 @@ private struct NotchPreview: View {
                         .scaleEffect(1.15, anchor: .top)
                         .frame(maxWidth: .infinity, alignment: .top)
                 } else {
-                    let factor = min(0.71, (proxy.size.width - 30) / (base.width * PanelOptions.Appearance.sizes.upperBound / 100))
+                    let factor = min(0.71, (proxy.size.width - 24) / (base.width * PanelOptions.Appearance.sizes.upperBound / 100))
                     let radius = appearance.corner * appearance.scale
                     let outline = Island(radius: radius)
                     VStack(spacing: 0) {
-                        NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, agents: hub.agents, preview: true)
-                            .frame(width: 466, height: SectionID.headerHeight)
-                        Overview(hub: hub).frame(width: 466, height: SectionID.overview.contentHeight)
-                    }
-                    .frame(width: base.width, height: base.height, alignment: .top)
-                    .scaleEffect(appearance.scale, anchor: .top)
-                    .frame(width: size.width, height: size.height, alignment: .top)
-                    .background(PanelFill(appearance: appearance)).clipShape(outline)
-                    .overlay {
-                        if edit?.field == .corner {
-                            outline.stroke(obLilac, lineWidth: 2 / factor).mask(alignment: .bottom) {
-                                HStack(spacing: 0) {
-                                    Rectangle().frame(width: radius + 15)
-                                    Spacer()
-                                    Rectangle().frame(width: radius + 15)
-                                }.frame(height: radius + 3)
+                        Overview(hub: hub).frame(width: content.width, height: content.height).padding(.top, SectionID.topHeight)
+                            .frame(width: base.width, height: base.height, alignment: .top)
+                            .scaleEffect(appearance.scale, anchor: .top)
+                            .frame(width: size.width, height: size.height, alignment: .top)
+                            .background(PanelFill(appearance: appearance)).clipShape(outline)
+                            .overlay {
+                                if edit?.field == .corner {
+                                    outline.stroke(obLilac, lineWidth: 2 / factor).mask(alignment: .bottom) {
+                                        HStack(spacing: 0) {
+                                            Rectangle().frame(width: radius + 15)
+                                            Spacer()
+                                            Rectangle().frame(width: radius + 15)
+                                        }.frame(height: radius + 3)
+                                    }
+                                }
                             }
-                        }
+                        NavPill(hub: hub, shelf: hub.shelf, downloads: hub.downloads, keys: hub.keys, preview: true)
+                            .scaleEffect(appearance.scale, anchor: .bottom).frame(width: hub.menuSize.width, height: hub.menuSize.height, alignment: .bottom)
                     }
+                    .environment(\.tileLook, appearance.isGlass ? .clear : .black)
                     .scaleEffect(factor, anchor: .top)
                     .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
                 }

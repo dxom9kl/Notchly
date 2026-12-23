@@ -113,7 +113,7 @@ struct AgentsPage: View {
             Button(action: settings) {
                 Label(tr("Додати агента", "Add an agent"), systemImage: "plus").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(.black)
                     .padding(.horizontal, 14).frame(height: 30).background(.white, in: Capsule())
-            }.buttonStyle(SoftAction()).padding(.top, 3)
+            }.buttonStyle(SoftAction()).keySpot("agents.first", round: 15, act: settings).padding(.top, 3)
         }
     }
 
@@ -125,7 +125,7 @@ struct AgentsPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
             .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4])))
-        }.buttonStyle(SoftAction())
+        }.buttonStyle(SoftAction()).keySpot("agents.more", round: 14, act: settings)
     }
 
     private func settings() {
@@ -182,13 +182,13 @@ private struct AgentCard: View {
                 VStack(spacing: 4) {
                     Text(verbatim: money.text).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText(value: money.left))
                         .foregroundStyle(money.left > 0 ? .white : obCoral).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                    Text(tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
                 }
             } else { nothing }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .frame(maxWidth: .infinity, maxHeight: .infinity).tile()
     }
 
     @ViewBuilder private var nothing: some View {
@@ -202,6 +202,7 @@ private struct AgentCard: View {
                     Text(tr("Під’єднати Claude", "Connect Claude")).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(.black)
                         .padding(.horizontal, 12).frame(height: 25).background(obLilac, in: Capsule())
                 }.buttonStyle(SoftAction()).help(tr("Плагін видно в налаштуваннях Claude, і там його можна вимкнути", "Claude lists the plugin in its settings, where it can be turned off"))
+                    .keySpot("agents.link", round: 13) { failed = !agents.linkClaude(true) }
             }
         } else {
             AgentNote(agents: agents, agent: agent).font(.system(size: 11.5)).multilineTextAlignment(.center)
@@ -275,7 +276,7 @@ private struct AgentTile: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 11).padding(.vertical, 7).frame(height: Self.height)
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .tile()
     }
 }
 

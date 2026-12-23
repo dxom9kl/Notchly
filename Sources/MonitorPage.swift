@@ -96,31 +96,34 @@ private struct MonitorCard: View {
                 Text(value).font(.system(size: 25, weight: .semibold, design: .rounded)).monospacedDigit()
                 Spacer(minLength: 0)
             }.padding(.top, 2)
-            Text(note).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+            Text(note).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
                 .lineLimit(1).truncationMode(.middle)
         }
         .padding(.horizontal, 12).padding(.top, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(alignment: .bottom) { Trend(points: points, tint: tint).frame(height: 30) }
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .tile()
         .clipShape(.rect(cornerRadius: 14))
         .accessibilityElement(children: .combine)
     }
 }
 
 /// The last minute as a soft line along the bottom edge of the card.
-private struct Trend: View {
+struct Trend: View {
     let points: [Double]
     let tint: Color
+    /// Home is open for a moment only. There the line begins level and doesn't wait for a whole minute.
+    var level = false
 
     var body: some View {
         Canvas { context, size in
-            guard points.count > 1 else { return }
+            guard points.count > (level ? 0 : 1) else { return }
             let step = size.width / CGFloat(SystemMonitor.samples - 1)
-            let spots = points.enumerated().map { index, value in
+            var spots = points.enumerated().map { index, value in
                 CGPoint(x: size.width - CGFloat(points.count - 1 - index) * step,
                         y: 2 + (size.height - 3) * (1 - min(1, max(0, value))))
             }
+            if level { spots.insert(CGPoint(x: 0, y: spots[0].y), at: 0) }
             var line = Path()
             line.move(to: spots[0])
             for (a, b) in zip(spots, spots.dropFirst()) {
@@ -162,7 +165,7 @@ private struct TrayStrip: View {
                         note(tr("Щоб відкривати значки звідси, macOS просить дозвіл «Універсальний доступ».",
                                 "To open the icons from here, macOS asks for the Accessibility permission."))
                         Spacer(minLength: 0)
-                        SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: tray.ask)
+                        SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: { tray.ask() })
                     }
                 } else if let icons = tray.icons {
                     if icons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) } else { row(icons) }
@@ -170,7 +173,7 @@ private struct TrayStrip: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 5)
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .tile()
         .onAppear { tray.refresh() }
     }
 
@@ -180,14 +183,14 @@ private struct TrayStrip: View {
                 ForEach(icons) { icon in
                     Button { tray.open(icon) } label: {
                         Image(nsImage: icon.image).resizable().interpolation(.high).frame(width: 30, height: 30)
-                    }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name)
+                    }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name).keySpot("tray:" + icon.id, round: 8) { tray.open(icon) }
                 }
             }
         }
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.74))
             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -209,6 +212,6 @@ private struct SmallButton: View {
             .padding(.horizontal, 10).frame(height: 21)
             .background(bright ? AnyShapeStyle(obLilac) : AnyShapeStyle(.white.opacity(0.13)), in: Capsule())
             .padding(5)
-        }.buttonStyle(SoftAction()).padding(-5).fixedSize()
+        }.buttonStyle(SoftAction()).padding(-5).fixedSize().keySpot("tray." + title, first: true, round: 11, act: action)
     }
 }

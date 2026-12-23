@@ -83,9 +83,10 @@ struct MonitorTests {
         let end = looks.all.count
         wait(0.2)
         precondition(looks.all.count == end)
-        // After the pause the line starts again.
+        // After the pause the line starts again, and until then the old one stays.
+        let old = monitor.history.count
         monitor.onPage = true
-        precondition(monitor.history.isEmpty && wait { !monitor.history.isEmpty })
+        precondition(old > 3 && monitor.history.count == old && wait { looks.all.count > end } && monitor.history.count < old)
         monitor.onPage = false
     }
 

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/dxom9kl/Notchly/releases/latest"><img src="docs/download.png" width="280" alt="Download Notchly for Mac"></a>
+  <a href="https://github.com/dxom9kl/Notchly/releases/latest/download/Notchly.dmg"><img src="docs/download.png" width="280" alt="Download Notchly for Mac"></a>
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home, the monitor, the limits of AI agents, the clipboard, apps, files and music">
+  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
 ## Features
@@ -35,6 +35,16 @@
     <td width="50%" valign="top">
       <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
       <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/lyrics.gif" alt="The lyrics open beside the player, follow the song and then fill the whole panel">
+      <p><b>Lyrics</b><br>Press the letter L beside the title. The lines follow the song, a click on one jumps there, and they can fill the whole panel.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
+      <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
@@ -73,7 +83,7 @@
   </tr>
 </table>
 
-Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
+Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
 
 ## Make it yours
 
@@ -81,17 +91,38 @@ Some browser controls depend on the Automation permission and the active playbac
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
 </p>
 
-Pick a clock for Home: a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass or black, the size, corners, hover timing, vibration and apps. Switch languages using the gear icon.
+Home shows up to five parts, and you choose them: music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass as clear or as dark as you like, plain black, the size, corners, hover timing and vibration. Switch languages using the gear icon.
 
 <p align="center">
   <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
 </p>
 
+## Trackpad and keyboard
+
+Swipe left or right with two fingers over the panel to turn its pages.
+
+Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, and Notchly listens to the arrow keys.
+
+| Keys | What they do |
+| --- | --- |
+| <kbd>←</kbd> <kbd>→</kbd> | Turn the pages |
+| <kbd>↑</kbd> or <kbd>↓</kbd>, then all arrows | Go into a page and move between its buttons |
+| <kbd>Return</kbd> | Press the button |
+| <kbd>Space</kbd> | Pause the music, or select a file |
+| <kbd>Delete</kbd> | Take a file or a clip out of Notchly |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a page by its number |
+| <kbd>⌘</kbd> <kbd>←</kbd> and <kbd>⌘</kbd> <kbd>→</kbd> | Previous or next song |
+| <kbd>Esc</kbd> | Close the panel |
+
 ## Install
 
-1. Download the **macOS-universal.zip** asset from the [latest release](https://github.com/dxom9kl/Notchly/releases/latest).
-2. Quit any previous version, unzip the archive and move **Notchly.app** to **Applications**.
-3. Open Notchly. Hover over the notch, click the hamster in the menu bar or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd>.
+<p align="center">
+  <img src="docs/install.gif" width="640" alt="The hamster is dragged into the Applications folder">
+</p>
+
+1. [Download Notchly](https://github.com/dxom9kl/Notchly/releases/latest/download/Notchly.dmg) and open the file.
+2. Drag the hamster into **Applications**. If you open it right there instead, Notchly offers to install itself.
+3. Open Notchly from **Applications**. Hover over the notch, click the hamster in the menu bar or press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd>.
 
 > [!NOTE]
 > Notchly is signed with its own certificate and has not been notarized by Apple. If macOS blocks it, review [Apple’s guidance](https://support.apple.com/en-us/102445) before opening it.
@@ -100,15 +131,15 @@ Pick a clock for Home: a sky that follows the time of day, a dial, the hamster o
 
 [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
-Versions older than 1.4.0 have to be replaced by hand once. From 1.6.1 on, updates keep the permissions that you gave Notchly.
+If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. From 1.6.1 on, updates also keep the permissions that you gave Notchly.
 
 ## Privacy
 
 - **Stays on your Mac:** settings, file references, pictures you paste or drop, pinned clips and the clock photo.
 - **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
 - **AI limits:** Notchly reads those of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset. API keys stay in the Keychain, and each one goes only to its own service.
-- **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons.
-- **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it.
+- **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons and to take the volume keys over.
+- **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it. While lyrics are open, [LRCLIB](https://lrclib.net) gets the title, the artist and the length of the song.
 - **Reads browser tabs:** media detection can see their URLs to find out what is playing.
 
 ## Build
@@ -123,7 +154,7 @@ With Xcode Command Line Tools and the macOS 26 SDK installed, run the following 
 open .build/Notchly.app
 ```
 
-For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the ZIP and signed feed.
+For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. `./installer.sh` puts the built app into a disk image. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the image, the ZIP and the signed feed.
 
 <p align="center">
   Built by <b>xom9k</b> with SwiftUI and AppKit.

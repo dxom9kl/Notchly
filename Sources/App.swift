@@ -14,6 +14,21 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        if Installation.current.isNeeded {
+            InstallerWindow.show { [weak self] in self?.takeOver() }
+        } else {
+            takeOver()
+        }
+    }
+
+    private func takeOver() {
+        Task {
+            await OtherCopies.quit()
+            start()
+        }
+    }
+
+    private func start() {
         UserDefaults.standard.register(defaults: ["hover":true, "compact":true])
         controller = IslandController()
         AppUpdates.shared.start()
@@ -38,7 +53,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                             MemoryLayout<EventHotKeyID>.size,nil,&key)
             guard success == noErr, key.signature == 0x4F425259, key.id == 1 else { return OSStatus(eventNotHandledErr) }
             let delegate = Unmanaged<NotchlyDelegate>.fromOpaque(userData).takeUnretainedValue()
-            MainActor.assumeIsolated { delegate.controller.toggle() }
+            MainActor.assumeIsolated { delegate.controller.toggleWithKeys() }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard status == noErr else { return false }
@@ -48,7 +63,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        controller?.expand(nil,for:8)
+        if let controller { controller.expand(nil,for:8) } else { InstallerWindow.bringForward() }
         return true
     }
 

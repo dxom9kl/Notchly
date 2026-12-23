@@ -15,8 +15,8 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     private static let downloadLimit = 6
     private static let pastedFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Notchly/Pasted", isDirectory: true)
-    @Published fileprivate private(set) var items: [URL] = []
-    @Published fileprivate private(set) var selected: Set<URL> = []
+    @Published private(set) var items: [URL] = []
+    @Published private(set) var selected: Set<URL> = []
     @Published fileprivate private(set) var notice: (uk: String, en: String)?
     @Published fileprivate private(set) var refresh = 0
     /// Paths of the downloads that came here by themselves, the newest first.
@@ -213,6 +213,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
 struct ShelfPage: View {
     @ObservedObject var shelf: Shelf
     @ObservedObject var downloads: Downloads
+    let keys: KeyPilot
 
     var body: some View {
         Group {
@@ -221,19 +222,18 @@ struct ShelfPage: View {
             } else {
                 VStack(spacing: 6) {
                     toolbar
-                    ScrollViewReader { reader in
-                        ScrollView {
-                            LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 4) {
-                                ForEach(downloads.items) { item in
-                                    DownloadCell(item: item) { downloads.cancel(item) }
-                                }
-                                ForEach(shelf.items, id: \.self) { url in
-                                    ShelfCell(shelf: shelf, url: url).id(url)
-                                }
+                    let names = downloads.items.map { "download:\($0.id)" } + shelf.items.map { "file:" + $0.path }
+                    KeyScroll(keys: keys, grid: KeyGrid(ids: names, columns: 2), top: shelf.items.first.map { "file:" + $0.path }) {
+                        LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 4) {
+                            ForEach(downloads.items) { item in
+                                DownloadCell(item: item) { downloads.cancel(item) }
+                                    .keySpot("download:\(item.id)", round: 11, drop: { downloads.cancel(item) }) {}.id("download:\(item.id)")
                             }
-                        }
-                        .onChange(of: shelf.items.first) { _, first in
-                            if let first { reader.scrollTo(first, anchor: .top) }
+                            ForEach(shelf.items, id: \.self) { url in
+                                ShelfCell(shelf: shelf, url: url)
+                                    .keySpot("file:" + url.path, round: 11, mark: { shelf.select(url, modifiers: .command) }, drop: { shelf.select(url); shelf.removeSelected() }) { shelf.select(url); shelf.open() }
+                                    .id("file:" + url.path)
+                            }
                         }
                     }
                 }
@@ -269,14 +269,14 @@ struct ShelfPage: View {
                             .foregroundStyle(.black).padding(.horizontal, 14).frame(height: 30)
                             .background(.white, in: Capsule())
                             .contentShape(Capsule())
-                    }
+                    }.keySpot("files.choose", first: true, round: 15, act: shelf.choose)
                     Button { shelf.paste() } label: {
                         Label(tr("Вставити", "Paste"), systemImage: "doc.on.clipboard")
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 14).frame(height: 30)
-                            .background(.white.opacity(0.13), in: Capsule())
+                            .tile(in: Capsule())
                             .contentShape(Capsule())
-                    }.help(pasteHint)
+                    }.help(pasteHint).keySpot("files.paste", round: 15) { shelf.paste() }
                 }.padding(.top, 3)
             }
         }
@@ -295,13 +295,14 @@ struct ShelfPage: View {
                         .lineLimit(1).minimumScaleFactor(0.9)
                 }.padding(.horizontal, 5).frame(height: 30).contentShape(Rectangle())
             }.help(all ? tr("Зняти вибір", "Deselect all") : tr("Вибрати всі файли", "Select all files"))
+                .keySpot("files.all", round: 15, act: shelf.toggleAll)
                 .disabled(shelf.count == 0).opacity(shelf.count == 0 ? 0.42 : 1)
             Spacer(minLength: 0)
             Group {
-                Button(action: shelf.reveal) { tool("magnifyingglass") }
+                Button(action: shelf.reveal) { tool("magnifyingglass") }.keySpot("files.reveal", round: 15, act: shelf.reveal)
                     .accessibilityLabel(tr("Показати у Finder", "Show in Finder"))
                     .help(tr("Показати у Finder", "Show in Finder"))
-                Button(action: shelf.removeSelected) { tool("xmark") }
+                Button(action: shelf.removeSelected) { tool("xmark") }.keySpot("files.remove", round: 15, act: shelf.removeSelected)
                     .accessibilityLabel(tr("Прибрати з полиці", "Remove from shelf"))
                     .help(tr("Прибрати вибране з полиці. Оригінали залишаться на диску.",
                              "Remove from shelf. The original files stay on disk."))
@@ -320,15 +321,15 @@ struct ShelfPage: View {
                     }
                         .padding(.horizontal, 11).frame(height: 30)
                         .contentShape(Capsule())
-                }.help(tr("Надіслати через AirDrop", "Send via AirDrop"))
+                }.help(tr("Надіслати через AirDrop", "Send via AirDrop")).keySpot("files.airdrop", round: 15, act: shelf.airDrop)
             }.disabled(shelf.selected.isEmpty).opacity(shelf.selected.isEmpty ? 0.42 : 1)
-            Button { shelf.paste() } label: { tool("doc.on.clipboard") }
+            Button { shelf.paste() } label: { tool("doc.on.clipboard") }.keySpot("files.paste", round: 15) { shelf.paste() }
                 .accessibilityLabel(tr("Вставити з буфера", "Paste from the clipboard")).help(pasteHint)
             Button(action: shelf.choose) {
                 Label(tr("Додати", "Add"), systemImage: "plus").font(.system(size: 12, weight: .semibold))
                     .padding(.horizontal, 11).frame(height: 30).foregroundStyle(.black)
                     .background(.white, in: Capsule()).contentShape(Capsule())
-            }
+            }.keySpot("files.add", round: 15, act: shelf.choose)
         }
         .frame(height: 30)
     }

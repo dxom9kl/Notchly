@@ -12,9 +12,48 @@ extension View {
         }
     }
 
+    /// The surface of a card or a button: a little lighter than black, a piece of glass on glass.
+    func tile(in shape: some Shape = .rect(cornerRadius: 14)) -> some View { modifier(Tile(shape: shape)) }
+
+    /// White text over clear glass needs a shadow, because anything can be behind it.
+    @ViewBuilder func legible(on glass: Bool) -> some View {
+        if glass { shadow(color: .black.opacity(0.42), radius: 1.2).shadow(color: .black.opacity(0.36), radius: 5, y: 1) } else { self }
+    }
+
     /// Pieces of glass inside flow into each other when they come close.
     @ViewBuilder func meltingGlass(_ distance: CGFloat) -> some View {
         if #available(macOS 26, *) { GlassEffectContainer(spacing: distance) { self } } else { self }
+    }
+}
+
+/// What cards are made of. It depends on what the panel hangs over.
+enum TileLook: EnvironmentKey {
+    case black, clear, shaded
+    static let defaultValue = Self.black
+
+    /// Small text on a card has to be readable over a white window too.
+    fileprivate var shade: Double { self == .shaded ? 0.38 : 0.16 }
+}
+
+extension EnvironmentValues {
+    var tileLook: TileLook {
+        get { self[TileLook.self] }
+        set { self[TileLook.self] = newValue }
+    }
+}
+
+private struct Tile<S: Shape>: ViewModifier {
+    let shape: S
+    @Environment(\.tileLook) private var look
+
+    func body(content: Content) -> some View {
+        content.background {
+            ZStack {
+                shape.fill(.black.opacity(look.shade))
+                shape.fill(.white.opacity(0.08))
+                if look != .black { GlassRim(shape: shape, strength: 0.42, line: 1) }
+            }
+        }
     }
 }
 
@@ -23,6 +62,25 @@ extension View {
 class GlassPanel: NSPanel {
     // AppKit asks this while it draws, but doesn't mention it in its headers. If a newer macOS stops asking, the glass is only flatter.
     @objc(hasKeyAppearance) func looksActive() -> Bool { true }
+    /// Events over an empty part of a window go to the app behind it. With this much black it isn't empty, and nobody can see it.
+    static let trace = 0.005
+}
+
+/// Where windows are. macOS tells that without any permission, but not what is in them.
+enum WindowsBehind {
+    static func cover(_ area: CGRect, below window: Int) -> Bool {
+        cover(area, CGWindowListCopyWindowInfo([.optionOnScreenBelowWindow, .excludeDesktopElements], CGWindowID(max(0, window))) as? [[String: Any]] ?? [])
+    }
+
+    /// Whether ordinary windows are behind a good part of the area.
+    static func cover(_ area: CGRect, _ windows: [[String: Any]]) -> Bool {
+        windows.contains { window in
+            guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowAlpha as String] as? Double ?? 1 > 0.3,
+                  let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) else { return false }
+            let shared = bounds.intersection(area)
+            return shared.width * shared.height > area.width * area.height * 0.2
+        }
+    }
 }
 
 enum LiquidGlass {

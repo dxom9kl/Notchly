@@ -29,14 +29,36 @@ struct OptionsTests {
         var options = old
         for percent in 85...130 {
             options.appearance.percent = Double(percent)
-            let size = options.appearance.size(for: .overview)
-            precondition(size.width == (514 * Double(percent) / 100).rounded())
-            precondition(options.appearance.size(for: .music) == size)
-            precondition(options.appearance.size(for: .shelf) == size)
-            for page in [SectionID.monitor, .agents, .clipboard, .apps] {
-                precondition(options.appearance.size(for: page) == options.appearance.size(for: .prefs))
+            func size(_ page: SectionID) -> CGSize { options.appearance.size(around: CGSize(width: SectionID.contentWidth, height: page.contentHeight)) }
+            precondition(size(.music).width == (514 * Double(percent) / 100).rounded())
+            precondition(size(.shelf) == size(.music) && size(.overview) == size(.music))
+            for page in [SectionID.monitor, .agents, .clipboard, .apps] { precondition(size(page) == size(.prefs)) }
+            precondition(size(.prefs).height > size(.music).height)
+        }
+
+        // Home shows what people choose, in its own order and at most five parts, and its width follows.
+        var home = PanelOptions.Home()
+        precondition(home.blocks == [.music, .apps, .agents, .monitor, .clock])
+        home.toggle(HomeBlock.files)
+        precondition(home.blocks.count == 5)
+        home.toggle(HomeBlock.monitor)
+        home.toggle(HomeBlock.files)
+        precondition(home.blocks == [.music, .apps, .agents, .files, .clock])
+        // Without AI agents another part takes their place, one that isn't there already.
+        precondition(home.blocks(withAgents: true) == home.blocks && home.blocks(withAgents: false) == [.music, .apps, .clipboard, .files, .clock])
+        precondition(PanelOptions.Home().blocks(withAgents: false) == [.music, .apps, .files, .monitor, .clock])
+        for block in HomeBlock.allCases where block != .clock && home.blocks.contains(block) { home.toggle(block) }
+        home.toggle(HomeBlock.clock)
+        precondition(home.blocks == [.clock])
+        func width(_ blocks: [HomeBlock], _ agents: Int = 2) -> CGFloat { HomeBlock.width(of: blocks, agents: agents) }
+        precondition(width([.clock]) == 466 && width(PanelOptions.Home().blocks) == 889)
+        precondition(width([.music, .agents, .clock], 1) < width([.music, .agents, .clock]))
+        // Every choice of five fits on the smallest display of a MacBook, even in the biggest size.
+        for skip in HomeBlock.allCases {
+            for other in HomeBlock.allCases where other != skip {
+                let five = HomeBlock.allCases.filter { $0 != skip && $0 != other }
+                precondition((width(five) + 48) * 1.3 <= 1280)
             }
-            precondition(options.appearance.size(for: .prefs).height > size.height)
         }
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false) == 199)
         precondition(options.compact.width(camera: 179, playing: true, listening: false, downloading: false) == 277)
@@ -83,6 +105,8 @@ struct OptionsTests {
         options.menuBar.hidesIcons = true
         precondition(!options.menuBar.monitor)
         options.appearance.glass = false
+        options.appearance.shade = 35
+        options.compact.volume = false
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"])
@@ -90,9 +114,11 @@ struct OptionsTests {
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
 
-        defaults.set(Data(#"{"percent":0,"corner":3,"opacity":30}"#.utf8), forKey: "panel.appearance")
-        options.appearance = .init()
-        precondition(PanelOptions.load(defaults) == options)
+        for damaged in [#"{"percent":0,"corner":3,"opacity":30}"#, #"{"percent":100,"corner":29,"opacity":100,"glass":true,"shade":500}"#] {
+            defaults.set(Data(damaged.utf8), forKey: "panel.appearance")
+            options.appearance = .init()
+            precondition(PanelOptions.load(defaults) == options)
+        }
         defaults.set(Data(#"{"apps":7,"showDate":"no"}"#.utf8), forKey: "panel.home")
         options.home = .init()
         precondition(PanelOptions.load(defaults) == options)
@@ -100,7 +126,7 @@ struct OptionsTests {
         options.menuBar = .init()
         precondition(PanelOptions.load(defaults) == options)
 
-        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents.
+        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents, those from 1.7.0 the shade of the glass and the volume.
         options.bubble = .init()
         options.agents = .init()
         for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#)] as [(String?, String?)] {
@@ -112,7 +138,16 @@ struct OptionsTests {
         defaults.set(Data(#"{"hover":true,"openMS":200,"closeMS":500,"animations":false,"startPage":"A page of a newer version"}"#.utf8), forKey: "panel.behavior")
         options.appearance = .init(percent: 115, corner: 20, opacity: 90)
         options.behavior = .init(hover: true, openMS: 200, closeMS: 500, animations: false)
-        precondition(PanelOptions.load(defaults) == options && options.appearance.glass && options.behavior.haptics)
+        precondition(PanelOptions.load(defaults) == options && options.appearance.glass && options.appearance.shade == 10 && options.behavior.haptics)
+
+        // Parts that a newer version knows are left out, and nothing at all is the usual Home.
+        for (saved, blocks) in [(#"["clock","music","weather"]"#, [HomeBlock.music, .clock]), ("[]", PanelOptions.Home().blocks), ("7", PanelOptions.Home().blocks),
+                                (#"["clock","clipboard","files","monitor","agents","apps","music"]"#, [.music, .apps, .agents, .monitor, .files])] {
+            defaults.set(Data(#"{"apps":["/Applications/Chess.app"],"twelveHour":true,"showDate":false,"blocks":\#(saved)}"#.utf8), forKey: "panel.home")
+            let home = PanelOptions.load(defaults).home
+            precondition(home.blocks == blocks && home.twelveHour && home.apps == ["/Applications/Chess.app"])
+        }
+        defaults.removeObject(forKey: "panel.home")
 
         // Settings from 1.4.2 don't mention AirPods, those from 1.5.0 the charger and downloads. That must not reset the rest.
         options.compact = .init()
@@ -122,7 +157,7 @@ struct OptionsTests {
             defaults.set(Data(#"{"icons":false,"music":true,"wave":true,"side":50\#(extra)}"#.utf8), forKey: "panel.compact")
             precondition(PanelOptions.load(defaults) == options)
         }
-        precondition(options.compact.airpods && options.compact.power && options.compact.downloads)
+        precondition(options.compact.airpods && options.compact.power && options.compact.downloads && options.compact.volume)
 
         // Settings from 1.4.1 have no clock. An unknown clock or position must not reset the shortcuts either.
         options.home.showDate = false

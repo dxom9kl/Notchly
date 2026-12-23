@@ -22,5 +22,7 @@ if [[ -n "${1:-}" ]]; then cp "$1" "$out/$name.html"; fi
 "$tools/generate_appcast" --account dxom9kl.Notchly --maximum-deltas 0 --embed-release-notes \
     --download-url-prefix "https://github.com/dxom9kl/Notchly/releases/download/v$version/" \
     --link "https://github.com/dxom9kl/Notchly/releases/tag/v$version" "$out"
-(cd "$out" && shasum -a 256 "$name.zip" > SHA256SUMS.txt)
+# People download the disk image, Sparkle the ZIP. The image comes after the feed, which may see only one archive of a version.
+./installer.sh "$app" "$out/Notchly.dmg" > /dev/null
+(cd "$out" && shasum -a 256 Notchly.dmg "$name.zip" > SHA256SUMS.txt)
 echo "$out"

@@ -53,8 +53,8 @@ final class SystemMonitor: ObservableObject {
         loop?.cancel()
         loop = nil
         guard inMenuBar || onPage else { return }
-        // After a pause the line would join numbers from different times.
-        if ProcessInfo.processInfo.systemUptime - lastLook > 10 * pace { history = [] }
+        // After a pause the line would join numbers from different times. The old ones stay until there is a new one.
+        var old = ProcessInfo.processInfo.systemUptime - lastLook > 10 * pace
         loop = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self else { return }
@@ -62,7 +62,8 @@ final class SystemMonitor: ObservableObject {
                 guard !Task.isCancelled else { return }
                 lastLook = ProcessInfo.processInfo.systemUptime
                 load = next
-                history = history.suffix(Self.samples - 1) + [next]
+                history = (old ? [] : history.suffix(Self.samples - 1)) + [next]
+                old = false
                 try? await Task.sleep(for: .seconds((onPage ? 1.5 : 3) * pace))
             }
         }
