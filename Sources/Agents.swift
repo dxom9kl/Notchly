@@ -14,9 +14,15 @@ final class Agents: ObservableObject {
     @Published private(set) var claudeLinked = false
     @Published private(set) var asking = Set<Agent>()
     var announce: (AgentReminder.News) -> Void = { _ in }
-    var options = PanelOptions.Agents() { didSet { if options != oldValue || loop == nil { restart() } } }
+    var options = PanelOptions.Agents() {
+        didSet {
+            if options.cards != oldValue.cards || options.hidden != oldValue.hidden || loop == nil { restart() }
+        }
+    }
     var onPage = false { didSet { if onPage != oldValue { restart() } } }
     var inSettings = false { didSet { if inSettings != oldValue { restart() } } }
+    /// A live badge only needs local limits. Never ask keyed services for a badge.
+    var inNotch = false { didSet { if inNotch != oldValue && !watched { restart() } } }
     private var watched: Bool { onPage || inSettings }
 
     var shown: [Agent] { found.filter { !options.hidden.contains($0.rawValue) } }
@@ -52,15 +58,16 @@ final class Agents: ObservableObject {
 
     init(sources: Sources? = nil) { self.sources = sources ?? .real }
 
-    /// Local files are looked at every minute for the cards, more often on the page, and not at all without both.
+    /// A closed panel only refreshes its local limits for cards or a visible badge.
     func restart() {
         loop?.cancel()
         loop = nil
-        guard watched || options.cards else { return }
+        guard watched || options.cards || inNotch else { return }
         loop = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                try? await Task.sleep(for: .seconds(self?.watched == true ? 8 : 60), tolerance: .seconds(3))
+                let delay = self?.watched == true ? 8 : self?.inNotch == true ? 30 : 60
+                try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(3))
             }
         }
     }
@@ -136,6 +143,11 @@ final class Agents: ObservableObject {
 // MARK: - Words
 
 extension AgentUsage.Window {
+    func left(at now: Date) -> String {
+        let text = SystemLoad.percent(remaining(at: now))
+        return tr("Лишилося \(text)", "\(text) left")
+    }
+
     /// The length of the limit: "5 годин", "тиждень".
     var title: String {
         switch minutes {

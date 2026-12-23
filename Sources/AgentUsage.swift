@@ -32,6 +32,7 @@ struct AgentUsage: Equatable {
 
         /// Nothing is used after the reset, even if the agent has been quiet since then.
         func used(at now: Date) -> Double { resets.map { $0 <= now } == true ? 0 : share }
+        func remaining(at now: Date) -> Double { min(1, max(0, 1 - used(at: now))) }
     }
     struct Money: Equatable {
         let left: Double
@@ -45,6 +46,11 @@ struct AgentUsage: Equatable {
     var seen: Date
 
     static let fiveHours = 300, week = 10_080
+
+    /// When space allows only one number, show the constraint closest to exhaustion.
+    static func limiting(_ windows: [Window], at now: Date) -> Window? {
+        windows.min { ($0.remaining(at: now), $0.minutes) < ($1.remaining(at: now), $1.minutes) }
+    }
 
     /// Every session of Claude Code repeats what it heard last, so an idle one can bring old numbers back.
     /// Before the reset a share only grows, and a reset never moves into the past.

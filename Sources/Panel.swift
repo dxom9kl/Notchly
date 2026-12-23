@@ -10,6 +10,10 @@ final class EdgePanel: GlassPanel {
     override var canBecomeMain: Bool { false }
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown, let owner {
+            if event.type == .rightMouseDown, owner.hub.options.menuBar.hidesIcons, !owner.hub.open || event.locationInWindow.y > frame.height - owner.hub.cameraHeight {
+                owner.hub.showAppPopup()
+                return
+            }
             if !owner.hub.open {
                 owner.compactClick(event.locationInWindow.x - frame.width / 2)
                 return
@@ -98,7 +102,9 @@ final class IslandController: NSObject {
     private var settling: DispatchWorkItem?
     private var hoverTask: DispatchWorkItem?
     private var cardTask: DispatchWorkItem?
-    private var cardWaits = false
+    private var completions: [Agent: Task<Void, Never>] = [:]
+    private var inputListener: NSObjectProtocol?
+    private var lastInput: String?
     private var clickMonitor: Any?
     private var holds = 0
     private var grace: TimeInterval = 0
@@ -164,7 +170,13 @@ final class IslandController: NSObject {
         nc.addObserver(self,selector:#selector(collapse),name:.init("NotchlyClose"),object:nil)
         nc.addObserver(self,selector:#selector(menuBegan),name:NSMenu.didBeginTrackingNotification,object:nil)
         nc.addObserver(self,selector:#selector(menuEnded),name:NSMenu.didEndTrackingNotification,object:nil)
-        NSWorkspace.shared.notificationCenter.addObserver(self, selector:#selector(wake),name:NSWorkspace.didWakeNotification,object:nil)
+        let workspace = NSWorkspace.shared.notificationCenter
+        for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+            workspace.addObserver(self, selector: #selector(wake), name: event, object: nil)
+        }
+        for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+            workspace.addObserver(self, selector: #selector(rest), name: event, object: nil)
+        }
         hub.beforeResize = { [weak self] size in
             guard let self else { return }
             self.editing = false
@@ -172,11 +184,23 @@ final class IslandController: NSObject {
             self.lookBehind(size)
             self.prepareTransition(to: size)
         }
-        Publishers.MergeMany(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange, hub.downloads.objectWillChange)
-            .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.updateSize() }
-            }.store(in:&observations)
+        // Elapsed playback time, file sizes and download progress never change the window's width.
+        let playback = hub.player.$isPlaying.combineLatest(hub.player.$pauseVisible)
+            .map { $0 || $1 }.removeDuplicates()
+        Publishers.CombineLatest3(playback,
+                                  hub.airpods.$pair.map { $0 != nil }.removeDuplicates(),
+                                  hub.downloads.$items.map(\.isEmpty).removeDuplicates())
+            .dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateSize() }.store(in: &observations)
+        let activity = AgentActivityMonitor.shared
+        activity.$codexCount.combineLatest(activity.$claudeCount)
+            .sink { [weak self] codex, claude in
+                self?.changeActivity {
+                    $0.codex.update(codex)
+                    $0.claude.update(claude)
+                }
+            }.store(in: &observations)
+        activity.onFinished = { [weak self] in self?.finished($0) }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.hub.open, !self.hub.pinned, self.holds == 0,
                   !self.containsMouse(), NSApp.modalWindow == nil else { return }
@@ -197,13 +221,17 @@ final class IslandController: NSObject {
         }
         hub.agents.announce = { [weak self] in self?.show(.agent($0)) }
         hub.volume.announce = { [weak self] in self?.show(.volume($0)) }
-        hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.hub.agentsChanged() }.store(in: &observations)
+        hub.volume.brightness.changed = { [weak self] source, percent in self?.show(.brightness(source, percent)) }
+        hub.volume.transport = { [weak self] in self?.show(.media($0)) }
+        hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.hub.agentsChanged()
+            if self?.hub.activity.visible == true { self?.changeActivity { _ in } }
+        }.store(in: &observations)
         hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.hub.devicesChanged() }.store(in: &observations)
-        hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] allowed in
-            if allowed { self?.hub.volume.takeKeys() }
+        hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.hub.volume.takeKeys()
         }.store(in: &observations)
-        hub.$open.removeDuplicates().sink { [weak self] open in self?.hub.volume.rests = open }.store(in: &observations)
         bubble.toShelf = { [weak self] in self?.drop($0) }
         bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
@@ -212,20 +240,95 @@ final class IslandController: NSObject {
     }
 
     private func startSources() {
+        hub.player.configure(hub.options.media)
         hub.airpods.enabled = hub.options.compact.airpods
         hub.power.enabled = hub.options.compact.power
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
+        let options = hub.options.agents
+        AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity)
+        changeActivity {
+            if !options.codexActivity || !options.showCompletion { $0.codex.finished = false }
+            if !options.claudeActivity || !options.showCompletion { $0.claude.finished = false }
+        }
         hub.volume.enabled = hub.options.compact.volume
+        let popups = hub.options.popups
+        hub.volume.configureIndicators(display: popups.display, keyboard: popups.keyboard, transport: popups.transport)
+        followInputSource(popups.inputSource)
         hub.agentsChanged()
         bubble.options = hub.options.bubble
         Haptics.enabled = hub.options.behavior.haptics
+    }
+
+    private func followInputSource(_ enabled: Bool) {
+        guard enabled != (inputListener != nil) else { return }
+        let center = DistributedNotificationCenter.default()
+        if let inputListener {
+            center.removeObserver(inputListener)
+            self.inputListener = nil
+            lastInput = nil
+        } else {
+            lastInput = Self.inputName()
+            let name = Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String)
+            inputListener = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, self.hub.options.popups.inputSource, let input = Self.inputName(), input != self.lastInput else { return }
+                    self.lastInput = input
+                    self.show(.input(input))
+                }
+            }
+        }
+    }
+
+    private static func inputName() -> String? {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let name = TISGetInputSourceProperty(source, kTISPropertyLocalizedName) else { return nil }
+        return Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
+    }
+
+    private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
+        var activity = hub.activity
+        edit(&activity)
+        activity.showLimits(hub.agents.usage)
+        guard activity != hub.activity else { return }
+        // The window makes room before the badges appear. The volume may have to go below them, or back beside the camera.
+        let old = hub.size
+        makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
+        hub.activity = activity
+        hub.agents.inNotch = activity.visible
+        updateSize()
+        if !hub.open, hub.card != nil, hub.size != old { settleCard() }
+    }
+
+    private func compactWidth(_ agentSide: CGFloat) -> CGFloat {
+        hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.showsPlayback,
+                                  listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty, agentSide: agentSide)
+    }
+    /// A closed notch or its card is going to be this big. The window never gets smaller here, because the shape is still moving.
+    private func makeRoom(_ size: CGSize) {
+        guard !hub.open, resize == nil, !reduceMotion else { return }
+        let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room)
+        guard size.width > now.width || size.height > now.height else { return }
+        fit(CGSize(width: max(size.width, now.width), height: max(size.height, now.height)), swinging: true)
+    }
+
+    private func finished(_ agent: Agent) {
+        guard hub.options.agents.showCompletion else { return }
+        let status = agent == .codex ? \AgentActivity.codex : \AgentActivity.claude
+        changeActivity { $0[keyPath: status].finished = true }
+        completions[agent]?.cancel()
+        completions[agent] = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            self?.changeActivity { $0[keyPath: status].finished = false }
+            self?.completions[agent] = nil
+        }
     }
 
     @objc func screenChanged() {
         pendingShrink?.cancel()
         pendingShrink = nil
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
+        hub.volume.brightness.reconnect()
         let height = screen.safeAreaInsets.top
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, height > 0 {
             screenTop = .init(x: (right.minX + left.maxX) / 2, y:screen.frame.maxY)
@@ -241,8 +344,14 @@ final class IslandController: NSObject {
         panel.orderFrontRegardless()
     }
 
-    @objc private func wake() { screenChanged(); hub.player.refresh() }
-    @objc private func menuBegan() { holds += 1 }
+    @objc private func rest() { hub.volume.rests = true }
+    @objc private func wake() {
+        hub.volume.rests = false
+        screenChanged()
+        hub.player.refresh()
+        AgentActivityMonitor.shared.rescan()
+    }
+    @objc private func menuBegan() { hoverTask?.cancel(); holds += 1 }
     @objc private func menuEnded() { holds = max(0,holds-1); didInteract() }
     @objc private func holdChanged(_ note: Notification) {
         if note.object as? Bool == true { menuBegan() } else { menuEnded() }
@@ -268,9 +377,17 @@ final class IslandController: NSObject {
     }
 
     private func updateSize() {
-        let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying,
-                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty)
+        let newWidth = compactWidth(hub.activity.side)
         guard newWidth != hub.collapsedWidth else { return }
+        if !hub.open, hub.card != nil {
+            // A completion can be wider than the indicator below the camera.
+            // Make room for it before SwiftUI draws the first frame.
+            let old = hub.cardSize.width
+            makeRoom(hub.size(of: hub.card, collapsed: newWidth))
+            hub.collapsedWidth = newWidth
+            if hub.cardSize.width != old { settleCard() }
+            return
+        }
         let grows = newWidth > hub.collapsedWidth, alone = !hub.open && hub.card == nil && resize == nil
         // The window makes room before the notch gets wider, and follows after it got narrower.
         if alone, grows, !reduceMotion { fit(CGSize(width: newWidth, height: hub.cameraHeight), swinging: true) }
@@ -291,8 +408,9 @@ final class IslandController: NSObject {
         room = swinging ?? (hub.open || hub.card != nil) ? Motion.swing : 0
         // The menu hangs below the open panel.
         let menu = hub.open || opening ? hub.menuSize : .zero, width = max(size.width, menu.width)
-        let frame = NSRect(x: (screenTop.x - width / 2).rounded() - room, y: screenTop.y - size.height - menu.height - room,
-                           width: width + 2 * room, height: size.height + menu.height + room)
+        let height = size.height + menu.height + hub.extraHeight + room
+        let frame = NSRect(x: (screenTop.x - width / 2).rounded() - room, y: screenTop.y - height,
+                           width: width + 2 * room, height: height)
         guard frame != panel.frame else { return }
         panel.setFrame(frame,display:true,animate:false)
         // SwiftUI has to know the new size before an animation starts. Otherwise the black shape
@@ -312,7 +430,7 @@ final class IslandController: NSObject {
         if containsMouse() { before = areas(hub.size) }
         let left = before.contains { $0.contains(mouse) } && !areas(size).contains { $0.contains(mouse) }
         if !left { before = [] }
-        let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room - hub.menuSize.height)
+        let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room - hub.menuSize.height - hub.extraHeight)
         let both = CGSize(width: max(now.width, size.width), height: max(now.height, size.height))
         fit(reduceMotion && !left ? size : both)
         catcher.isHidden = !left
@@ -328,12 +446,15 @@ final class IslandController: NSObject {
     }
 
     func hoverBegan() {
-        guard !hub.open, !ignoreHover, resize == nil, hub.options.behavior.hover else { return }
+        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !hub.open, !ignoreHover, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
+            guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
+            // The volume or the brightness is there for a moment only, and the mouse may want the window below it.
+            if hub.card?.isIndicator == true, mouse.y < screenTop.y - hub.cameraHeight { return }
             Haptics.tap()
-            expand(cardPage, for:0.36)
+            let overAgent = hub.card == nil && pointsToAgent(mouse.x - screenTop.x)
+            expand(overAgent ? .agents : hub.cardPage, for:0.36)
         }
         hoverTask = work
         DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
@@ -341,11 +462,24 @@ final class IslandController: NSObject {
 
     func hoverEnded() { hoverTask?.cancel(); ignoreHover = false }
 
+    private func pointsToAgent(_ offset: CGFloat) -> Bool {
+        guard hub.activity.visible else { return false }
+        if hub.activity.hit(offset, camera: hub.cameraWidth) { return true }
+        // The free side shows the remaining limit when no media or file needs it.
+        guard !hub.showsMusic, !hub.showsDownloads else { return false }
+        let side = hub.cameraWidth / 2
+        if offset < -side { return hub.activity.claude.visible && hub.airpods.pair == nil }
+        return offset > side && hub.activity.codex.visible && hub.airpods.pair?.charge?.lowest == nil && hub.shelf.count == 0
+    }
+
     func compactClick(_ offset: CGFloat) {
         // Whoever clicks here wants to use Notchly, with the keys too.
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
-        if hub.card != nil { expand(cardPage) }
+        if hub.options.tabs.hidden.contains(.agents),
+           (hub.card == nil && pointsToAgent(offset)) || hub.cardPage == .agents { hub.showActivity() }
+        else if hub.card != nil { expand(hub.cardPage) }
+        else if pointsToAgent(offset) { expand(.agents) }
         else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
         else if abs(offset) > side && hub.showsMusic { expand(.music) }
         // The charge takes the place of the number of files.
@@ -353,53 +487,65 @@ final class IslandController: NSObject {
         else { expand(nil) }
     }
 
-    /// The page with more about the card on the screen.
-    private var cardPage: SectionID? {
-        switch hub.card?.kind {
-        case .download: .shelf
-        case .agent: .agents
-        default: nil
-        }
-    }
-
     private func showAirPods() {
-        guard let pair = hub.airpods.pair, let charge = pair.charge else { return }
-        // A reminder can wait until the panel closes. The news about a connection can't.
-        cardWaits = charge.isLow && (hub.open || resize != nil)
+        guard let pair = hub.airpods.pair, pair.charge != nil else { return }
         show(.airpods(pair))
     }
 
-    /// Opens a card for a few seconds. It never covers an open panel, and a newer card takes the place of an older one.
+    /// A card extends the surface below the camera or below an open tab bar.
+    /// Repeated key presses update the same view and restart only its dismissal.
     private func show(_ card: NotchCard) {
-        // The volume can change again while the notch is still closing.
-        if card.isSlim, !hub.open { resize?.cancel(); resize = nil }
-        guard !hub.open, resize == nil else { return }
+        guard !hub.volume.rests else { return }
+        cardTask?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.hideCard() }
+        cardTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + card.seconds * hub.options.popups.duration.multiplier, execute: work)
+        if card.kind == hub.card?.kind {
+            hub.card = card
+            return
+        }
+        if hub.open {
+            hub.card = card
+            fit(hub.largeSize)
+            return
+        }
+        resize?.cancel()
+        resize = nil
         updateSize()
         let hovered = containsMouse(), old = hub.size, new = hub.size(of: card)
-        if !card.isSlim { lookBehind(new) }
+        if !card.isIndicator && hub.options.popups.illustrations { lookBehind(new) }
         fit(CGSize(width: max(old.width, new.width), height: max(old.height, new.height)), swinging: true)
         hub.card = card
+        settleCard()
+        // The card may open under a mouse that is busy with the window below.
+        if !hovered { ignoreHover = containsMouse() }
+        panel.orderFrontRegardless()
+    }
+
+    private func settleCard() {
         settling?.cancel()
         let settled = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, hub.card != nil else { return }
             fit(hub.size)
         }
         settling = settled
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settled, execute: settled)
-        // The card may open under a mouse that is busy with the window below.
-        if !hovered { ignoreHover = containsMouse() }
-        panel.orderFrontRegardless()
-        cardTask?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hideCard() }
-        cardTask = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + card.seconds, execute: work)
+        if reduceMotion { settled.perform() }
+        else { DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settled, execute: settled) }
     }
 
     private func hideCard() {
         cardTask?.cancel()
         guard hub.card != nil else { return }
         hub.card = nil
-        shrink()
+        guard hub.open else { shrink(); return }
+        guard !reduceMotion else { fit(hub.largeSize); return }
+        // Leave the transparent host in place until the card has faded.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, hub.open, hub.card == nil, pendingShrink == nil, before.isEmpty else { return }
+            fit(hub.largeSize)
+        }
+        cardTask = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settled, execute: work)
     }
 
     func didInteract() { grace = now + 0.4; outsideSince = nil }
@@ -410,7 +556,9 @@ final class IslandController: NSObject {
     func commanded(_ event: NSEvent, _ key: String) -> Bool {
         guard hub.open else { return false }
         let pages = NavPill.pages(hub)
-        if let number = Int(key), pages.indices.contains(number - 1) {
+        if key == "," {
+            hub.openSettings()
+        } else if let number = Int(key), pages.indices.contains(number - 1) {
             hub.go(pages[number - 1])
         } else if event.keyCode == 123 || event.keyCode == 124 {
             // In a text field they go to its ends.
@@ -498,6 +646,8 @@ final class IslandController: NSObject {
     }
     /// Without a page it opens the last one. A second click on the same place closes the panel.
     func toggle(_ page: SectionID? = nil) {
+        // A page without a tab can't open, so it is like no page.
+        let page = page.flatMap { hub.options.tabs.hidden.contains($0) ? nil : $0 }
         if hub.open && (page == nil || page == hub.page) { collapse() } else { expand(page, for: 6) }
     }
     /// The shortcut brings the keyboard along: the arrows work at once.
@@ -511,16 +661,18 @@ final class IslandController: NSObject {
 
     func expand(_ target: SectionID?, for seconds: TimeInterval = 0.8) {
         hoverTask?.cancel()
-        cardTask?.cancel()
+        if !hub.open { cardTask?.cancel() }
         resize?.cancel()
         resize = nil
         ignoreHover = false
         grace = now + seconds
         outsideSince = nil
         lastMouseInside = containsMouse()
-        if let target = target ?? (hub.open ? nil : hub.options.behavior.startPage) { hub.go(target) }
+        if let target, !hub.options.tabs.hidden.contains(target) { hub.go(target) }
+        else if !hub.open { hub.go(hub.options.tabs.start(hub.options.behavior.startPage ?? hub.page)) }
         if !hub.open {
             lookBehind(hub.largeSize)
+            // SwiftUI has to know the new window before anything changes in it, otherwise the shape jumps to the side.
             fit(hub.largeSize, swinging: true, opening: true)
             hub.card = nil
             hub.open = true
@@ -551,7 +703,14 @@ final class IslandController: NSObject {
     /// The panel, and its menu together with the gap between them.
     private func areas(_ size: CGSize) -> [NSRect] {
         let panel = NSRect(x: screenTop.x - size.width / 2, y: screenTop.y - size.height, width: size.width, height: size.height).insetBy(dx: -1, dy: -1), menu = hub.menuSize
-        return hub.open ? [panel, NSRect(x: screenTop.x - menu.width / 2, y: screenTop.y - size.height - menu.height - 1, width: menu.width, height: menu.height + 1)] : [panel]
+        guard hub.open else { return [panel] }
+        var areas = [panel, NSRect(x: screenTop.x - menu.width / 2, y: screenTop.y - size.height - menu.height - 1, width: menu.width, height: menu.height + 1)]
+        if let card = hub.card {
+            let width = card.size(hub.options.popups).width * hub.options.appearance.scale
+            areas.append(NSRect(x: screenTop.x - width / 2, y: screenTop.y - size.height - menu.height - hub.extraHeight,
+                                width: width, height: hub.extraHeight))
+        }
+        return areas
     }
 
     /// The mouse has moved on, so the place where the panel was is free again.
@@ -584,6 +743,8 @@ final class IslandController: NSObject {
 
     @objc func collapse() {
         guard hub.open else { return }
+        cardTask?.cancel()
+        hub.card = nil
         pendingShrink?.cancel()
         pendingShrink = nil
         tracking?.invalidate()
@@ -615,8 +776,6 @@ final class IslandController: NSObject {
             fit(hub.smallSize)
             resize = nil
             if !containsMouse() { ignoreHover = false }
-            if cardWaits, hub.airpods.pair?.charge?.isLow == true { showAirPods() }
-            cardWaits = false
         }
         resize = work
         DispatchQueue.main.asyncAfter(deadline:.now() + (reduceMotion ? 0 : Motion.settled), execute:work)

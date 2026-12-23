@@ -196,7 +196,7 @@ final class AirPods: ObservableObject {
     private func refresh(attempts: Int = 1, announcing: Bool = false) {
         guard let product else { return }
         let session = session, report = report
-        queue.async {
+        queue.async { [weak self] in
             let charge = report().flatMap { AirPodsCharge(report: $0, product: product) }
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {

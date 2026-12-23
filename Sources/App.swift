@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import Carbon.HIToolbox
 import Combine
 
@@ -10,6 +11,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var menuBar: MenuBar!
     private var pendingAudio: [URL] = []
     private let quickMenu = NSMenu()
+    private let appsPopover = NSPopover()
     private var observations = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -75,6 +77,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.hub.tray.stop()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
     }
@@ -92,18 +95,31 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // @Published emits before didSet persists the selected language.
         hub.$language.removeDuplicates().dropFirst().map { _ in }
             .merge(with: AppUpdates.shared.$available.removeDuplicates().dropFirst().map { _ in })
+            .merge(with: hub.$options.map(\.tabs.visible).removeDuplicates().dropFirst().map { _ in })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshMenus() }.store(in: &observations)
         hub.tray.bar = menuBar
+        hub.tray.attach()
+        hub.showAppPopup = { [weak self] in self?.presentApps(atNotch: true) }
+        for (name, holding) in [(NSPopover.willShowNotification, true), (NSPopover.didCloseNotification, false)] {
+            NotificationCenter.default.publisher(for: name, object: appsPopover)
+                .sink { _ in NotificationCenter.default.post(name: .init("NotchlyHold"), object: holding) }
+                .store(in: &observations)
+        }
         hub.tray.show = { [weak self] in self?.controller.expand(.monitor, for: 6) }
         hub.tray.showMusic = { [weak self] in self?.controller.expand(.music) }
         hub.$options.map(\.menuBar).removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] options in
-                self?.menuBar.apply(options)
+                guard let self else { return }
+                let toggled = menuBar.hides != options.hidesIcons
+                menuBar.apply(options)
                 hub.monitor.inMenuBar = options.monitor
-                hub.tray.refresh()
+                // The scan asks the item, so the item changes first. A second subscription could come before this one.
+                // Restyling the button must not restart an in-flight owner scan.
+                if toggled { hub.tray.refresh() }
             }.store(in: &observations)
         hub.monitor.$load.sink { [weak self] in self?.menuBar.show($0) }.store(in: &observations)
+        hub.tray.refresh()
     }
 
     private static var tip: String { tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu") }
@@ -133,13 +149,16 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = bar
         menuBar.item?.button?.toolTip = Self.tip
         quickMenu.removeAllItems()
-        for (id,page) in SectionID.allCases.enumerated() {
+        for page in controller.hub.options.tabs.visible {
             let item = quickMenu.addItem(withTitle: page.title, action: #selector(show(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName:page.glyph,accessibilityDescription:nil)
-            item.tag = id
+            item.representedObject = page.rawValue
             item.target = self
         }
         quickMenu.addItem(.separator())
+        let apps = quickMenu.addItem(withTitle: tr("Приховані значки", "Hidden icons"), action: #selector(showApps), keyEquivalent: "")
+        apps.target = self
+        apps.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
         let settings = quickMenu.addItem(withTitle: advancedTitle + "…", action: #selector(advanced), keyEquivalent: ",")
         settings.target = self
         settings.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
@@ -156,18 +175,44 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func advanced() { controller.hub.openSettings() }
 
+    @objc private func showApps() { presentApps(atNotch: false) }
+
+    private func presentApps(atNotch: Bool) {
+        if appsPopover.isShown { appsPopover.performClose(nil); return }
+        let hub = controller.hub
+        let view = MenuBarPopup(tray: hub.tray, hub: hub) { [weak self] in self?.appsPopover.performClose(nil) }
+        appsPopover.behavior = .transient
+        appsPopover.animates = hub.options.behavior.animations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        appsPopover.contentViewController = NSHostingController(rootView: view)
+        if !atNotch, let button = menuBar.item?.button, button.window != nil {
+            controller.collapse()
+            appsPopover.show(relativeTo: menuBar.hides ? menuBar.drawerRect : button.bounds, of: button, preferredEdge: .minY)
+        } else {
+            let host = controller.surface
+            let rect = NSRect(x: host.bounds.midX - 2, y: host.bounds.maxY - hub.cameraHeight, width: 4, height: hub.cameraHeight)
+            appsPopover.show(relativeTo: rect, of: host, preferredEdge: .minY)
+        }
+    }
+
     @objc private func menuClick(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp || NSEvent.modifierFlags.contains(.control) {
             menuBar.item?.menu = quickMenu
             sender.performClick(nil)
-        } else if let event = NSApp.currentEvent, menuBar.isMonitor(at: event.locationInWindow) {
-            controller.toggle(.monitor)
-        } else { controller.toggle() }
+        } else {
+            switch NSApp.currentEvent.flatMap({ menuBar.target(at: $0.locationInWindow) }) ?? .panel {
+            case .drawer: showApps()
+            case .monitor: controller.toggle(.monitor)
+            case .panel: controller.toggle()
+            case let target: menuBar.openPinned(target)
+            }
+        }
     }
 
     func menuDidClose(_ menu: NSMenu) { menuBar.item?.menu = nil }
     @objc private func show(_ sender: NSMenuItem) {
-        controller.expand(SectionID.allCases[sender.tag], for: 6)
+        guard let raw = sender.representedObject as? String, let page = SectionID(rawValue: raw),
+              controller.hub.options.tabs.visible.contains(page) else { return }
+        controller.expand(page, for: 6)
     }
 }
 

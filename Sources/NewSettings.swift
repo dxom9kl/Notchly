@@ -32,6 +32,7 @@ struct BubbleSettings: SettingsPart {
 private struct BubbleLesson: View {
     let animated: Bool
     @State private var plays = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Scene {
         var x = -120.0, y = 34.0, bubble = 0.0, file = 1.0, swallow = 1.0
@@ -86,8 +87,12 @@ private struct BubbleLesson: View {
                     .background(.black.opacity(0.4), in: Capsule())
             }.buttonStyle(SoftAction()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(12)
         }
-        .frame(height: 164).clipShape(.rect(cornerRadius: 16))
-        .onAppear { if animated { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { plays += 1 } } }
+        .foregroundStyle(.white).frame(height: 164).clipShape(.rect(cornerRadius: 16))
+        .task(id: reduceMotion) {
+            guard animated && !reduceMotion else { return }
+            do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+            plays += 1
+        }
     }
 }
 
@@ -98,6 +103,8 @@ struct AgentSettings: SettingsPart {
     @State private var failed = false
 
     var body: some View {
+        AgentActivitySettings(hub: hub)
+        heading(tr("Ліміти ШІ", "AI limits"))
         group {
             ForEach(Agent.allCases.filter { !$0.needsKey }) { agent in
                 if agent != Agent.allCases.first { divider }
@@ -116,6 +123,12 @@ struct AgentSettings: SettingsPart {
             }
         }
         group {
+            toggle(tr("Повідомляти про ліміти", "Limit notifications"), $hub.options.agents.cards,
+                   tr("Картка випадає з чолки, коли ліміт майже вичерпано, вичерпано й коли він оновився.",
+                      "A card drops out of the notch when a limit is almost used up, gone or back."))
+        }
+        heading(tr("Баланси API", "API balances"))
+        group {
             ForEach(Agent.allCases.filter(\.needsKey)) { agent in
                 if agent != Agent.allCases.first(where: \.needsKey) { divider }
                 if agents.found.contains(agent) {
@@ -126,11 +139,6 @@ struct AgentSettings: SettingsPart {
                     }
                 } else { AgentKeyRow(agents: agents, agent: agent) }
             }
-        }
-        group {
-            toggle(tr("Повідомляти про ліміти", "News about limits"), $hub.options.agents.cards,
-                   tr("Картка випадає з чолки, коли ліміт майже вичерпано, вичерпано й коли він оновився.",
-                      "A card drops out of the notch when a limit is almost used up, gone or back."))
         }
         Text(tr("Ліміти Claude і Codex Notchly читає з файлів на цьому Mac. Ключі зберігаються у В’язці ключів, і кожен іде лише до свого сервісу.",
                 "Notchly reads the limits of Claude and Codex from files on this Mac. The keys stay in the Keychain, and each one goes only to its own service."))
@@ -152,14 +160,16 @@ struct AgentSettings: SettingsPart {
     private func visibility(_ agent: Agent) -> some View {
         Toggle(agent.name, isOn: Binding(get: { !hub.options.agents.hidden.contains(agent.rawValue) }, set: { shown in
             if shown { hub.options.agents.hidden.remove(agent.rawValue) } else { hub.options.agents.hidden.insert(agent.rawValue) }
-        })).labelsHidden().controlSize(.small).help(tr("Показувати на сторінці", "Show on the page"))
+        })).labelsHidden().controlSize(.small)
+            .accessibilityLabel(tr("Показувати \(agent.name) на сторінці лімітів", "Show \(agent.name) on the AI limits page"))
+            .help(tr("Показувати на сторінці лімітів", "Show on the AI limits page"))
     }
 
     private func status(_ agent: Agent) -> String {
         let now = Date()
         if let usage = agents.usage[agent] {
             if let money = usage.money { return tr("На рахунку \(money.text)", "\(money.text) on the account") }
-            return usage.windows.map { "\($0.title): \(SystemLoad.percent($0.used(at: now)))" }.joined(separator: "  ·  ")
+            return usage.windows.map { $0.title + " · " + $0.left(at: now) }.joined(separator: "    ")
         }
         switch agents.failures[agent] {
         case .key: return tr("Ключ не підходить.", "The key doesn’t work.")

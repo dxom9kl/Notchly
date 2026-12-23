@@ -37,6 +37,33 @@ enum HomeBlock: String, Codable, CaseIterable {
 
 // Keep each section independent so a reset never touches files, notes or login items.
 struct PanelOptions: Equatable {
+    struct Tabs: Codable, Equatable {
+        enum Style: String, Codable, CaseIterable { case glass, pearl, line }
+        var style: Style = .glass
+        private(set) var order = SectionID.allCases
+        private(set) var hidden = Set<SectionID>()
+        var showPin = true
+        var labels = true
+        var visible: [SectionID] { order.filter { !hidden.contains($0) } }
+        var valid: Bool { order.count == SectionID.allCases.count && Set(order) == Set(SectionID.allCases) && !visible.isEmpty }
+
+        mutating func show(_ page: SectionID, _ on: Bool) {
+            if on { hidden.remove(page) }
+            else if visible.count > 1 { hidden.insert(page) }
+        }
+        mutating func count(_ number: Int) {
+            let wanted = max(1, min(order.count, number))
+            while visible.count > wanted, let last = visible.last { hidden.insert(last) }
+            while visible.count < wanted, let next = order.first(where: hidden.contains) { hidden.remove(next) }
+        }
+        mutating func shift(_ page: SectionID, by step: Int) {
+            guard let i = order.firstIndex(of: page), order.indices.contains(i + step) else { return }
+            order.swapAt(i, i + step)
+        }
+        func start(_ page: SectionID) -> SectionID {
+            hidden.contains(page) ? visible.first ?? .overview : page
+        }
+    }
     struct Appearance: Codable, Equatable {
         static let sizes = 85.0 ... 130.0
         static let radii = 12.0 ... 42.0
@@ -86,13 +113,45 @@ struct PanelOptions: Equatable {
         var downloads = true
         var volume = true
 
-        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool) -> CGFloat {
+        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool, agentSide: CGFloat = 0) -> CGFloat {
             let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
-            return camera + (visible ? 2 * side : 0) + 20
+            return camera + 2 * max(visible ? side : 0, agentSide) + 20
         }
     }
 
+    struct Popups: Codable, Equatable {
+        enum Style: String, CaseIterable, Codable { case pixels, smooth, ring }
+        enum Duration: String, CaseIterable, Codable {
+            case brief, regular, long
+            var multiplier: Double {
+                switch self { case .brief: 0.65; case .regular: 1; case .long: 1.75 }
+            }
+        }
+        var style = Style.pixels
+        var duration = Duration.regular
+        // Notchly takes over the keys of an indicator, so everybody turns these on themselves.
+        var display = false
+        var keyboard = false
+        var transport = false
+        var inputSource = false
+        /// The big cards with the hamster and the volume beside the camera.
+        var illustrations = true
+    }
+
     struct MenuBar: Codable, Equatable {
+        enum Style: String, Codable, CaseIterable { case strip, grid, list }
+        enum Face: String, Codable, CaseIterable { case classic, meters, rings }
+        enum Trigger: String, Codable, CaseIterable { case chevron, dots, tiles }
+        enum Metric: String, Codable, CaseIterable { case cpu, ram, temperature }
+        var style: Style = .strip
+        var face = Face.classic
+        var trigger = Trigger.chevron
+        private(set) var hiddenMetrics = Set<Metric>()
+        var metrics: [Metric] { Metric.allCases.filter { !hiddenMetrics.contains($0) } }
+        mutating func show(_ metric: Metric, _ on: Bool) {
+            if on { hiddenMetrics.remove(metric) }
+            else if metrics.count > 1 { hiddenMetrics.insert(metric) }
+        }
         /// Moves the icons out of the menu bar.
         var hidesIcons = false
         /// Shows the hamster.
@@ -120,6 +179,11 @@ struct PanelOptions: Equatable {
         var cards = true
         /// Agents that the user doesn't want to see.
         var hidden = Set<String>()
+        /// Watching local session activity is separate from checking usage limits.
+        var codexActivity = false
+        var claudeActivity = false
+        var showCompletion = true
+        var watchesActivity: Bool { codexActivity || claudeActivity }
     }
 
     struct Home: Codable, Equatable {
@@ -171,8 +235,11 @@ struct PanelOptions: Equatable {
     var appearance = Appearance()
     var behavior = Behavior()
     var compact = Compact()
+    var popups = Popups()
     var home = Home()
     var menuBar = MenuBar()
+    var media = MediaOptions()
+    var tabs = Tabs()
     var bubble = Bubble()
     var agents = Agents()
 
@@ -188,6 +255,7 @@ struct PanelOptions: Equatable {
         if let value: Compact = read("panel.compact"), Compact.widths.contains(value.side) { result.compact = value }
         else { result.compact.icons = defaults.object(forKey: "compact") as? Bool ?? true }
         if let value: Home = read("panel.home") { result.home = value }
+        if let value: Popups = read("panel.popups") { result.popups = value }
         // Until 1.6.0 pinned apps were a list of their own. They become the first ones on Home.
         if !Home.hasApps(defaults.data(forKey: "panel.home")), let pinned = defaults.stringArray(forKey: "kit.favorites") {
             let old = result.home.apps
@@ -195,6 +263,9 @@ struct PanelOptions: Equatable {
             for app in pinned + old { result.home.add(app) }
         }
         if let value: MenuBar = read("panel.menuBar") { result.menuBar = value }
+        if let value: MediaOptions = read("panel.media") { result.media = value }
+        if let value: Tabs = read("panel.tabs"), value.valid { result.tabs = value }
+        if let start = result.behavior.startPage, result.tabs.hidden.contains(start) { result.behavior.startPage = nil }
         if let value: Bubble = read("panel.bubble") { result.bubble = value }
         if let value: Agents = read("panel.agents") { result.agents = value }
         return result
@@ -214,9 +285,38 @@ struct PanelOptions: Equatable {
             defaults.set(compact.icons, forKey: "compact")
         }
         if home != old.home { write(home, "panel.home") }
+        if popups != old.popups { write(popups, "panel.popups") }
         if menuBar != old.menuBar { write(menuBar, "panel.menuBar") }
+        if media != old.media { write(media, "panel.media") }
+        if tabs != old.tabs { write(tabs, "panel.tabs") }
         if bubble != old.bubble { write(bubble, "panel.bubble") }
         if agents != old.agents { write(agents, "panel.agents") }
+    }
+}
+
+extension PanelOptions.Popups {
+    // A look that only a newer version knows must not switch anything else.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
+        if let saved = try? values.decode(Duration.self, forKey: .duration) { duration = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .display) { display = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .keyboard) { keyboard = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .transport) { transport = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .inputSource) { inputSource = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .illustrations) { illustrations = saved }
+    }
+}
+
+extension PanelOptions.Tabs {
+    // Changing the bar's finish must not discard an earlier tab selection.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        order = try values.decode([SectionID].self, forKey: .order)
+        hidden = try values.decode(Set<SectionID>.self, forKey: .hidden)
+        if let saved = try? values.decode(Bool.self, forKey: .labels) { labels = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .showPin) { showPin = saved }
+        if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
     }
 }
 
@@ -259,6 +359,9 @@ extension PanelOptions.Agents {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         cards = try values.decode(Bool.self, forKey: .cards)
         if let saved = try? values.decode(Set<String>.self, forKey: .hidden) { hidden = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .codexActivity) { codexActivity = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .claudeActivity) { claudeActivity = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
     }
 }
 
@@ -284,6 +387,11 @@ extension PanelOptions.MenuBar {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
         icon = try values.decode(Bool.self, forKey: .icon)
+        if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
+        if let saved = try? values.decode(Face.self, forKey: .face) { face = saved }
+        if let saved = try? values.decode(Trigger.self, forKey: .trigger) { trigger = saved }
+        if let saved = try? values.decode(Set<Metric>.self, forKey: .hiddenMetrics),
+           saved.count < Metric.allCases.count { hiddenMetrics = saved }
         if let saved = try? values.decode(Bool.self, forKey: .numbersAlone) { numbersAlone = saved }
         if let saved = try? values.decode(Bool.self, forKey: .numbersBeside) { numbersBeside = saved }
     }

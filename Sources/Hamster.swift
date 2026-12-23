@@ -1,3 +1,4 @@
+import ImageIO
 import SwiftUI
 
 /// The hamster of the app icon. It can wear big headphones and doze.
@@ -8,6 +9,24 @@ struct Hamster: View {
     var asleep = false
     /// Only the head in a circle, for the narrow strip beside the camera.
     var headOnly = false
+
+    // Load each illustration on first use. Even at 130% on Retina the larger slot needs only 318 pixels.
+    static let record = illustration("NotchlyMusic")
+    static let folder = illustration("NotchlyFiles")
+
+    private static func illustration(_ name: String) -> NSImage {
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: 320,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let url = Bundle.main.url(forResource: name, withExtension: "png"),
+              let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        else { return NotchlyMark.artwork }
+        let points = NSSize(width: CGFloat(thumbnail.width) / 2, height: CGFloat(thumbnail.height) / 2)
+        return NSImage(cgImage: thumbnail, size: points)
+    }
 
     var body: some View {
         Canvas { context, size in

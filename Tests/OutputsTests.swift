@@ -18,6 +18,20 @@ struct OutputsTests {
         let list = SoundDevice.outputs(laptop: true)
         precondition(Set(list.map(\.id)).count == list.count && list.allSatisfy { !$0.name.isEmpty && !$0.symbol.isEmpty })
         if let now = SoundDevice.current(), !list.isEmpty { precondition(list.contains { $0.id == now }) }
-        print("PASS — pictures of the devices, the devices of this Mac")
+        // An unattached CoreSpeech stream can coexist with active speakers.
+        // Never accept a busy microphone, missing input or unreadable flag.
+        precondition(MenuDevices.isUnattachedSpeech(bytes: 0, bundle: "com.apple.CoreSpeech"))
+        precondition(!MenuDevices.isUnattachedSpeech(bytes: 4, bundle: "com.apple.CoreSpeech"))
+        precondition(!MenuDevices.isUnattachedSpeech(bytes: nil, bundle: "com.apple.CoreSpeech"))
+        precondition(!MenuDevices.isUnattachedSpeech(bytes: 0, bundle: nil))
+        precondition(!MenuDevices.isUnattachedSpeech(bytes: 0, bundle: "org.example.recorder"))
+        func idle(_ sizes: [UInt32?], _ active: [Bool?]) -> Bool {
+            MenuDevices.inputsIdle(sizes.indices.map(UInt32.init), streams: { sizes[Int($0)] }, running: { active[Int($0)] })
+        }
+        precondition(idle([0, 4], [true, false]))
+        precondition(!idle([4, 4, 0], [false, true, false]))
+        precondition(!idle([4], [nil]) && !idle([4, nil], [false, false]))
+        precondition(!idle([0], [false]) && !idle([], []))
+        print("PASS — devices of this Mac, microphone activity and idle input verification")
     }
 }

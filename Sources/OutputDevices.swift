@@ -66,12 +66,16 @@ struct SourceSelection {
                                 "Cisco-Systems.Spark", "com.tinyspeck.slackmacgap", "net.whatsapp.", "com.viber.", "org.whispersystems.signal", "com.teamspeak.", "info.mumble."]
     private(set) var previous = Set<String>()
 
+    static func canPlayMusic(_ id: String) -> Bool {
+        !silent.contains(id) && !talks.contains(where: id.hasPrefix)
+    }
+
     /// The apps whose sound belongs in the player. An app that listens to the microphone is in a call,
     /// unless it already shows a video that plays beside the call.
     static func music(_ clients: [AudioOutputs.Client], watching: String? = nil) -> Set<String> {
         let calls = Set(clients.filter(\.recording).map { AudioOutputs.normalize($0.bundle) })
         return Set(clients.filter(\.active).map { AudioOutputs.normalize($0.bundle) }).filter { id in
-            !silent.contains(id) && !talks.contains(where: id.hasPrefix) && (!calls.contains(id) || id == watching)
+            canPlayMusic(id) && (!calls.contains(id) || id == watching)
         }
     }
 

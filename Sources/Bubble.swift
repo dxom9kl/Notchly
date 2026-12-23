@@ -120,7 +120,7 @@ final class Bubble: ObservableObject {
                 arriving -= 1
                 if isEmpty { disappointed() }
             }
-            promise.receivePromisedFiles(atDestination: place, options: [:], operationQueue: queue) { url, error in
+            promise.receivePromisedFiles(atDestination: place, options: [:], operationQueue: queue) { [weak self] url, error in
                 // An app can promise the same picture in several formats and leave some of them empty.
                 let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isDirectoryKey])
                 let whole = error == nil && (values?.isDirectory == true || (values?.fileSize ?? 0) > 0)

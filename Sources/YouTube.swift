@@ -9,11 +9,18 @@ struct YouTubeTab {
     var playing: Bool?
     var elapsed: Double
     var duration: Double
+    /// Retain only the active tab reference for a cheap play/pause check on the media queue.
+    var probe: (() -> Bool?)?
+    /// The browser runs no scripts for Notchly. A page that only has no video yet does answer.
+    var silent = false
 }
 
 // All calls run on the media queue, addressed to an existing PID. No browser
 // settings are changed. A regular tab title is usable without script execution.
 enum YouTubeBridge {
+    enum Reading {
+        case hidden, other, video(YouTubeTab)
+    }
     private typealias AE = NSAppleEventDescriptor
     // Cache only an unavailable feature flag, never tab content. Avoid
     // retrying a refused browser command on each playback tick.
@@ -91,25 +98,35 @@ enum YouTubeBridge {
                 if chrome { return try send("CrSu", "ExJa", tab, ("JvSc", script))?.stringValue }
                 return try send("sfri", "dojs", script, ("dcnm", tab))?.stringValue
             } catch {
-                if (error as NSError).code != -1728 {
-                    nextScriptCheck.setObject(NSDate(timeIntervalSinceNow: 60), forKey: process)
+                // A page that is only busy gets another chance soon.
+                let code = (error as NSError).code
+                if code != -1728 {
+                    nextScriptCheck.setObject(NSDate(timeIntervalSinceNow: code == -1712 ? 4 : 60), forKey: process)
                 }
                 throw error
             }
         }
 
-        func tabs(previous: String?) throws -> [Candidate] {
+        func tabs(previous: String?, filtering: Bool = false) throws -> [Candidate] {
             var result: [Candidate] = []
+            var unknown = false
             let windows = list(try get(all("cwin")))
             for (windowIndex, ref) in windows.enumerated() {
                 let window = ref.descriptorType == code("obj ") ? ref :
                     spec("cwin", "indx", AE(int32: Int32(windowIndex + 1)), in: nil)
                 if chrome {
-                    guard (try? get(property("mode", of: window))?.stringValue) == "normal" else { continue }
+                    guard (try? get(property("mode", of: window))?.stringValue) == "normal" else {
+                        unknown = true
+                        continue
+                    }
                 }
                 // Only retain YouTube video IDs, never the URLs, titles, or
                 // contents of unrelated tabs. Titles are fetched separately.
-                let locations = list(try? get(property(urlCode, of: all(tabCode, in: window))))
+                guard let urls = try? get(property(urlCode, of: all(tabCode, in: window))) else {
+                    unknown = true
+                    continue
+                }
+                let locations = list(urls)
                 var activeIndex: Int32?
                 for (offset, item) in locations.enumerated() {
                     guard let raw = item.stringValue, let (id, music) = video(raw) else { continue }
@@ -121,6 +138,10 @@ enum YouTubeBridge {
                     }
                     result.append(Candidate(videoID: id, isMusic: music, tab: tab, visible: activeIndex == index))
                 }
+            }
+            // Never confuse an inaccessible browser window with a known non-YouTube site.
+            if filtering, result.isEmpty, unknown || windows.isEmpty {
+                throw NSError(domain: NSOSStatusErrorDomain, code: -1728)
             }
             // Stable ordering favors the frontmost window when tabs tie.
             func priority(_ tab: Candidate) -> Int { (tab.visible ? 2 : 0) + (tab.videoID == previous ? 1 : 0) }
@@ -157,9 +178,13 @@ enum YouTubeBridge {
 
     // Only the validated eleven-character ID, whitelisted action and finite
     // numeric position are interpolated. Re-check the URL after any tab reorder.
-    static func javascript(_ id: String, _ operation: String, _ seconds: Double = 0) -> String {
+    static func javascript(_ id: String, _ operation: String, _ seconds: Double = 0, music: Bool? = nil) -> String {
+        guard video("https://youtube.com/watch?v=" + id)?.0 == id else { return "" }
+        let checkSite = music.map { "if ((location.origin === 'https://music.youtube.com') !== \($0)) return '';" } ?? ""
         let body: String
         switch operation {
+        case "state":
+            body = "return !v.paused && !v.ended && !v.muted && v.volume > 0 ? 'playing' : 'paused';"
         case "read":
             body = #"""
             const m = navigator.mediaSession?.metadata;
@@ -186,6 +211,7 @@ enum YouTubeBridge {
         return """
         (() => {
           if (!['https://www.youtube.com','https://music.youtube.com','https://m.youtube.com','https://youtube.com'].includes(location.origin)) return '';
+          \(checkSite)
           const id = location.pathname.startsWith('/watch') ? new URLSearchParams(location.search).get('v') : location.pathname.split('/')[2];
           if (id !== '\(id)') return '';
           const v = document.querySelector('#movie_player video, #movie_player audio, ytmusic-player video, video.html5-main-video');
@@ -195,40 +221,71 @@ enum YouTubeBridge {
         """
     }
 
-    static func read(browserID: String, previousID: String?) throws -> YouTubeTab? {
-        guard let browser = Browser(browserID) else { return nil }
-        let candidates = try browser.tabs(previous: previousID)
-        var fallback: YouTubeTab?
-        for candidate in candidates.prefix(12) {
-            let id = candidate.videoID
-            let raw = try? browser.evaluate(javascript(id, "read"), in: candidate.tab)
-            let details = raw.flatMap { try? JSONDecoder().decode(Details.self, from: Data($0.utf8)) }
-            let title: String
-            if let details, !details.title.isEmpty {
-                title = details.title
-            } else {
-                guard let current = try? browser.get(property(browser.urlCode, of: candidate.tab))?.stringValue,
-                      video(current)?.0 == id else { continue }
-                title = cleaned((try? browser.get(property("pnam", of: candidate.tab))?.stringValue) ?? "")
-            }
-            let tab = YouTubeTab(videoID:id, title:title.isEmpty ? (candidate.isMusic ? "YouTube Music" : "YouTube") : title,
-                                 artist:details?.artist ?? "", thumbnail:URL(string:"https://i.ytimg.com/vi/\(id)/hqdefault.jpg"),
-                                 isMusic:candidate.isMusic, playing:details?.playing,
-                                 elapsed:max(0,details?.elapsed ?? 0), duration:max(0,details?.duration ?? 0))
-            if tab.playing == true { return tab }
-            if fallback == nil || (fallback?.playing == false && tab.playing == nil) { fallback = tab }
-            // An error on the script event generally means the browser does
-            // not grant JavaScript access. Don't probe the other tabs with it.
-            if raw == nil { break }
+    static func read(browserID: String, previousID: String?, options: MediaOptions) throws -> Reading {
+        guard let browser = Browser(browserID) else { return .hidden }
+        let candidates = try browser.tabs(previous: previousID, filtering: options.filtersSites)
+        return select(candidates, options: options, music: \.isMusic) { candidate in
+            inspect(candidate, in: browser)
         }
-        return fallback
     }
 
-    static func control(browserID: String, videoID: String, command: String, seconds: Double) -> Bool {
+    /// Apply site choices before fetching any title, thumbnail or playback state.
+    static func select<T>(_ candidates: [T], options: MediaOptions, music: KeyPath<T, Bool>,
+                          inspect: (T) -> YouTubeTab?) -> Reading {
+        if candidates.isEmpty { return options.otherSites ? .other : .hidden }
+        let permitted = candidates.filter { options.allows(site: $0[keyPath: music] ? .music : .video) }
+        let ambiguous = permitted.count != candidates.count
+        // A tab that can't be asked may be the one that plays. A page without a video never is.
+        func rank(_ tab: YouTubeTab) -> Int { tab.silent ? 2 : tab.playing == nil ? 0 : 1 }
+        var fallback: YouTubeTab?
+        for candidate in permitted.prefix(12) {
+            guard let tab = inspect(candidate) else { continue }
+            if tab.playing == true { return .video(tab) }
+            if fallback.map({ rank($0) < rank(tab) }) ?? true { fallback = tab }
+            // Script execution is unavailable. Avoid reading every inactive tab title.
+            if tab.silent { break }
+        }
+        if ambiguous { return .hidden }
+        if let fallback { return .video(fallback) }
+        return options.filtersSites ? .hidden : .other
+    }
+
+    private static func inspect(_ candidate: Candidate, in browser: Browser) -> YouTubeTab? {
+        let id = candidate.videoID
+        let raw = try? browser.evaluate(javascript(id, "read", music: candidate.isMusic), in: candidate.tab)
+        let details = raw.flatMap { try? JSONDecoder().decode(Details.self, from: Data($0.utf8)) }
+        let title: String
+        if let details, !details.title.isEmpty {
+            title = details.title
+        } else {
+            guard let current = try? browser.get(property(browser.urlCode, of: candidate.tab))?.stringValue,
+                  let verified = video(current), verified.0 == id, verified.1 == candidate.isMusic else { return nil }
+            title = cleaned((try? browser.get(property("pnam", of: candidate.tab))?.stringValue) ?? "")
+        }
+        var tab = YouTubeTab(videoID:id, title:title.isEmpty ? (candidate.isMusic ? "YouTube Music" : "YouTube") : title,
+                             artist:details?.artist ?? "", thumbnail:URL(string:"https://i.ytimg.com/vi/\(id)/hqdefault.jpg"),
+                             isMusic:candidate.isMusic, playing:details?.playing,
+                             elapsed:max(0,details?.elapsed ?? 0), duration:max(0,details?.duration ?? 0))
+        tab.silent = raw == nil
+        if details != nil {
+            let check = javascript(id, "state", music: candidate.isMusic)
+            tab.probe = {
+                guard let state = try? browser.evaluate(check, in: candidate.tab) else { return nil }
+                switch state {
+                case "playing": return true
+                case "paused": return false
+                default: return nil
+                }
+            }
+        }
+        return tab
+    }
+
+    static func control(browserID: String, videoID: String, music: Bool, command: String, seconds: Double) -> Bool {
         guard let browser = Browser(browserID), let tabs = try? browser.tabs(previous: videoID) else { return false }
-        let matches = tabs.filter { $0.videoID == videoID }
+        let matches = tabs.filter { $0.videoID == videoID && $0.isMusic == music }
         guard matches.count == 1, let match = matches.first else { return false }
-        let script = javascript(match.videoID, command, seconds)
+        let script = javascript(match.videoID, command, seconds, music: music)
         guard !script.isEmpty else { return false }
         return (try? browser.evaluate(script, in: match.tab)) == "ok"
     }

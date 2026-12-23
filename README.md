@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Music, files, a system monitor, the limits of your AI agents and hidden menu bar icons, one hover away.
+  Music, files, agent activity, system stats and hidden menu bar icons, one hover away.
 </p>
 
 <p align="center">
@@ -20,15 +20,52 @@
 
 ## Features
 
+The short demos use sample data. Open an MP4 to pause or replay a step.
+
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/demos/activity.mp4"><img src="docs/demos/activity.gif" alt="Two Codex sessions run alongside Claude Code. Green checks appear as tasks finish."></a>
+      <p><b>Agent activity</b><br>See which coding agent is working, how many sessions are active and how much of your limit is left. A green check marks a finished turn.</p>
+      <a href="docs/customization.md#agent-activity">Set up agents</a> · <a href="docs/demos/activity.mp4">MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/demos/drawer.mp4"><img src="docs/demos/drawer.gif" alt="ChatGPT and Little Snitch move into a drawer while two other icons stay in the menu bar."></a>
+      <p><b>Menu bar</b><br>Choose which icons stay on the bar in macOS 27. The arrow opens just the hidden ones in a row, a grid or a list.</p>
+      <a href="docs/customization.md#menu-bar">Organize icons</a> · <a href="docs/demos/drawer.mp4">MP4</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.gif" alt="Volume, brightness and other cards appear below the camera while both agent indicators stay in view."></a>
+      <p><b>Popups</b><br>Brightness, keyboard light, playback keys and the input source can appear in the notch too. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
+      <a href="docs/customization.md#popups">Preview cards</a> · <a href="docs/demos/popups.mp4">MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/demos/tabs.mp4"><img src="docs/demos/tabs.gif" alt="Eight tabs become five, Music moves to the second slot, and the tab bar switches from Glass to Pearl to Line."></a>
+      <p><b>Tabs</b><br>Keep one to eight pages, change their order and pick a style. Swipes and keyboard shortcuts follow the same order.</p>
+      <a href="docs/customization.md#tabs">Arrange tabs</a> · <a href="docs/demos/tabs.mp4">MP4</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/demos/media.mp4"><img src="docs/demos/media.gif" alt="Three wave styles, a pause indicator and separate switches for YouTube and YouTube Music."></a>
+      <p><b>Playback</b><br>Pick the players and websites that appear beside the camera. The wave changes to a pause symbol when playback stops.</p>
+      <a href="docs/customization.md#media">Filter sources</a> · <a href="docs/demos/media.mp4">MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
+      <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/bubble.gif" alt="A dragged file is shaken, a bubble appears, keeps the file and gives it away again">
       <p><b>A bubble for files</b><br>Shake a file while you drag it and a bubble appears beside the pointer. It floats above your windows and keeps the files until you drag them where they belong.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/agents.gif" alt="Rings show how much of the limits of Claude and Codex is used">
-      <p><b>AI limits</b><br>See how much of your Claude and Codex limits is used and when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
+      <img src="docs/agents.gif" alt="Rings for Claude and Codex usage limits">
+      <p><b>AI limits</b><br>Check your remaining Claude and Codex allowances and see when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
     </td>
   </tr>
   <tr>
@@ -43,22 +80,12 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
-      <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
+      <img src="docs/monitor.gif" alt="The monitor with the processor, memory and temperature">
+      <p><b>Monitor</b><br>Choose CPU, memory and temperature readings for the menu bar. Switch between numbers, meters and rings.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
       <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. Finished downloads are waiting there too.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/monitor.gif" alt="The monitor with the processor, memory and temperature">
-      <p><b>Monitor</b><br>Processor, memory and temperature on one page. You can keep the numbers in the menu bar as well.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/menubar.gif" alt="Icons leave the menu bar and move into Notchly">
-      <p><b>A tidy menu bar</b><br>One click hides the menu bar icons. They move into Notchly, and a click there opens their app.</p>
     </td>
   </tr>
   <tr>
@@ -83,18 +110,32 @@
   </tr>
 </table>
 
-Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
+<details>
+<summary>Meet the hamster in Music and Files</summary>
+
+| Music | Files |
+| --- | --- |
+| ![The hamster wears headphones on a vinyl record](docs/demos/empty-music.png) | ![The hamster peeks out of a lavender folder beside Choose files and Paste](docs/demos/empty-files.png) |
+| The record appears when the player has neither cover art nor an app icon. | The folder appears when the shelf is empty and no downloads are in progress. |
+
+</details>
 
 ## Make it yours
+
+Open the panel with **⌃⌥O**, then press **⌘,** for Advanced Settings. Press **⌘F** to find a setting, even if its tab is hidden. The [settings guide](docs/customization.md) covers [agent activity](docs/customization.md#agent-activity), [menu bar icons](docs/customization.md#menu-bar), [popups](docs/customization.md#popups), [tabs](docs/customization.md#tabs) and [playback](docs/customization.md#media).
+
+Per-app hiding requires macOS 27. Earlier systems use a divider. [Read the menu bar limitations](docs/customization.md#menu-bar) before enabling hiding, especially if you rely on system privacy indicators.
 
 <p align="center">
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
 </p>
 
-Home shows up to five parts, and you choose them: music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass as clear or as dark as you like, plain black, the size, corners, hover timing and vibration. Switch languages using the gear icon.
+Choose up to five parts for Home from music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. Adjust the size, corners, hover timing and vibration in Advanced Settings. Liquid Glass requires macOS 26 or newer. A black panel works on all supported versions.
+
+Settings follow your Mac’s light or dark appearance. Use the language menu in the sidebar to switch between English and Ukrainian.
 
 <p align="center">
-  <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
+  <a href="docs/demos/settings.mp4"><img src="docs/demos/settings.gif" width="640" alt="Searching for brightness, YouTube and tabs in English and Ukrainian opens the matching settings pages."></a>
 </p>
 
 ## Trackpad and keyboard
@@ -110,7 +151,8 @@ Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, 
 | <kbd>Return</kbd> | Press the button |
 | <kbd>Space</kbd> | Pause the music, or select a file |
 | <kbd>Delete</kbd> | Take a file or a clip out of Notchly |
-| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a page by its number |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a visible page by its number |
+| <kbd>⌘</kbd> <kbd>,</kbd> | Open Advanced Settings |
 | <kbd>⌘</kbd> <kbd>←</kbd> and <kbd>⌘</kbd> <kbd>→</kbd> | Previous or next song |
 | <kbd>Esc</kbd> | Close the panel |
 
@@ -131,16 +173,14 @@ Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, 
 
 [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
-If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. From 1.6.1 on, updates also keep the permissions that you gave Notchly.
+If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. Official versions signed by the same developer also keep permissions from 1.6.1 on. Local builds may require fresh approval. Installing an official update replaces any local changes to the app.
 
 ## Privacy
 
-- **Stays on your Mac:** settings, file references, pictures you paste or drop, pinned clips and the clock photo.
-- **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
-- **AI limits:** Notchly reads those of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset. API keys stay in the Keychain, and each one goes only to its own service.
-- **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons and to take the volume keys over.
-- **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it. While lyrics are open, [LRCLIB](https://lrclib.net) gets the title, the artist and the length of the song.
-- **Reads browser tabs:** media detection can see their URLs to find out what is playing.
+- **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
+- **Agents.** Activity is opt-in. Notchly checks local session files for status events. It does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
+- **Permissions.** Accessibility lets Notchly find and open menu bar icons and handle supported media keys. The key listener receives system-defined events only. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
+- **Network use.** Update checks contact GitHub. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
 
 ## Build
 
@@ -152,6 +192,15 @@ With Xcode Command Line Tools and the macOS 26 SDK installed, run the following 
 ./test.sh
 ./build.sh
 open .build/Notchly.app
+```
+
+If the checkout is in a folder synced by iCloud or another file provider, it can reattach Finder metadata while the app is being signed. Keep the build products in a local directory to avoid a “resource fork, Finder information” error.
+
+```sh
+export BUILD_DIR="$(mktemp -d "${TMPDIR%/}/Notchly.XXXXXXXX")"
+./test.sh
+./build.sh
+open "$BUILD_DIR/Notchly.app"
 ```
 
 For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. `./installer.sh` puts the built app into a disk image. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the image, the ZIP and the signed feed.

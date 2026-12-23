@@ -61,6 +61,8 @@ struct OptionsTests {
             }
         }
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false) == 199)
+        precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false, agentSide: 40) == 279)
+        precondition(options.compact.width(camera: 0, playing: true, listening: false, downloading: false, agentSide: 84) == 188)
         precondition(options.compact.width(camera: 179, playing: true, listening: false, downloading: false) == 277)
         precondition(options.compact.width(camera: 179, playing: false, listening: true, downloading: false) == 277)
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: true) == 277)
@@ -104,15 +106,73 @@ struct OptionsTests {
         precondition(options.menuBar.monitor)
         options.menuBar.hidesIcons = true
         precondition(!options.menuBar.monitor)
+        precondition(options.menuBar.style == .strip)
+        options.menuBar.style = .grid
+        options.menuBar.face = .rings
+        options.menuBar.trigger = .tiles
+        options.menuBar.show(.ram, false)
+        options.menuBar.show(.temperature, false)
+        options.menuBar.show(.cpu, false)
+        precondition(options.menuBar.metrics == [.cpu])
+        options.menuBar.show(.temperature, true)
+        precondition(options.menuBar.metrics == [.cpu, .temperature])
+        options.media.youtube = false
+        options.media.wave = .ribbon
+        options.media.set("com.spotify.client", enabled: false)
+        options.tabs.count(3)
+        options.tabs.style = .pearl
+        precondition(options.tabs.visible == [.overview, .shelf, .music])
+        options.tabs.shift(.music, by: -1)
+        options.tabs.show(.shelf, false)
+        options.tabs.show(.overview, false)
+        options.tabs.show(.music, false)
+        precondition(options.tabs.visible == [.music] && options.tabs.start(.prefs) == .music)
+        options.tabs.count(99)
+        precondition(options.tabs.visible[1] == .music && options.tabs.valid)
+        options.tabs.showPin = false
+        options.tabs.labels = false
+        options.tabs.show(.clipboard, false)
         options.appearance.glass = false
         options.appearance.shade = 35
         options.compact.volume = false
+        options.popups = .init(style: .ring, duration: .long, display: false, keyboard: false,
+                               transport: true, inputSource: true, illustrations: true)
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
-        options.agents = .init(cards: false, hidden: ["kimi"])
+        options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true, showCompletion: false)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
+        // Whoever updates keeps the cards with the hamster, the volume beside the camera and the keys of macOS.
+        let fresh = PanelOptions()
+        precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
+        precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
+        precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
+        // A look of a newer version doesn't reset the other choices.
+        for (key, saved) in [("panel.popups", #"{"style":"cloud","duration":"long","display":true,"illustrations":false}"#), ("panel.media", #"{"youtube":false,"allApps":true,"exceptions":["com.spotify.client"],"wave":"tide"}"#)] {
+            let kept = defaults.data(forKey: key)!
+            defaults.set(Data(saved.utf8), forKey: key)
+            var expected = options
+            if key == "panel.popups" { expected.popups = .init(duration: .long, display: true, illustrations: false) } else { expected.media.wave = .aurora }
+            precondition(PanelOptions.load(defaults) == expected)
+            defaults.set(kept, forKey: key)
+        }
+        // Earlier builds stored the same hidden tabs, order and menu choices without styling.
+        for (key, added) in [("panel.menuBar", ["face", "trigger", "hiddenMetrics"]), ("panel.tabs", ["style"])] {
+            let saved = defaults.data(forKey: key)!
+            var old = try! JSONSerialization.jsonObject(with: saved) as! [String: Any]
+            for name in added { old.removeValue(forKey: name) }
+            defaults.set(try! JSONSerialization.data(withJSONObject: old), forKey: key)
+            var expected = options
+            if key == "panel.tabs" { expected.tabs.style = .glass }
+            else {
+                expected.menuBar.face = .classic
+                expected.menuBar.trigger = .chevron
+                expected.menuBar.show(.ram, true)
+            }
+            precondition(PanelOptions.load(defaults) == expected)
+            defaults.set(saved, forKey: key)
+        }
 
         for damaged in [#"{"percent":0,"corner":3,"opacity":30}"#, #"{"percent":100,"corner":29,"opacity":100,"glass":true,"shade":500}"#] {
             defaults.set(Data(damaged.utf8), forKey: "panel.appearance")
@@ -129,6 +189,9 @@ struct OptionsTests {
         // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents, those from 1.7.0 the shade of the glass and the volume.
         options.bubble = .init()
         options.agents = .init()
+        defaults.set(Data(#"{"cards":false,"hidden":["kimi"]}"#.utf8), forKey: "panel.agents")
+        let migrated = PanelOptions.load(defaults).agents
+        precondition(migrated == .init(cards: false, hidden: ["kimi"]) && !migrated.watchesActivity && migrated.showCompletion)
         for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#)] as [(String?, String?)] {
             defaults.set(bubble.map { Data($0.utf8) }, forKey: "panel.bubble")
             defaults.set(agents.map { Data($0.utf8) }, forKey: "panel.agents")

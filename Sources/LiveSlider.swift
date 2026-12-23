@@ -91,13 +91,13 @@ struct LiveSlider: View {
             let track = SliderTrack(width: geo.size.width, range: field.range)
             let x = track.position(for: value)
             ZStack(alignment: .leading) {
-                Capsule().fill(.white.opacity(0.13)).frame(height: 6)
-                Capsule().fill(obLilac).frame(width: x, height: 6)
+                Capsule().fill(.primary.opacity(0.14)).frame(height: 6)
+                Capsule().fill(settingsAccent).frame(width: x, height: 6)
                 Capsule().fill(.white)
                     .frame(width: 20, height: 16)
                     .overlay {
                         if focused && !held {
-                            Capsule().stroke(obLilac.opacity(0.85), lineWidth: 1.5).padding(-3)
+                            Capsule().stroke(settingsAccent.opacity(0.85), lineWidth: 1.5).padding(-3)
                         }
                     }
                     .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
