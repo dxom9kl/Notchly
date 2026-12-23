@@ -1,0 +1,95 @@
+# Customize Notchly
+
+Open the panel with **⌃⌥O** and press **⌘,**. In Advanced Settings, **⌘F** focuses search. Try a feature name such as **brightness**, **YouTube** or **вкладки**. Press **Return** to open the first match or **Esc** to clear the query.
+
+[Search demo](demos/settings.mp4) · [Agent activity](#agent-activity) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
+
+The videos use Notchly’s views with sample data. Some show selected controls next to the result to make changes easier to follow.
+
+## Agent activity
+
+[Watch Codex and Claude Code work together](demos/activity.mp4)
+
+1. Open **Agents → Preview activity** to see a sample without starting a session.
+2. Enable **Codex**, **Claude Code** or both. Start a local coding task in a desktop app or terminal.
+3. Look for blue pixels on the left for Codex and orange on the right for Claude Code. A count means several sessions are active. A percentage shows the smallest remaining allowance across known limits.
+4. Click a badge to open the Agents page. If you hid that tab, the badge opens its settings. **Show when a task finishes** keeps a green check visible for three seconds.
+
+Activity works independently of usage limits. Codex reports limits through its local files. For Claude limits, click **Connect Claude** on the Agents page and start a new session on the Code tab or in a terminal.
+
+### If a task disappears
+
+Choose **Refresh sessions**. Notchly also checks for missed events automatically and after wake. It looks for local session updates under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. Regular ChatGPT and Claude chats and remote sessions without local records are outside its scope.
+
+Completion and cancellation take effect when the session reports them. A turn that has been silent for 30 minutes expires so an abandoned session can clear. Long silent tasks, missing logs and changes to the session format can affect detection.
+
+## Menu bar
+
+[Watch two icons move into the drawer](demos/drawer.mp4)
+
+> [!IMPORTANT]
+> On macOS 27 the per-app filter uses an undocumented system interface. It can also hide Focus, Now Playing, live activities, some privacy indicators and items outside `/Applications`. Notchly temporarily restores icons when it detects camera or microphone use. It cannot detect screen recording. **Turn off Hide menu bar icons to restore all indicators.** Your choices are saved. See the [known macOS 27 limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md).
+
+### Choose what stays visible
+
+Open **Menu bar** and turn on **Hide menu bar icons**. Allow Accessibility for the running copy so Notchly can find icons and open their menus.
+
+- **macOS 27.** Run Notchly from `/Applications`. For each running third-party status app, choose **Menu bar** or **Hidden**. To leave just two apps beside Notchly, choose **Hide all** and put those two back on the menu bar. A brief second scan picks up items emerging from overflow. Apps you restored stay visible. New apps start visible. Helpers such as the ones in ChatGPT and Little Snitch follow their parent app.
+- **macOS 26 and earlier.** Click **Show** to reveal icons for 30 seconds. Hold **⌘** and drag a movable icon left of the divider to hide it or right to keep it visible. **Left** and **Right** add a shortcut beside Notchly. Choose **Popup** to remove the shortcut. [See hidden icons in an earlier release](menubar.gif).
+
+Choose **Classic**, **Meters** or **Rings** and show the CPU, RAM and temperature readings that matter to you. The drawer button can be an arrow, three dots or four tiles. Changing its appearance keeps your selection.
+
+### Open hidden items
+
+Click the drawer button, right-click the notch or choose **Open popup**. **Icons**, **Grid** and **List** show only hidden items from running apps. A search box appears when more than ten items are hidden. Click an icon to temporarily reveal the original and open its menu. Some apps need a second click on the original. On macOS 27, right-click an item and choose **Keep in menu bar** to restore it permanently.
+
+### Recover a selection on macOS 27
+
+| What you see | What to do |
+| --- | --- |
+| The drawer button is missing | Press **⌃⌥O**, then **⌘,**. Under **Menu bar**, click **Restore button** to reattach it without losing your choices. |
+| You clicked **Show all** or **Hide all** by mistake | Click **Restore previous selection** to undo the last bulk edit. **Show all** clears the selection. Switching hiding off preserves it. |
+| A closed app is missing | Reopen it and use **Refresh icons**. Its saved choice applies again when the status icon returns. |
+| **Selected to hide** appears | Hiding is paused or unavailable. Read the message above the list. A green check confirms that macOS accepted the selection. |
+| Accessibility still shows as unavailable | Use **Show in Finder** to identify the running copy. After a local rebuild, you may need to replace its old entry under **System Settings → Privacy & Security → Accessibility**. Choose **Check again**. |
+
+A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/967) is ignored only when it has no attached input and all input devices report that they are idle. The system overflow chevron can still appear when the remaining items do not fit.
+
+## Popups
+
+[Watch the nine popup types](demos/popups.mp4)
+
+<p align="center">
+  <img src="popup-volume.png" width="416" alt="Volume at 19 percent with both coding agents visible above the meter">
+</p>
+
+Choose **Pixels**, **Smooth** or **Ring**, then pick a duration. Select an example and click **Preview in notch**. This uses the card layout without changing a device setting. A closed panel shows the card below the camera. An open panel shows it below the tabs.
+
+- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. Each has its own switch.
+- **Notchly cards** cover AirPods, charging, downloads and agent limits. Turn on **Detailed cards** to use their original illustrations.
+
+Accessibility allows Notchly to handle supported volume and brightness keys. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.
+
+## Tabs
+
+[Watch the tab bar shrink from eight pages to five](demos/tabs.mp4)
+
+Right-click the tab bar and open **Visible tabs** to turn individual pages on or off. **Customize tabs** opens the full settings. Keep at least one tab and use the arrows to reorder pages. Swipes and **⌘1** through **⌘8** follow the visible order. The shortcuts work while the panel has focus.
+
+Choose **Glass**, **Pearl** or **Line**. The active label and pin button have separate switches. If the Settings tab is hidden, **⌘,** still opens Advanced Settings.
+
+## Media
+
+[Watch the three waves and the YouTube filter](demos/media.mp4)
+
+**Media → Music players** lists recognized music apps installed on your Mac, such as Apple Music and Spotify. The **Apps** tab still holds the full application catalog.
+
+Under **Browsers and websites**, Safari, Google Chrome, YouTube, YouTube Music and other sites have independent switches. Try turning off **YouTube** during a video. Its player should leave the notch or switch to another source while the video keeps playing.
+
+If a site filter is active, Notchly hides browser audio it cannot identify. macOS may request Automation access. When the browser permits playback-state queries, Notchly checks the active YouTube video about every quarter second. Otherwise it follows audio output, which can stay active briefly after a pause. Apple Music and Spotify also send playback notifications.
+
+Choose **Aurora**, **Ribbon** or **Dots**. These animations indicate playback without sampling sound. A pause briefly replaces the wave with a pause symbol. **Compact notch** controls visibility and motion. Reduce Motion keeps the wave still.
+
+Open the player’s output list to switch speakers or headphones. If several apps are playing, you can choose which one to control. [See the output list in an earlier release](sound.gif).
+
+[Back to the README](../README.md)

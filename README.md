@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Music, files, a system monitor, the limits of your AI agents and hidden menu bar icons, one hover away.
+  Music, files, agent activity, system stats and hidden menu bar icons, one hover away.
 </p>
 
 <p align="center">
@@ -20,9 +20,47 @@
 
 ## Features
 
-This branch includes custom popups, activity badges and per-app menu bar controls. The download button above links to the upstream release. To try the changes in this branch, follow [Build](#build).
+The download above is the latest release. [Build from source](#build) to try changes that haven’t shipped yet.
+
+The short demos use sample data. Open an MP4 to pause or replay a step.
 
 <table>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/demos/activity.mp4"><img src="docs/demos/activity.gif" alt="Two Codex sessions run alongside Claude Code. Green checks appear as tasks finish."></a>
+      <p><b>Agent activity</b><br>See which coding agent is working, how many sessions are active and how much of your limit is left. A green check marks a finished turn.</p>
+      <a href="docs/customization.md#agent-activity">Set up agents</a> · <a href="docs/demos/activity.mp4">MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/demos/drawer.mp4"><img src="docs/demos/drawer.gif" alt="ChatGPT and Little Snitch move into a drawer while two other icons stay in the menu bar."></a>
+      <p><b>Menu bar</b><br>Choose which icons stay on the bar in macOS 27. The arrow opens just the hidden ones in a row, a grid or a list.</p>
+      <a href="docs/customization.md#menu-bar">Organize icons</a> · <a href="docs/demos/drawer.mp4">MP4</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.gif" alt="Volume, brightness and other cards appear below the camera while both agent indicators stay in view."></a>
+      <p><b>Popups</b><br>Give volume, brightness, charging and other events a place below the camera. Choose a segmented bar, a smooth bar or a ring.</p>
+      <a href="docs/customization.md#popups">Preview cards</a> · <a href="docs/demos/popups.mp4">MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/demos/tabs.mp4"><img src="docs/demos/tabs.gif" alt="Eight tabs become five, Music moves to the second slot, and the tab bar switches from Glass to Pearl to Line."></a>
+      <p><b>Tabs</b><br>Keep one to eight pages, change their order and pick a style. Swipes and keyboard shortcuts follow the same order.</p>
+      <a href="docs/customization.md#tabs">Arrange tabs</a> · <a href="docs/demos/tabs.mp4">MP4</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <a href="docs/demos/media.mp4"><img src="docs/demos/media.gif" alt="Three wave styles, a pause indicator and separate switches for YouTube and YouTube Music."></a>
+      <p><b>Playback</b><br>Pick the players and websites that appear beside the camera. The wave changes to a pause symbol when playback stops.</p>
+      <a href="docs/customization.md#media">Filter sources</a> · <a href="docs/demos/media.mp4">MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <a href="docs/demos/settings.mp4"><img src="docs/demos/settings.gif" alt="Searching for brightness, YouTube and tabs in English and Ukrainian opens the matching settings pages."></a>
+      <p><b>Settings search</b><br>Press ⌘F in Advanced Settings and type the name of a feature. Return takes you to the first match.</p>
+      <a href="docs/customization.md">Settings guide</a> · <a href="docs/demos/settings.mp4">MP4</a>
+    </td>
+  </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/bubble.gif" alt="A dragged file is shaken, a bubble appears, keeps the file and gives it away again">
@@ -30,7 +68,7 @@ This branch includes custom popups, activity badges and per-app menu bar control
     </td>
     <td width="50%" valign="top">
       <img src="docs/agents.gif" alt="Rings for Claude and Codex usage limits">
-      <p><b>AI limits</b><br>See how much of your Claude and Codex allowances remains and when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
+      <p><b>AI limits</b><br>Check your remaining Claude and Codex allowances and see when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
     </td>
   </tr>
   <tr>
@@ -45,22 +83,12 @@ This branch includes custom popups, activity badges and per-app menu bar control
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/popup-volume.png" alt="Volume at 19 percent under the camera, with Codex and Claude Code still visible above it">
-      <p><b>Popups</b><br>Volume and brightness drop below the camera. Choose a segmented bar, a smooth bar or a ring.</p>
+      <img src="docs/monitor.gif" alt="The monitor with the processor, memory and temperature">
+      <p><b>Monitor</b><br>Choose CPU, memory and temperature readings for the menu bar. Switch between numbers, meters and rings.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
       <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. Finished downloads are waiting there too.</p>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/monitor.gif" alt="The monitor with the processor, memory and temperature">
-      <p><b>Monitor</b><br>Processor, memory and temperature on one page. You can keep the numbers in the menu bar as well.</p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/menubar.gif" alt="Icons leave the menu bar and move into Notchly">
-      <p><b>A tidy menu bar</b><br>Choose which icons to hide. The arrow beside Notchly opens just the hidden icons.</p>
     </td>
   </tr>
   <tr>
@@ -70,7 +98,7 @@ This branch includes custom popups, activity badges and per-app menu bar control
     </td>
     <td width="50%" valign="top">
       <img src="docs/airpods.gif" alt="AirPods connect and the notch shows the charge of both buds and the case">
-      <p><b>AirPods</b><br>The hamster puts on headphones when your AirPods connect and tells you when they run low.</p>
+      <p><b>AirPods</b><br>See the charge of each bud and the case. Turn on Detailed cards to see the hamster put on headphones.</p>
     </td>
   </tr>
   <tr>
@@ -85,63 +113,19 @@ This branch includes custom popups, activity badges and per-app menu bar control
   </tr>
 </table>
 
-Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the Agents page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
-
-### Choose what appears in the player
-
-Go to **Advanced Settings → Media → Music players**. This list contains recognized music players installed on this Mac, such as Apple Music and Spotify. The **Apps** tab still holds the full application catalog.
-
-**Browsers and websites** has separate switches for Safari, Google Chrome, YouTube, YouTube Music and other websites. Try turning off **YouTube** during a video. The player should disappear or switch to another source while the video keeps playing.
-
-With site filters on, Notchly hides browser audio it cannot identify. macOS may ask for Automation access. If the browser permits playback-state queries, Notchly checks the active YouTube video about every quarter second. Otherwise it follows audio output, which can stay active after a pause. The Music and Spotify apps also send playback notifications. A pause briefly replaces the wave with a pause symbol.
-
-Choose **Aurora**, **Ribbon** or **Dots** in Media. These animations indicate playback without sampling sound. **Compact notch** controls visibility and motion. Reduce Motion keeps the wave still.
-
-### Watch a task
-
-In **Advanced Settings → Agents**, try **Preview activity**, then turn on Codex, Claude Code or both. Blue pixels on the left mean Codex is working. Orange pixels on the right mean Claude Code is working. A number shows concurrent sessions. A percentage shows how much remains in the most restrictive known limit. Click the indicator to see all limits and reset times. A completed turn gets a green checkmark for three seconds. You can switch off the checkmark separately. The preview uses sample data.
-
-Activity is opt-in and independent of the usage limits plugin. It follows local Codex and Claude Code sessions from desktop apps and Terminal under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. Regular ChatGPT and Claude chats are outside its scope. The monitor reads event metadata and never stores or sends conversation text. With the Agents tab hidden, clicking a badge opens its settings.
-
-Completion or cancellation ends activity as soon as the log reports it. A silent turn expires after 30 minutes to avoid leaving abandoned sessions on screen. Missing logs, remote sessions, a longer silent task or a new file format can still affect detection. The monitor rechecks for missed updates automatically and on wake. **Refresh sessions** forces a new check without restarting the app.
-
-### Customize popups
-
-In **Advanced Settings → Popups**, choose **Pixels**, **Smooth** or **Ring**, then set the duration. Select a sample and click **Preview in notch**. Samples use the real layout without changing hardware levels. While the panel is open, cards appear below its tabs. Enable **Detailed cards** for the illustrated AirPods, charging, download and limit cards.
-
-Volume and mute share a switch. Display brightness and MacBook keyboard lights each have their own. Accessibility lets Notchly handle the dedicated volume and brightness keys. Brightness support uses optional macOS interfaces, which may change across releases. Unsupported devices keep their normal controls. Playback key feedback and input source names are optional. Other apps' notifications and some system overlays can still appear.
-
-### Organize the menu bar
-
-In **Advanced Settings → Menu bar**, enable **Hide menu bar icons**. Grant Accessibility to let Notchly find status items and open their menus. For a locally signed build, use **Show in Finder** to identify the running copy. If an older build already has access, remove that entry in System Settings → Privacy & Security → Accessibility, add the current copy and click **Check again**.
-
-**macOS 27**. Run Notchly from /Applications. Set each running third-party status app to **Menu bar** or **Hidden**. For example, choose **Hide all**, then set two apps to **Menu bar** to keep those two alongside Notchly. An app and its nested menu helpers move as a group. Notchly checks for icons emerging from overflow for a few seconds after **Hide all**. Any apps you restore stay visible, as do newly launched apps. **Show all** clears the saved choices. Turning hiding off restores the bar and keeps the choices for later.
-
-Choose **Classic**, **Meters** or **Rings** for the monitor. Select the CPU, RAM and temperature readings to keep. The drawer button can be an arrow, three dots or four tiles. Changing the design keeps the selection intact.
-
-Click the drawer button, right-click the notch or use **Open popup**. Choose **Icons**, **Grid** or **List**. The popup contains only hidden items, with search above ten items. Clicking one temporarily makes its original available and asks the app to open its menu. Some apps require a second click on the original. Right-click a hidden icon and choose **Keep in menu bar** to restore it.
-
-On macOS 27, **Restore button** reattaches Notchly without clearing any choices. **Restore previous selection** undoes the last bulk edit. The app remembers choices for inactive programs and groups the Little Snitch and ChatGPT menu helpers with their parent apps. If the button is missing, use **⌃⌥O**, then **⌘,** and open **Menu bar**.
-
-A green checkmark means macOS accepted the selection. During a pause the saved list stays in the popup, and the real icons return to the bar. A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/967) is ignored only when it has no attached input and all input devices report that they are idle.
-
-This feature uses an undocumented, reversible macOS 27 menu visibility interface. It checks compatibility at runtime. [System limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md) include Focus, Now Playing, live activities, some privacy indicators, and items from outside /Applications disappearing during filtering. Notchly reads device busy flags and suspends hiding during detected camera or microphone use. This does not detect screen recording. Turn hiding off to restore all system indicators. The system overflow chevron can still appear when the remaining items do not fit.
-
-**macOS 26 and earlier**. Click **Show** for 30 seconds, then ⌘-drag movable icons left of the divider to hide them or to its right to keep them visible. The Left and Right controls add shortcuts for hidden items beside Notchly. Choose Popup to remove the shortcut.
-
-### Choose the tabs
-
-Right-click the tab bar and open **Visible tabs** to switch individual pages on or off. **Customize tabs** opens **Advanced Settings → Tabs**. Choose **Glass**, **Pearl** or **Line**, set a count from one to eight and reorder the pages. The active label and pin button have separate switches. Swipes and number shortcuts follow the visible order. With the panel focused, **⌘,** opens Advanced Settings even if the Settings tab is hidden.
-
 ## Make it yours
 
-Use ⌘F in Advanced Settings to search for a section or setting. Settings follow the Mac’s appearance. The notch keeps its dark background around the camera.
+Open the panel with **⌃⌥O**, then press **⌘,** for Advanced Settings. Press **⌘F** to find a setting, even if its tab is hidden. The [settings guide](docs/customization.md) covers [agent activity](docs/customization.md#agent-activity), [menu bar icons](docs/customization.md#menu-bar), [popups](docs/customization.md#popups), [tabs](docs/customization.md#tabs) and [playback](docs/customization.md#media).
+
+Per-app hiding requires macOS 27. Earlier systems use a divider. [Read the menu bar limitations](docs/customization.md#menu-bar) before enabling hiding, especially if you rely on system privacy indicators.
 
 <p align="center">
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
 </p>
 
-Home shows up to five parts, and you choose them: music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass as clear or as dark as you like, plain black, the size, corners, hover timing and vibration. Switch languages using the gear icon.
+Choose up to five parts for Home from music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. Adjust the size, corners, hover timing and vibration in Advanced Settings. Liquid Glass requires macOS 26 or newer. A black panel works on all supported versions.
+
+Settings follow your Mac’s light or dark appearance. Use the language menu in the sidebar to switch between English and Ukrainian.
 
 <p align="center">
   <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
@@ -182,16 +166,14 @@ Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, 
 
 [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
-If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. Official versions signed by the same developer also keep permissions from 1.6.1 on. Ad hoc builds can require another authorization. Installing an official update replaces changes specific to this fork.
+If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. Official versions signed by the same developer also keep permissions from 1.6.1 on. Local builds may require fresh approval. Installing an official update replaces any local changes to the app.
 
 ## Privacy
 
-- **Stays on your Mac:** settings, file references, pictures you paste or drop, pinned clips and the clock photo.
-- **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
-- **AI limits:** Notchly reads those of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset. API keys stay in the Keychain, and each one goes only to its own service.
-- **Optional permissions and feedback**. Clipboard history lives in memory and skips items marked private. Accessibility lets Notchly find and open menu bar items, handle volume and brightness keys, and show playback key feedback. The indicator listener receives system-defined events only. The optional input source indicator reads the selected layout name.
-- **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it. While lyrics are open, [LRCLIB](https://lrclib.net) gets the title, the artist and the length of the song.
-- **Reads browser tabs:** media detection can see their URLs to find out what is playing.
+- **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
+- **Agents.** Activity is opt-in. Notchly checks local session files for status events. It does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
+- **Permissions.** Accessibility lets Notchly find and open menu bar icons and handle supported media keys. The key listener receives system-defined events only. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
+- **Network use.** Update checks contact GitHub. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
 
 ## Build
 
