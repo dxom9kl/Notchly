@@ -354,7 +354,9 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         lastClients = clients
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let enabled = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter {
-            options.allows($0) && app($0)?.activationPolicy == .regular
+            guard options.allows($0), let owner = app($0), owner.activationPolicy == .regular else { return false }
+            return SourceSelection.browsers.contains($0)
+                || MusicPlayers.contains($0, name: owner.localizedName, path: owner.bundleURL?.path)
         }
         let browsers = options.hasSite ? enabled.intersection(SourceSelection.browsers) : []
         // Reclassify a browser after silence. Never reuse another tab's prior approval.

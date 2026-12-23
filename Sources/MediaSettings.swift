@@ -8,16 +8,12 @@ private struct MediaApp: Identifiable, Sendable {
 
     static func sources(_ apps: [AppCatalog.Entry]) -> [Self] {
         var seen = Set<String>()
-        var players: [Self] = [], others: [Self] = []
-        for app in apps {
-            guard let raw = Bundle(path: app.id)?.bundleIdentifier else { continue }
-            let id = AudioOutputs.normalize(raw)
-            guard raw == id, SourceSelection.canPlayMusic(id), seen.insert(id).inserted else { continue }
-            let source = Self(id: id, name: app.name, path: app.id)
-            if SourceSelection.supported.contains(id) { players.append(source) }
-            else { others.append(source) }
+        return apps.compactMap { app in
+            guard let id = Bundle(path: app.id)?.bundleIdentifier,
+                  SourceSelection.browsers.contains(id) || MusicPlayers.contains(id, name: app.name, path: app.id),
+                  seen.insert(id).inserted else { return nil }
+            return Self(id: id, name: id == "com.apple.Music" ? "Apple Music" : app.name, path: app.id)
         }
-        return players + others
     }
 }
 
@@ -25,16 +21,11 @@ struct MediaSettings: SettingsPart {
     @ObservedObject var hub: Hub
     @ObservedObject var catalog: AppCatalog
     @State private var apps: [MediaApp] = []
-    @State private var query = ""
     @State private var ready = false
     @Environment(\.accessibilityReduceMotion) private var reduced
 
-    private var results: [MediaApp] {
-        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return term.isEmpty ? apps : apps.filter {
-            $0.name.localizedCaseInsensitiveContains(term) || $0.id.localizedCaseInsensitiveContains(term)
-        }
-    }
+    private var players: [MediaApp] { apps.filter { !SourceSelection.browsers.contains($0.id) } }
+    private var browsers: [MediaApp] { apps.filter { SourceSelection.browsers.contains($0.id) } }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -46,50 +37,15 @@ struct MediaSettings: SettingsPart {
                        tr("Увімкни, щоб бачити хвилю біля камери.", "Turn this on to see the waveform beside the camera."))
             }
         }
-        heading(tr("Сайти в Safari та Chrome", "Websites in Safari and Chrome"))
+        heading(tr("Музичні плеєри", "Music players"))
         group {
-            site("YouTube", icon: "play.rectangle.fill", color: .red, enabled: $hub.options.media.youtube)
-            divider
-            site("YouTube Music", icon: "play.circle.fill", color: .pink, enabled: $hub.options.media.youtubeMusic)
-            divider
-            site(tr("Інші сайти", "Other websites"), icon: "globe", color: .blue, enabled: $hub.options.media.otherSites)
-            BrowserAccess(player: hub.player)
-        }
-        Text(tr("Фільтри діють у дозволених нижче браузерах. Якщо macOS не надає доступу до вкладок, фільтр приховає звук браузера.",
-                "Site filters apply to enabled browsers below. If macOS blocks tab access, filtering hides that browser’s audio."))
-            .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 3)
-        HStack {
-            heading(tr("Програми у плеєрі", "Apps in the player"))
-            Spacer()
-            Button(tr("Усі", "All")) { hub.options.media.selectAll(true) }
-            Button(tr("Жодної", "None")) { hub.options.media.selectAll(false) }
-        }.controlSize(.small)
-        group {
-            ShortcutSearch(query: $query, placeholder: tr("Знайти програму", "Search apps"))
-                .padding(.vertical, 9)
-            let choices = results
-            if choices.isEmpty {
-                Text(ready ? tr("Нічого не знайдено", "No matching apps") : tr("Шукаємо програми…", "Finding apps…"))
-                    .foregroundStyle(secondaryText).padding(.vertical, 10)
+            if players.isEmpty {
+                Text(ready ? tr("Музичних плеєрів не знайдено.", "No music players found.") : tr("Шукаємо плеєри…", "Finding players…"))
+                    .foregroundStyle(secondaryText).padding(.vertical, 12)
             }
-            LazyVStack(spacing: 0) {
-                ForEach(choices) { app in
-                    divider
-                    HStack(spacing: 10) {
-                        if let icon = catalog.icons[app.path] {
-                            Image(nsImage: icon).resizable().frame(width: 26, height: 26)
-                        } else {
-                            Image(systemName: "app.dashed").frame(width: 26, height: 26).foregroundStyle(secondaryText)
-                        }
-                        Text(verbatim: app.name).lineLimit(1)
-                        Spacer()
-                        Toggle(app.name, isOn: Binding(
-                            get: { hub.options.media.allows(app.id) },
-                            set: { hub.options.media.set(app.id, enabled: $0) }
-                        )).labelsHidden().accessibilityLabel(app.name).controlSize(.small)
-                    }.frame(height: 42)
-                }
+            ForEach(players) { app in
+                if app.id != players.first?.id { divider }
+                source(app)
             }
         }
         .onAppear { catalog.prepare([]) }
@@ -100,6 +56,35 @@ struct MediaSettings: SettingsPart {
             apps = sources
             ready = catalog.scanned
         }
+        heading(tr("Браузери й сайти", "Browsers and websites"))
+        group {
+            ForEach(browsers) { app in
+                source(app)
+                divider
+            }
+            site("YouTube", icon: "play.rectangle.fill", color: .red, enabled: $hub.options.media.youtube)
+            divider
+            site("YouTube Music", icon: "play.circle.fill", color: .pink, enabled: $hub.options.media.youtubeMusic)
+            divider
+            site(tr("Інші сайти", "Other websites"), icon: "globe", color: .blue, enabled: $hub.options.media.otherSites)
+            BrowserAccess(player: hub.player)
+        }
+        Text(tr("Фільтри діють у вибраних браузерах. Без доступу до вкладок фільтр приховує звук браузера.",
+                "Filters apply to enabled browsers. With tab access blocked, a site filter hides that browser’s audio."))
+            .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 3)
+    }
+
+    private func source(_ app: MediaApp) -> some View {
+        HStack(spacing: 10) {
+            AppIcon(image: catalog.icons[app.path], side: 26)
+            Text(verbatim: app.name).lineLimit(1)
+            Spacer()
+            Toggle(app.name, isOn: Binding(
+                get: { hub.options.media.allows(app.id) },
+                set: { hub.options.media.set(app.id, enabled: $0) }
+            )).labelsHidden().accessibilityLabel(app.name).controlSize(.small)
+        }.frame(height: 43)
     }
 
     private func site(_ title: String, icon: String, color: Color, enabled: Binding<Bool>) -> some View {

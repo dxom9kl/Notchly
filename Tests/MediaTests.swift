@@ -8,6 +8,15 @@ struct MediaTests {
         let chrome = "com.google.Chrome"
         let music = "com.apple.Music"
         let safari = "com.apple.Safari"
+        precondition(MusicPlayers.contains(music, name: "Музика", path: nil))
+        precondition(MusicPlayers.contains(spotify, name: nil, path: nil))
+        precondition(MusicPlayers.contains("org.example.tidal", name: "TIDAL", path: nil))
+        precondition(MusicPlayers.contains("org.example.ytm", name: nil, path: "/Applications/YouTube Music.app"))
+        for (id, name) in [(chrome, "Google Chrome"), (safari, "Safari"), ("com.apple.QuickTimePlayerX", "QuickTime Player"),
+                           ("com.apple.garageband10", "GarageBand"), ("org.example.music", "Music Editor"),
+                           ("org.example.chat", "Discord"), ("org.example.other", "Spotify Helper")] {
+            precondition(!MusicPlayers.contains(id, name: name, path: "/Applications/\(name).app"))
+        }
         var choice = SourceSelection()
         var display = MediaOptions()
         precondition(display.allows(chrome) && display.allows(site: .video) && display.allows(site: .unknown))

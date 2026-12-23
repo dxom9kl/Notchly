@@ -1,5 +1,35 @@
 import Foundation
 
+/// Only dedicated music players belong in this list. Browsers have their own site rules.
+/// A music-category flag alone also matches sequencers, editors and instrument plug-ins.
+enum MusicPlayers {
+    static let known: Set<String> = [
+        "com.apple.Music", "com.apple.iTunes", "com.spotify.client", "com.tidal.desktop",
+        "com.deezer.deezer-desktop", "com.amazon.music", "com.amazon.CloudPlayer",
+        "com.coppertino.Vox", "com.plexamp.plexamp", "com.plexamp.plexamp-desktop",
+        "com.swinsian.Swinsian", "ru.yandex.desktop-music",
+        "com.qobuz.desktop", "com.brushedtype.doppler", "com.apple.classical",
+        "org.cogx.cog", "com.foobar2000.mac",
+        "com.github.th-ch.youtube-music", "com.apple.MusicClassical"
+    ]
+    // Store and direct-download editions sometimes use different identifiers.
+    private static let names: Set<String> = [
+        "spotify", "deezer", "tidal", "qobuz", "amazon music", "apple music", "apple music classical",
+        "yandex music", "яндекс музыка", "яндекс.музыка", "яндексмузыка", "youtube music", "ytmdesktop",
+        "youtube music desktop app", "yt music", "pear desktop", "cider", "soundcloud", "vk music", "vk музыка",
+        "plexamp", "marvis", "swinsian", "doppler", "vox", "vox player", "cog", "foobar2000",
+        "roon", "roon remote", "audirvana", "audirvāna studio", "audirvāna origin", "jriver media center",
+        "strawberry", "clementine", "musikcube", "musique", "audacious", "pine player", "colibri",
+        "amperfy", "feishin", "supersonic", "finamp", "elisa", "nora"
+    ]
+
+    static func contains(_ id: String, name: String?, path: String?) -> Bool {
+        if known.contains(id) { return true }
+        let filename = path.map { URL(fileURLWithPath: $0).deletingPathExtension().lastPathComponent }
+        return [name, filename].compactMap { $0 }.contains { names.contains($0.lowercased()) }
+    }
+}
+
 /// Display choices only. Never pause an app just because it was excluded.
 struct MediaOptions: Codable, Equatable {
     enum Wave: String, Codable, CaseIterable { case aurora, ribbon, dots }
