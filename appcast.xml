@@ -5,22 +5,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.7.0</title>
-            <pubDate>Wed, 23 Dec 2026 00:19:19 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.7.0</link>
-            <sparkle:version>14</sparkle:version>
-            <sparkle:shortVersionString>1.7.0</sparkle:shortVersionString>
+            <title>1.8.0</title>
+            <pubDate>Wed, 23 Dec 2026 04:31:29 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.8.0</link>
+            <sparkle:version>16</sparkle:version>
+            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>A bubble for files.</strong> Drag a file, shake the mouse, and a bubble appears beside the pointer. Drop files into it, go wherever you like and drag them out again.</p>
-<p><strong>The limits of your AI agents.</strong> A new page shows how much of the limits of Claude and Codex is used and when they reset. For Claude press Connect Claude and start a new chat on its Code tab. DeepSeek, Kimi, MiniMax and OpenRouter show the balance with an API key.</p>
-<p><strong>Liquid Glass.</strong> On macOS 26 the panel, its cards and the bubble are made of glass. Black is still there under Settings → Advanced Settings → Appearance.</p>
-<p><strong>Smoother and with a feel.</strong> The panel opens on a spring, pages come into focus, and the trackpad taps lightly. You can turn that off under Behavior.</p>
-<p><strong>No calls in the notch.</strong> Discord, Zoom, Teams and other apps are no longer shown as music while you talk.</p>
+            <description><![CDATA[<p><strong>A bigger Home.</strong> Music, apps, AI limits, the monitor and a clock share one wide row, and the menu hangs below the panel. Choose up to five parts in the settings.</p>
+<p><strong>Lyrics.</strong> Press the letter L beside the title. The lines follow the song and can fill the whole panel.</p>
+<p><strong>Volume and sound.</strong> The volume appears beside the camera while you change it. A button in the player moves the sound to other speakers or headphones.</p>
+<p><strong>Swipes and arrow keys.</strong> Two fingers to the left or right turn the pages. After Control + Option + O the arrow keys walk through the panel.</p>
+<p><strong>Clearer glass.</strong> Liquid Glass shows more of what is behind it, and a slider under Appearance makes it as dark as you like.</p>
+<p><strong>An installer.</strong> New downloads come as a disk image: open it and drag the hamster into Applications.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.7.0/Notchly-1.7.0-macOS-universal.zip" length="5162056" type="application/octet-stream" sparkle:edSignature="SYYIK5wzeYmkNUjj+nBLa13EjkglD9FA5XfIIA3dB87JYsC1Qr68wsoU+1rQcAe+HOARpofcQnmNpdAyUhczAQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.8.0/Notchly-1.8.0-macOS-universal.zip" length="5931191" type="application/octet-stream" sparkle:edSignature="jlg7VG9n9glB5bQdmovE7z7GND05tiZ/NLbQ0WTXtubWn6cE/SUIB71zAZ0csl3hx5m3PKvq/s2FQsikvwPBBQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: PbpY7IvSogKlXvqCoeVU99PVILnk8r5VBKYIh2kFVWBDIO2wGI+BaytisxoeQ5nKm3wzKyP/UR2tBiiBLfe0AQ==
-length: 2207
+edSignature: MU8G6aa9G8ziS6lxJWl9IgHLdF3OeEcjkylL1rQE+6myFhew9ApYZ/Mq4+TG8xuLCBFT1xaP/MLkYsVU7xo4AQ==
+length: 2172
 -->
