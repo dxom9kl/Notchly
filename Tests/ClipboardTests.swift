@@ -22,6 +22,8 @@ struct ClipboardTests {
         precondition(Clip(text: " https://example.com/page?a=1\n").kind == .link)
         precondition(Clip(text: "#B9A2FF").kind == .color && Clip.hex("#B9A2FF") == 0xB9A2FF)
         precondition(Clip(picture: Data([1])).kind == .picture)
+        // A small card gets a small copy.
+        precondition(Clip.small(picture(900)).map { max($0.width, $0.height) } == 480 && Clip.small(Data([1])) == nil)
         for text in ["hello", "see https://example.com", "https://", "file:///etc", "#B9A2F", "#B9A2FG", "B9A2FF0", ""] {
             precondition(Clip(text: text).kind == .text)
         }

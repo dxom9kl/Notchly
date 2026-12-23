@@ -37,16 +37,18 @@ struct AppsPage: View {
                 Text(catalog.scanned ? tr("Такої програми немає", "No matching apps") : tr("Шукаю програми…", "Finding apps…"))
                     .font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.6)).frame(maxHeight: .infinity)
             } else {
-                ScrollView {
+                KeyScroll(keys: hub.keys, grid: KeyGrid(ids: found.map { "app:" + $0.id }, columns: 7)) {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
                         ForEach(found) { app in
                             AppCell(app: app, icon: catalog.icons[app.id], onHome: hub.options.home.apps.contains(app.id), hasRoom: hub.options.home.hasRoom,
                                     choosing: catalog.choosing, open: { choose(app.id) }, pin: { hub.options.home.toggle(app.id) })
+                                .keySpot("app:" + app.id, round: 12) { choose(app.id) }.id("app:" + app.id)
                         }
                     }
                 }.id(search)
             }
         }
+        .onChange(of: search) { hub.keys.leave() }
         .frame(width: 466, height: SectionID.apps.contentHeight, alignment: .top)
         .onAppear {
             catalog.refresh(first: hub.options.home.apps)
@@ -132,22 +134,24 @@ struct HomeApps: View {
                     AppIcon(image: catalog.icons[path], side: 36, gone: !exists)
                 }
                 .buttonStyle(SoftAction()).help(name).accessibilityLabel(name)
+                .keySpot("home.app:" + path) { exists ? AppCatalog.open(path) : hub.options.home.remove(path) }
                 .contextMenu {
                     Button(tr("Показати у Finder", "Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
                     Button(tr("Забрати з «Огляду»", "Remove from Home")) { hub.options.home.remove(path) }
                 }
             }
             if hub.options.home.hasRoom {
-                Button {
+                let choose = {
                     catalog.choosing = true
                     hub.go(.apps)
-                } label: {
+                }
+                Button(action: choose) {
                     Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
                         .frame(width: 32, height: 32)
                         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.28), style: StrokeStyle(lineWidth: 1.2, dash: [3.5, 3])))
                         .frame(width: 36, height: 36)
                 }
-                .buttonStyle(SoftAction()).help(tr("Додати програму", "Add an app")).accessibilityLabel(tr("Додати програму", "Add an app"))
+                .buttonStyle(SoftAction()).help(tr("Додати програму", "Add an app")).accessibilityLabel(tr("Додати програму", "Add an app")).keySpot("home.add", act: choose)
             }
         }.frame(width: 124)
     }

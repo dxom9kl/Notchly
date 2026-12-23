@@ -52,11 +52,12 @@ struct LyricsColumn: View {
     @ObservedObject var words: SongWords
     let player: Player
     let still: Bool
+    var large = false
 
     var body: some View {
         Group {
             switch words.state {
-            case .words(let lyrics): LyricsList(lyrics: lyrics, player: player, still: still).id(words.song)
+            case .words(let lyrics): LyricsList(lyrics: lyrics, player: player, still: still, large: large).id(words.song)
             case .loading: ProgressView().controlSize(.small)
             case .silent: note("music.note", tr("Увімкни пісню, і тут з’явиться її текст", "Play a song to see its lyrics"))
             case .instrumental: note("pianokeys", tr("Тут співає лише музика", "Only the music sings here"))
@@ -87,6 +88,7 @@ private struct LyricsList: View {
     let lyrics: Lyrics
     let player: Player
     let still: Bool
+    let large: Bool
     @State private var current: Int?
     /// While somebody scrolls, the list stays where they put it.
     @State private var restUntil = Date.distantPast
@@ -98,7 +100,7 @@ private struct LyricsList: View {
         ScrollViewReader { reader in
             ScrollView(.vertical, showsIndicators: false) {
                 // Only the lines on the screen take part in the movement.
-                LazyVStack(spacing: 10) {
+                LazyVStack(spacing: large ? 12 : 10) {
                     ForEach(lyrics.lines) { line in row(line) }
                 }
                 .padding(.vertical, lyrics.isTimed ? 74 : 20).frame(maxWidth: .infinity)
@@ -128,8 +130,8 @@ private struct LyricsList: View {
     private func row(_ line: Lyrics.Line) -> some View {
         let away = lyrics.isTimed ? abs(line.id - (current ?? -1)) : 1
         return Text(line.text.isEmpty ? "♪" : line.text)
-            .font(.system(size: 16, weight: .semibold)).multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity)
+            .font(.system(size: large ? 21 : 16, weight: .semibold)).multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true).padding(.horizontal, large ? 30 : 0).frame(maxWidth: .infinity)
             .scaleEffect(away == 0 ? 1 : 0.93)
             .opacity(!lyrics.isTimed ? 0.88 : away == 0 ? 1 : away == 1 ? 0.5 : 0.34)
             .contentShape(Rectangle())

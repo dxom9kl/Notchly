@@ -24,9 +24,12 @@ struct LanguageTests {
             // Language and label length must not change the panel's size or tab identity.
             for page in SectionID.allCases {
                 let height: CGFloat = [.overview, .shelf, .music].contains(page) ? 165 : 223
-                precondition(page.panelSize == CGSize(width: 514, height: height))
+                precondition(SectionID.panel(around: CGSize(width: SectionID.contentWidth, height: page.contentHeight)) == CGSize(width: 514, height: height))
                 precondition(SectionID(rawValue: page.rawValue) == page && !page.title.isEmpty)
             }
+            // The player grows for the lyrics and for the list of devices.
+            precondition(MusicView.player.height(rows: 3) == 114 && MusicView.lyrics.height(rows: 3) == 172 && MusicView.words.height(rows: 1) == 172)
+            precondition(MusicView.outputs.height(rows: 1) == 163 && MusicView.outputs.height(rows: 3) == 235)
             precondition(SectionID.music.title == (language == .en ? "Music" : "Музика"))
             let file = URL(fileURLWithPath: "Resources/\(language.rawValue).lproj/InfoPlist.strings")
             let data = try Data(contentsOf: file)

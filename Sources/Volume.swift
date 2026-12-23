@@ -56,7 +56,7 @@ enum SoundDevice {
         AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func read<T>(_ address: AudioObjectPropertyAddress, of object: AudioObjectID, _ start: T) -> T? {
+    static func read<T>(_ address: AudioObjectPropertyAddress, of object: AudioObjectID, _ start: T) -> T? {
         var address = address, value = start, size = UInt32(MemoryLayout<T>.size)
         let answer = withUnsafeMutablePointer(to: &value) { AudioObjectGetPropertyData(object, &address, 0, nil, &size, $0) }
         return answer == noErr ? value : nil

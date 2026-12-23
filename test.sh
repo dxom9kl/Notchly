@@ -32,3 +32,5 @@ run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOpti
 run InstallationTests Sources/Installation.swift
 run LyricsTests Sources/Lyrics.swift
 run VolumeTests Sources/Volume.swift
+run KeysTests Sources/Keys.swift
+run OutputsTests Sources/Volume.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/AirPods.swift Sources/Power.swift

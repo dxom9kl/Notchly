@@ -34,7 +34,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
-      <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera. One click opens the lyrics, and they follow the song.</p>
+      <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera. The letter L beside the title opens the lyrics, which follow the song and can fill the whole panel. A button next to the controls moves the sound to other speakers or headphones.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
@@ -81,11 +81,26 @@ Some browser controls depend on the Automation permission and the active playbac
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
 </p>
 
-Pick a clock for Home: a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass as clear or as dark as you like, plain black, the size, corners, hover timing, vibration and apps. Switch languages using the gear icon.
+Home shows up to five parts, and you choose them: music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. **Settings → Advanced Settings** also has Liquid Glass as clear or as dark as you like, plain black, the size, corners, hover timing and vibration. Switch languages using the gear icon.
 
 <p align="center">
   <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
 </p>
+
+## Keyboard
+
+Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, and Notchly listens to the arrow keys.
+
+| Keys | What they do |
+| --- | --- |
+| <kbd>←</kbd> <kbd>→</kbd> | Turn the pages |
+| <kbd>↑</kbd> or <kbd>↓</kbd>, then all arrows | Go into a page and move between its buttons |
+| <kbd>Return</kbd> | Press the button |
+| <kbd>Space</kbd> | Pause the music, or select a file |
+| <kbd>Delete</kbd> | Take a file or a clip out of Notchly |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a page by its number |
+| <kbd>⌘</kbd> <kbd>←</kbd> and <kbd>⌘</kbd> <kbd>→</kbd> | Previous or next song |
+| <kbd>Esc</kbd> | Close the panel |
 
 ## Install
 

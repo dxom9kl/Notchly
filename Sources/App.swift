@@ -53,7 +53,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                             MemoryLayout<EventHotKeyID>.size,nil,&key)
             guard success == noErr, key.signature == 0x4F425259, key.id == 1 else { return OSStatus(eventNotHandledErr) }
             let delegate = Unmanaged<NotchlyDelegate>.fromOpaque(userData).takeUnretainedValue()
-            MainActor.assumeIsolated { delegate.controller.toggle() }
+            MainActor.assumeIsolated { delegate.controller.toggleWithKeys() }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
         guard status == noErr else { return false }

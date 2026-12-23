@@ -16,23 +16,27 @@ final class EdgePanel: GlassPanel {
             }
             if event.type == .leftMouseDown {
                 makeKey()
+                owner.hub.keys.rest()
                 owner.didInteract()
             }
         }
         if event.type == .keyDown && event.keyCode == 53 { owner?.collapse(); return }
+        if event.type == .keyDown, owner?.typed(event) == true { return }
         super.sendEvent(event)
     }
     override func cancelOperation(_ sender: Any?) { owner?.collapse() }
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.type == .keyDown, event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command {
+        // The arrows carry flags of their own, and a Ukrainian keyboard has Latin letters only together with ⌘.
+        if event.type == .keyDown, event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command {
+            let key = event.characters(byApplyingModifiers: .command) ?? ""
             let actions = ["c":"copy:", "v":"paste:", "x":"cut:", "a":"selectAll:", "z":"undo:"]
-            if let action = actions[event.charactersIgnoringModifiers ?? ""],
-               NSApp.sendAction(NSSelectorFromString(action), to: nil, from: self) { return true }
+            if let action = actions[key], NSApp.sendAction(NSSelectorFromString(action), to: nil, from: self) { return true }
             // Without a text field in the way, copied files go to the shelf from every page.
-            if event.charactersIgnoringModifiers == "v", let hub = owner?.hub, hub.open { hub.go(.shelf); hub.shelf.paste(); return true }
-            if event.charactersIgnoringModifiers == "o", owner?.hub.page == .music { owner?.hub.player.pickLocal(); return true }
-            if event.charactersIgnoringModifiers == "," { owner?.hub.openSettings(); return true }
-            if event.charactersIgnoringModifiers == "w" { owner?.collapse(); return true }
+            if key == "v", let hub = owner?.hub, hub.open { hub.go(.shelf); hub.shelf.paste(); return true }
+            if key == "o", owner?.hub.page == .music { owner?.hub.player.pickLocal(); return true }
+            if key == "," { owner?.hub.openSettings(); return true }
+            if key == "w" { owner?.collapse(); return true }
+            if owner?.commanded(event, key) == true { return true }
         }
         return super.performKeyEquivalent(with: event)
     }
@@ -130,6 +134,9 @@ final class IslandController: NSObject {
         surface.registerForDraggedTypes([.fileURL])
         hub.close = { [weak self] in self?.collapse() }
         hub.tray.close = { [weak self] in self?.collapse() }
+        hub.keys.turned(to: hub.page.rawValue)
+        hub.keys.turnPage = { [weak self] in self?.hub.turn($0) }
+        hub.keys.playPause = { [weak self] in self?.hub.player.toggle() }
         hub.openSettings = { [weak self] in
             guard let self else { return }
             self.collapse()
@@ -178,6 +185,9 @@ final class IslandController: NSObject {
         }
         hub.agents.announce = { [weak self] in self?.show(.agent($0)) }
         hub.volume.announce = { [weak self] in self?.show(.volume($0)) }
+        hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.hub.agentsChanged() }.store(in: &observations)
+        hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.hub.devicesChanged() }.store(in: &observations)
         hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] allowed in
             if allowed { self?.hub.volume.takeKeys() }
         }.store(in: &observations)
@@ -195,6 +205,7 @@ final class IslandController: NSObject {
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
         hub.volume.enabled = hub.options.compact.volume
+        hub.agentsChanged()
         bubble.options = hub.options.bubble
         Haptics.enabled = hub.options.behavior.haptics
     }
@@ -264,10 +275,12 @@ final class IslandController: NSObject {
 
     /// The closed notch fills its window exactly, so that nothing around it is covered.
     /// An open one has some room to swing. That room is empty and lets clicks through.
-    private func fit(_ size: CGSize, swinging: Bool? = nil) {
+    private func fit(_ size: CGSize, swinging: Bool? = nil, opening: Bool = false) {
         room = swinging ?? (hub.open || hub.card != nil) ? Motion.swing : 0
-        let frame = NSRect(x: (screenTop.x - size.width / 2).rounded() - room, y: screenTop.y - size.height - room,
-                           width: size.width + 2 * room, height: size.height + room)
+        // The menu hangs below the open panel.
+        let menu = hub.open || opening ? hub.menuSize : .zero, width = max(size.width, menu.width)
+        let frame = NSRect(x: (screenTop.x - width / 2).rounded() - room, y: screenTop.y - size.height - menu.height - room,
+                           width: width + 2 * room, height: size.height + menu.height + room)
         guard frame != panel.frame else { return }
         panel.setFrame(frame,display:true,animate:false)
         // SwiftUI has to know the new size before an animation starts. Otherwise the black shape
@@ -283,10 +296,13 @@ final class IslandController: NSObject {
     private func prepareTransition(to size: CGSize) {
         pendingShrink?.cancel()
         pendingShrink = nil
-        if size.height + Motion.swing >= panel.frame.height || reduceMotion {
+        let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room - hub.menuSize.height)
+        let both = CGSize(width: max(now.width, size.width), height: max(now.height, size.height))
+        if reduceMotion || both == size {
             fit(size)
             return
         }
+        fit(both)
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.hub.open, self.hub.largeSize == size else { return }
             self.fit(size)
@@ -311,6 +327,8 @@ final class IslandController: NSObject {
     func hoverEnded() { hoverTask?.cancel(); ignoreHover = false }
 
     func compactClick(_ offset: CGFloat) {
+        // Whoever clicks here wants to use Notchly, with the keys too.
+        defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
         if hub.card != nil { expand(cardPage) }
         else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
@@ -370,6 +388,44 @@ final class IslandController: NSObject {
     }
 
     func didInteract() { grace = now + 0.4; outsideSince = nil }
+    /// Whoever types doesn't have the mouse over the panel. It stays open a while longer.
+    func didType() { grace = now + 8; outsideSince = nil }
+
+    /// ⌘1 to ⌘9 open pages, ⌘← and ⌘→ change the song.
+    func commanded(_ event: NSEvent, _ key: String) -> Bool {
+        guard hub.open else { return false }
+        let pages = NavPill.pages(hub)
+        if let number = Int(key), pages.indices.contains(number - 1) {
+            hub.go(pages[number - 1])
+        } else if event.keyCode == 123 || event.keyCode == 124 {
+            // In a text field they go to its ends.
+            if let text = panel.firstResponder as? NSTextView, !text.string.isEmpty { return false }
+            if !event.isARepeat { event.keyCode == 123 ? hub.player.previous() : hub.player.next() }
+        } else { return false }
+        didType()
+        return true
+    }
+
+    /// Whether the key belongs to the panel and not to a text field in it.
+    func typed(_ event: NSEvent) -> Bool {
+        guard hub.open else { return false }
+        didType()
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        let key: KeyPilot.Key? = switch (event.keyCode, modifiers) {
+        case (123, []): .way(.left)
+        case (124, []): .way(.right)
+        case (125, []): .way(.down)
+        case (126, []): .way(.up)
+        case (36, []), (76, []): .enter
+        case (49, []): .space
+        case (51, []), (117, []): .delete
+        case (48, []): .page(1)
+        case (48, .shift): .page(-1)
+        default: nil
+        }
+        guard let key else { return false }
+        return hub.keys.press(key, text: (panel.firstResponder as? NSTextView)?.string, held: event.isARepeat)
+    }
     func dragBegan() {
         hub.dropping = true
         Haptics.tap()
@@ -384,6 +440,14 @@ final class IslandController: NSObject {
     func toggle(_ page: SectionID? = nil) {
         if hub.open && (page == nil || page == hub.page) { collapse() } else { expand(page, for: 6) }
     }
+    /// The shortcut brings the keyboard along: the arrows work at once.
+    func toggleWithKeys() {
+        toggle()
+        guard hub.open else { return }
+        panel.makeKey()
+        hub.keys.wake()
+        didType()
+    }
 
     func expand(_ target: SectionID?, for seconds: TimeInterval = 0.8) {
         hoverTask?.cancel()
@@ -397,7 +461,7 @@ final class IslandController: NSObject {
         if let target = target ?? (hub.open ? nil : hub.options.behavior.startPage) { hub.go(target) }
         if !hub.open {
             lookBehind(hub.largeSize)
-            fit(hub.largeSize, swinging: true)
+            fit(hub.largeSize, swinging: true, opening: true)
             hub.card = nil
             hub.open = true
             hub.player.visible = true
@@ -423,7 +487,10 @@ final class IslandController: NSObject {
     /// Only the visible shape counts, not the empty room around it.
     private func containsMouse() -> Bool {
         let mouse = NSEvent.mouseLocation, size = hub.size
-        return NSRect(x: screenTop.x - size.width / 2, y: screenTop.y - size.height, width: size.width, height: size.height).insetBy(dx:-1,dy:-1).contains(mouse)
+        if NSRect(x: screenTop.x - size.width / 2, y: screenTop.y - size.height, width: size.width, height: size.height).insetBy(dx:-1,dy:-1).contains(mouse) { return true }
+        // The gap between the panel and its menu belongs to them.
+        let menu = hub.menuSize
+        return hub.open && NSRect(x: screenTop.x - menu.width / 2, y: screenTop.y - size.height - menu.height - 1, width: menu.width, height: menu.height + 1).contains(mouse)
     }
 
     private func monitor() {

@@ -1,6 +1,52 @@
 import AppKit
 import SwiftUI
 
+extension HomeBlock {
+    var title: String {
+        switch self {
+        case .music: tr("Музика", "Music")
+        case .apps: tr("Програми", "Apps")
+        case .agents: tr("Ліміти ШІ", "AI limits")
+        case .monitor: tr("Монітор", "Monitor")
+        case .files: tr("Файли", "Files")
+        case .clipboard: tr("Буфер", "Clipboard")
+        case .clock: tr("Годинник", "Clock")
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .music: SectionID.music.glyph
+        case .apps: SectionID.apps.glyph
+        case .agents: SectionID.agents.glyph
+        case .monitor: SectionID.monitor.glyph
+        case .files: SectionID.shelf.glyph
+        case .clipboard: SectionID.clipboard.glyph
+        case .clock: "clock.fill"
+        }
+    }
+}
+
+/// Puts a part on Home or takes it away.
+struct HomeBlockTile: View {
+    @Binding var home: PanelOptions.Home
+    let block: HomeBlock
+
+    var body: some View {
+        let on = home.blocks.contains(block), locked = on ? home.blocks.count == 1 : home.blocks.count >= HomeBlock.places
+        Button { home.toggle(block) } label: {
+            VStack(spacing: 8) {
+                Image(systemName: block.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(on ? obLilac : .white.opacity(0.7)).frame(height: 24)
+                Text(block.title).font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.white.opacity(on ? 1 : 0.75))
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 11).padding(.horizontal, 3)
+            .background(on ? obLilac.opacity(0.17) : surfaceColor, in: .rect(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(on ? obLilac : .clear, lineWidth: 1.5))
+        }
+        .buttonStyle(SoftAction()).disabled(locked && !on).accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
 /// One place on Home. A click chooses the app for it.
 struct HomeAppTile: View {
     @ObservedObject var hub: Hub
