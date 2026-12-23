@@ -163,6 +163,27 @@ extension SettingsPart {
             Toggle(title, isOn: value).labelsHidden().accessibilityLabel(title).controlSize(.small)
         }
     }
+
+    @MainActor func accessibilityRequest(_ tray: MenuBarIcons, detail: String) -> some View {
+        group {
+            row(tr("Універсальний доступ", "Accessibility"), detail) {
+                Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) }
+            }
+            divider
+            Text(tr("Перетягни цю копію в список «Універсальний доступ» і ввімкни її.",
+                    "Drag this copy into the Accessibility list and turn it on."))
+                .font(.system(size: 12)).foregroundStyle(secondaryText)
+                .fixedSize(horizontal: false, vertical: true).padding(.vertical, 10)
+            AccessAppTile(app: tray.accessApp)
+            HStack {
+                Button(tr("Показати у Finder", "Show in Finder")) {
+                    NSWorkspace.shared.activateFileViewerSelecting([tray.accessApp.url])
+                }
+                Spacer()
+                Button(tr("Перевірити ще раз", "Check again"), action: tray.refresh)
+            }.padding(.vertical, 10)
+        }
+    }
 }
 
 private struct SettingsView: SettingsPart {
@@ -492,25 +513,9 @@ private struct SettingsView: SettingsPart {
                     heading(tray.modern ? tr("Значки у рядку меню", "Menu bar items") : tr("Сховані значки", "Hidden icons"))
                     MenuBarIconPicker(tray: tray, animated: animated)
                 } else {
-                    group {
-                        row(tr("Універсальний доступ", "Accessibility"),
-                            tr("Дозволь Notchly знаходити значки в рядку меню й відкривати їх за натисканням.",
-                               "Allow Notchly to find your menu bar icons and open their menus.")) {
-                            Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) }
-                        }
-                        divider
-                        Text(tr("Уже ввімкнено? У налаштуваннях доступу вилучи старий запис Notchly і додай цю копію з Finder.",
-                                "Already on? In Accessibility, remove the old Notchly entry and add this copy from Finder."))
-                            .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 10)
-                        HStack {
-                            Button(tr("Показати у Finder", "Show in Finder")) {
-                                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                            }
-                            Spacer()
-                            Button(tr("Перевірити ще раз", "Check again"), action: tray.refresh)
-                        }.padding(.vertical, 10)
-                    }
+                    accessibilityRequest(tray, detail:
+                        tr("Дозволь Notchly знаходити значки в рядку меню й відкривати їх за натисканням.",
+                           "Allow Notchly to find your menu bar icons and open their menus."))
                 }
                 if tray.modern {
                     Text(tr("macOS може також сховати «Зосередження», поточне відтворення та значки програм поза /Applications. Коли камера чи мікрофон активні, Notchly тимчасово повертає значки.",

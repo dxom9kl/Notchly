@@ -94,13 +94,9 @@ struct PopupSettings: SettingsPart {
         }
         .onAppear { tray.checkAccess() }
         if !tray.allowed && (options.display || options.keyboard || options.transport || hub.options.compact.volume) {
-            group {
-                row(tr("Універсальний доступ", "Accessibility"),
-                    tr("Без нього гучність видно двічі, а яскравість і клавіші плеєра в чолці не з’являються.",
-                       "Without it the volume shows up twice, and the brightness and playback keys don’t appear in the notch.")) {
-                    Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) }
-                }
-            }
+            accessibilityRequest(tray, detail:
+                tr("Без нього гучність видно двічі, а яскравість і клавіші плеєра в чолці не з’являються.",
+                   "Without it the volume shows up twice, and the brightness and playback keys don’t appear in the notch."))
         }
         heading(tr("Картки Notchly", "Notchly cards"))
         group {

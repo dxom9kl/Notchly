@@ -64,10 +64,15 @@ final class InstallerWindow: NSObject, NSWindowDelegate {
 /// on its disk image would only bring back the old one that is still running.
 @MainActor
 enum OtherCopies {
+    /// A previous version may predate the Accessibility guide. Keep its file
+    /// name for this launch only, and only if there was a single older copy.
+    private(set) static var previousName: String?
+
     static func quit() async {
         let mine = NSRunningApplication.current, opened = mine.launchDate ?? .now
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
             .filter { $0 != mine && ($0.launchDate ?? .distantPast) <= opened }
+        previousName = others.count == 1 ? others.first?.bundleURL?.lastPathComponent : nil
         others.forEach { $0.terminate() }
         for _ in 0..<50 where !others.allSatisfy(\.isTerminated) { try? await Task.sleep(for: .milliseconds(100)) }
         others.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }

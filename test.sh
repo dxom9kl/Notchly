@@ -32,6 +32,7 @@ run AgentsTests Sources/AgentUsage.swift Sources/AgentSources.swift
 run AgentActivityTests Sources/AgentUsage.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
+run AccessibilityTests Sources/AccessibilityApp.swift
 run LyricsTests Sources/Lyrics.swift
 run VolumeTests Sources/Volume.swift Sources/Brightness.swift
 run KeysTests Sources/Keys.swift
