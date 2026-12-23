@@ -26,14 +26,34 @@ struct MenuVisibilitySelection {
 
     mutating func reset() { mark(hidden, hidden: false) }
 
+    /// Earlier selections used the bundle that published a button. A helper
+    /// now follows its enclosing app when one of them was already hidden.
+    mutating func groupHelpers(_ aliases: [String: Set<String>]) {
+        var merged = hidden
+        for (owner, ids) in aliases where Self.isUserApp(owner) && !hidden.isDisjoint(with: ids) {
+            merged.subtract(ids)
+            merged.insert(owner)
+        }
+        if merged != hidden {
+            hidden = merged
+            defaults?.set(hidden.sorted(), forKey: Self.preference)
+        }
+    }
+
     struct Policy: Equatable {
         let excluded: Set<String>
         let allowed: [String]
     }
 
-    func policy(running: Set<String>, inventory: Set<String>, revealing: String? = nil) -> Policy? {
-        var excluded = hidden.intersection(inventory).intersection(running)
-        if let revealing { excluded.remove(revealing) }
+    func policy(running: Set<String>, inventory: Set<String>, aliases: [String: Set<String>] = [:],
+                revealing: String? = nil) -> Policy? {
+        var owners = hidden.intersection(inventory)
+        if let revealing { owners.remove(revealing) }
+        var excluded = owners
+        for owner in owners {
+            if let ids = aliases[owner] { excluded.formUnion(ids.filter(Self.isUserApp)) }
+        }
+        excluded.formIntersection(running)
         guard !excluded.isEmpty else { return nil }
         return Policy(excluded: excluded, allowed: running.subtracting(excluded).union(["ua.obriy.notch"]).sorted())
     }

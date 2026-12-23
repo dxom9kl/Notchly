@@ -29,6 +29,9 @@ final class MenuBarIcons: ObservableObject {
     private var deviceCheck: Task<Void, Never>?
     private var usingDevice: Bool?
     private var temporarilyVisible: String?
+    private var index = MenuStatusOwners.Index()
+    private var sweep: MenuStatusOwners.Sweep?
+    private var rescan: Task<Void, Never>?
     private var activation: AnyCancellable?
     private var sleep: AnyCancellable?
     @Published private(set) var missingDivider = false
@@ -83,20 +86,45 @@ final class MenuBarIcons: ObservableObject {
 
     func setHidden(_ item: Icon, _ value: Bool) {
         guard modern, inventory.contains(where: { $0.key == item.key }) else { return }
+        if !value { sweep?.keep.insert(item.key) }
         selection.mark([item.key], hidden: value)
         syncVisibility()
     }
 
     func setAllHidden(_ value: Bool) {
         guard modern else { return }
+        rescan?.cancel()
+        sweep = nil
+        if value, bar?.hides == true, allowed {
+            let apps = Self.runningOwners()
+            sweep = .init(running: apps.compactMapValues(\.bundleIdentifier))
+        }
         if value { selection.mark(Set(inventory.map(\.key)), hidden: true) }
         else { selection.reset() }
         syncVisibility()
+        if bar?.hides == true, allowed { checkLayout(after: value ? [430, 670, 1100] : [450]) }
+    }
+
+    /// Wait for MenuBarAgent's layout transitions, without polling continuously.
+    private func checkLayout(after delays: [Int]) {
+        rescan?.cancel()
+        rescan = Task { [weak self] in
+            for delay in delays {
+                do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                guard let self, !Task.isCancelled, allowed, bar?.hides == true else { return }
+                refresh()
+                await looking?.value
+            }
+            if !Task.isCancelled { self?.sweep = nil }
+        }
     }
 
     func stop() {
         showing?.cancel()
         looking?.cancel()
+        rescan?.cancel()
+        sweep = nil
+        index = .init()
         deviceCheck?.cancel()
         deviceCheck = nil
         usingDevice = nil
@@ -144,7 +172,8 @@ final class MenuBarIcons: ObservableObject {
         guard let usingDevice, allowed, bar?.hides == true else { return }
         if usingDevice { filter.restore(.paused); return }
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
-        let policy = selection.policy(running: running, inventory: Set(inventory.map(\.key)), revealing: temporarilyVisible)
+        let policy = selection.policy(running: running, inventory: Set(inventory.map(\.key)),
+                                      aliases: index.aliases, revealing: temporarilyVisible)
         filter.apply(policy)
     }
 
@@ -177,6 +206,8 @@ final class MenuBarIcons: ObservableObject {
 
     func resetPins() {
         pins.reset()
+        rescan?.cancel()
+        sweep = nil
         selection.reset()
         syncVisibility()
         updatePins()
@@ -229,7 +260,9 @@ final class MenuBarIcons: ObservableObject {
                 if icons != nil { icons = nil }
                 return
             }
+            let initial = icons == nil
             loadStatusOwners()
+            if initial && sweep == nil { checkLayout(after: [900]) }
             return
         }
         guard let bar, bar.hides else {
@@ -282,33 +315,45 @@ final class MenuBarIcons: ObservableObject {
         }
     }
 
-    /// Retain a hidden menu extra while AX omits it, only for that process's lifetime.
+    private static func runningOwners() -> [pid_t: NSRunningApplication] {
+        let candidates = NSWorkspace.shared.runningApplications.filter { app in
+            guard let id = app.bundleIdentifier, MenuVisibilitySelection.isUserApp(id),
+                  app.bundleURL?.pathExtension.lowercased() == "app" else { return false }
+            return !app.isTerminated && app.processIdentifier != getpid()
+        }
+        return Dictionary(candidates.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    /// Keep one row per enclosing application. A nested status helper can
+    /// have its own identifier and still share the containing app's icon.
     private func loadStatusOwners() {
         looking = Task {
-            let candidates = NSWorkspace.shared.runningApplications.filter { app in
-                guard let id = app.bundleIdentifier, MenuVisibilitySelection.isUserApp(id),
-                      app.bundleURL?.pathExtension.lowercased() == "app" else { return false }
-                return !app.isTerminated && app.processIdentifier != getpid()
-            }
-            let running = Dictionary(candidates.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+            let running = Self.runningOwners()
             let found = await scanner.owners(Array(running.keys))
             guard !Task.isCancelled else { return }
-            var seen = Set<String>()
-            var next: [Icon] = []
-            for item in found {
-                guard let owner = running[item.pid], !owner.isTerminated, let key = owner.bundleIdentifier,
-                      seen.insert(key).inserted else { continue }
-                let source = Self.source(item, of: owner)
-                let name: String
-                if case .app(let path) = source { name = AppCatalog.name(path) }
-                else { name = owner.localizedName ?? key }
-                let picture = inventory.first { $0.pid == item.pid && $0.key == key }?.image
-                    ?? owner.icon ?? NSWorkspace.shared.icon(for: .application)
-                next.append(Icon(id: key, key: key, name: name, image: picture, target: Self.target(source),
-                                 pid: item.pid, element: item.element))
+            let clients = found.compactMap { item -> MenuStatusOwners.Client? in
+                guard let app = running[item.pid], !app.isTerminated, let id = app.bundleIdentifier,
+                      let path = app.bundleURL?.path, case .app(let main) = IconTarget(owner: path) else { return nil }
+                let owner = main == path ? id : Bundle(path: main)?.bundleIdentifier ?? id
+                guard MenuVisibilitySelection.isUserApp(owner) else { return nil }
+                return .init(pid: item.pid, identifier: id, owner: owner)
             }
-            for cached in inventory where isHidden(cached) && running[cached.pid]?.bundleIdentifier == cached.key && !seen.contains(cached.key) {
-                next.append(cached)
+            index.update(clients, running: running.compactMapValues(\.bundleIdentifier), hidden: selection.hidden)
+            if clients.contains(where: { $0.owner != $0.identifier && selection.hidden.contains($0.identifier) }) {
+                selection.groupHelpers(index.aliases)
+            }
+            if let sweep {
+                let more = sweep.additions(in: index).subtracting(selection.hidden)
+                if !more.isEmpty { selection.mark(more, hidden: true) }
+            }
+            let next = index.groups.compactMap { key, members -> Icon? in
+                guard let pid = members.first?.pid, let app = running[pid], let path = app.bundleURL?.path,
+                      case .app(let main) = IconTarget(owner: path) else { return nil }
+                let cached = inventory.first { $0.pid == pid && $0.key == key }
+                let element = found.first { $0.pid == pid }?.element ?? cached?.element
+                let picture = cached?.image ?? app.icon ?? NSWorkspace.shared.icon(for: .application)
+                return Icon(id: key, key: key, name: cached?.name ?? AppCatalog.name(main), image: picture,
+                            target: .app(main), pid: pid, element: element)
             }
             inventory = next.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             syncVisibility()
@@ -427,10 +472,12 @@ final class MenuBarIcons: ObservableObject {
                 // reveal. Resolve a fresh button, including on a slow display.
                 for delay in [160, 180, 320] {
                     do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
-                    guard !Task.isCancelled, isHidden(icon), AXIsProcessTrusted(),
-                          NSRunningApplication(processIdentifier: icon.pid)?.bundleIdentifier == icon.key else { return }
-                    if let target = await scanner.owners([icon.pid]).first?.element, !Task.isCancelled {
-                        await pressAndWait(target, pid: icon.pid)
+                    guard !Task.isCancelled, isHidden(icon), AXIsProcessTrusted(), let members = index.groups[icon.key] else { return }
+                    let pids = members.filter { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier == $0.identifier }.map(\.pid)
+                    guard !pids.isEmpty else { return }
+                    let buttons = await scanner.owners(pids)
+                    if let target = buttons.first(where: { $0.pid == icon.pid }) ?? buttons.first, !Task.isCancelled {
+                        await pressAndWait(target.element, pid: target.pid)
                         return
                     }
                 }

@@ -8,12 +8,50 @@ struct MenuBarTests {
         choosesShortcuts()
         nativeSelection()
         detectsClientButtons()
+        groupsStatusHelpers()
         hitsOnlyShortcuts()
         modelsDrawer()
         knowsSystemItems()
         opensTheRightThing()
         drawsTiles()
         print("PASS — menu bar visibility, owner selection, shortcuts, hit testing and system icons")
+    }
+
+    static func groupsStatusHelpers() {
+        typealias Client = MenuStatusOwners.Client
+        let host = Client(pid: 11, identifier: "org.app", owner: "org.app")
+        let helper = Client(pid: 22, identifier: "org.app.status", owner: host.owner)
+        let overflow = Client(pid: 33, identifier: "org.extra", owner: "org.extra")
+        let launched = Client(pid: 44, identifier: "org.new", owner: "org.new")
+        var running: [pid_t: String] = [11: host.identifier, 22: helper.identifier, 33: overflow.identifier]
+        var index = MenuStatusOwners.Index()
+        var sweep = MenuStatusOwners.Sweep(running: running)
+        index.update([helper, host, helper], running: running, hidden: [])
+        precondition(index.groups.count == 1 && index.groups[host.owner] == [host, helper])
+        precondition(sweep.additions(in: index) == [host.owner])
+        var selection = MenuVisibilitySelection(nil)
+        selection.mark([helper.identifier], hidden: true)
+        selection.groupHelpers(index.aliases)
+        precondition(selection.hidden == [host.owner])
+        running[launched.pid] = launched.identifier
+        index.update([overflow, launched], running: running, hidden: selection.hidden)
+        precondition(index.groups.count == 3 && index.groups[host.owner] == [host, helper])
+        let open = Set(running.values)
+        let keys = Set(index.groups.keys)
+        let hidden = selection.policy(running: open, inventory: keys, aliases: index.aliases)
+        precondition(hidden?.excluded == [host.identifier, helper.identifier])
+        precondition(selection.policy(running: open, inventory: keys, aliases: index.aliases, revealing: host.owner) == nil)
+        // An immediate user choice takes priority over an in-progress Hide all.
+        sweep.keep.insert(host.owner)
+        precondition(sweep.additions(in: index) == [overflow.owner])
+        running[host.pid] = "org.different"
+        index.update([], running: running, hidden: selection.hidden)
+        precondition(index.groups == [host.owner: [helper]])
+        let helperOnly = selection.policy(running: Set(running.values), inventory: Set(index.groups.keys), aliases: index.aliases)
+        precondition(helperOnly?.excluded == [helper.identifier])
+        running[helper.pid] = nil
+        index.update([], running: running, hidden: selection.hidden)
+        precondition(index.groups.isEmpty)
     }
 
     static func detectsClientButtons() {
