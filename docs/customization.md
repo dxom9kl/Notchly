@@ -34,6 +34,14 @@ Completion and cancellation take effect when the session reports them, and closi
 
 Open **Menu bar** and turn on **Hide menu bar icons**. Allow Accessibility for the running copy so Notchly can find icons and open their menus.
 
+Click **Allow…** in **Menu bar**, **Popups** or **Monitor**. A small guide opens beside **System Settings → Privacy & Security → Accessibility**.
+
+<p align="center">
+  <img src="accessibility-guide.png" width="336" alt="The Accessibility guide shows an old Notchly Beta entry and a draggable tile for the running Notchly app in Applications.">
+</p>
+
+If an old Notchly entry is still there after a rebuild, select that row and click **−**. Leave the app in Finder. Drag the highlighted tile into the list and turn on its switch. The tile always points to the running app, even if you renamed it. The guide closes when macOS confirms access.
+
 - **macOS 27.** Run Notchly from `/Applications`. For each running third-party status app, choose **Menu bar** or **Hidden**. To leave just two apps beside Notchly, choose **Hide all** and put those two back on the menu bar. A brief second scan picks up items emerging from overflow. Apps you restored stay visible. New apps start visible. Helpers such as the ones in ChatGPT and Little Snitch follow their parent app.
 - **macOS 26 and earlier.** Click **Show** to reveal icons for 30 seconds. Hold **⌘** and drag a movable icon left of the divider to hide it or right to keep it visible. **Left** and **Right** add a shortcut beside Notchly. Choose **Popup** to remove the shortcut. [See hidden icons in an earlier release](menubar.gif).
 
@@ -51,7 +59,7 @@ Click the drawer button, right-click the notch or choose **Open popup**. **Icons
 | You clicked **Show all** or **Hide all** by mistake | Click **Restore previous selection** to undo the last bulk edit. **Show all** clears the selection. Switching hiding off preserves it. |
 | A closed app is missing | Reopen it and use **Refresh icons**. Its saved choice applies again when the status icon returns. |
 | **Selected to hide** appears | Hiding is paused or unavailable. Read the message above the list. A green check confirms that macOS accepted the selection. |
-| Accessibility still shows as unavailable | Use **Show in Finder** to identify the running copy. After a local rebuild, you may need to replace its old entry under **System Settings → Privacy & Security → Accessibility**. Choose **Check again**. |
+| Accessibility still shows as unavailable | Click **Allow…** to reopen the guide. If dragging is unavailable, choose **Show in Finder** and use **+** in Accessibility to add the same copy. Turn it on and click **Check again**. |
 
 A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/967) is ignored only when it has no attached input and all input devices report that they are idle. The system overflow chevron can still appear when the remaining items do not fit.
 

@@ -49,8 +49,8 @@ final class MenuBarIcons: ObservableObject {
     weak var bar: MenuBar?
     /// Closes the panel, opens it on this page or on the page of the player.
     var close: () -> Void = {}, show: () -> Void = {}, showMusic: () -> Void = {}
-    private var waiting: Task<Void, Never>?
-    private var requestedAccess = false
+    let accessApp: AccessibilityApp
+    private let accessGuide = AccessibilityGuide()
     private var showing: Task<Void, Never>?
     private var looking: Task<Void, Never>?
     private var changes: AnyCancellable?
@@ -60,9 +60,11 @@ final class MenuBarIcons: ObservableObject {
     private var onlyIcons: Set<String> = []
 
     init(defaults: UserDefaults = .standard) {
+        accessApp = AccessibilityApp(url: Bundle.main.bundleURL, defaults: defaults, replacing: OtherCopies.previousName)
         pins = MenuBarPins(defaults)
         selection = MenuVisibilitySelection(defaults)
         registry = MenuStatusOwners.Registry(defaults)
+        accessApp.rememberIfAllowed(allowed)
         filter.onChange = { [weak self] state in
             self?.visibility = state
             if state != .applying { self?.bar?.checkItem() }
@@ -303,7 +305,10 @@ final class MenuBarIcons: ObservableObject {
     /// Looks through the running apps. Slow apps can't hold up the panel, because this happens in the background.
     func refresh() {
         let trusted = AXIsProcessTrusted()
-        if allowed != trusted { allowed = trusted }
+        if allowed != trusted {
+            allowed = trusted
+            accessApp.rememberIfAllowed(trusted)
+        }
         looking?.cancel()
         if missingDivider { missingDivider = false }
         if modern {
@@ -474,32 +479,14 @@ final class MenuBarIcons: ObservableObject {
 
     /// Opens the permission in System Settings and waits until it is given.
     func ask(thenShow: Bool = true) {
-        guard !AXIsProcessTrusted() else { return refresh() }
-        close()
-        waiting?.cancel()
-        // macOS may suppress a repeated prompt. On retry, take the user to
-        // Accessibility without resetting the permission of another build.
-        if !requestedAccess {
-            requestedAccess = true
-            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
-        } else {
-            let modern = "com.apple.settings.PrivacySecurity.extension"
-            let legacy = "com.apple.preference.security"
-            for page in [modern, legacy] {
-                if let url = URL(string: "x-apple.systempreferences:\(page)?Privacy_Accessibility"),
-                   NSWorkspace.shared.open(url) { break }
-            }
+        guard !AXIsProcessTrusted() else {
+            accessGuide.dismiss()
+            return refresh()
         }
-        waiting = Task {
-            for _ in 0 ..< 300 {
-                try? await Task.sleep(for: .seconds(1))
-                guard !Task.isCancelled else { return }
-                if AXIsProcessTrusted() {
-                    refresh()
-                    if thenShow { show() }
-                    return
-                }
-            }
+        close()
+        accessGuide.show(accessApp) { [weak self] in
+            self?.refresh()
+            if thenShow { self?.show() }
         }
     }
 
