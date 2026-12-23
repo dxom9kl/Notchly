@@ -32,6 +32,12 @@
     </td>
   </tr>
   <tr>
+    <td colspan="2" valign="top">
+      <img src="docs/sessions.png" alt="Beside the camera one project of Claude Code waits and two work. A card says that a project needs a permission, with the terminal to open">
+      <p><b>Claude Code sessions</b><br>See beside the camera when Claude Code works or waits for your permission or answer, and get a card when it is done. A click brings its terminal forward, also with several projects at once.</p>
+    </td>
+  </tr>
+  <tr>
     <td width="50%" valign="top">
       <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
       <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera.</p>
@@ -83,7 +89,7 @@
   </tr>
 </table>
 
-Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
+Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. The same plugin shows the sessions of Claude Code, and a click brings forward the app that runs them: Terminal, iTerm2, Ghostty, Warp, VS Code, the Claude app and others. Liquid Glass needs macOS 26, and older versions get a black panel.
 
 ## Make it yours
 
@@ -137,7 +143,7 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 
 - **Stays on your Mac:** settings, file references, pictures you paste or drop, pinned clips and the clock photo.
 - **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
-- **AI limits:** Notchly reads those of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset. API keys stay in the Keychain, and each one goes only to its own service.
+- **AI limits and sessions:** Notchly reads the limits of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset, and for each session of Claude Code the project folder, whether it works, waits or is done and the app it runs in. The prompts, the answers and the code stay in Claude. API keys stay in the Keychain, and each one goes only to its own service.
 - **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons and to take the volume keys over.
 - **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it. While lyrics are open, [LRCLIB](https://lrclib.net) gets the title, the artist and the length of the song.
 - **Reads browser tabs:** media detection can see their URLs to find out what is playing.
