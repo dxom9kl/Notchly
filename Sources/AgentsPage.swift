@@ -51,9 +51,9 @@ struct AgentIcon: View {
     }
 }
 
-/// One limit as a ring that fills up.
+/// The colored arc is the budget still available.
 struct LimitRing: View {
-    let used: Double
+    let remaining: Double
     var side: CGFloat = 66
     var line: CGFloat = 6.5
     var still = false
@@ -63,14 +63,16 @@ struct LimitRing: View {
         ZStack {
             Circle().stroke(.white.opacity(0.13), lineWidth: line)
             Circle().trim(from: 0, to: max(0.004, drawn))
-                .stroke(AgentUsage.color(used).gradient, style: StrokeStyle(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
+                .stroke(AgentUsage.color(1 - remaining).gradient, style: StrokeStyle(lineWidth: line, lineCap: .round)).rotationEffect(.degrees(-90))
                 .opacity(drawn > 0.002 ? 1 : 0)
-            Text(verbatim: SystemLoad.percent(used)).font(.system(size: side * 0.27, weight: .semibold, design: .rounded)).monospacedDigit()
-                .contentTransition(.numericText(value: used))
+            Text(verbatim: SystemLoad.percent(remaining)).font(.system(size: side * 0.26, weight: .semibold, design: .rounded)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8).contentTransition(.numericText(value: remaining))
         }
         .padding(line / 2).frame(width: side, height: side)
-        .onAppear { withAnimation(still ? nil : .smooth(duration: 0.7)) { drawn = used } }
-        .onChange(of: used) { _, new in withAnimation(still ? nil : .smooth(duration: 0.5)) { drawn = new } }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(tr("Залишок", "Remaining")).accessibilityValue(SystemLoad.percent(remaining))
+        .onAppear { withAnimation(still ? nil : .smooth(duration: 0.46)) { drawn = remaining } }
+        .onChange(of: remaining) { _, new in withAnimation(still ? nil : .smooth(duration: 0.32)) { drawn = new } }
     }
 }
 
@@ -169,10 +171,10 @@ private struct AgentCard: View {
                 HStack(spacing: 6) {
                     ForEach(usage.windows.prefix(2)) { window in
                         VStack(spacing: 6) {
-                            LimitRing(used: window.used(at: now), still: still)
+                            LimitRing(remaining: window.remaining(at: now), still: still)
                             VStack(spacing: 1) {
-                                Text(window.title).font(.system(size: 11.5, weight: .semibold))
-                                Text(window.reset(from: now).map { tr("оновиться \($0)", "resets \($0)") } ?? (window.resets == nil ? " " : tr("не використано", "not used")))
+                                Text(window.title + " · " + tr("залишок", "left")).font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.78)
+                                Text(window.reset(from: now).map { tr("оновиться \($0)", "resets \($0)") } ?? (window.resets == nil ? " " : tr("оновлено", "reset")))
                                     .font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.58)).minimumScaleFactor(0.85)
                             }.lineLimit(1)
                         }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
@@ -250,18 +252,18 @@ private struct AgentTile: View {
             if let usage, !usage.windows.isEmpty {
                 VStack(spacing: 3) {
                     ForEach(usage.windows.prefix(2)) { window in
-                        let used = window.used(at: now)
+                        let remaining = window.remaining(at: now)
                         HStack(spacing: 6) {
                             Text(window.title).foregroundStyle(.white.opacity(0.66)).frame(width: 50, alignment: .leading)
                             GeometryReader { place in
                                 ZStack(alignment: .leading) {
                                     Capsule().fill(.white.opacity(0.13))
-                                    Capsule().fill(AgentUsage.color(used)).frame(width: max(5, place.size.width * used)).opacity(used > 0 ? 1 : 0)
+                                    Capsule().fill(AgentUsage.color(window.used(at: now))).frame(width: place.size.width * remaining)
                                 }
                             }.frame(height: 5)
-                            Text(verbatim: SystemLoad.percent(used)).monospacedDigit().frame(width: 34, alignment: .trailing)
+                            Text(window.left(at: now)).monospacedDigit().minimumScaleFactor(0.8).frame(width: 76, alignment: .trailing)
                         }
-                        .help(window.reset(from: now).map { tr("Оновиться \($0)", "Resets \($0)") } ?? (window.resets == nil ? "" : tr("Не використано", "Not used")))
+                        .help(window.reset(from: now).map { tr("Оновиться \($0)", "Resets \($0)") } ?? window.left(at: now))
                         .accessibilityElement(children: .combine)
                     }
                 }.font(.system(size: 10.5, weight: .medium)).lineLimit(1)
@@ -287,13 +289,13 @@ struct AgentNewsCard: View {
     @State private var done = false
 
     var body: some View {
-        let back = news.kind == .back, share = back ? (done ? 0 : 1) : news.window.share
+        let back = news.kind == .back, share = news.window.remaining(at: Date())
         HStack(spacing: 14) {
             ZStack {
                 Circle().stroke(.white.opacity(0.13), lineWidth: 4)
-                Circle().trim(from: 0, to: max(0.004, done || back ? share : 0))
+                Circle().trim(from: 0, to: done ? share : 0)
                     .stroke(back ? AnyShapeStyle(obGreen) : AnyShapeStyle(AgentUsage.color(news.window.share)), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                    .rotationEffect(.degrees(-90)).opacity(back && done ? 0 : 1)
+                    .rotationEffect(.degrees(-90)).opacity(share > 0 ? 1 : 0)
                 AgentIcon(agent: news.agent, side: 40)
             }
             .frame(width: 62, height: 62)
@@ -309,7 +311,7 @@ struct AgentNewsCard: View {
             }.lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             if !back {
-                Text(verbatim: SystemLoad.percent(news.window.share)).font(.system(size: 23, weight: .semibold, design: .rounded)).monospacedDigit()
+                Text(verbatim: SystemLoad.percent(share)).font(.system(size: 23, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(AgentUsage.color(news.window.share))
             }
         }
@@ -322,9 +324,9 @@ struct AgentNewsCard: View {
     private var title: String {
         let name = news.agent.name
         switch news.kind {
-        case .low: return tr("\(name): ліміт закінчується", "\(name): limit almost used up")
-        case .out: return tr("\(name): ліміт вичерпано", "\(name): limit reached")
-        case .back: return tr("\(name): ліміт оновився", "\(name): limit is back")
+        case .low: return tr("\(name) · залишилося мало", "\(name) · Low remaining limit")
+        case .out: return tr("\(name) · ліміт вичерпано", "\(name) · Limit reached")
+        case .back: return tr("\(name) · ліміт оновився", "\(name) · Limit reset")
         }
     }
     private var note: String {

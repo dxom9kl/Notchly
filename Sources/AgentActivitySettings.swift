@@ -17,7 +17,7 @@ struct AgentActivitySettings: SettingsPart {
             provider(.claude, $hub.options.agents.claudeActivity, hub.activity.claude)
             divider
             toggle(tr("Коли завдання виконано", "Show when a task finishes"), $hub.options.agents.showCompletion,
-                   tr("Ім’я агента й галочка на три секунди.", "Show the agent’s name and a checkmark for three seconds."))
+                   tr("Індикатор і галочка на три секунди.", "Show a green checkmark for three seconds."))
                 .disabled(!hub.options.agents.watchesActivity)
         }
         Text(tr("Читає події з локальних журналів сеансів. Текст розмов не зберігається й нікуди не надсилається.",
@@ -42,7 +42,9 @@ struct AgentActivitySettings: SettingsPart {
     }
 
     private var preview: some View {
-        let activity = done ? AgentActivity(codex: .init(finished: true)) : AgentActivity(codex: .init(count: 1), claude: .init(count: 1))
+        let example = [AgentUsage.Window(minutes: 300, share: 0.17, resets: nil)]
+        let activity = done ? AgentActivity(codex: .init(finished: true, windows: example))
+            : AgentActivity(codex: .init(count: 1, windows: example))
         return ZStack {
             Color(red: 0.056, green: 0.057, blue: 0.08)
             RadialGradient(colors: [AgentPixels.color(.codex).opacity(0.46), .clear], center: .init(x: 0.22, y: 0.1), startRadius: 0, endRadius: 260)

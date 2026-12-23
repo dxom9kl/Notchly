@@ -16,9 +16,10 @@ run() {
     "$BUILD/$name"
 }
 
-run MediaTests Sources/OutputDevices.swift Sources/YouTube.swift
+run MediaTests Sources/OutputDevices.swift Sources/YouTube.swift Sources/MediaOptions.swift
+run WaveTests Sources/Language.swift Sources/MediaOptions.swift Sources/SoundWave.swift
 run LanguageTests Sources/Language.swift Sources/SectionID.swift
-run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift
+run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift
 run ClockTests Sources/ClockPhoto.swift
 run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
 run MonitorTests Sources/SystemMonitor.swift
@@ -29,7 +30,7 @@ run AppsTests Sources/AppCatalog.swift
 run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift
 run AgentsTests Sources/AgentUsage.swift Sources/AgentSources.swift
 run AgentActivityTests Sources/AgentUsage.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
-run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/Shake.swift
+run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
 run LyricsTests Sources/Lyrics.swift
 run VolumeTests Sources/Volume.swift

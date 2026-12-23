@@ -169,7 +169,7 @@ struct AgentSettings: SettingsPart {
         let now = Date()
         if let usage = agents.usage[agent] {
             if let money = usage.money { return tr("На рахунку \(money.text)", "\(money.text) on the account") }
-            return usage.windows.map { "\($0.title): \(SystemLoad.percent($0.used(at: now)))" }.joined(separator: "  ·  ")
+            return usage.windows.map { $0.title + " · " + $0.left(at: now) }.joined(separator: "    ")
         }
         switch agents.failures[agent] {
         case .key: return tr("Ключ не підходить.", "The key doesn’t work.")

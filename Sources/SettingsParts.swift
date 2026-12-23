@@ -150,7 +150,8 @@ struct MenuBarPreview: View {
     private let others = ["paperplane.fill", "message.fill", "drop.fill", "shield.lefthalf.filled", "command", "moon.fill", "wifi"]
 
     var body: some View {
-        let pins = options.hidesIcons ? Array(tray.pinnedIcons.prefix(4)) : []
+        let left = options.hidesIcons && !tray.revealed ? Array(tray.pinned(.left).prefix(3)) : []
+        let right = options.hidesIcons && !tray.revealed ? Array(tray.pinned(.right).prefix(3)) : []
         HStack(spacing: 14) {
             UnevenRoundedRectangle(bottomTrailingRadius: 11).fill(.black).frame(width: 96)
             Spacer(minLength: 0)
@@ -161,8 +162,10 @@ struct MenuBarPreview: View {
                     Image(systemName: "wifi")
                 }
             }
-            if options.icon || options.monitor || !pins.isEmpty {
-                Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil, pins: pins))
+            if options.icon || options.monitor || options.hidesIcons {
+                Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil,
+                                                 left: left, right: right, drawer: options.hidesIcons))
+                    .resizable().scaledToFit().frame(maxHeight: 22)
             }
             Image(systemName: "battery.75percent")
             Image(systemName: "switch.2")
@@ -174,7 +177,8 @@ struct MenuBarPreview: View {
         .background(Backdrop()).frame(height: 84).clipShape(.rect(cornerRadius: 16))
         .animation(animated ? .smooth(duration: 0.25) : nil, value: options)
         .animation(animated ? .smooth(duration: 0.25) : nil, value: tray.revealed)
-        .animation(animated ? .smooth(duration: 0.20) : nil, value: pins.map(\.id))
+        .animation(animated ? .smooth(duration: 0.20) : nil, value: left.map(\.id))
+        .animation(animated ? .smooth(duration: 0.20) : nil, value: right.map(\.id))
         .accessibilityHidden(true)
     }
 }

@@ -9,6 +9,20 @@ struct MediaTests {
         let music = "com.apple.Music"
         let safari = "com.apple.Safari"
         var choice = SourceSelection()
+        var display = MediaOptions()
+        precondition(display.allows(chrome) && display.allows(site: .video) && display.allows(site: .unknown))
+        display.set(chrome, enabled: false)
+        precondition(!display.allows(AudioOutputs.normalize(chrome + ".helper")) && display.allows(safari))
+        display.selectAll(false)
+        display.set(spotify, enabled: true)
+        precondition(display.allows(spotify) && !display.allows(music))
+        display.selectAll(true)
+        display.youtube = false
+        precondition(!display.allows(site: .video) && !display.allows(site: .unknown))
+        precondition(display.allows(site: .music) && display.allows(site: .other))
+        display.youtubeMusic = false
+        display.otherSites = false
+        precondition(!display.hasSite && display.allows(music))
         precondition(AudioOutputs.normalize(chrome+".helper") == chrome)
         precondition(AudioOutputs.normalize("com.apple.WebKit.GPU") == safari)
         precondition(choice.choose(active:[],front:music,current:nil) == nil)
@@ -45,6 +59,32 @@ struct MediaTests {
         precondition(YouTubeBridge.video("https://www.youtube.com/watch?v=wrong") == nil)
         precondition(YouTubeBridge.cleaned("(15) Song - YouTube Music") == "Song")
         precondition(YouTubeBridge.cleaned("Track - YouTube") == "Track")
+        func tab(music: Bool, playing: Bool?) -> YouTubeTab {
+            YouTubeTab(videoID: id, title: "Song", artist: "", thumbnail: nil, isMusic: music,
+                       playing: playing, elapsed: 10, duration: 100)
+        }
+        let video = tab(music: false, playing: true)
+        let song = tab(music: true, playing: true)
+        var web = MediaOptions()
+        web.youtube = false
+        func select(_ tabs: [YouTubeTab]) -> YouTubeBridge.Reading {
+            YouTubeBridge.select(tabs, options: web, music: \.isMusic) { item in
+                precondition(web.allows(site: item.isMusic ? .music : .video), "Excluded tab inspected")
+                return item
+            }
+        }
+        guard case .hidden = select([video]) else { fatalError("YouTube leaked into browser audio") }
+        guard case .other = select([]) else { fatalError("Another site disappeared") }
+        guard case .video(let selected) = select([video, song]), selected.isMusic else { fatalError("Wrong site") }
+        for state: Bool? in [nil, false] {
+            guard case .hidden = select([video, tab(music: true, playing: state)]) else { fatalError("Ambiguous playback") }
+        }
+        web.youtubeMusic = false
+        guard case .hidden = select([song, video]) else { fatalError("Both sites disabled") }
+        web.youtube = true
+        web.otherSites = false
+        guard case .hidden = select([]) else { fatalError("Generic browser audio leaked") }
+        guard case .video(let allowed) = select([song, video]), !allowed.isMusic else { fatalError("Wrong video") }
         let js = JSContext()!
         js.exceptionHandler = { _, e in fatalError(e?.toString() ?? "JS") }
         js.evaluateScript("""
@@ -64,8 +104,17 @@ struct MediaTests {
             js.evaluateScript(YouTubeBridge.javascript(id,action,seconds))!.toString()
         }
         precondition(invoke("read").contains("Test title"))
+        precondition(js.evaluateScript(YouTubeBridge.javascript(id, "read", music: false))!.toString().isEmpty)
+        precondition(js.evaluateScript(YouTubeBridge.javascript(id, "state", music: true))!.toString() == "playing")
+        precondition(js.evaluateScript(YouTubeBridge.javascript(id, "toggle", music: false))!.toString().isEmpty)
+        precondition(YouTubeBridge.javascript("bad", "toggle").isEmpty)
+        precondition(invoke("state") == "playing")
         precondition(invoke("toggle") == "ok" && js.evaluateScript("media.paused")!.toBool())
+        precondition(invoke("state") == "paused")
         precondition(invoke("toggle") == "ok" && !js.evaluateScript("media.paused")!.toBool())
+        js.evaluateScript("media.muted = true")
+        precondition(invoke("state") == "paused")
+        js.evaluateScript("media.muted = false")
         precondition(invoke("next") == "ok" && js.evaluateScript("last.includes('ytp-next-button')")!.toBool())
         precondition(invoke("previous") == "ok" && js.evaluateScript("last.includes('ytp-prev-button')")!.toBool())
         precondition(invoke("seek", 68) == "ok" && js.evaluateScript("media.currentTime")!.toInt32() == 68)

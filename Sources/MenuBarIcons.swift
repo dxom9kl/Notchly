@@ -20,7 +20,10 @@ final class MenuBarIcons: ObservableObject {
     /// Nil until Notchly has looked for them.
     @Published private(set) var icons: [Icon]?
     @Published private(set) var allowed = AXIsProcessTrusted()
-    @Published private var pins = MenuBarPins()
+    @Published private var pins: MenuBarPins
+    @Published private(set) var apps: [Icon] = []
+    private var catalogObservation: AnyCancellable?
+    private var activation: AnyCancellable?
     @Published private(set) var missingDivider = false
     @Published private(set) var revealed = false {
         didSet {
@@ -43,12 +46,70 @@ final class MenuBarIcons: ObservableObject {
     /// Apps that turned out to have no window of their own.
     private var onlyIcons: Set<String> = []
 
-    var pinnedIcons: [Icon] {
-        guard allowed, !revealed else { return [] }
-        return pins.selected(from: icons ?? [], key: \.key)
+    init(defaults: UserDefaults = .standard) {
+        pins = MenuBarPins(defaults)
     }
 
-    func isPinned(_ icon: Icon) -> Bool { pins.keys.contains(icon.key) }
+    func attach(_ catalog: AppCatalog) {
+        // App shortcuts and the popup work even if macOS has not granted access to native menus.
+        catalogObservation = catalog.$entries.combineLatest(catalog.$icons)
+            .debounce(for: .milliseconds(120), scheduler: DispatchQueue.main)
+            .sink { [weak self] entries, images in
+                guard let self else { return }
+                let own = Bundle.main.bundlePath
+                let fallback = NSWorkspace.shared.icon(for: .application)
+                self.apps = entries.compactMap { entry in
+                    guard entry.id != own else { return nil }
+                    let key = "app:" + entry.id
+                    return Icon(id: key, key: key, name: entry.name, image: images[entry.id] ?? fallback,
+                                target: .app(entry.id), pid: 0, element: nil)
+                }
+                self.updatePins()
+            }
+        let center = NotificationCenter.default
+        activation = center.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: center.publisher(for: NSWindow.didBecomeKeyNotification))
+            .debounce(for: .milliseconds(160), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.checkAccess() }
+    }
+
+    func checkAccess() {
+        if AXIsProcessTrusted() != allowed { refresh() }
+    }
+
+    var menuItems: [Icon] {
+        let hidden = icons ?? []
+        let mounted = Set(hidden.compactMap { item -> String? in
+            guard case let .app(path) = item.target else { return nil }
+            return path
+        })
+        return hidden + apps.filter { item in
+            guard case let .app(path) = item.target else { return false }
+            return !mounted.contains(path) || isPinned(item)
+        }
+    }
+
+    var pinnedIcons: [Icon] {
+        pins.selected(from: (icons ?? []) + apps, key: \.key)
+    }
+
+    func pinned(_ place: MenuBarPins.Place) -> [Icon] {
+        pinnedIcons.filter { pins.place($0.key) == place }
+    }
+
+    func place(_ icon: Icon) -> MenuBarPins.Place { pins.place(icon.key) }
+
+    func move(_ icon: Icon, to place: MenuBarPins.Place) {
+        pins.move(icon.key, to: place)
+        updatePins()
+    }
+
+    func shift(_ icon: Icon, by delta: Int) {
+        pins.shift(icon.key, by: delta)
+        updatePins()
+    }
+
+    func isPinned(_ icon: Icon) -> Bool { pins.place(icon.key) != .popup }
 
     func togglePin(_ icon: Icon) {
         pins.toggle(icon.key)
@@ -61,13 +122,17 @@ final class MenuBarIcons: ObservableObject {
     }
 
     private func updatePins() {
-        bar?.setPins(pinnedIcons) { [weak self] icon in self?.open(icon) }
+        let chosen = revealed ? [] : pinnedIcons
+        bar?.setPins(left: chosen.filter { place($0) == .left }, right: chosen.filter { place($0) == .right }) {
+            [weak self] icon in self?.open(icon)
+        }
         // Keep shortcuts in sync across launches without polling every running app.
-        guard bar?.hides == true, allowed, !pins.keys.isEmpty else { changes = nil; return }
+        guard bar?.hides == true else { changes = nil; return }
         guard changes == nil else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         changes = workspace.publisher(for: NSWorkspace.didLaunchApplicationNotification)
             .merge(with: workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification),
+                   workspace.publisher(for: NSWorkspace.didWakeNotification),
                    NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
             .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
@@ -95,7 +160,7 @@ final class MenuBarIcons: ObservableObject {
         if allowed != trusted { allowed = trusted }
         looking?.cancel()
         if missingDivider { missingDivider = false }
-        guard allowed, let bar, bar.hides else {
+        guard let bar, bar.hides else {
             if self.bar?.hides != true {
                 showing?.cancel()
                 if revealed { revealed = false; return }
@@ -106,6 +171,8 @@ final class MenuBarIcons: ObservableObject {
         }
         // While the icons are visible for a moment, the list stays as it is.
         guard !revealed else { return }
+        if !allowed { icons = nil }
+        updatePins()
         looking = Task {
             guard let edge = await Self.edge(of: bar) else {
                 guard !Task.isCancelled else { return }
@@ -114,7 +181,7 @@ final class MenuBarIcons: ObservableObject {
                 updatePins()
                 return
             }
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, allowed else { return }
             let apps = NSWorkspace.shared.runningApplications.filter {
                 $0.activationPolicy != .prohibited && $0.processIdentifier != getpid()
             }
@@ -191,16 +258,16 @@ final class MenuBarIcons: ObservableObject {
         waiting?.cancel()
         // macOS may suppress a repeated prompt. On retry, take the user to
         // Accessibility without resetting the permission of another build.
-        if requestedAccess {
+        if !requestedAccess {
+            requestedAccess = true
+            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        } else {
             let modern = "com.apple.settings.PrivacySecurity.extension"
             let legacy = "com.apple.preference.security"
             for page in [modern, legacy] {
                 if let url = URL(string: "x-apple.systempreferences:\(page)?Privacy_Accessibility"),
                    NSWorkspace.shared.open(url) { break }
             }
-        } else {
-            requestedAccess = true
-            _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
         }
         waiting = Task {
             for _ in 0 ..< 300 {
@@ -235,6 +302,8 @@ final class MenuBarIcons: ObservableObject {
         switch icon.target {
         case .settings(let page):
             if let url = URL(string: "x-apple.systempreferences:\(page)") { NSWorkspace.shared.open(url) }
+        case .app(let path) where icon.element == nil:
+            AppCatalog.open(path)
         case .app(let path) where !onlyIcons.contains(path):
             showing = Task {
                 if await Self.launch(path, owner: icon.pid) || Task.isCancelled { return }

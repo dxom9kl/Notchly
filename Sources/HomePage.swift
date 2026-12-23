@@ -50,11 +50,12 @@ private struct HomeAgents: View {
     }
 
     private func one(_ agent: Agent, _ now: Date) -> some View {
-        let usage = agents.usage[agent], window = usage?.windows.first
+        let usage = agents.usage[agent], window = AgentUsage.limiting(usage?.windows ?? [], at: now)
         return VStack(spacing: 4) {
             Group {
                 if let window {
-                    LimitRing(used: window.used(at: now), side: 56, line: 5.5, still: still)
+                    LimitRing(remaining: window.remaining(at: now), side: 56, line: 5.5, still: still)
+                        .help(window.title + " · " + window.left(at: now))
                 } else {
                     Circle().stroke(.white.opacity(0.13), lineWidth: 5.5).padding(2.75)
                         .overlay {
@@ -73,7 +74,7 @@ private struct HomeAgents: View {
     }
 
     private func note(_ usage: AgentUsage?, _ window: AgentUsage.Window?, _ now: Date) -> String {
-        if let window { return window.reset(from: now).map { tr("до \($0)", "until \($0)") } ?? " " }
+        if let window { return window.title + " · " + tr("залишок", "left") }
         return usage?.money == nil ? " " : tr("на рахунку", "left")
     }
 }

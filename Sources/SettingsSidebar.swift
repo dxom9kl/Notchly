@@ -6,11 +6,13 @@ private extension SettingsPage {
         switch self {
         case .appearance: tr("розмір чолки кути матеріал прозорість скло", "size notch corner radius material opacity glass shade")
         case .compact: tr("камера значки ширина музика хвиля заряд завантаження гучність", "camera icons width music waveform charging downloads volume") + " AirPods"
+        case .tabs: tr("порядок меню навігація значки сторінки закріпити кількість", "navigation pages bottom order rearrange icons pin number")
         case .home: tr("програми файли годинник час дата фото блоки", "apps files clock time date photo blocks")
         case .behavior: tr("вібрація наведення затримка анімації сторінка", "haptics vibration hover delay animations start page")
         case .bubble: tr("файли струшування", "files shake")
+        case .media: tr("музика браузер відтворення програми звук хвиля пауза фільтри", "music browser playback apps sound wave pause filters sources") + " YouTube Music Apple Spotify Safari Chrome"
         case .agents: tr("активність сповіщення ліміти ШІ ключі", "activity notifications AI limits keys balances") + " Claude Code Codex API DeepSeek Kimi MiniMax OpenRouter"
-        case .menuBar: tr("сховати приховані значки монітор процесор пам’ять температура", "hide hidden icons monitor CPU processor memory temperature")
+        case .menuBar: tr("сховати приховані значки монітор процесор пам’ять температура ліворуч праворуч ярлики вікно", "hide hidden icons monitor CPU processor memory temperature left right shortcuts popup grid")
         case .about: tr("версія оновлення клавіатура клавіші", "version updates keyboard shortcuts")
         }
     }
@@ -57,7 +59,7 @@ struct SettingsSidebar: View {
                         if search.isEmpty {
                             switch item {
                             case .appearance: heading(tr("Панель", "Panel"))
-                            case .bubble: heading(tr("Функції", "Features")).padding(.top, 9)
+                            case .media: heading(tr("Функції", "Features")).padding(.top, 9)
                             case .about: Divider().padding(.vertical, 8).padding(.horizontal, 8)
                             default: EmptyView()
                             }

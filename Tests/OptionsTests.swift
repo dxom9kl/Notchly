@@ -106,6 +106,23 @@ struct OptionsTests {
         precondition(options.menuBar.monitor)
         options.menuBar.hidesIcons = true
         precondition(!options.menuBar.monitor)
+        precondition(options.menuBar.style == .strip)
+        options.menuBar.style = .grid
+        options.media.youtube = false
+        options.media.wave = .ribbon
+        options.media.set("com.spotify.client", enabled: false)
+        options.tabs.count(3)
+        precondition(options.tabs.visible == [.overview, .shelf, .music])
+        options.tabs.shift(.music, by: -1)
+        options.tabs.show(.shelf, false)
+        options.tabs.show(.overview, false)
+        options.tabs.show(.music, false)
+        precondition(options.tabs.visible == [.music] && options.tabs.start(.prefs) == .music)
+        options.tabs.count(99)
+        precondition(options.tabs.visible[1] == .music && options.tabs.valid)
+        options.tabs.showPin = false
+        options.tabs.labels = false
+        options.tabs.show(.clipboard, false)
         options.appearance.glass = false
         options.appearance.shade = 35
         options.compact.volume = false

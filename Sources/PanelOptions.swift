@@ -37,6 +37,31 @@ enum HomeBlock: String, Codable, CaseIterable {
 
 // Keep each section independent so a reset never touches files, notes or login items.
 struct PanelOptions: Equatable {
+    struct Tabs: Codable, Equatable {
+        private(set) var order = SectionID.allCases
+        private(set) var hidden = Set<SectionID>()
+        var showPin = true
+        var labels = true
+        var visible: [SectionID] { order.filter { !hidden.contains($0) } }
+        var valid: Bool { order.count == SectionID.allCases.count && Set(order) == Set(SectionID.allCases) && !visible.isEmpty }
+
+        mutating func show(_ page: SectionID, _ on: Bool) {
+            if on { hidden.remove(page) }
+            else if visible.count > 1 { hidden.insert(page) }
+        }
+        mutating func count(_ number: Int) {
+            let wanted = max(1, min(order.count, number))
+            while visible.count > wanted, let last = visible.last { hidden.insert(last) }
+            while visible.count < wanted, let next = order.first(where: hidden.contains) { hidden.remove(next) }
+        }
+        mutating func shift(_ page: SectionID, by step: Int) {
+            guard let i = order.firstIndex(of: page), order.indices.contains(i + step) else { return }
+            order.swapAt(i, i + step)
+        }
+        func start(_ page: SectionID) -> SectionID {
+            hidden.contains(page) ? visible.first ?? .overview : page
+        }
+    }
     struct Appearance: Codable, Equatable {
         static let sizes = 85.0 ... 130.0
         static let radii = 12.0 ... 42.0
@@ -93,6 +118,8 @@ struct PanelOptions: Equatable {
     }
 
     struct MenuBar: Codable, Equatable {
+        enum Style: String, Codable, CaseIterable { case strip, grid, list }
+        var style: Style = .strip
         /// Moves the icons out of the menu bar.
         var hidesIcons = false
         /// Shows the hamster.
@@ -178,6 +205,8 @@ struct PanelOptions: Equatable {
     var compact = Compact()
     var home = Home()
     var menuBar = MenuBar()
+    var media = MediaOptions()
+    var tabs = Tabs()
     var bubble = Bubble()
     var agents = Agents()
 
@@ -200,6 +229,9 @@ struct PanelOptions: Equatable {
             for app in pinned + old { result.home.add(app) }
         }
         if let value: MenuBar = read("panel.menuBar") { result.menuBar = value }
+        if let value: MediaOptions = read("panel.media") { result.media = value }
+        if let value: Tabs = read("panel.tabs"), value.valid { result.tabs = value }
+        if let start = result.behavior.startPage, result.tabs.hidden.contains(start) { result.behavior.startPage = nil }
         if let value: Bubble = read("panel.bubble") { result.bubble = value }
         if let value: Agents = read("panel.agents") { result.agents = value }
         return result
@@ -220,6 +252,8 @@ struct PanelOptions: Equatable {
         }
         if home != old.home { write(home, "panel.home") }
         if menuBar != old.menuBar { write(menuBar, "panel.menuBar") }
+        if media != old.media { write(media, "panel.media") }
+        if tabs != old.tabs { write(tabs, "panel.tabs") }
         if bubble != old.bubble { write(bubble, "panel.bubble") }
         if agents != old.agents { write(agents, "panel.agents") }
     }
@@ -292,6 +326,7 @@ extension PanelOptions.MenuBar {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
         icon = try values.decode(Bool.self, forKey: .icon)
+        if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
         if let saved = try? values.decode(Bool.self, forKey: .numbersAlone) { numbersAlone = saved }
         if let saved = try? values.decode(Bool.self, forKey: .numbersBeside) { numbersBeside = saved }
     }

@@ -145,6 +145,7 @@ struct Trend: View {
 private struct TrayStrip: View {
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject var hub: Hub
+    @State private var popup = false
 
     var body: some View {
         let hides = hub.options.menuBar.hidesIcons
@@ -154,6 +155,12 @@ private struct TrayStrip: View {
                 Text(tr("Значки рядка меню", "Menu bar icons")).foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
                 if hides {
+                    SmallButton(title: tr("Програми", "Apps"), symbol: "square.grid.2x2", bright: true) { popup = true }
+                        .popover(isPresented: $popup) {
+                            MenuBarPopup(tray: tray, hub: hub) { popup = false }
+                                .onAppear { NotificationCenter.default.post(name: .init("NotchlyHold"), object: true) }
+                                .onDisappear { NotificationCenter.default.post(name: .init("NotchlyHold"), object: false) }
+                        }
                     SmallButton(title: tr("Вибрати", "Choose"), symbol: "slider.horizontal.3", bright: false) {
                         hub.settingsPage = .menuBar
                         hub.openSettings()
@@ -166,10 +173,12 @@ private struct TrayStrip: View {
                 if !hides {
                     note(tr("Сховай значки, і вони переїдуть сюди. Годинник і Центр керування лишаться вгорі.",
                             "Hide the icons and they move here. The clock and Control Center stay at the top."))
+                } else if !tray.allowed && !tray.pinnedIcons.isEmpty {
+                    row(tray.pinnedIcons)
                 } else if !tray.allowed {
                     HStack(spacing: 10) {
-                        note(tr("Щоб відкривати значки звідси, macOS просить дозвіл «Універсальний доступ».",
-                                "To open the icons from here, macOS asks for the Accessibility permission."))
+                        note(tr("Усі програми доступні вгорі. Для прихованих меню потрібен «Універсальний доступ».",
+                                "Use Apps for shortcuts. Hidden menus need Accessibility."))
                         Spacer(minLength: 0)
                         SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: { tray.ask() })
                     }

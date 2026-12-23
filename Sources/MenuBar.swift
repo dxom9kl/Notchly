@@ -14,9 +14,11 @@ final class MenuBar {
     private var options: PanelOptions.MenuBar
     private var load: SystemLoad?
     private let configure: (NSStatusBarButton) -> Void
-    private var pins: [MenuBarIcons.Icon] = []
+    private var left: [MenuBarIcons.Icon] = []
+    private var right: [MenuBarIcons.Icon] = []
+    private var layout: MenuBarLayout?
     private var open: (MenuBarIcons.Icon) -> Void = { _ in }
-    private var needsItem: Bool { options.icon || options.monitor || !pins.isEmpty }
+    private var needsItem: Bool { options.icon || options.monitor || options.hidesIcons }
 
     /// `configure` prepares every new button for clicks.
     init(options: PanelOptions.MenuBar, configure: @escaping (NSStatusBarButton) -> Void) {
@@ -37,7 +39,7 @@ final class MenuBar {
     var revealed = false {
         didSet {
             guard revealed != oldValue else { return }
-            if revealed { pins.removeAll() }
+            if revealed { left.removeAll(); right.removeAll() }
             // While the icons were visible, the user can have moved the hamster to their side.
             if (needsItem != (item != nil)) || (!revealed && hides && item != nil && !Self.places.inOrder) { return build() }
             sizeDivider()
@@ -64,7 +66,7 @@ final class MenuBar {
         let old = self.options
         guard options != old else { return }
         self.options = options
-        if !options.hidesIcons { pins.removeAll() }
+        if !options.hidesIcons { left.removeAll(); right.removeAll() }
         let needsPlace = options.monitor && Self.places.hamster == nil
         if options.hidesIcons != old.hidesIcons || needsItem != (item != nil) || needsPlace {
             build()
@@ -79,28 +81,35 @@ final class MenuBar {
     }
 
     /// Draw the shortcuts in the same item, so they cannot slip behind the divider.
-    func setPins(_ icons: [MenuBarIcons.Icon], open: @escaping (MenuBarIcons.Icon) -> Void) {
+    func setPins(left: [MenuBarIcons.Icon], right: [MenuBarIcons.Icon], open: @escaping (MenuBarIcons.Icon) -> Void) {
         self.open = open
-        let next = hides && !revealed ? icons : []
-        let changed = !pins.elementsEqual(next) { $0.id == $1.id && $0.name == $1.name && $0.image === $1.image }
-        pins = next
-        guard changed else { return }
-        if needsItem != (item != nil) { build() } else { draw(force: true) }
+        func same(_ a: MenuBarIcons.Icon, _ b: MenuBarIcons.Icon) -> Bool {
+            a.id == b.id && a.name == b.name && a.image === b.image
+        }
+        let changed = !self.left.elementsEqual(left, by: same) || !self.right.elementsEqual(right, by: same)
+        self.left = hides && !revealed ? left : []
+        self.right = hides && !revealed ? right : []
+        draw(force: changed)
     }
 
-    func openPinned(at point: CGPoint) -> Bool {
-        guard !pins.isEmpty, let button = item?.button else { return false }
+    func target(at point: CGPoint) -> MenuBarLayout.Target? {
+        guard let layout, let button = item?.button else { return nil }
         let start = (button.bounds.width - (button.image?.size.width ?? 0)) / 2
-        guard let index = MenuBarPins.index(at: button.convert(point, from: nil).x - start, count: pins.count) else { return false }
-        open(pins[index])
-        return true
+        return layout.hit(button.convert(point, from: nil).x - start)
     }
 
-    /// True when the point, in the button's window, is on the numbers and not on the hamster.
-    func isMonitor(at point: CGPoint) -> Bool {
-        guard options.monitor, !revealed, let button = item?.button else { return false }
-        let start = (button.bounds.width - (button.image?.size.width ?? 0)) / 2
-        return button.convert(point, from: nil).x > start + CGFloat(pins.count) * MenuBarPins.pitch + MenuBarFace.start(icon: options.icon) - 2
+    func openPinned(_ target: MenuBarLayout.Target) {
+        switch target {
+        case .left(let i) where left.indices.contains(i): open(left[i])
+        case .right(let i) where right.indices.contains(i): open(right[i])
+        default: break
+        }
+    }
+
+    var drawerRect: NSRect {
+        guard let layout, let button = item?.button else { return .zero }
+        let x = (button.bounds.width - layout.width) / 2 + layout.drawerX
+        return NSRect(x: x, y: 0, width: MenuBarLayout.button, height: button.bounds.height)
     }
 
     private func build(places saved: MenuBarPlaces? = nil) {
@@ -134,7 +143,14 @@ final class MenuBar {
     private func draw(force: Bool = false) {
         guard let button = item?.button else { return }
         let load = options.monitor && !(revealed && options.icon) ? load ?? SystemLoad() : nil
-        let image = MenuBarFace.image(icon: options.icon, load: load, pins: pins)
+        let screen = button.window?.screen ?? NSScreen.main
+        let budget = (screen?.auxiliaryTopRightArea?.width ?? (screen?.frame.width ?? 1200) / 2) * 0.52
+        let fixed = (options.icon ? 23 : 0) + (options.hidesIcons ? 22 : 0) + (load == nil ? 0 : 96)
+        let capacity = min(10, max(2, Int((budget - CGFloat(fixed)) / MenuBarPins.pitch)))
+        let fit = MenuBarLayout.fit(left: left.count, right: right.count, capacity: capacity)
+        let image = MenuBarFace.image(icon: options.icon, load: load, left: Array(left.prefix(fit.left)),
+                                      right: Array(right.prefix(fit.right)), drawer: options.hidesIcons)
+        layout = MenuBarFace.layout(icon: options.icon, load: load, left: fit.left, right: fit.right, drawer: options.hidesIcons)
         // The description contains every number, so the same one means the same picture.
         if force || button.image?.accessibilityDescription != image.accessibilityDescription || button.image?.size != image.size {
             button.image = image
@@ -159,29 +175,45 @@ final class MenuBar {
 
 /// The picture for the menu bar. Its colors follow the bar, which can be dark or light.
 enum MenuBarFace {
-    private static let column: CGFloat = 32, side: CGFloat = 19, height: CGFloat = 22
+    private static let column = MenuBarLayout.column, side = MenuBarLayout.mark, height: CGFloat = 22
 
-    static func start(icon: Bool) -> CGFloat { icon ? side + 4 : 0 }
+    static func layout(icon: Bool, load: SystemLoad?, left: Int, right: Int, drawer: Bool) -> MenuBarLayout {
+        MenuBarLayout(leftCount: left, rightCount: right, drawer: drawer, icon: icon,
+                      columns: load.map { $0.temperature == nil ? 2 : 3 } ?? 0)
+    }
 
-    static func image(icon: Bool, load: SystemLoad?, pins: [MenuBarIcons.Icon] = []) -> NSImage {
-        let offset = CGFloat(pins.count) * MenuBarPins.pitch
-        let start = offset + start(icon: icon)
+    static func image(icon: Bool, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
+                      right: [MenuBarIcons.Icon] = [], drawer: Bool = false) -> NSImage {
+        let layout = layout(icon: icon, load: load, left: left.count, right: right.count, drawer: drawer)
         let columns = load.map { load in
             [("CPU", SystemLoad.percent(load.processor), load.processorLevel),
              ("RAM", SystemLoad.percent(load.memory), load.memoryLevel)] +
                 (load.temperature == nil ? [] : [("TEMP", load.degrees, load.temperatureLevel)])
         } ?? []
-        let width = columns.isEmpty ? offset + (icon ? side : 0) : start + CGFloat(columns.count) * column
-        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
-            for (index, pin) in pins.enumerated() {
-                let x = CGFloat(index) * MenuBarPins.pitch + (MenuBarPins.pitch - side) / 2
-                pin.image.draw(in: NSRect(x: x, y: (height - side) / 2, width: side, height: side))
+        let image = NSImage(size: NSSize(width: layout.width, height: height), flipped: false) { _ in
+            for (pins, offset) in [(left, CGFloat.zero), (right, layout.rightX)] {
+                for (index, pin) in pins.enumerated() {
+                    let x = offset + CGFloat(index) * MenuBarPins.pitch + (MenuBarPins.pitch - side) / 2
+                    pin.image.draw(in: NSRect(x: x, y: (height - side) / 2, width: side, height: side))
+                }
+            }
+            if drawer {
+                let x = layout.drawerX + MenuBarLayout.button / 2
+                let path = NSBezierPath()
+                path.lineWidth = 2
+                path.lineCapStyle = .round
+                path.lineJoinStyle = .round
+                path.move(to: .init(x: x - 4.5, y: 13))
+                path.line(to: .init(x: x, y: 8.5))
+                path.line(to: .init(x: x + 4.5, y: 13))
+                NSColor.labelColor.setStroke()
+                path.stroke()
             }
             if icon {
-                NotchlyMark.artwork.draw(in: NSRect(x: offset, y: (height - side) / 2, width: side, height: side))
+                NotchlyMark.artwork.draw(in: NSRect(x: layout.markX, y: (height - side) / 2, width: side, height: side))
             }
             for (index, value) in columns.enumerated() {
-                let area = NSRect(x: start + CGFloat(index) * column, y: 0, width: column, height: height)
+                let area = NSRect(x: layout.monitorX + CGFloat(index) * column, y: 0, width: column, height: height)
                 let color: NSColor = switch value.2 {
                 case .calm: .labelColor
                 case .raised: .systemOrange
@@ -193,7 +225,9 @@ enum MenuBarFace {
             return true
         }
         image.cacheMode = .never
-        image.accessibilityDescription = (pins.map(\.name) + ["Notchly"] + columns.map { "\($0.0) \($0.1)" }).joined(separator: ", ")
+        let center = drawer ? [tr("Показати програми", "Show apps"), "Notchly"] : ["Notchly"]
+        let stats = columns.map { "\($0.0) \($0.1)" }
+        image.accessibilityDescription = (left.map(\.name) + center + stats + right.map(\.name)).joined(separator: ", ")
         return image
     }
 

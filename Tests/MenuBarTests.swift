@@ -7,6 +7,7 @@ struct MenuBarTests {
         repairsPlaces()
         choosesShortcuts()
         hitsOnlyShortcuts()
+        modelsDrawer()
         knowsSystemItems()
         opensTheRightThing()
         drawsTiles()
@@ -65,11 +66,38 @@ struct MenuBarTests {
         // An original dragged out of the hidden group never gets a duplicate.
         let saved = MenuBarPins(defaults)
         precondition(saved.selected(from: [first, first, second], key: \.self) == [first])
-        precondition(saved.selected(from: [first, second, wifi], key: \.self) == [first, wifi])
+        // Pinned shortcuts now follow the user's order, even if AX enumerates them differently.
+        precondition(saved.selected(from: [first, second, wifi], key: \.self) == [wifi, first])
         pins.toggle(first)
         precondition(MenuBarPins(defaults).keys == [wifi])
+        pins.move(first, to: .right)
+        pins.move(second, to: .right)
+        pins.shift(second, by: -1)
+        pins.shift(second, by: -1)
+        precondition(pins.right == [second, first] && pins.left == [wifi])
+        pins.move(second, to: .left)
+        let reloaded = MenuBarPins(defaults)
+        precondition(reloaded.selected(from: [first, second, wifi, first], key: \.self) == [wifi, second, first])
+        precondition(reloaded.place(first) == .right && reloaded.place(second) == .left)
+        pins.move(second, to: .popup)
+        precondition(MenuBarPins(defaults).place(second) == .popup)
         pins.reset()
         precondition(MenuBarPins(defaults).keys.isEmpty)
+    }
+
+    static func modelsDrawer() {
+        let bar = MenuBarLayout(leftCount: 1, rightCount: 2, drawer: true, icon: true, columns: 3)
+        precondition(bar.hit(-1) == nil && bar.hit(2) == .left(0))
+        precondition(bar.hit(bar.drawerX) == .drawer && bar.hit(bar.markX) == .panel)
+        precondition(bar.hit(bar.monitorX) == .monitor && bar.hit(bar.rightX) == .right(0))
+        precondition(bar.hit(bar.width - 0.1) == .right(1) && bar.hit(bar.width) == nil)
+        let alone = MenuBarLayout(leftCount: 0, rightCount: 0, drawer: true, icon: false, columns: 0)
+        precondition(alone.width == MenuBarLayout.button && alone.hit(2) == .drawer)
+        for left in 0...10 { for right in 0...10 { for capacity in 0...10 {
+            let size = MenuBarLayout.fit(left: left, right: right, capacity: capacity)
+            precondition(size.left <= left && size.right <= right && size.left + size.right == min(capacity,left+right))
+            if min(left,right) > 0 && capacity > 1 { precondition(min(size.left,size.right) > 0) }
+        }}}
     }
 
     static func hitsOnlyShortcuts() {

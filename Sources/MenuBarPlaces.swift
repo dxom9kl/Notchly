@@ -41,12 +41,19 @@ struct MenuBarPlaces: Equatable {
 /// changing or personal information, and process IDs change on every launch.
 struct MenuBarPins {
     private static let preference = "panel.menuBar.pins"
+    private static let rightPreference = "panel.menuBar.rightPins"
+    enum Place: String, CaseIterable { case left, popup, right }
     private let defaults: UserDefaults
-    private(set) var keys: Set<String>
+    private(set) var left: [String]
+    private(set) var right: [String]
+    var keys: Set<String> { Set(left + right) }
 
     init(_ defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        keys = Set(defaults.stringArray(forKey: Self.preference) ?? [])
+        // The previous version stored just the left side.
+        var seen = Set<String>()
+        left = (defaults.stringArray(forKey: Self.preference) ?? []).filter { !$0.isEmpty && seen.insert($0).inserted }
+        right = (defaults.stringArray(forKey: Self.rightPreference) ?? []).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     static func key(owner: String, identifier: String?, index: Int) -> String {
@@ -55,20 +62,47 @@ struct MenuBarPins {
     }
 
     mutating func toggle(_ key: String) {
-        if !keys.insert(key).inserted { keys.remove(key) }
-        defaults.set(keys.sorted(), forKey: Self.preference)
+        move(key, to: place(key) == .popup ? .left : .popup)
+    }
+
+    func place(_ key: String) -> Place {
+        left.contains(key) ? .left : right.contains(key) ? .right : .popup
+    }
+
+    mutating func move(_ key: String, to place: Place) {
+        guard !key.isEmpty, self.place(key) != place else { return }
+        left.removeAll { $0 == key }
+        right.removeAll { $0 == key }
+        if place == .left { left.append(key) }
+        if place == .right { right.append(key) }
+        save()
+    }
+
+    mutating func shift(_ key: String, by delta: Int) {
+        if let i = left.firstIndex(of: key), left.indices.contains(i + delta) {
+            left.swapAt(i, i + delta)
+        } else if let i = right.firstIndex(of: key), right.indices.contains(i + delta) {
+            right.swapAt(i, i + delta)
+        } else { return }
+        save()
+    }
+
+    private func save() {
+        defaults.set(left, forKey: Self.preference)
+        defaults.set(right, forKey: Self.rightPreference)
     }
 
     mutating func reset() {
-        keys.removeAll()
+        left.removeAll()
+        right.removeAll()
         defaults.removeObject(forKey: Self.preference)
+        defaults.removeObject(forKey: Self.rightPreference)
     }
 
-    /// Use the order of the real icons. Never add a shortcut for a visible
-    /// original or twice for the same app running in multiple processes.
+    /// A second process for an app must not duplicate its pin.
     func selected<T>(from hidden: [T], key: KeyPath<T, String>) -> [T] {
-        var remaining = keys
-        return hidden.filter { remaining.remove($0[keyPath: key]) != nil }
+        let items = Dictionary(hidden.map { ($0[keyPath: key], $0) }, uniquingKeysWith: { first, _ in first })
+        return (left + right).compactMap { items[$0] }
     }
 
     static let pitch: CGFloat = 24
@@ -76,5 +110,35 @@ struct MenuBarPins {
     static func index(at x: CGFloat, count: Int) -> Int? {
         guard x >= 0, x < CGFloat(count) * pitch else { return nil }
         return Int(x / pitch)
+    }
+}
+
+/// All click targets and the rendered image use the same coordinates, in points.
+struct MenuBarLayout {
+    enum Target: Equatable { case left(Int), right(Int), drawer, panel, monitor }
+    let leftCount: Int, rightCount: Int
+    let drawer: Bool, icon: Bool
+    let columns: Int
+    static let column: CGFloat = 32, button: CGFloat = 22, mark: CGFloat = 19
+    var drawerX: CGFloat { CGFloat(leftCount) * MenuBarPins.pitch }
+    var markX: CGFloat { drawerX + (drawer ? Self.button : 0) }
+    var monitorX: CGFloat { markX + (icon ? Self.mark + (columns > 0 ? 4 : 0) : 0) }
+    var rightX: CGFloat { monitorX + CGFloat(columns) * Self.column }
+    var width: CGFloat { rightX + CGFloat(rightCount) * MenuBarPins.pitch }
+
+    func hit(_ x: CGFloat) -> Target? {
+        guard x >= 0 && x < width else { return nil }
+        if let i = MenuBarPins.index(at: x, count: leftCount) { return .left(i) }
+        if x < markX { return .drawer }
+        if x < monitorX { return .panel }
+        if x < rightX { return .monitor }
+        return MenuBarPins.index(at: x - rightX, count: rightCount).map(Target.right)
+    }
+
+    /// Leave room for both sides when the menu bar is crowded. The rest stay in the popup.
+    static func fit(left: Int, right: Int, capacity: Int) -> (left: Int, right: Int) {
+        let maxSlots = max(0, capacity)
+        let r = min(right, max(maxSlots / 2, maxSlots - left))
+        return (min(left, maxSlots - r), r)
     }
 }

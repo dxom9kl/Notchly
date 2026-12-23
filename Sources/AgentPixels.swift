@@ -90,7 +90,8 @@ struct AgentPixels: NSViewRepresentable {
             for (radius, shape) in rings {
                 guard enabled else { shape.removeAnimation(forKey: "pulse"); continue }
                 let wave = CAKeyframeAnimation(keyPath: "opacity")
-                wave.values = [0.08, 1, 0.5, 0.08, 0.08]
+                let low = radius < 2 ? 0.38 : radius < 5 ? 0.24 : 0.12
+                wave.values = [low, 1, 0.58, low, low]
                 wave.keyTimes = [0, 0.21, 0.38, 0.61, 1]
                 wave.timingFunctions = [.easeInEaseOut, .easeIn, .easeOut, .linear].map(CAMediaTimingFunction.init(name:))
                 wave.duration = 1.48

@@ -27,8 +27,8 @@
       <p><b>A bubble for files</b><br>Shake a file while you drag it and a bubble appears beside the pointer. It floats above your windows and keeps the files until you drag them where they belong.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/agents.gif" alt="Rings show how much of the limits of Claude and Codex is used">
-      <p><b>AI limits</b><br>See how much of your Claude and Codex limits is used and when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
+      <img src="docs/agents.gif" alt="Rings for Claude and Codex usage limits">
+      <p><b>AI limits</b><br>See how much of your Claude and Codex allowances remains and when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
     </td>
   </tr>
   <tr>
@@ -58,7 +58,7 @@
     </td>
     <td width="50%" valign="top">
       <img src="docs/menubar.gif" alt="Icons leave the menu bar and move into Notchly">
-      <p><b>A tidy menu bar</b><br>One click hides the menu bar icons. They move into Notchly, and a click there opens their app.</p>
+      <p><b>A tidy menu bar</b><br>Hide icons behind a divider, place shortcuts on either side of Notchly and right-click the notch to find apps.</p>
     </td>
   </tr>
   <tr>
@@ -85,9 +85,17 @@
 
 Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the Agents page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
 
+### Choose what appears in the player
+
+Go to **Advanced Settings → Media**. Use **None** to start with an empty list, then search for the apps you want. **All** restores every supported source. Website switches apply to enabled copies of Safari and Google Chrome. Try turning off **YouTube** during a video. The player should disappear or switch to another source while the video keeps playing. **YouTube Music** has its own switch.
+
+With site filters on, Notchly hides browser audio it cannot identify. macOS may ask for Automation access. If the browser permits playback-state queries, Notchly checks the active YouTube video about every quarter second. Otherwise it follows audio output, which can stay active after a pause. The Music and Spotify apps also send playback notifications. A pause briefly replaces the wave with a pause symbol.
+
+Choose **Aurora**, **Ribbon** or **Dots** in Media. These animations indicate playback without sampling sound. **Compact notch** controls visibility and motion. Reduce Motion keeps the wave still.
+
 ### Watch a task
 
-In **Advanced Settings → Agents**, try **Preview activity**, then turn on Codex, Claude Code or both. Blue pixels on the left mean Codex is working. Orange pixels on the right mean Claude Code is working. A number shows concurrent sessions. Click an indicator to open Agents. A completed turn gets a green checkmark for three seconds. You can switch off the checkmark separately. The preview uses sample data.
+In **Advanced Settings → Agents**, try **Preview activity**, then turn on Codex, Claude Code or both. Blue pixels on the left mean Codex is working. Orange pixels on the right mean Claude Code is working. A number shows concurrent sessions. A percentage shows how much remains in the most restrictive known limit. Click the indicator to see all limits and reset times. A completed turn gets a green checkmark for three seconds. You can switch off the checkmark separately. The preview uses sample data.
 
 Activity is opt-in and independent of the usage limits plugin. It reads event metadata from local session files under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. The activity monitor never stores or sends conversations. It stops showing a silent session after three minutes. Missing logs, long silent operations or a change in a client's log format can cause a missed indicator. A checkmark reports the end of a turn. You still need to verify the result.
 
@@ -95,7 +103,13 @@ Activity is opt-in and independent of the usage limits plugin. It reads event me
 
 In **Advanced Settings → Menu bar**, enable **Hide menu bar icons**. Use **Show** to reveal the originals for 30 seconds. Hold ⌘ and drag movable icons left of the divider to hide them, or to its right to keep them visible. You can always disable hiding to bring them back.
 
-Allow Accessibility to list the hidden items in **Monitor** and choose shortcuts in Settings. A shortcut opens the app or its menu. The original stays behind the divider, so a shortcut may look different from a changing status icon. Shortcuts disappear while the originals are visible. Right-click a hidden icon in Monitor to add or remove its shortcut.
+Choose **Left**, **Popup** or **Right** beside each app to place its shortcut relative to Notchly. Use the arrows to reorder shortcuts. They disappear while the originals are visible. Overflow stays in the popup. The original items belong to their respective apps and keep their macOS positions.
+
+Right-click the notch, click the arrow beside Notchly or use **Show apps** to open the searchable popup. Choose **Icons**, **Grid** or **List**. Right-click any app in the popup to change its shortcut. Installed apps work without Accessibility. Granting Accessibility also lets Notchly find and open hidden menus. If a local build still shows **Allow**, use **Show in Finder** to identify the running copy, check its entry in System Settings and click **Check again**. An ad hoc signature changes between builds, so macOS may need you to remove the old entry and add the current copy.
+
+### Choose the tabs
+
+Right-click the tab bar and choose **Customize tabs**, or open **Advanced Settings → Tabs**. Set a count from one to eight, toggle individual pages and reorder them. The active label and pin button have separate switches. Swipes and number shortcuts follow the visible order. With the panel focused, **⌘,** opens Advanced Settings even if the Settings tab is hidden.
 
 ## Make it yours
 
@@ -124,7 +138,8 @@ Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, 
 | <kbd>Return</kbd> | Press the button |
 | <kbd>Space</kbd> | Pause the music, or select a file |
 | <kbd>Delete</kbd> | Take a file or a clip out of Notchly |
-| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a page by its number |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a visible page by its number |
+| <kbd>⌘</kbd> <kbd>,</kbd> | Open Advanced Settings |
 | <kbd>⌘</kbd> <kbd>←</kbd> and <kbd>⌘</kbd> <kbd>→</kbd> | Previous or next song |
 | <kbd>Esc</kbd> | Close the panel |
 

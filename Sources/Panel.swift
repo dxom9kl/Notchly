@@ -10,6 +10,10 @@ final class EdgePanel: GlassPanel {
     override var canBecomeMain: Bool { false }
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown, let owner {
+            if event.type == .rightMouseDown, !owner.hub.open || event.locationInWindow.y > frame.height - owner.hub.cameraHeight {
+                owner.hub.showAppPopup()
+                return
+            }
             if !owner.hub.open {
                 owner.compactClick(event.locationInWindow.x - frame.width / 2)
                 return
@@ -174,7 +178,9 @@ final class IslandController: NSObject {
             self.prepareTransition(to: size)
         }
         // Elapsed playback time, file sizes and download progress never change the window's width.
-        Publishers.CombineLatest3(hub.player.$isPlaying.removeDuplicates(),
+        let playback = hub.player.$isPlaying.combineLatest(hub.player.$pauseVisible)
+            .map { $0 || $1 }.removeDuplicates()
+        Publishers.CombineLatest3(playback,
                                   hub.airpods.$pair.map { $0 != nil }.removeDuplicates(),
                                   hub.downloads.$items.map(\.isEmpty).removeDuplicates())
             .dropFirst().receive(on: DispatchQueue.main)
@@ -208,7 +214,10 @@ final class IslandController: NSObject {
         }
         hub.agents.announce = { [weak self] in self?.show(.agent($0)) }
         hub.volume.announce = { [weak self] in self?.show(.volume($0)) }
-        hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.hub.agentsChanged() }.store(in: &observations)
+        hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
+            self?.hub.agentsChanged()
+            if self?.hub.activity.visible == true { self?.changeActivity { _ in } }
+        }.store(in: &observations)
         hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.hub.devicesChanged() }.store(in: &observations)
         hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] allowed in
@@ -223,6 +232,7 @@ final class IslandController: NSObject {
     }
 
     private func startSources() {
+        hub.player.configure(hub.options.media)
         hub.airpods.enabled = hub.options.compact.airpods
         hub.power.enabled = hub.options.compact.power
         hub.downloads.enabled = hub.options.compact.downloads
@@ -242,8 +252,10 @@ final class IslandController: NSObject {
     private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
         var activity = hub.activity
         edit(&activity)
+        activity.showLimits(hub.agents.usage)
         guard activity != hub.activity else { return }
         hub.activity = activity
+        hub.agents.inNotch = activity.visible
         updateSize()
     }
 
@@ -279,7 +291,7 @@ final class IslandController: NSObject {
     }
 
     @objc private func wake() { screenChanged(); hub.player.refresh() }
-    @objc private func menuBegan() { holds += 1 }
+    @objc private func menuBegan() { hoverTask?.cancel(); holds += 1 }
     @objc private func menuEnded() { holds = max(0,holds-1); didInteract() }
     @objc private func holdChanged(_ note: Notification) {
         if note.object as? Bool == true { menuBegan() } else { menuEnded() }
@@ -305,7 +317,7 @@ final class IslandController: NSObject {
     }
 
     private func updateSize() {
-        let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying,
+        let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.showsPlayback,
                                                  listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty,
                                                  agentSide: hub.activity.side)
         guard newWidth != hub.collapsedWidth else { return }
@@ -366,10 +378,10 @@ final class IslandController: NSObject {
     }
 
     func hoverBegan() {
-        guard !hub.open, !ignoreHover, resize == nil, hub.options.behavior.hover else { return }
+        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, !hub.open, !ignoreHover, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
+            guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
             Haptics.tap()
             let overAgent = hub.card == nil && pointsToAgent(mouse.x - screenTop.x)
             expand(overAgent ? .agents : cardPage, for:0.36)
@@ -383,7 +395,7 @@ final class IslandController: NSObject {
     private func pointsToAgent(_ offset: CGFloat) -> Bool {
         guard hub.activity.visible else { return false }
         if hub.activity.hit(offset, camera: hub.cameraWidth) { return true }
-        // The free side names the active agent when no media or file needs it.
+        // The free side shows the remaining limit when no media or file needs it.
         guard !hub.showsMusic, !hub.showsDownloads else { return false }
         let side = hub.cameraWidth / 2
         if offset < -side { return hub.activity.claude.visible && hub.airpods.pair == nil }
@@ -460,7 +472,9 @@ final class IslandController: NSObject {
     func commanded(_ event: NSEvent, _ key: String) -> Bool {
         guard hub.open else { return false }
         let pages = NavPill.pages(hub)
-        if let number = Int(key), pages.indices.contains(number - 1) {
+        if key == "," {
+            hub.openSettings()
+        } else if let number = Int(key), pages.indices.contains(number - 1) {
             hub.go(pages[number - 1])
         } else if event.keyCode == 123 || event.keyCode == 124 {
             // In a text field they go to its ends.
@@ -568,7 +582,8 @@ final class IslandController: NSObject {
         grace = now + seconds
         outsideSince = nil
         lastMouseInside = containsMouse()
-        if let target = target ?? (hub.open ? nil : hub.options.behavior.startPage) { hub.go(target) }
+        if let target { hub.go(target) }
+        else if !hub.open { hub.go(hub.options.tabs.start(hub.options.behavior.startPage ?? hub.page)) }
         if !hub.open {
             lookBehind(hub.largeSize)
             fit(hub.largeSize, swinging: true, opening: true)

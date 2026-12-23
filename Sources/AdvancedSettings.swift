@@ -65,14 +65,16 @@ final class SettingsController: NSWindowController {
 }
 
 enum SettingsPage: CaseIterable {
-    case appearance, compact, home, behavior, bubble, agents, menuBar, about
+    case appearance, compact, tabs, home, behavior, media, agents, menuBar, bubble, about
 
     var title: String {
         switch self {
         case .appearance: tr("Вигляд", "Appearance")
         case .compact: tr("Згорнута чолка", "Compact notch")
+        case .tabs: tr("Вкладки", "Tabs")
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
+        case .media: tr("Медіа", "Media")
         case .bubble: tr("Бульбашка", "Bubble")
         case .agents: tr("Агенти", "Agents")
         case .menuBar: tr("Рядок меню", "Menu bar")
@@ -84,8 +86,10 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .appearance: "paintpalette.fill"
         case .compact: "rectangle.compress.vertical"
+        case .tabs: "rectangle.3.group.fill"
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
+        case .media: "waveform"
         case .bubble: "bubbles.and.sparkles.fill"
         case .agents: "square.grid.3x3.fill"
         case .menuBar: "menubar.rectangle"
@@ -97,8 +101,10 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .appearance: .purple
         case .compact: .blue
+        case .tabs: .indigo
         case .behavior: .orange
         case .home: .teal
+        case .media: .purple
         case .bubble: .cyan
         case .agents: .indigo
         case .menuBar: .pink
@@ -167,6 +173,7 @@ private struct SettingsView: SettingsPart {
     private var animated: Bool { !reduceMotion && hub.options.behavior.animations }
     @State private var edit: PreviewEdit?
     @State private var photoFailed = false
+    @State private var showingApps = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -200,8 +207,10 @@ private struct SettingsView: SettingsPart {
                         switch page {
                         case .appearance: appearance
                         case .compact: compact
+                        case .tabs: TabsSettings(hub: hub)
                         case .behavior: behavior
                         case .home: home
+                        case .media: MediaSettings(hub: hub, catalog: hub.apps)
                         case .bubble: BubbleSettings(hub: hub)
                         case .agents: AgentSettings(hub: hub, agents: hub.agents)
                         case .menuBar: menuBar
@@ -244,8 +253,10 @@ private struct SettingsView: SettingsPart {
         switch page {
         case .appearance: hub.options.appearance = .init()
         case .compact: hub.options.compact = .init()
+        case .tabs: hub.options.tabs = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
+        case .media: hub.options.media = .init()
         case .bubble: hub.options.bubble = .init()
         case .agents: hub.options.agents = .init()
         case .menuBar:
@@ -325,6 +336,10 @@ private struct SettingsView: SettingsPart {
                 toggle(tr("Анімація звукової хвилі", "Animate waveform"), $hub.options.compact.wave)
                     .disabled(!hub.options.compact.music)
                     .opacity(hub.options.compact.music ? 1 : 0.45)
+                divider
+                row(tr("Джерела й вигляд хвилі", "Sources and waveform")) {
+                    Button(tr("Налаштувати медіа…", "Customize Media…")) { hub.settingsPage = .media }
+                }
             }
             group {
                 toggle(tr("Заряд AirPods", "AirPods charge"), $hub.options.compact.airpods,
@@ -365,7 +380,7 @@ private struct SettingsView: SettingsPart {
                 row(tr("Початкова вкладка", "Start page")) {
                     Picker(tr("Початкова вкладка", "Start page"), selection: $hub.options.behavior.startPage) {
                         Text(tr("Остання відкрита", "Last opened")).tag(SectionID?.none)
-                        ForEach(SectionID.allCases, id: \.self) { item in
+                        ForEach(hub.options.tabs.visible, id: \.self) { item in
                             Text(item.title).tag(Optional(item))
                         }
                     }.labelsHidden().frame(width: 191)
@@ -420,32 +435,70 @@ private struct SettingsView: SettingsPart {
         Group {
             MenuBarPreview(monitor: hub.monitor, tray: tray, options: hub.options.menuBar, animated: animated)
             group {
-                toggle(tr("Сховати значки", "Hide menu bar icons"), $hub.options.menuBar.hidesIcons,
-                       tr("Значки ліворуч від розділювача можна відкрити на сторінці «Монітор». Годинник і Центр керування залишаються вгорі.",
-                          "Icons left of the divider move to Monitor. The clock and Control Center stay visible."))
-                if hub.options.menuBar.hidesIcons {
-                    divider
-                    row(tr("Відкривати значки з Notchly", "Open icons from Notchly"),
-                        tray.allowed ? tr("Натисни на значок на сторінці «Монітор», і відкриється його програма.", "Click an icon on the Monitor page to open its app.")
-                            : tr("Дозволь «Універсальний доступ», щоб бачити приховані значки й вибирати ярлики програм.", "Allow Accessibility to see hidden icons and choose app shortcuts.")) {
-                        if tray.allowed {
-                            Label {
-                                Text(tr("Дозволено", "Allowed"))
-                            } icon: {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                            }
-                        } else { Button(tr("Дозволити…", "Allow…"), action: { tray.ask() }) }
+                row(tr("Вікно програм", "App popup"),
+                    tr("Правий клік на чолці відкриває всі програми. Також можна натиснути стрілку біля Notchly.",
+                       "Right-click the notch or click the arrow next to Notchly to see all apps.")) {
+                    Button { showingApps = true } label: {
+                        Label(tr("Відкрити", "Show apps"), systemImage: "chevron.down.circle.fill")
+                    }.popover(isPresented: $showingApps) {
+                        MenuBarPopup(tray: tray, hub: hub) { showingApps = false }
                     }
+                }
+                divider
+                row(tr("Вигляд вікна", "Popup style")) {
+                    Picker(tr("Вигляд вікна", "Popup style"), selection: $hub.options.menuBar.style) {
+                        ForEach(PanelOptions.MenuBar.Style.allCases, id: \.self) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 218)
+                }
+                divider
+                toggle(tr("Сховати значки", "Hide menu bar icons"), $hub.options.menuBar.hidesIcons,
+                       tr("Щоб сховати оригінал, натисни «Показати» й перетягни його з ⌘ ліворуч від риски.",
+                          "To hide an original, click Show and ⌘-drag it to the left of the divider."))
+                if hub.options.menuBar.hidesIcons {
                     divider
                     row(tr("Показати приховані значки", "Reveal hidden icons"),
                         tr("На 30 секунд. Утримуй ⌘ і перетягни значок праворуч від розділювача, щоб залишити його вгорі.",
                            "Icons return for 30 seconds. Hold ⌘ and drag an icon right of the divider to keep it visible.")) {
                         Button(tray.revealed ? tr("Сховати", "Hide") : tr("Показати", "Show"), action: tray.reveal)
                     }
+                    if tray.missingDivider || (!tray.revealed && tray.icons?.isEmpty != false) {
+                        divider
+                        row(tr("Положення розділювача", "Divider position"),
+                            tr("Поверни розділювач, якщо значки не ховаються.", "Restore the divider if icons stay visible.")) {
+                            Button(tr("Відновити", "Restore"), action: tray.restoreDivider)
+                        }
+                    }
                 }
             }
-            if hub.options.menuBar.hidesIcons && tray.allowed {
+            if hub.options.menuBar.hidesIcons {
+                heading(tr("Ярлики біля Notchly", "Shortcuts beside Notchly"))
+                Text(tr("Ярлики відкривають програми. «У вікні» прибирає ярлик з рядка меню. Якщо місця бракує, решта залишається у вікні.",
+                        "Left and Right add app shortcuts beside Notchly. Popup removes the shortcut from the bar. Extra icons stay in the popup."))
+                    .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
                 MenuBarIconPicker(tray: tray, animated: animated)
+                heading(tr("Оригінальні меню", "Original menus"))
+                group {
+                    row(tr("Універсальний доступ", "Accessibility"), tray.allowed
+                        ? tr("Доступ до прихованих значків надано.", "Notchly can read hidden menu bar items.")
+                        : tr("Ярлики працюють без дозволу. Якщо доступ уже ввімкнено, перевір його знову. Після зміни підпису повторно додай цю копію Notchly.",
+                             "App shortcuts work without access. If already enabled, check again. After a signature change you may need to re-add this copy of Notchly.")) {
+                        if tray.allowed {
+                            Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                        } else {
+                            Button(tr("Дозволити…", "Allow…"), action: { tray.ask(thenShow: false) })
+                        }
+                    }
+                    divider
+                    HStack {
+                        Button(tr("Перевірити ще раз", "Check again"), action: tray.refresh)
+                        Spacer()
+                        Button(tr("Показати у Finder", "Show in Finder")) {
+                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                        }
+                    }.padding(.vertical, 10)
+                }
             }
             group {
                 toggle(tr("Процесор, пам’ять і температура", "Processor, memory and temperature"), $hub.options.menuBar.monitor,

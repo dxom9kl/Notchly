@@ -34,6 +34,13 @@ final class Hub: ObservableObject {
     }
     @Published var options = PanelOptions.load() {
         didSet {
+            if options.tabs != oldValue.tabs {
+                if let start = options.behavior.startPage, options.tabs.hidden.contains(start) {
+                    options.behavior.startPage = nil
+                }
+                if !options.tabs.showPin { pinned = false }
+                if options.tabs.hidden.contains(page) { go(options.tabs.start(page)) }
+            }
             options.save(changesFrom: oldValue)
             if options.home.blocks != oldValue.home.blocks { follow() }
         }
@@ -100,6 +107,7 @@ final class Hub: ObservableObject {
     /// How many devices for sound the music page lists.
     @Published private(set) var outputRows = 2
     var openSettings: () -> Void = {}
+    var showAppPopup: () -> Void = {}
     var showCard: (NotchCard) -> Void = { _ in }
     var largeSize: CGSize { options.appearance.size(around: contentSize) }
     var contentSize: CGSize { contentSize(of: page) }
@@ -114,9 +122,11 @@ final class Hub: ObservableObject {
     /// The menu hangs below the open panel. The window needs room for both.
     var menuSize: CGSize {
         let scale = options.appearance.scale
-        return .init(width: (NavPill.size.width * scale).rounded(), height: ((NavPill.gap + NavPill.size.height) * scale).rounded())
+        let slots = options.tabs.visible.count + (options.tabs.showPin ? 1 : 0)
+        let label = options.tabs.labels && !options.tabs.hidden.contains(page) ? 98 : 0
+        return .init(width: (CGFloat(6 + slots * 36 + label) * scale).rounded(), height: ((NavPill.gap + NavPill.height) * scale).rounded())
     }
-    var showsMusic: Bool { options.compact.music && player.isPlaying }
+    var showsMusic: Bool { options.compact.music && player.showsPlayback }
     var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
     var cardSize: CGSize { size(of: card) }
@@ -138,18 +148,24 @@ final class Hub: ObservableObject {
         guard next != page else { return }
         self.swiped = swiped
         beforeResize(options.appearance.size(around: contentSize(of: next)))
-        let order = SectionID.allCases
-        forward = order.firstIndex(of: next)! > order.firstIndex(of: page)!
+        let order = options.tabs.order
+        forward = (order.firstIndex(of: next) ?? 0) > (order.firstIndex(of: page) ?? 0)
         page = next
     }
     /// The page beside the open one. At both ends of the menu there is none.
     func neighbor(_ step: Int) -> SectionID? {
-        let pages = NavPill.pages(self), place = (pages.firstIndex(of: page) ?? 0) + step
+        let pages = NavPill.pages(self)
+        guard let index = pages.firstIndex(of: page) else { return step > 0 ? pages.first : pages.last }
+        let place = index + step
         return pages.indices.contains(place) ? pages[place] : nil
     }
     /// One page further in the menu, and from its end back to the beginning.
     func turn(_ step: Int) {
-        let pages = NavPill.pages(self), place = pages.firstIndex(of: page) ?? 0
+        let pages = NavPill.pages(self)
+        guard let place = pages.firstIndex(of: page) else {
+            if let target = step > 0 ? pages.first : pages.last { go(target) }
+            return
+        }
         go(pages[(place + step + pages.count) % pages.count])
     }
     func show(_ view: MusicView) {
@@ -317,6 +333,7 @@ struct IslandRoot: View {
         .animation(lowMotion ? nil : Motion.page, value: hub.outputRows)
         .animation(lowMotion ? nil : Motion.page, value: hub.homeBlocks)
         .animation(lowMotion ? nil : Motion.page, value: hub.agentCount)
+        .animation(lowMotion ? nil : Motion.page, value: hub.options.tabs)
         .animation(lowMotion ? nil : hub.open ? Motion.opening : Motion.closing, value: hub.open)
         .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
         .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
@@ -437,14 +454,16 @@ struct CompactStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
-        let playing = hub.options.compact.music && player.isPlaying
+        let playing = hub.options.compact.music && player.showsPlayback
         let downloading = hub.showsDownloads
         let charge = airpods.pair?.charge
+        let codexInline = hub.activity.both || downloading || playing || charge?.lowest != nil || shelf.count > 0
+        let claudeInline = hub.activity.both || downloading || playing || airpods.pair != nil
         HStack(spacing: 0) {
             if width >= 24 {
                 Group {
                     if hub.activity.codex.visible {
-                        AgentBadge(agent: .codex, status: hub.activity.codex, moves: hub.options.behavior.animations && !reduced)
+                        AgentBadge(agent: .codex, status: hub.activity.codex, showsQuota: codexInline, moves: hub.options.behavior.animations && !reduced)
                     } else if playing, let art = player.picture {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)
@@ -455,7 +474,7 @@ struct CompactStrip: View {
                     } else if airpods.pair != nil {
                         Hamster(side: min(24, hub.cameraHeight - 3), headphones: true, asleep: charge?.isLow == true, headOnly: true)
                     } else if hub.activity.claude.visible {
-                        Text(verbatim: "Claude").font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        AgentQuota(agent: .claude, status: hub.activity.claude)
                     } else {
                         NotchlyMark(side: min(22, hub.cameraHeight - 3))
                     }
@@ -463,7 +482,7 @@ struct CompactStrip: View {
                 Color.clear.frame(width: hub.cameraWidth)
                 Group {
                     if hub.activity.claude.visible {
-                        AgentBadge(agent: .claude, status: hub.activity.claude, moves: hub.options.behavior.animations && !reduced)
+                        AgentBadge(agent: .claude, status: hub.activity.claude, showsQuota: claudeInline, moves: hub.options.behavior.animations && !reduced)
                     } else if downloading && playing {
                         // The music keeps its cover, the download takes the place of the wave.
                         DownloadRing(share: downloads.share, side: 19)
@@ -472,7 +491,13 @@ struct CompactStrip: View {
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(obBlue).lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 4)
                     } else if playing {
-                        SoundWave(moves: hub.options.compact.wave && hub.options.behavior.animations && !reduced).accessibilityHidden(true)
+                        if player.isPlaying {
+                            SoundWave(moves: hub.options.compact.wave && hub.options.behavior.animations && !reduced,
+                                      style: hub.options.media.wave).accessibilityHidden(true)
+                        } else {
+                            Image(systemName: "pause.fill").font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(.white).accessibilityLabel(tr("Пауза", "Paused"))
+                        }
                     } else if let charge, let level = charge.lowest {
                         Text(verbatim: "\(level)%").font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(charge.isLow ? obCoral : obLilac)
@@ -483,7 +508,7 @@ struct CompactStrip: View {
                             Text(shelf.count > 99 ? "99+" : String(shelf.count))
                         }.font(.system(size: 11,weight:.semibold))
                     } else if hub.activity.codex.visible {
-                        Text(verbatim: "Codex").font(.system(size: 11, weight: .semibold))
+                        AgentQuota(agent: .codex, status: hub.activity.codex)
                     } else {
                         Image(systemName: "chevron.down").font(.system(size: 11,weight:.bold)).foregroundStyle(.white.opacity(0.7))
                     }
@@ -495,7 +520,7 @@ struct CompactStrip: View {
 
 /// The menu below the panel: a small piece of glass with all pages. Only the open one says its name.
 struct NavPill: View {
-    static let size = CGSize(width: 430, height: 37), gap: CGFloat = 9
+    static let height: CGFloat = 37, gap: CGFloat = 9
     @ObservedObject var hub: Hub
     @ObservedObject var shelf: Shelf
     @ObservedObject var downloads: Downloads
@@ -504,25 +529,35 @@ struct NavPill: View {
     @State private var hovered: String?
     @Namespace private var space
 
-    /// Whoever has no AI agents doesn't need their page.
-    static func pages(_ hub: Hub) -> [SectionID] {
-        SectionID.allCases.filter { $0 != .prefs && ($0 != .agents || hub.agentCount > 0 || hub.options.agents.watchesActivity || hub.page == .agents) } + [.prefs]
-    }
+    static func pages(_ hub: Hub) -> [SectionID] { hub.options.tabs.visible }
 
     var body: some View {
-        let page = preview ? SectionID.overview : hub.page
+        let page = preview ? hub.options.tabs.start(.overview) : hub.page
+        let tabs = hub.options.tabs
         HStack(spacing: 2) {
             ForEach(Self.pages(hub), id: \.self) { item in
-                if item == .prefs {
-                    button("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"), on: hub.pinned) { hub.pinned.toggle() }
+                if item == .prefs && tabs.showPin {
+                    pinButton
                 }
-                button(item.glyph, item.title, on: item == page, named: item == page, marked: item == .shelf && shelf.count > 0) { hub.go(item) }
+                button(item.glyph, item.title, on: item == page, named: tabs.labels && item == page, marked: item == .shelf && shelf.count > 0) { hub.go(item) }
             }
+            if tabs.hidden.contains(.prefs) && tabs.showPin { pinButton }
         }
         .padding(4)
         .background(.black.opacity(!hub.options.appearance.isGlass ? 0.94 : hub.overWindow ? 0.66 : 0.5), in: Capsule())
         .modifier(PillGlass(on: hub.options.appearance.isGlass))
         .fixedSize()
+        .contextMenu {
+            Button(tr("Показати програми", "Show apps")) { hub.showAppPopup() }
+            Button(tr("Налаштувати вкладки", "Customize tabs")) {
+                hub.settingsPage = .tabs
+                hub.openSettings()
+            }
+        }
+    }
+
+    private var pinButton: some View {
+        button("pin.fill", hub.pinned ? tr("Відкріпити", "Unpin") : tr("Закріпити", "Pin"), on: hub.pinned) { hub.pinned.toggle() }
     }
 
     private func button(_ symbol: String, _ title: String, on: Bool, named: Bool = false, marked: Bool = false, action: @escaping () -> Void) -> some View {

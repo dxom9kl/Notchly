@@ -21,6 +21,39 @@ private struct RemoteSong {
     var identity: String { (videoID ?? "") + title + "\u{0}" + artist + "\u{0}" + String(length) }
 }
 
+private struct BrowserSnapshot {
+    let revision = UUID()
+    let allowed: Bool
+    let denied: Bool
+    var song: RemoteSong
+    var probe: (() -> Bool?)?
+    var checked = Date()
+
+    init(_ result: Result<YouTubeBridge.Reading, Error>, options: MediaOptions) {
+        switch result {
+        case .success(.hidden):
+            allowed = false
+            denied = false
+            song = RemoteSong()
+        case .success(.other):
+            allowed = options.otherSites
+            denied = false
+            song = RemoteSong(playing: true)
+        case .success(.video(let tab)):
+            allowed = options.allows(site: tab.isMusic ? .music : .video)
+            denied = false
+            song = RemoteSong(playing: tab.playing ?? true, title: tab.title, artist: tab.artist,
+                              length: tab.duration, elapsed: tab.elapsed, coverURL: tab.thumbnail,
+                              videoID: tab.videoID, musicSite: tab.isMusic)
+            probe = tab.probe
+        case .failure(let error):
+            allowed = options.allows(site: .unknown)
+            denied = [-1743, -1744].contains((error as NSError).code)
+            song = RemoteSong(playing: true)
+        }
+    }
+}
+
 private enum PlayerCommand {
     case toggle, previous, next, seek(Double)
     var name: String {
@@ -130,9 +163,40 @@ private struct AudioBridge {
 @MainActor
 final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var isPlaying = false {
-        // After a pause the time goes on from where it stood.
-        didSet { if isPlaying, !oldValue { base.stamp = Date() } }
+        didSet {
+            guard oldValue != isPlaying else { return }
+            pauseTask?.cancel()
+            if isPlaying {
+                base.stamp = Date()
+                if pauseVisible { pauseVisible = false }
+            } else if bundle != nil {
+                let stopped = audio?.currentTime ?? base.time + max(0, -base.stamp.timeIntervalSinceNow)
+                base = (length > 0 ? min(stopped, length) : stopped, Date())
+                if length > 0 { elapsed = base.time }
+                pauseVisible = true
+                pauseTask = Task { [weak self] in
+                    do { try await Task.sleep(for: .milliseconds(1250)) } catch { return }
+                    self?.pauseVisible = false
+                }
+            }
+        }
     }
+    @Published private(set) var pauseVisible = false
+    enum BrowserStatus { case normal, blocked, filtered, basic }
+    @Published private(set) var browserStatus = BrowserStatus.normal
+    var showsPlayback: Bool { isPlaying || pauseVisible }
+    private var pauseTask: Task<Void, Never>?
+    private var signalSource: PlaybackSignals?
+    private var options = MediaOptions()
+    private var lastClients: [AudioOutputs.Client] = []
+    private var lastScan = Date.distantPast
+    private var scanAgain = false
+    private var snapshots: [String: BrowserSnapshot] = [:]
+    private var checks: [String: UUID] = [:]
+    private var displayedSnapshot: UUID?
+    private var probing: Task<Void, Never>?
+    private var observedVideo: String?
+    private var changingUntil = Date.distantPast
     @Published private(set) var title = ""
     @Published private(set) var artwork: NSImage?
     @Published fileprivate private(set) var artist = ""
@@ -194,29 +258,85 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         title.isEmpty || bundle == nil ? nil : Song(title: title, artist: artist, length: length, isVideo: videoID != nil && remoteLabel == "YouTube")
     }
 
-    override init() {
+    override convenience init() { self.init(monitor: true) }
+
+    init(monitor: Bool) {
         super.init()
+        guard monitor else { return }
+        signalSource = PlaybackSignals { [weak self] in
+            DispatchQueue.main.async { [weak self] in self?.scan() }
+        }
+        for source in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
+            DistributedNotificationCenter.default().addObserver(self, selector: #selector(playbackChanged(_:)),
+                name: .init(source), object: nil, suspensionBehavior: .deliverImmediately)
+        }
         let tick = Timer(timeInterval: 0.8,repeats:true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scan() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                // Device notifications still wake the player immediately while idle.
+                if self.visible || self.bundle != nil || !self.snapshots.isEmpty || -self.lastScan.timeIntervalSinceNow >= 3.2 {
+                    self.scan()
+                }
+            }
         }
         tick.tolerance = 0.12
         RunLoop.main.add(tick,forMode:.common)
         timer = tick
     }
 
+    deinit {
+        timer?.invalidate()
+        signalSource?.stop()
+        DistributedNotificationCenter.default().removeObserver(self)
+        probing?.cancel()
+        pauseTask?.cancel()
+    }
+
+    @objc private func playbackChanged(_ notification: Notification) {
+        let id = notification.name.rawValue.hasPrefix("com.spotify") ? AudioSource.spotify.rawValue : AudioSource.music.rawValue
+        guard options.allows(id) else { return }
+        if id == bundle, let state = (notification.userInfo?["Player State"] as? String)?.lowercased() {
+            if state == "paused" || state == "stopped" {
+                changingUntil = Date(timeIntervalSinceNow: 0.32)
+                if isPlaying { isPlaying = false }
+            } else if state == "playing" {
+                changingUntil = .distantPast
+                if !isPlaying { isPlaying = true }
+            }
+        }
+        refresh()
+    }
+
+    /// Apply immediately, including the current track and the alternate-source menu.
+    func configure(_ next: MediaOptions) {
+        guard !options.sameSources(as: next) else { return }
+        let sitesChanged = options.youtube != next.youtube || options.youtubeMusic != next.youtubeMusic || options.otherSites != next.otherSites
+        options = next
+        snapshots = snapshots.filter { !sitesChanged && next.allows($0.key) }
+        checks.removeAll()
+        if let id = bundle, id != local, !next.allows(id) || (sitesChanged && SourceSelection.browsers.contains(id)) {
+            clear()
+        }
+        detect(lastClients)
+        refresh()
+    }
+
     private func scan() {
+        guard signalSource != nil else { return }
         if visible && isPlaying && length > 0 {
             let time = audio?.currentTime ?? (base.time + max(0, -base.stamp.timeIntervalSinceNow))
             elapsed = min(length, time)
         }
-        guard !scanning else { return }
+        guard !scanning else { scanAgain = true; return }
         scanning = true
+        lastScan = Date()
         outputs.async { [weak self] in
             let clients = AudioOutputs.clients()
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
                 self.detect(clients)
+                if self.scanAgain { self.scanAgain = false; self.scan() }
             }
         }
     }
@@ -231,14 +351,45 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func detect(_ clients: [AudioOutputs.Client]) {
+        lastClients = clients
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        let live = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter { app($0)?.activationPolicy == .regular }
+        let enabled = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter {
+            options.allows($0) && app($0)?.activationPolicy == .regular
+        }
+        let browsers = options.hasSite ? enabled.intersection(SourceSelection.browsers) : []
+        // Reclassify a browser after silence. Never reuse another tab's prior approval.
+        for id in SourceSelection.browsers where !browsers.contains(id) {
+            snapshots[id] = nil
+            checks[id] = nil
+        }
+        for id in browsers where options.filtersSites || bundle == id {
+            readBrowser(id)
+        }
+        let status: BrowserStatus
+        if browsers.contains(where: { snapshots[$0]?.denied == true }) {
+            status = .blocked
+        } else if browsers.contains(where: { snapshots[$0]?.song.videoID != nil && snapshots[$0]?.probe == nil }) {
+            status = .basic
+        } else if browsers.contains(where: { snapshots[$0]?.allowed == false }) ||
+                    (!options.hasSite && !enabled.isDisjoint(with: SourceSelection.browsers)) {
+            status = .filtered
+        } else {
+            status = .normal
+        }
+        if browserStatus != status { browserStatus = status }
+        let live = enabled.filter { id in
+            !SourceSelection.browsers.contains(id) ||
+            (browsers.contains(id) && (snapshots[id]?.allowed ?? !options.filtersSites))
+        }
+        if let id = bundle, snapshots[id]?.allowed == false { clear() }
         let fresh = live.subtracting(lastAudible)
         lastAudible = live
         let list = live.union(bundle.map { $0 == local ? [] : [$0] } ?? []).sorted()
         if list != playing { playing = list }
         if let chosen, !live.contains(chosen) { self.chosen = nil }
-        let automatic = choice.choose(active:live,front:front,current:bundle), candidate = chosen ?? automatic
+        let automatic = choice.choose(active: live.filter { snapshots[$0]?.song.playing != false },
+                                      front: front, current: bundle)
+        let candidate = chosen ?? automatic
         if bundle == local {
             if audio?.isPlaying == true && fresh.intersection(SourceSelection.supported).isEmpty { return }
             if candidate == nil { return }
@@ -254,15 +405,31 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         // Never keep a stale thumbnail for a closed tab indefinitely.
         if idle > (SourceSelection.supported.contains(id) ? 300 : 5) { clear(); return }
         if commandMessageUntil < Date(), notice != nil { notice = nil }
-        if !audible && isPlaying { isPlaying = false }
+        let changing = Date() < changingUntil
+        if !audible && isPlaying && !changing { isPlaying = false }
+        if SourceSelection.browsers.contains(id) {
+            guard audible else {
+                endProbe()
+                displayedSnapshot = nil
+                return
+            }
+            readBrowser(id)
+            if !changing, !fetching, let snapshot = snapshots[id], snapshot.revision != displayedSnapshot {
+                displayedSnapshot = snapshot.revision
+                apply(snapshot.song, audible: true)
+                if snapshot.denied { denied = true }
+                startProbe(id, snapshot: snapshot)
+            }
+            return
+        }
         if !SourceSelection.supported.contains(id) {
-            if isPlaying != audible { isPlaying = audible }
+            if !changing && isPlaying != audible { isPlaying = audible }
             return
         }
         let changed = wasRunning != audible
         wasRunning = audible
         let period = audible ? (visible ? 1.15 : 2.3) : (visible ? 3.0 : 14.0)
-        if audible && (changed || denied) && !isPlaying { isPlaying = true }
+        if audible && (changed || denied) && !isPlaying && !changing { isPlaying = true }
         guard !fetching, Date() >= nextQuery,
               changed || -lastPoll.timeIntervalSinceNow >= period else { return }
         if !audible && !visible && idle > 5 { return }
@@ -276,12 +443,12 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         sourceName = running.localizedName ?? id
         remoteLabel = sourceName
         sourceIcon = running.icon
-        isPlaying = true
+        isPlaying = snapshots[id]?.song.playing ?? true
     }
 
     /// Shows another app that plays at the same time.
     func choose(_ id: String) {
-        guard id != bundle else { return }
+        guard id != bundle, playing.contains(id), options.allows(id) else { return }
         chosen = id
         take(id)
         refresh()
@@ -289,27 +456,80 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func face(of id: String) -> (name: String, icon: NSImage?) { app(id).map { ($0.localizedName ?? id, $0.icon) } ?? (id, nil) }
     func isShown(_ id: String) -> Bool { id == bundle }
 
+    /// One full browser scan at a time, never one per animation frame or volume tick.
+    private func readBrowser(_ id: String) {
+        guard checks[id] == nil else { return }
+        if let last = snapshots[id] {
+            let interval = last.denied ? 20.0 : visible ? 1.0 : 2.1
+            guard -last.checked.timeIntervalSinceNow >= interval else { return }
+        }
+        let token = UUID(), options = options
+        checks[id] = token
+        let video = snapshots[id]?.song.videoID ?? (bundle == id ? videoID : nil)
+        events.async { [weak self] in
+            let reading = Result { try YouTubeBridge.read(browserID: id, previousID: video, options: options) }
+            let snapshot = BrowserSnapshot(reading, options: options)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.checks[id] == token else { return }
+                self.checks[id] = nil
+                self.snapshots[id] = snapshot
+                self.detect(self.lastClients)
+            }
+        }
+    }
+
+    private func endProbe() {
+        probing?.cancel()
+        probing = nil
+        observedVideo = nil
+    }
+
+    /// Only the already identified, script-enabled video needs this check. Browsers
+    /// can keep an audio device running for seconds after the user pauses the video.
+    private func startProbe(_ id: String, snapshot: BrowserSnapshot) {
+        guard snapshot.probe != nil, let video = snapshot.song.videoID else { endProbe(); return }
+        guard observedVideo != video else { return }
+        endProbe()
+        observedVideo = video
+        probing = Task { [weak self] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(220), tolerance: .milliseconds(25)) } catch { return }
+                guard let self, self.bundle == id, self.observedVideo == video,
+                      let current = self.snapshots[id], let probe = current.probe else { return }
+                if self.fetching || Date() < self.changingUntil { continue }
+                let playing: Bool? = await withCheckedContinuation { continuation in
+                    self.events.async { continuation.resume(returning: probe()) }
+                }
+                guard !Task.isCancelled, self.snapshots[id]?.revision == current.revision,
+                      !self.fetching, Date() >= self.changingUntil else { continue }
+                guard let playing else {
+                    self.endProbe()
+                    self.snapshots[id]?.checked = .distantPast
+                    self.readBrowser(id)
+                    return
+                }
+                if self.isPlaying != playing {
+                    self.snapshots[id]?.song.playing = playing
+                    self.isPlaying = playing
+                }
+            }
+        }
+    }
+
     private func fetch(id: String, pid: pid_t) {
         let token = version
         let previous = currentIdentity
-        let video = videoID
+        guard let source = AudioSource(rawValue: id) else { return }
         fetching = true
         lastPoll = Date()
         events.async { [weak self] in
             let result = Result<RemoteSong, Error> {
-                if let source = AudioSource(rawValue:id) {
-                    return try AudioBridge(source: source,pid:pid).snapshot(previous:previous)
-                }
-                guard let tab = try YouTubeBridge.read(browserID:id,previousID:video) else {
-                    return RemoteSong(playing:true)
-                }
-                return RemoteSong(playing:tab.playing ?? true, title:tab.title,artist:tab.artist,
-                                  length:tab.duration,elapsed:tab.elapsed,coverURL:tab.thumbnail,
-                                  videoID:tab.videoID,musicSite:tab.isMusic)
+                try AudioBridge(source: source,pid:pid).snapshot(previous:previous)
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.version == token, self.bundle == id else { return }
                 self.fetching = false
+                guard Date() >= self.changingUntil else { self.lastPoll = .distantPast; return }
                 switch result {
                 case let .success(song):
                     self.apply(song, audible:self.lastAudible.contains(id))
@@ -376,9 +596,16 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     private func send(_ command: PlayerCommand) {
         let id = bundle ?? ""
+        guard !id.isEmpty || (options.allApps && options.exceptions.isEmpty && !options.filtersSites) else { return }
         let pid = app(id)?.processIdentifier
         let video = videoID
+        let music = remoteLabel == "YouTube Music"
         let restricted = denied
+        let before = isPlaying
+        if case .toggle = command, bundle != nil {
+            changingUntil = Date(timeIntervalSinceNow: 0.32)
+            isPlaying.toggle()
+        }
         version += 1
         let token = version
         fetching = true
@@ -388,14 +615,18 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 do { try AudioBridge(source:source,pid:pid).perform(command); handled = true }
                 catch { handled = false }
             } else if let video, !restricted {
-                handled = YouTubeBridge.control(browserID:id, videoID:video, command:command.name, seconds:command.seconds)
+                handled = YouTubeBridge.control(browserID:id, videoID:video, music:music, command:command.name, seconds:command.seconds)
             }
             if !handled { handled = SystemTransport.perform(command) }
             let success = handled
-            DispatchQueue.main.asyncAfter(deadline:.now()+0.24) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.12) { [weak self] in
                 guard let self, self.version == token else { return }
                 self.fetching = false
+                self.checks[id] = nil
+                self.snapshots[id]?.checked = .distantPast
                 if !success {
+                    self.changingUntil = .distantPast
+                    if case .toggle = command, self.isPlaying != before { self.isPlaying = before }
                     self.notice = .commandUnavailable
                     self.commandMessageUntil = Date(timeIntervalSinceNow:3)
                 }
@@ -405,6 +636,11 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func clear() {
+        endProbe()
+        displayedSnapshot = nil
+        changingUntil = .distantPast
+        pauseTask?.cancel()
+        if pauseVisible { pauseVisible = false }
         audio?.stop()
         audio = nil
         queue = []
@@ -422,6 +658,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         remoteLabel = ""
         length = 0
         elapsed = 0
+        base = (0, Date())
         notice = nil
         denied = false
         isPlaying = false
@@ -654,13 +891,15 @@ private struct SongName: View {
                 name
                 if player.song != nil { badge }
             }
-            if player.denied {
+            if player.bundle != nil && !player.isPlaying && player.notice == nil {
+                Label(tr("Пауза", "Paused"), systemImage: "pause.fill").foregroundStyle(.white.opacity(0.76))
+            } else if player.denied {
                 Button(tr("Дати доступ ↗", "Allow access ↗")) { player.permissions() }
                     .buttonStyle(.plain).foregroundStyle(playerPurple).keySpot("music.access", round: 6) { player.permissions() }
             } else if let notice = player.notice {
                 Text(notice.message).foregroundStyle(.orange)
             } else if player.bundle == nil {
-                Text(full ? tr("Увімкни трек у плеєрі або на YouTube", "Play a song in a music app or on YouTube") : tr("Увімкни трек на Mac", "Play music on your Mac"))
+                Text(full ? tr("Увімкни музику в обраній програмі", "Play music in an enabled app") : tr("Увімкни трек на Mac", "Play music on your Mac"))
                     .foregroundStyle(.white.opacity(0.68))
             } else {
                 HStack(spacing:6) {
@@ -671,7 +910,7 @@ private struct SongName: View {
                     if !player.title.isEmpty && (full || player.artist.isEmpty) {
                         OriginLabel(player:player).layoutPriority(1)
                     } else if player.artist.isEmpty {
-                        Text(player.isPlaying ? tr("Відтворюється", "Playing") : tr("Пауза", "Paused")).foregroundStyle(.white.opacity(0.6))
+                        Text(tr("Відтворюється", "Playing")).foregroundStyle(.white.opacity(0.6))
                     }
                 }
             }
