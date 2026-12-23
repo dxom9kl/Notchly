@@ -49,13 +49,12 @@ for arch in $ARCHS; do
 done
 lipo -create "${parts[@]}" -output "$DEST/MacOS/Notchly"
 chmod +x "$DEST/MacOS/Notchly"
-# Cloud folders sometimes attach Finder metadata to the new bundle and hide files whose names begin with a dot.
-# File Provider can tag nested Sparkle apps and XPC services too.
-xattr -rd com.apple.FinderInfo "$APP" 2>/dev/null || true
-chflags -R nohidden "$APP"
 # Builds with the same certificate are one app to macOS, so an update keeps the permissions that people gave.
 # Only the maintainer has the certificate. Every other build is signed ad hoc.
 identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Notchly Signing"/ { hash = $2 } END { print hash }')
+# Clear metadata last. File Provider can tag nested Sparkle apps and XPC services too.
+chflags -R nohidden "$APP"
+xattr -rd com.apple.FinderInfo "$APP" 2>/dev/null || true
 codesign --force --sign "${identity:--}" "$APP"
 codesign --verify --all-architectures --deep --strict "$APP"
 echo "$APP"

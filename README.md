@@ -168,6 +168,15 @@ With Xcode Command Line Tools and the macOS 26 SDK installed, run the following 
 open .build/Notchly.app
 ```
 
+If the checkout is in a folder synced by iCloud or another file provider, it can reattach Finder metadata while the app is being signed. Keep the build products in a local directory to avoid a “resource fork, Finder information” error.
+
+```sh
+export BUILD_DIR="$(mktemp -d "${TMPDIR%/}/Notchly.XXXXXXXX")"
+./test.sh
+./build.sh
+open "$BUILD_DIR/Notchly.app"
+```
+
 For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. `./installer.sh` puts the built app into a disk image. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the image, the ZIP and the signed feed.
 
 <p align="center">
