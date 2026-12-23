@@ -5,24 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.9.0</title>
-            <pubDate>Wed, 23 Dec 2026 16:45:24 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.0</link>
-            <sparkle:version>17</sparkle:version>
-            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
+            <title>1.9.1</title>
+            <pubDate>Wed, 23 Dec 2026 18:03:00 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.1</link>
+            <sparkle:version>18</sparkle:version>
+            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Agent activity.</strong> Badges beside the camera show which sessions of Codex and Claude Code are working and how much of the limit is left. Turn it on in Advanced Settings under Agents.</p>
-<p><strong>More cards.</strong> Brightness, keyboard light, playback keys and the input source can appear in the notch too. Popups has their switches and a compact look for all cards. The big cards with the hamster stay unless you choose another look.</p>
-<p><strong>Your own tabs.</strong> Hide the pages you don’t need, change their order and pick a style.</p>
-<p><strong>Menu bar.</strong> Shortcuts to hidden icons can stay beside Notchly, and the load of your Mac comes as numbers, meters or rings. On macOS 27 you decide for every icon whether it stays.</p>
-<p><strong>Playback.</strong> Leave out players and websites that shouldn’t appear in the notch, and choose between three waves.</p>
-<p><strong>Settings search.</strong> Press ⌘F in Advanced Settings and type the name of a feature.</p>
-<p>The rings for AI limits now show how much is <strong>left</strong>, not how much is used.</p>
+            <description><![CDATA[<p><strong>Easier Accessibility setup.</strong> Click <strong>Allow…</strong> in Menu bar, Popups or Monitor. A guide opens beside System Settings. Drag the highlighted app into the Accessibility list and turn it on.</p>
+<p>The tile always points to the running copy. If you see an old entry after a rebuild, remove only that entry with <strong>−</strong>. The guide closes when macOS confirms access.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.0/Notchly-1.9.0-macOS-universal.zip" length="10049502" type="application/octet-stream" sparkle:edSignature="UsLOuKzxyPn3VYhvDvkYz5nAJseDUZ47q/UU1H1NkwIa9rQHJbpSGhfuVVK1LhxKRNJZbxeMigrK14QlLCASBQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.1/Notchly-1.9.1-macOS-universal.zip" length="10041594" type="application/octet-stream" sparkle:edSignature="6HGP7MNRfrnv2W8hQ8XMkFUdH0mbQwfKdKSD8g57Aqdo7fkz4+5L0BJILh9pwn12KKN74ike8H7vgpyU16LTCA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: S7W18qGgRSVkAyKqC8GaZvdsGhmsjiRHvoZ2lS4+pYyx4WTa3/YDmxPmm5apFU47JoU5PdZ9coqmok8Fs28qCw==
-length: 2369
+edSignature: e34WY+4Gb+w7AK3Q/vn/uCdW08X3ALBPbTki8I7VwZD9jy15dWMhfaQIofDB8/XRjitBln9/4LGvDpW02GVnBg==
+length: 1673
 -->
