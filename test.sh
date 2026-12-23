@@ -35,5 +35,5 @@ run InstallationTests Sources/Installation.swift
 run LyricsTests Sources/Lyrics.swift
 run VolumeTests Sources/Volume.swift Sources/Brightness.swift
 run KeysTests Sources/Keys.swift
-run OutputsTests Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/AirPods.swift Sources/Power.swift
+run OutputsTests Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/MenuDevices.swift Sources/AirPods.swift Sources/Power.swift
 run SwipeTests Sources/Swipe.swift

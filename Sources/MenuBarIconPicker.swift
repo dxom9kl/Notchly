@@ -122,7 +122,14 @@ struct MenuBarIconPicker: SettingsPart {
     private var toolbar: some View {
         HStack(spacing: 9) {
             let up = tray.visibleIcons.count, down = tray.hiddenIcons.count
-            Text(tr("Видимі \(up)  ·  Сховані \(down)", "Visible \(up)  ·  Hidden \(down)"))
+            if tray.visibility == .active {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    .accessibilityLabel(tr("Вибір застосовано", "Selection applied"))
+                    .help(tr("macOS застосувала твій вибір.", "macOS applied your selection."))
+            }
+            Text(tray.visibility.warning == nil
+                 ? tr("Видимі \(up)  ·  Сховані \(down)", "Visible \(up)  ·  Hidden \(down)")
+                 : tr("Вибрано для приховування · \(down)", "Selected to hide · \(down)"))
                 .font(.system(size: 13, weight: .semibold)).monospacedDigit()
                 .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)

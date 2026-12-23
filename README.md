@@ -123,6 +123,8 @@ Click the drawer button, right-click the notch or use **Open popup**. Choose **I
 
 On macOS 27, **Restore button** reattaches Notchly without clearing any choices. **Restore previous selection** undoes the last bulk edit. The app remembers choices for inactive programs and groups the Little Snitch and ChatGPT menu helpers with their parent apps. If the button is missing, use **⌃⌥O**, then **⌘,** and open **Menu bar**.
 
+A green checkmark means macOS accepted the selection. During a pause the saved list stays in the popup, and the real icons return to the bar. A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/967) is ignored only when it has no attached input and all input devices report that they are idle.
+
 This feature uses an undocumented, reversible macOS 27 menu visibility interface. It checks compatibility at runtime. [System limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md) include Focus, Now Playing, live activities, some privacy indicators, and items from outside /Applications disappearing during filtering. Notchly reads device busy flags and suspends hiding during detected camera or microphone use. This does not detect screen recording. Turn hiding off to restore all system indicators. The system overflow chevron can still appear when the remaining items do not fit.
 
 **macOS 26 and earlier**. Click **Show** for 30 seconds, then ⌘-drag movable icons left of the divider to hide them or to its right to keep them visible. The Left and Right controls add shortcuts for hidden items beside Notchly. Choose Popup to remove the shortcut.
