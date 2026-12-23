@@ -5,23 +5,24 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.8.0</title>
-            <pubDate>Wed, 23 Dec 2026 04:31:29 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.8.0</link>
-            <sparkle:version>16</sparkle:version>
-            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
+            <title>1.9.0</title>
+            <pubDate>Wed, 23 Dec 2026 16:45:24 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.0</link>
+            <sparkle:version>17</sparkle:version>
+            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>A bigger Home.</strong> Music, apps, AI limits, the monitor and a clock share one wide row, and the menu hangs below the panel. Choose up to five parts in the settings.</p>
-<p><strong>Lyrics.</strong> Press the letter L beside the title. The lines follow the song and can fill the whole panel.</p>
-<p><strong>Volume and sound.</strong> The volume appears beside the camera while you change it. A button in the player moves the sound to other speakers or headphones.</p>
-<p><strong>Swipes and arrow keys.</strong> Two fingers to the left or right turn the pages. After Control + Option + O the arrow keys walk through the panel.</p>
-<p><strong>Clearer glass.</strong> Liquid Glass shows more of what is behind it, and a slider under Appearance makes it as dark as you like.</p>
-<p><strong>An installer.</strong> New downloads come as a disk image: open it and drag the hamster into Applications.</p>
+            <description><![CDATA[<p><strong>Agent activity.</strong> Badges beside the camera show which sessions of Codex and Claude Code are working and how much of the limit is left. Turn it on in Advanced Settings under Agents.</p>
+<p><strong>More cards.</strong> Brightness, keyboard light, playback keys and the input source can appear in the notch too. Popups has their switches and a compact look for all cards. The big cards with the hamster stay unless you choose another look.</p>
+<p><strong>Your own tabs.</strong> Hide the pages you don’t need, change their order and pick a style.</p>
+<p><strong>Menu bar.</strong> Shortcuts to hidden icons can stay beside Notchly, and the load of your Mac comes as numbers, meters or rings. On macOS 27 you decide for every icon whether it stays.</p>
+<p><strong>Playback.</strong> Leave out players and websites that shouldn’t appear in the notch, and choose between three waves.</p>
+<p><strong>Settings search.</strong> Press ⌘F in Advanced Settings and type the name of a feature.</p>
+<p>The rings for AI limits now show how much is <strong>left</strong>, not how much is used.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.8.0/Notchly-1.8.0-macOS-universal.zip" length="5931191" type="application/octet-stream" sparkle:edSignature="jlg7VG9n9glB5bQdmovE7z7GND05tiZ/NLbQ0WTXtubWn6cE/SUIB71zAZ0csl3hx5m3PKvq/s2FQsikvwPBBQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.0/Notchly-1.9.0-macOS-universal.zip" length="10049502" type="application/octet-stream" sparkle:edSignature="UsLOuKzxyPn3VYhvDvkYz5nAJseDUZ47q/UU1H1NkwIa9rQHJbpSGhfuVVK1LhxKRNJZbxeMigrK14QlLCASBQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: MU8G6aa9G8ziS6lxJWl9IgHLdF3OeEcjkylL1rQE+6myFhew9ApYZ/Mq4+TG8xuLCBFT1xaP/MLkYsVU7xo4AQ==
-length: 2172
+edSignature: S7W18qGgRSVkAyKqC8GaZvdsGhmsjiRHvoZ2lS4+pYyx4WTa3/YDmxPmm5apFU47JoU5PdZ9coqmok8Fs28qCw==
+length: 2369
 -->
