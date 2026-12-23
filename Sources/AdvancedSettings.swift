@@ -471,6 +471,13 @@ private struct SettingsView: SettingsPart {
                        : tr("Натисни «Показати» й перетягни значки з ⌘ ліворуч від розділювача.",
                             "Click Show and ⌘-drag icons to the left of the divider."))
                 if hub.options.menuBar.hidesIcons {
+                    if tray.modern {
+                        divider
+                        toggle(tr("Залишати значки схованими з мікрофоном", "Keep icons hidden during microphone use"),
+                               $hub.options.menuBar.hideDuringMicrophone,
+                               tr("Блакитна крапка біля стрілки замінює системний індикатор мікрофона. Якщо крапку не видно, усі значки повернуться.",
+                                  "A blue dot next to the arrow replaces the system microphone badge. If the dot isn’t visible, all icons return."))
+                    }
                     divider
                     row(tr("Сховані значки", "Hidden icons")) {
                         if tray.modern {
@@ -518,8 +525,8 @@ private struct SettingsView: SettingsPart {
                            "Allow Notchly to find your menu bar icons and open their menus."))
                 }
                 if tray.modern {
-                    Text(tr("macOS може також сховати «Зосередження», поточне відтворення та значки програм поза /Applications. Коли камера чи мікрофон активні, Notchly тимчасово повертає значки.",
-                            "macOS may also hide Focus, Now Playing and icons from outside /Applications. Notchly temporarily restores icons during camera or microphone use."))
+                    Text(tr("macOS може також сховати «Зосередження», поточне відтворення та значки програм поза /Applications. Коли працює камера, усі значки повертаються.",
+                            "macOS may also hide Focus, Now Playing and icons from outside /Applications. All icons return while the camera is in use."))
                         .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 3)
                 }

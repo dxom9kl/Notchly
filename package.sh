@@ -13,7 +13,10 @@ codesign --verify --deep --strict --all-architectures "$app"
 # Every release needs this certificate. With another one people would have to give Notchly their permissions again.
 certificate=f2de7c33abd1cceb2ef9c96abd69d7ccd6863ace
 codesign --verify -R="identifier \"ua.obriy.notch\" and certificate leaf = H\"$certificate\"" "$app"
-lipo "$app/Contents/MacOS/Notchly" -verify_arch arm64 x86_64
+# Some Command Line Tools versions parse the second architecture as another file.
+for arch in arm64 x86_64; do
+    lipo "$app/Contents/MacOS/Notchly" -verify_arch "$arch"
+done
 out="$BUILD/release-$version"
 mkdir "$out"
 name="Notchly-$version-macOS-universal"

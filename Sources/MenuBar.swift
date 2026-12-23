@@ -16,6 +16,8 @@ final class MenuBar {
     private var left: [MenuBarIcons.Icon] = []
     private var right: [MenuBarIcons.Icon] = []
     private var layout: MenuBarLayout?
+    private(set) var microphone = false
+    var hideDuringMicrophone: Bool { options.hidesIcons && options.hideDuringMicrophone }
     private var open: (MenuBarIcons.Icon) -> Void = { _ in }
     private var needsItem: Bool { options.icon || options.monitor || options.hidesIcons }
     private var restoreWork: DispatchWorkItem?
@@ -67,6 +69,7 @@ final class MenuBar {
         let old = self.options
         guard options != old else { checkItem(); return }
         self.options = options
+        if !hideDuringMicrophone { microphone = false }
         if !options.hidesIcons { left.removeAll(); right.removeAll() }
         // A status item on macOS 27 is hosted remotely. Recreating it while
         // MenuBarAgent is updating its filter can strand it in overflow.
@@ -119,6 +122,29 @@ final class MenuBar {
     func show(_ load: SystemLoad?) {
         self.load = load
         if options.monitor { draw() }
+    }
+
+    func showMicrophone(_ requested: Bool) {
+        let show = requested && hideDuringMicrophone
+        guard microphone != show else { return }
+        microphone = show
+        draw(force: true)
+    }
+
+    /// AppKit coordinates originate at the bottom of the main screen. AX starts at the top.
+    var microphonePosition: MenuMicrophone.Position? {
+        guard microphone, hideDuringMicrophone, let layout, layout.microphone,
+              let item, item.isVisible, let button = item.button, !button.isHiddenOrHasHiddenAncestor,
+              button.image?.size.width == layout.width, let top = NSScreen.screens.first?.frame.maxY else { return nil }
+        let frame = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? button.accessibilityFrame()
+        let bars = NSScreen.screens.map { screen in
+            let right = screen.auxiliaryTopRightArea ?? screen.frame
+            return CGRect(x: right.minX, y: top - screen.frame.maxY, width: right.width,
+                          height: max(screen.safeAreaInsets.top, NSStatusBar.system.thickness))
+        }
+        return MenuMicrophone.Position(bars: bars,
+            button: CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height),
+            width: layout.width, center: layout.microphoneX + MenuBarLayout.microphoneWidth / 2)
     }
 
     /// Draw the shortcuts in the same item, so they cannot slip behind the divider.
@@ -199,15 +225,17 @@ final class MenuBar {
         let load = options.monitor && !(revealed && options.icon) ? load ?? SystemLoad() : nil
         let screen = button.window?.screen ?? NSScreen.main
         let budget = (screen?.auxiliaryTopRightArea?.width ?? (screen?.frame.width ?? 1200) / 2) * 0.52
-        let fixed = MenuBarFace.layout(options: options, load: load, left: 0, right: 0).width
+        let fixed = MenuBarFace.layout(options: options, load: load, left: 0, right: 0, microphone: microphone).width
         let capacity = min(10, max(2, Int((budget - fixed) / MenuBarPins.pitch)))
         let fit = MenuBarLayout.fit(left: left.count, right: right.count, capacity: capacity)
         let image = MenuBarFace.image(options: options, load: load, left: Array(left.prefix(fit.left)),
-                                      right: Array(right.prefix(fit.right)))
-        layout = MenuBarFace.layout(options: options, load: load, left: fit.left, right: fit.right)
+                                      right: Array(right.prefix(fit.right)), microphone: microphone)
+        layout = MenuBarFace.layout(options: options, load: load, left: fit.left, right: fit.right, microphone: microphone)
         // The description contains every number, so the same one means the same picture.
         if force || button.image?.accessibilityDescription != image.accessibilityDescription || button.image?.size != image.size {
             button.image = image
+            button.setAccessibilityIdentifier(microphone ? MenuMicrophone.identifier : "Notchly.MenuBar")
+            button.setAccessibilityLabel(image.accessibilityDescription)
             button.toolTip = [image.accessibilityDescription, tr("Правий клік для меню", "Right-click for menu")]
                 .compactMap { $0 }.joined(separator: "\n")
         }
@@ -240,10 +268,11 @@ enum MenuBarFace {
         return known.isEmpty ? options.metrics : known
     }
 
-    static func layout(options: Options, load: SystemLoad?, left: Int, right: Int) -> MenuBarLayout {
+    static func layout(options: Options, load: SystemLoad?, left: Int, right: Int, microphone: Bool = false) -> MenuBarLayout {
         MenuBarLayout(leftCount: left, rightCount: right, drawer: options.hidesIcons, icon: options.icon,
                       columns: load.map { metrics(options, $0).count } ?? 0,
-                      columnWidth: options.face == .rings ? 23 : MenuBarLayout.column)
+                      columnWidth: options.face == .rings ? 23 : MenuBarLayout.column,
+                      microphone: microphone && options.hidesIcons)
     }
 
     private struct Reading {
@@ -275,8 +304,8 @@ enum MenuBarFace {
     }
 
     static func image(options: Options, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
-                      right: [MenuBarIcons.Icon] = []) -> NSImage {
-        let layout = layout(options: options, load: load, left: left.count, right: right.count)
+                      right: [MenuBarIcons.Icon] = [], microphone: Bool = false) -> NSImage {
+        let layout = layout(options: options, load: load, left: left.count, right: right.count, microphone: microphone)
         let columns = load.map { sample in metrics(options, sample).map { Reading($0, sample) } } ?? []
         let image = NSImage(size: NSSize(width: layout.width, height: height), flipped: false) { _ in
             for (pins, offset) in [(left, CGFloat.zero), (right, layout.rightX)] {
@@ -285,6 +314,7 @@ enum MenuBarFace {
                     pin.image.draw(in: NSRect(x: x, y: (height - side) / 2, width: side, height: side))
                 }
             }
+            if layout.microphone { MenuMicrophone.draw(x: layout.microphoneX) }
             if options.hidesIcons { drawTrigger(options.trigger, x: layout.drawerX + MenuBarLayout.button / 2) }
             if options.icon {
                 NotchlyMark.artwork.draw(in: NSRect(x: layout.markX, y: (height - side) / 2, width: side, height: side))
@@ -297,7 +327,8 @@ enum MenuBarFace {
             return true
         }
         image.cacheMode = .never
-        let center = options.hidesIcons ? [tr("Приховані значки", "Hidden icons"), "Notchly"] : ["Notchly"]
+        var center = options.hidesIcons ? [tr("Приховані значки", "Hidden icons"), "Notchly"] : ["Notchly"]
+        if layout.microphone { center.insert(MenuMicrophone.title, at: 0) }
         let stats = columns.map { "\($0.title) \($0.value)" }
         image.accessibilityDescription = (left.map(\.name) + center + stats + right.map(\.name)).joined(separator: ", ")
         return image

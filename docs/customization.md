@@ -28,7 +28,7 @@ Completion and cancellation take effect when the session reports them, and closi
 [Watch two icons move into the drawer](demos/drawer.mp4)
 
 > [!IMPORTANT]
-> On macOS 27 the per-app filter uses an undocumented system interface. It can also hide Focus, Now Playing, live activities, some privacy indicators and items outside `/Applications`. Notchly temporarily restores icons when it detects camera or microphone use. It cannot detect screen recording. **Turn off Hide menu bar icons to restore all indicators.** Your choices are saved. See the [known macOS 27 limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md).
+> On macOS 27 the per-app filter uses an undocumented system interface. It can also hide Focus, Now Playing, live activities, some privacy indicators and items outside `/Applications`. By default Notchly temporarily restores icons during camera or microphone use. It cannot detect screen recording. **Turn off Hide menu bar icons to restore all indicators.** Your choices are saved. See the [known macOS 27 limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md).
 
 ### Choose what stays visible
 
@@ -46,6 +46,12 @@ If an old Notchly entry is still there after a rebuild, select that row and clic
 - **macOS 26 and earlier.** Click **Show** to reveal icons for 30 seconds. Hold **⌘** and drag a movable icon left of the divider to hide it or right to keep it visible. **Left** and **Right** add a shortcut beside Notchly. Choose **Popup** to remove the shortcut. [See hidden icons in an earlier release](menubar.gif).
 
 Choose **Classic**, **Meters** or **Rings** and show the CPU, RAM and temperature readings that matter to you. The drawer button can be an arrow, three dots or four tiles. Changing its appearance keeps your selection.
+
+### Microphone use on macOS 27
+
+Turn on **Menu bar → Keep icons hidden during microphone use** to keep your selection in effect during audio calls. A small blue dot beside the drawer means the microphone is in use. Click the dot or the arrow to open hidden icons. The dot can replace the system microphone badge while filtering is active. Turn this option off if you need the native microphone controls.
+
+Notchly checks whether an input device is in use without recording audio. It restores the native menu if the camera is active, device status is unclear or it cannot confirm the dot is visible on every display. Your selection is saved.
 
 ### Open hidden items
 

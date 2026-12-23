@@ -32,6 +32,28 @@ struct OutputsTests {
         precondition(!idle([4, 4, 0], [false, true, false]))
         precondition(!idle([4], [nil]) && !idle([4, nil], [false, false]))
         precondition(!idle([0], [false]) && !idle([], []))
+        func activity(_ counts: [UInt32?], _ clients: [Bool?], speech: Bool = true,
+                      devicesIdle: Bool = true) -> MenuDevices.Activity {
+            MenuDevices.inputActivity(clients.indices.map(UInt32.init), running: { clients[Int($0)] },
+                attached: { counts[Int($0)] }, bundle: { _ in speech ? "com.apple.CoreSpeech" : "com.example.call" },
+                idle: { devicesIdle })
+        }
+        precondition(activity([], []) == .unknown)
+        precondition(activity([nil], [false]) == .idle)
+        precondition(activity([0], [true]) == .idle)
+        precondition(activity([0], [true], devicesIdle: false) == .unknown)
+        precondition(activity([0], [true], speech: false) == .unknown)
+        precondition(activity([1], [true], speech: false) == .unknown)
+        precondition(activity([4], [true], speech: false) == .microphone)
+        precondition(activity([0, 4], [true, true], devicesIdle: false) == .microphone)
+        precondition(activity([4, 0], [true, true], devicesIdle: false) == .microphone)
+        precondition(activity([4, nil], [true, true]) == .unknown)
+        precondition(activity([4, 4], [true, nil]) == .unknown)
+        for input in [MenuDevices.Activity.idle, .unknown, .microphone] {
+            precondition(MenuDevices.activity(camera: true, input: input) == .camera)
+            precondition(MenuDevices.activity(camera: nil, input: input) == .unknown)
+            precondition(MenuDevices.activity(camera: false, input: input) == input)
+        }
         print("PASS — devices of this Mac, microphone activity and idle input verification")
     }
 }

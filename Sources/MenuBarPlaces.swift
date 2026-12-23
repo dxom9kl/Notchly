@@ -121,7 +121,12 @@ struct MenuBarLayout {
     let columns: Int
     static let column: CGFloat = 32, button: CGFloat = 22, mark: CGFloat = 19
     var columnWidth: CGFloat = MenuBarLayout.column
-    var drawerX: CGFloat { CGFloat(leftCount) * MenuBarPins.pitch }
+    var microphone = false
+    static let microphoneWidth: CGFloat = 10
+    // Keep the arrow, hamster and readings anchored when the badge appears.
+    // The badge and the arrow both open the drawer.
+    var microphoneX: CGFloat { CGFloat(leftCount) * MenuBarPins.pitch }
+    var drawerX: CGFloat { microphoneX + (microphone && drawer ? Self.microphoneWidth : 0) }
     var markX: CGFloat { drawerX + (drawer ? Self.button : 0) }
     var monitorX: CGFloat { markX + (icon ? Self.mark + (columns > 0 ? 4 : 0) : 0) }
     var rightX: CGFloat { monitorX + CGFloat(columns) * columnWidth }
