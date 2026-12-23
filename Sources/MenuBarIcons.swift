@@ -3,8 +3,8 @@ import ApplicationServices
 import Combine
 import UniformTypeIdentifiers
 
-/// The hidden menu bar icons. Hiding them needs no permission. Finding out whose they are and
-/// opening them from the panel needs Accessibility, which only the user can give in System Settings.
+/// Only status items reported by Accessibility enter the inventory. On macOS 27
+/// visibility belongs to an owner. Older macOS versions use a movable divider.
 @MainActor
 final class MenuBarIcons: ObservableObject {
     struct Icon: Identifiable {
@@ -21,9 +21,16 @@ final class MenuBarIcons: ObservableObject {
     @Published private(set) var icons: [Icon]?
     @Published private(set) var allowed = AXIsProcessTrusted()
     @Published private var pins: MenuBarPins
-    @Published private(set) var apps: [Icon] = []
-    private var catalogObservation: AnyCancellable?
+    @Published private(set) var inventory: [Icon] = []
+    @Published private(set) var visibility = MenuVisibility.State.idle
+    @Published private var selection: MenuVisibilitySelection
+    let modern = MenuVisibilityAPI.modern
+    private let filter = MenuVisibility()
+    private var deviceCheck: Task<Void, Never>?
+    private var usingDevice: Bool?
+    private var temporarilyVisible: String?
     private var activation: AnyCancellable?
+    private var sleep: AnyCancellable?
     @Published private(set) var missingDivider = false
     @Published private(set) var revealed = false {
         didSet {
@@ -48,49 +55,101 @@ final class MenuBarIcons: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         pins = MenuBarPins(defaults)
+        selection = MenuVisibilitySelection(defaults)
+        filter.onChange = { [weak self] in self?.visibility = $0 }
     }
 
-    func attach(_ catalog: AppCatalog) {
-        // App shortcuts and the popup work even if macOS has not granted access to native menus.
-        catalogObservation = catalog.$entries.combineLatest(catalog.$icons)
-            .debounce(for: .milliseconds(120), scheduler: DispatchQueue.main)
-            .sink { [weak self] entries, images in
-                guard let self else { return }
-                let own = Bundle.main.bundlePath
-                let fallback = NSWorkspace.shared.icon(for: .application)
-                self.apps = entries.compactMap { entry in
-                    guard entry.id != own else { return nil }
-                    let key = "app:" + entry.id
-                    return Icon(id: key, key: key, name: entry.name, image: images[entry.id] ?? fallback,
-                                target: .app(entry.id), pid: 0, element: nil)
-                }
-                self.updatePins()
-            }
+    func attach() {
         let center = NotificationCenter.default
         activation = center.publisher(for: NSApplication.didBecomeActiveNotification)
             .merge(with: center.publisher(for: NSWindow.didBecomeKeyNotification))
             .debounce(for: .milliseconds(160), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.checkAccess() }
+        sleep = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
+            .sink { [weak self] _ in
+                if self?.modern == true { self?.stop() }
+            }
     }
 
     func checkAccess() {
         if AXIsProcessTrusted() != allowed { refresh() }
     }
 
-    var menuItems: [Icon] {
-        let hidden = icons ?? []
-        let mounted = Set(hidden.compactMap { item -> String? in
-            guard case let .app(path) = item.target else { return nil }
-            return path
-        })
-        return hidden + apps.filter { item in
-            guard case let .app(path) = item.target else { return false }
-            return !mounted.contains(path) || isPinned(item)
+    var visibleIcons: [Icon] { inventory.filter { !isHidden($0) } }
+    var hiddenIcons: [Icon] { (icons ?? []).filter { modern || !isPinned($0) } }
+    var hasSelection: Bool { !selection.hidden.isEmpty }
+
+    func isHidden(_ item: Icon) -> Bool { selection.hidden.contains(item.key) }
+
+    func setHidden(_ item: Icon, _ value: Bool) {
+        guard modern, inventory.contains(where: { $0.key == item.key }) else { return }
+        selection.mark([item.key], hidden: value)
+        syncVisibility()
+    }
+
+    func setAllHidden(_ value: Bool) {
+        guard modern else { return }
+        if value { selection.mark(Set(inventory.map(\.key)), hidden: true) }
+        else { selection.reset() }
+        syncVisibility()
+    }
+
+    func stop() {
+        showing?.cancel()
+        looking?.cancel()
+        deviceCheck?.cancel()
+        deviceCheck = nil
+        usingDevice = nil
+        temporarilyVisible = nil
+        filter.restore()
+    }
+
+    private func syncVisibility() {
+        guard modern, allowed else { return }
+        icons = inventory.filter(isHidden)
+        guard bar?.hides == true else { return }
+        guard icons?.isEmpty == false else {
+            deviceCheck?.cancel()
+            deviceCheck = nil
+            usingDevice = nil
+            filter.restore()
+            return
+        }
+        // Outside /Applications, the operating system can hide Notchly itself
+        // even though it is explicitly in the list of allowed apps.
+        guard Bundle.main.bundleURL.path.hasPrefix("/Applications/") else {
+            filter.restore(.needsInstall)
+            return
+        }
+        if deviceCheck == nil {
+            // Only run the safety check while the user has actually hidden an app.
+            deviceCheck = Task { [weak self] in
+                while !Task.isCancelled {
+                    let busy = await Task.detached(priority: .utility) { MenuDevices.busy() }.value
+                    guard !Task.isCancelled, let self else { return }
+                    guard AXIsProcessTrusted() else { self.refresh(); return }
+                    if self.usingDevice != busy {
+                        self.usingDevice = busy
+                        self.applyVisibility()
+                    }
+                    do { try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(120)) } catch { return }
+                }
+            }
+        } else {
+            applyVisibility()
         }
     }
 
+    private func applyVisibility() {
+        guard let usingDevice, allowed, bar?.hides == true else { return }
+        if usingDevice { filter.restore(.paused); return }
+        let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+        let policy = selection.policy(running: running, inventory: Set(inventory.map(\.key)), revealing: temporarilyVisible)
+        filter.apply(policy)
+    }
+
     var pinnedIcons: [Icon] {
-        pins.selected(from: (icons ?? []) + apps, key: \.key)
+        modern ? [] : pins.selected(from: icons ?? [], key: \.key)
     }
 
     func pinned(_ place: MenuBarPins.Place) -> [Icon] {
@@ -118,6 +177,8 @@ final class MenuBarIcons: ObservableObject {
 
     func resetPins() {
         pins.reset()
+        selection.reset()
+        syncVisibility()
         updatePins()
     }
 
@@ -126,15 +187,15 @@ final class MenuBarIcons: ObservableObject {
         bar?.setPins(left: chosen.filter { place($0) == .left }, right: chosen.filter { place($0) == .right }) {
             [weak self] icon in self?.open(icon)
         }
-        // Keep shortcuts in sync across launches without polling every running app.
-        guard bar?.hides == true else { changes = nil; return }
+        // Keep status owners in sync without polling every running application.
+        guard bar?.hides == true && (allowed || !modern) else { changes = nil; return }
         guard changes == nil else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         changes = workspace.publisher(for: NSWorkspace.didLaunchApplicationNotification)
             .merge(with: workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification),
                    workspace.publisher(for: NSWorkspace.didWakeNotification),
                    NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
-            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .debounce(for: .milliseconds(550), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
     }
 
@@ -160,6 +221,17 @@ final class MenuBarIcons: ObservableObject {
         if allowed != trusted { allowed = trusted }
         looking?.cancel()
         if missingDivider { missingDivider = false }
+        if modern {
+            updatePins()
+            guard trusted, bar?.hides == true else {
+                stop()
+                if !inventory.isEmpty { inventory = [] }
+                if icons != nil { icons = nil }
+                return
+            }
+            loadStatusOwners()
+            return
+        }
         guard let bar, bar.hides else {
             if self.bar?.hides != true {
                 showing?.cancel()
@@ -210,8 +282,45 @@ final class MenuBarIcons: ObservableObject {
         }
     }
 
+    /// Retain a hidden menu extra while AX omits it, only for that process's lifetime.
+    private func loadStatusOwners() {
+        looking = Task {
+            let candidates = NSWorkspace.shared.runningApplications.filter { app in
+                guard let id = app.bundleIdentifier, MenuVisibilitySelection.isUserApp(id),
+                      app.bundleURL?.pathExtension.lowercased() == "app" else { return false }
+                return !app.isTerminated && app.processIdentifier != getpid()
+            }
+            let running = Dictionary(candidates.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
+            let found = await scanner.owners(Array(running.keys))
+            guard !Task.isCancelled else { return }
+            var seen = Set<String>()
+            var next: [Icon] = []
+            for item in found {
+                guard let owner = running[item.pid], !owner.isTerminated, let key = owner.bundleIdentifier,
+                      seen.insert(key).inserted else { continue }
+                let source = Self.source(item, of: owner)
+                let name: String
+                if case .app(let path) = source { name = AppCatalog.name(path) }
+                else { name = owner.localizedName ?? key }
+                let picture = inventory.first { $0.pid == item.pid && $0.key == key }?.image
+                    ?? owner.icon ?? NSWorkspace.shared.icon(for: .application)
+                next.append(Icon(id: key, key: key, name: name, image: picture, target: Self.target(source),
+                                 pid: item.pid, element: item.element))
+            }
+            for cached in inventory where isHidden(cached) && running[cached.pid]?.bundleIdentifier == cached.key && !seen.contains(cached.key) {
+                next.append(cached)
+            }
+            inventory = next.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            syncVisibility()
+        }
+    }
+
     /// A second refresh cannot fan out more AX calls while the first is still running.
     private actor Scanner {
+        func owners(_ pids: [pid_t]) -> [MenuBarScan.Item] {
+            Task.isCancelled ? [] : MenuBarScan.statusOwners(pids)
+        }
+
         func scan(_ pids: [pid_t], before edge: CGFloat) -> [MenuBarScan.Item] {
             Task.isCancelled ? [] : MenuBarScan.icons(of: pids, before: edge)
         }
@@ -295,6 +404,40 @@ final class MenuBarIcons: ObservableObject {
 
     /// Opens the app of an icon, or its page in System Settings. The menu bar stays as it is.
     func open(_ icon: Icon) {
+        if modern {
+            guard allowed, isHidden(icon), bar?.hides == true else { return }
+            showing?.cancel()
+            close()
+            // Expose just this one owner while opening the original. Expanding the whole
+            // menu bar here would bring back the system overflow chevrons.
+            temporarilyVisible = icon.key
+            applyVisibility()
+            showing = Task { [weak self] in
+                guard let self else { return }
+                defer {
+                    if !Task.isCancelled {
+                        temporarilyVisible = nil
+                        applyVisibility()
+                    }
+                }
+                for _ in 0..<100 where visibility == .applying {
+                    do { try await Task.sleep(for: .milliseconds(40)) } catch { return }
+                }
+                // MenuBarAgent can replace the original AX button after a
+                // reveal. Resolve a fresh button, including on a slow display.
+                for delay in [160, 180, 320] {
+                    do { try await Task.sleep(for: .milliseconds(delay)) } catch { return }
+                    guard !Task.isCancelled, isHidden(icon), AXIsProcessTrusted(),
+                          NSRunningApplication(processIdentifier: icon.pid)?.bundleIdentifier == icon.key else { return }
+                    if let target = await scanner.owners([icon.pid]).first?.element, !Task.isCancelled {
+                        await pressAndWait(target, pid: icon.pid)
+                        return
+                    }
+                }
+                if let original = icon.element, !Task.isCancelled { await pressAndWait(original, pid: icon.pid) }
+            }
+            return
+        }
         showing?.cancel()
         revealed = false
         guard icon.target != .music else { return showMusic() }
@@ -336,18 +479,23 @@ final class MenuBarIcons: ObservableObject {
         revealed = true
         if moves { await Self.settle(element, from: hidden) }
         guard !Task.isCancelled else { return }
-        let before = MenuBarScan.windows(of: icon.pid)
+        await pressAndWait(element, pid: icon.pid)
+        if !Task.isCancelled { revealed = false }
+    }
+
+    private func pressAndWait(_ element: AXUIElement, pid: pid_t) async {
+        let before = MenuBarScan.windows(of: pid)
         // The call can last as long as the menu is open.
         Task.detached { MenuBarScan.press(element) }
         var opened = false, quiet = 0
         // Some icons only listen to a real click. They stay for eight seconds, so that the user can do it.
-        while !Task.isCancelled, quiet < (opened ? 4 : 80) {
+        let deadline = Date().addingTimeInterval(120)
+        while !Task.isCancelled, quiet < (opened ? 4 : 80), Date() < deadline {
             try? await Task.sleep(for: .milliseconds(100))
-            let isOpen = !MenuBarScan.windows(of: icon.pid).subtracting(before).isEmpty
+            let isOpen = !MenuBarScan.windows(of: pid).subtracting(before).isEmpty
             opened = opened || isOpen
             quiet = isOpen ? 0 : quiet + 1
         }
-        if !Task.isCancelled { revealed = false }
     }
 
     /// Waits until the icon has left its hidden place and stands still.
@@ -363,9 +511,16 @@ final class MenuBarIcons: ObservableObject {
     }
 
     /// Shows made-up icons in pictures.
-    func preview(_ icons: [(name: String, image: NSImage)], allowed: Bool) {
+    func preview(_ icons: [(name: String, image: NSImage)], allowed: Bool, hiddenCount: Int? = nil) {
+        guard bar == nil else { return }
         self.allowed = allowed
         self.icons = icons.map { Icon(id: $0.name, key: $0.name, name: $0.name, image: $0.image, target: .menu, pid: 0, element: nil) }
+        if modern {
+            inventory = self.icons ?? []
+            selection = MenuVisibilitySelection(nil)
+            selection.mark(Set(inventory.prefix(hiddenCount ?? icons.count).map(\.key)), hidden: true)
+            syncVisibility()
+        }
     }
 }
 
@@ -389,6 +544,46 @@ enum MenuBarScan {
             lock.withLock { found += items }
         }
         return found.sorted { ($0.x, $0.pid, $0.index) < ($1.x, $1.pid, $1.index) }
+    }
+
+    /// On macOS 27 a real menu extra can have no position, especially in overflow.
+    static func statusOwners(_ pids: [pid_t]) -> [Item] {
+        guard !pids.isEmpty else { return [] }
+        let candidates = Set(pids)
+        for agent in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent") {
+            let host = agent.processIdentifier
+            let app = AXUIElementCreateApplication(host)
+            AXUIElementSetMessagingTimeout(app, 0.25)
+            guard let windows: [AXUIElement] = value(kAXWindowsAttribute, of: app), !windows.isEmpty else { continue }
+            let buttons = MenuStatusOwners.find(in: windows, host: host, candidates: candidates, pid: { element in
+                var owner: pid_t = 0
+                guard AXUIElementGetPid(element, &owner) == .success else { return nil }
+                return owner
+            }, role: { element in
+                value(kAXRoleAttribute, of: element)
+            }, children: { element in
+                value(kAXChildrenAttribute, of: element) ?? []
+            })
+            if !buttons.isEmpty {
+                return buttons.map { Item(pid: $0.pid, index: 0, x: 0, label: nil, identifier: nil, element: $0.button) }
+            }
+        }
+        // Only early versions expose extras per client. Don't query every
+        // application if all its items are hidden on a recent macOS.
+        guard !ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 27, minorVersion: 2, patchVersion: 0)) else { return [] }
+        let lock = NSLock()
+        var found: [Item] = []
+        DispatchQueue.concurrentPerform(iterations: pids.count) { index in
+            let pid = pids[index]
+            let app = AXUIElementCreateApplication(pid)
+            AXUIElementSetMessagingTimeout(app, 0.25)
+            guard let bar: AXUIElement = value("AXExtrasMenuBar", of: app),
+                  let children: [AXUIElement] = value(kAXChildrenAttribute, of: bar),
+                  let element = children.first else { return }
+            let item = Item(pid: pid, index: 0, x: 0, label: nil, identifier: nil, element: element)
+            lock.withLock { found.append(item) }
+        }
+        return found
     }
 
     static func icons(of pid: pid_t) -> [Item] {

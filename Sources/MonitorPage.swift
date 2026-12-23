@@ -155,7 +155,7 @@ private struct TrayStrip: View {
                 Text(tr("Значки рядка меню", "Menu bar icons")).foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
                 if hides {
-                    SmallButton(title: tr("Програми", "Apps"), symbol: "square.grid.2x2", bright: true) { popup = true }
+                    SmallButton(title: tr("Сховані", "Hidden"), symbol: "chevron.down", bright: true) { popup = true }
                         .popover(isPresented: $popup) {
                             MenuBarPopup(tray: tray, hub: hub) { popup = false }
                                 .onAppear { NotificationCenter.default.post(name: .init("NotchlyHold"), object: true) }
@@ -166,19 +166,17 @@ private struct TrayStrip: View {
                         hub.openSettings()
                     }
                 }
-                SmallButton(title: hides ? tr("Повернути вгору", "Show in the menu bar") : tr("Сховати", "Hide"),
+                SmallButton(title: hides ? tr("Вимкнути", "Disable") : tr("Сховати", "Hide"),
                             symbol: hides ? "eye" : "eye.slash", bright: !hides) { hub.options.menuBar.hidesIcons.toggle() }
             }.font(.system(size: 11, weight: .semibold)).frame(height: 21)
             Group {
                 if !hides {
                     note(tr("Сховай значки, і вони переїдуть сюди. Годинник і Центр керування лишаться вгорі.",
                             "Hide the icons and they move here. The clock and Control Center stay at the top."))
-                } else if !tray.allowed && !tray.pinnedIcons.isEmpty {
-                    row(tray.pinnedIcons)
                 } else if !tray.allowed {
                     HStack(spacing: 10) {
-                        note(tr("Усі програми доступні вгорі. Для прихованих меню потрібен «Універсальний доступ».",
-                                "Use Apps for shortcuts. Hidden menus need Accessibility."))
+                        note(tr("Щоб вибрати значки, надай «Універсальний доступ».",
+                                "Allow Accessibility to choose menu bar icons."))
                         Spacer(minLength: 0)
                         SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: { tray.ask() })
                     }
@@ -188,8 +186,11 @@ private struct TrayStrip: View {
                         Spacer(minLength: 0)
                         SmallButton(title: tr("Відновити", "Restore"), bright: true, action: tray.restoreDivider)
                     }
-                } else if let icons = tray.icons {
-                    if icons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) } else { row(icons) }
+                } else if let warning = tray.visibility.warning {
+                    note(warning)
+                } else if tray.icons != nil {
+                    if tray.hiddenIcons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) }
+                    else { row(tray.hiddenIcons) }
                 } else {
                     note(tr("Шукаємо значки…", "Finding icons…"))
                 }
@@ -208,9 +209,10 @@ private struct TrayStrip: View {
                         Image(nsImage: icon.image).resizable().interpolation(.high).frame(width: 30, height: 30)
                     }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name).keySpot("tray:" + icon.id, round: 8) { tray.open(icon) }
                         .contextMenu {
-                            Button(tray.isPinned(icon) ? tr("Забрати ярлик із рядка меню", "Remove menu bar shortcut")
-                                                       : tr("Додати ярлик у рядок меню", "Add menu bar shortcut")) {
-                                tray.togglePin(icon)
+                            if tray.modern {
+                                Button(tr("Залишити в рядку меню", "Keep in menu bar")) { tray.setHidden(icon, false) }
+                            } else {
+                                Button(tr("Додати ярлик у рядок меню", "Add menu bar shortcut")) { tray.togglePin(icon) }
                             }
                         }
                 }

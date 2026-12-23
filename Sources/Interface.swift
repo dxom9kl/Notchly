@@ -548,7 +548,7 @@ struct NavPill: View {
         .modifier(PillGlass(on: hub.options.appearance.isGlass))
         .fixedSize()
         .contextMenu {
-            Button(tr("Показати програми", "Show apps")) { hub.showAppPopup() }
+            Button(tr("Приховані значки", "Hidden icons")) { hub.showAppPopup() }
             Button(tr("Налаштувати вкладки", "Customize tabs")) {
                 hub.settingsPage = .tabs
                 hub.openSettings()

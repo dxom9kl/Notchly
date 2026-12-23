@@ -56,63 +56,107 @@ struct MenuBarIconPicker: SettingsPart {
     let animated: Bool
     @State private var filter = ""
     @State private var scope = 0
-    @State private var expanded = false
 
     private var matches: [MenuBarIcons.Icon] {
-        let items = scope == 1 ? tray.icons ?? [] : scope == 2 ? tray.pinnedIcons : tray.menuItems
+        let items: [MenuBarIcons.Icon]
+        if !tray.modern { items = tray.icons ?? [] }
+        else if scope == 1 { items = tray.visibleIcons }
+        else if scope == 2 { items = tray.hiddenIcons }
+        else { items = tray.inventory }
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         return query.isEmpty ? items : items.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
         group {
-            HStack(spacing: 10) {
-                ShortcutSearch(query: $filter, placeholder: tr("Знайти програму", "Search apps"))
-                Picker(tr("Показувати", "Show"), selection: $scope) {
-                    Text(tr("Усі", "All")).tag(0)
-                    Text(tr("Сховані", "Hidden")).tag(1)
-                    Text(tr("Закріплені", "Pinned")).tag(2)
-                }.pickerStyle(.segmented).labelsHidden().frame(width: 211)
-            }.padding(.vertical, 11)
-            divider
+            if tray.modern {
+                toolbar
+                divider
+                if let warning = tray.visibility.warning {
+                    Label(warning, systemImage: "info.circle")
+                        .font(.system(size: 12)).foregroundStyle(secondaryText)
+                        .fixedSize(horizontal: false, vertical: true).padding(.vertical, 10)
+                    divider
+                }
+            }
+            if tray.modern && (tray.inventory.count > 6 || scope != 0 || !filter.isEmpty) {
+                HStack(spacing: 10) {
+                    ShortcutSearch(query: $filter, placeholder: tr("Знайти значок", "Find an icon"))
+                    Picker(tr("Показувати", "Show"), selection: $scope) {
+                        Text(tr("Усі", "All")).tag(0)
+                        Text(tr("Видимі", "Visible")).tag(1)
+                        Text(tr("Сховані", "Hidden")).tag(2)
+                    }.pickerStyle(.segmented).labelsHidden().frame(width: 208)
+                }.padding(.vertical, 10)
+                divider
+            }
             let result = matches
             if result.isEmpty {
-                if !filter.isEmpty { hint(tr("Нічого не знайдено", "No matching apps")) }
-                else if scope == 2 { hint(tr("Вибери бік для програми на вкладці «Усі».", "Choose Left or Right for an app under All.")) }
-                else if scope == 1 && !tray.allowed {
-                    hint(tr("Для меню потрібен «Універсальний доступ». Ярлики доступні у вкладці «Усі».",
-                            "Hidden menus need Accessibility. You can still add shortcuts from All."))
-                } else if scope == 1 && tray.revealed {
-                    hint(tr("Поверни розділювач, щоб оновити список.", "Hide the originals again to update this list."))
-                } else if scope == 1 && tray.icons != nil {
-                    hint(tr("З натиснутою ⌘ перемісти оригінали ліворуч від розділювача.",
-                            "Hold ⌘ and drag the originals to the left of the divider."))
-                } else {
-                    hint(tr("Шукаємо програми…", "Finding apps…"))
-                }
+                Text(emptyMessage).font(.system(size: 12)).foregroundStyle(secondaryText)
+                    .fixedSize(horizontal: false, vertical: true).padding(.vertical, 14)
             } else {
-                let visible = expanded || !filter.isEmpty ? result : Array(result.prefix(7))
-                LazyVStack(spacing: 0) {
-                    ForEach(visible) { icon in
-                        choice(icon)
-                        if icon.id != visible.last?.id { divider.padding(.leading, 37) }
-                    }
-                }
-                if result.count > 7 && filter.isEmpty {
-                    divider
-                    Button { expanded.toggle() } label: {
-                        Label(expanded ? tr("Згорнути", "Show fewer") : tr("Показати всі (\(result.count))", "Show all (\(result.count))"),
-                              systemImage: expanded ? "chevron.up" : "chevron.down")
-                    }.buttonStyle(.plain).foregroundStyle(settingsAccent).padding(.vertical, 12)
+                ForEach(result) { icon in
+                    if tray.modern { visibilityChoice(icon) } else { choice(icon) }
+                    if icon.id != result.last?.id { divider.padding(.leading, 37) }
                 }
             }
         }
-        .onChange(of: scope) { expanded = false }
     }
 
-    private func hint(_ text: String) -> some View {
-        Text(text).font(.system(size: 12)).foregroundStyle(secondaryText)
-            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 14)
+    private var toolbar: some View {
+        HStack(spacing: 9) {
+            let up = tray.visibleIcons.count, down = tray.hiddenIcons.count
+            Text(tr("Видимі \(up)  ·  Сховані \(down)", "Visible \(up)  ·  Hidden \(down)"))
+                .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+                .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.85)
+            Spacer(minLength: 0)
+            if tray.visibility == .applying {
+                ProgressView().controlSize(.small)
+            } else {
+                Button(action: tray.refresh) { Image(systemName: "arrow.clockwise") }
+                    .help(tr("Оновити значки", "Refresh icons"))
+                    .accessibilityLabel(tr("Оновити значки", "Refresh icons"))
+            }
+            Button(tr("Сховати всі", "Hide all")) { setAll(true) }.disabled(up == 0)
+            Button(tr("Показати всі", "Show all")) { setAll(false) }.disabled(!tray.hasSelection)
+        }.controlSize(.small).frame(minHeight: 44)
+    }
+
+    private func setAll(_ hidden: Bool) {
+        filter = ""
+        scope = 0
+        tray.setAllHidden(hidden)
+    }
+
+    private var emptyMessage: String {
+        if tray.icons == nil { return tr("Шукаємо значки…", "Finding menu bar icons…") }
+        if !filter.isEmpty { return tr("Нічого не знайдено", "No matching icons") }
+        if !tray.modern {
+            return tr("З натиснутою ⌘ перетягни значки ліворуч від розділювача.",
+                      "Hold ⌘ and drag icons to the left of the divider.")
+        }
+        if scope == 1 { return tr("Усі значки сховано.", "All available icons are hidden.") }
+        if scope == 2 { return tr("Схованих значків немає.", "No hidden icons.") }
+        return tr("Запусти програму зі значком у рядку меню й онови список.",
+                  "Open an app with a menu bar icon, then refresh the list.")
+    }
+
+    private func visibilityChoice(_ icon: MenuBarIcons.Icon) -> some View {
+        let hidden = tray.isHidden(icon)
+        return HStack(spacing: 9) {
+            Image(nsImage: icon.image).resizable().interpolation(.high).scaledToFit()
+                .frame(width: 27, height: 27).accessibilityHidden(true)
+            Text(verbatim: icon.name).font(.system(size: 13, weight: .medium))
+                .lineLimit(1).truncationMode(.middle).help(icon.name)
+            Spacer(minLength: 0)
+            Picker(icon.name, selection: Binding(get: { tray.isHidden(icon) }, set: { tray.setHidden(icon, $0) })) {
+                Text(tr("Рядок меню", "Menu bar")).tag(false)
+                Text(tr("Сховано", "Hidden")).tag(true)
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 184)
+                .accessibilityLabel(icon.name)
+        }
+        .frame(minHeight: 44)
+        .animation(animated ? .smooth(duration: 0.18) : nil, value: hidden)
     }
 
     private func choice(_ icon: MenuBarIcons.Icon) -> some View {
@@ -145,97 +189,163 @@ struct MenuBarIconPicker: SettingsPart {
     }
 }
 
-/// The same popup can be reached from the status item, Monitor and Settings.
+extension MenuVisibility.State {
+    var warning: String? {
+        switch self {
+        case .needsInstall:
+            tr("Перемісти Notchly до /Applications і відкрий його звідти, щоб стрілка залишалася видимою.",
+               "Move Notchly to /Applications and open it there so the arrow can stay visible.")
+        case .unavailable:
+            tr("Ця версія macOS не підтримує приховування. Значки повернуто в рядок меню.",
+               "Hiding is unavailable on this macOS version. Icons have been restored.")
+        case .refused:
+            tr("macOS не застосувала вибір. Значки повернуто в рядок меню. Онови список, щоб спробувати знову.",
+               "macOS declined the change. Icons have been restored. Refresh to try again.")
+        case .paused:
+            tr("Камера або мікрофон можуть бути активні. Усі значки тимчасово видно.",
+               "The camera or microphone may be in use. All icons are visible temporarily.")
+        case .applying, .active, .idle: nil
+        }
+    }
+}
+
+/// A drawer for hidden status items only, shared by the arrow, Monitor and Settings.
 struct MenuBarPopup: View {
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject var hub: Hub
     var close: () -> Void
     @State private var query = ""
-    @State private var showAll = true
     @State private var hovered: String?
     private var style: PanelOptions.MenuBar.Style { hub.options.menuBar.style }
 
-    private var results: [MenuBarIcons.Icon] {
-        var seen = Set<String>()
-        let candidates = tray.pinnedIcons + (showAll ? tray.menuItems : tray.icons ?? [])
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return candidates.filter { item in
-            guard text.isEmpty || item.name.localizedCaseInsensitiveContains(text) else { return false }
-            return seen.insert(item.key).inserted
+    private static func columns(_ count: Int, _ style: PanelOptions.MenuBar.Style) -> Int {
+        switch style {
+        case .strip: min(10, max(1, count))
+        case .grid: min(5, max(1, count))
+        case .list: 1
         }
     }
 
+    static func size(count: Int, style: PanelOptions.MenuBar.Style) -> CGSize {
+        guard count > 0 else { return CGSize(width: 255, height: 118) }
+        let across = columns(count, style)
+        let rows = (count + across - 1) / across
+        if style == .strip && rows == 1 { return CGSize(width: across * 38 + 55, height: 55) }
+        let width = style == .grid ? max(244, across * 75 + 20) : style == .list ? 270 : 400
+        let height = style == .grid ? min(4, rows) * 68 : min(7, rows) * 38
+        return CGSize(width: width, height: height + (count > 10 ? 60 : 52))
+    }
+
     var body: some View {
-        let items = results
-        VStack(spacing: 10) {
-            HStack(spacing: 8) {
-                ShortcutSearch(query: $query, placeholder: tr("Пошук програм", "Search apps"))
-                    .onSubmit { if !query.isEmpty, let first = items.first { open(first) } }
-                Button {
-                    showAll.toggle()
-                } label: {
-                    Image(systemName: showAll ? "square.grid.2x2" : "pin.fill")
-                        .frame(width: 29, height: 29).background(surfaceColor, in: .rect(cornerRadius: 8))
-                }.buttonStyle(.plain)
-                    .help(showAll ? tr("Лише сховані й закріплені", "Hidden and pinned only") : tr("Усі програми", "All apps"))
-                    .accessibilityLabel(showAll ? tr("Показати сховані й закріплені", "Show hidden and pinned") : tr("Показати всі", "Show all apps"))
-                Button {
-                    close()
-                    hub.settingsPage = .menuBar
-                    hub.openSettings()
-                } label: {
-                    Image(systemName: "slider.horizontal.3").frame(width: 29, height: 29)
-                        .background(surfaceColor, in: .rect(cornerRadius: 8))
-                }.buttonStyle(.plain).help(advancedTitle).accessibilityLabel(advancedTitle)
-            }
-            if items.isEmpty {
-                Text(query.isEmpty ? tr("Тут з’являться сховані й закріплені значки.", "Hidden and pinned icons will appear here.")
-                                   : tr("Нічого не знайдено", "No matching apps"))
-                    .font(.system(size: 12)).foregroundStyle(.secondary).frame(maxHeight: .infinity)
+        let hidden = hub.options.menuBar.hidesIcons && tray.allowed && tray.visibility.warning == nil ? tray.hiddenIcons : []
+        let count = hidden.count
+        let size = Self.size(count: count, style: style)
+        let search = count > 10 ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let items = search.isEmpty ? hidden : hidden.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        Group {
+            if hidden.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "menubar.rectangle").font(.title2).foregroundStyle(.secondary)
+                    Text(placeholder).font(.system(size: 12, weight: .medium)).multilineTextAlignment(.center)
+                    Button(tr("Вибрати значки", "Choose icons"), action: settings).controlSize(.small)
+                }.padding(.horizontal, 10)
+            } else if style == .strip && count <= 10 {
+                HStack(spacing: 2) {
+                    ForEach(items) { item in tile(item).frame(width: 36) }
+                    Divider().frame(height: 21).padding(.horizontal, 3)
+                    configure
+                }
             } else {
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3),
-                                             count: style == .strip ? 8 : style == .grid ? 5 : 1), spacing: 4) {
-                        ForEach(items) { item in tile(item) }
-                    }.padding(.trailing, 4)
-                }.id(showAll).scrollBounceBehavior(.basedOnSize)
+                VStack(spacing: 7) {
+                    HStack(spacing: 8) {
+                        if count > 10 {
+                            ShortcutSearch(query: $query, placeholder: tr("Сховані значки (\(count))", "Hidden icons (\(count))"))
+                                .onSubmit { if !search.isEmpty, let item = items.first { open(item) } }
+                        } else {
+                            Text(tr("Сховані значки", "Hidden icons")).font(.system(size: 12.5, weight: .semibold))
+                                .padding(.leading, 6)
+                            Text("\(count)").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                                .padding(.horizontal, 6).padding(.vertical, 2).background(surfaceColor, in: Capsule())
+                            Spacer()
+                        }
+                        configure
+                    }
+                    if items.isEmpty {
+                        Text(tr("Нічого не знайдено", "No matching icons"))
+                            .font(.system(size: 12)).foregroundStyle(.secondary).frame(maxHeight: .infinity)
+                    } else {
+                        ScrollView {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2),
+                                                     count: Self.columns(count, style)), spacing: 2) {
+                                ForEach(items) { item in tile(item) }
+                            }
+                        }.scrollBounceBehavior(.basedOnSize)
+                    }
+                }.padding(9)
             }
         }
-        .padding(12).frame(width: 362, height: style == .strip ? 196 : 286)
+        .frame(width: size.width, height: size.height)
         .tint(settingsAccent)
         .onExitCommand { if query.isEmpty { close() } else { query = "" } }
-        .onAppear { tray.refresh(); hub.apps.prepare([]) }
+        .onAppear { tray.refresh() }
+    }
+
+    private var placeholder: String {
+        if !hub.options.menuBar.hidesIcons { return tr("Увімкни приховування значків.", "Turn on hiding in Menu bar settings.") }
+        if !tray.allowed { return tr("Потрібен «Універсальний доступ».", "Accessibility access is required.") }
+        if let warning = tray.visibility.warning { return warning }
+        if tray.icons == nil { return tr("Шукаємо значки…", "Finding menu bar icons…") }
+        return tr("Схованих значків немає", "No hidden icons")
+    }
+
+    private var configure: some View {
+        Button(action: settings) {
+            Image(systemName: "slider.horizontal.3").font(.system(size: 13, weight: .semibold))
+                .frame(width: 27, height: 27).background(surfaceColor, in: .rect(cornerRadius: 8))
+        }.buttonStyle(.plain).help(tr("Вибрати значки", "Choose icons"))
+            .accessibilityLabel(tr("Вибрати значки", "Choose icons"))
+    }
+
+    private func settings() {
+        close()
+        hub.settingsPage = .menuBar
+        hub.openSettings()
     }
 
     private func tile(_ item: MenuBarIcons.Icon) -> some View {
         let grid = style == .grid
-        let pinned = tray.isPinned(item)
         return Button { open(item) } label: {
             let layout = grid ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(spacing: 8))
             layout {
                 Image(nsImage: item.image).resizable().interpolation(.high).scaledToFit()
                     .frame(width: grid ? 36 : 28, height: grid ? 36 : 28)
                 if style != .strip {
-                    Text(item.name).font(.system(size: grid ? 10.5 : 13, weight: .medium))
+                    Text(verbatim: item.name).font(.system(size: grid ? 10.5 : 13, weight: .medium))
                         .lineLimit(1).truncationMode(.middle)
                     if !grid { Spacer(minLength: 0) }
                 }
-                if style == .list && pinned {
-                    Image(systemName: "pin.fill").font(.system(size: 11)).foregroundStyle(settingsAccent)
+                if style == .list && hovered == item.id {
+                    Image(systemName: "arrow.up.forward").font(.system(size: 11)).foregroundStyle(.secondary)
                 }
             }
             .padding(.horizontal, style == .list ? 8 : 2)
-            .frame(maxWidth: .infinity).frame(height: grid ? 66 : 37)
-            .background(hovered == item.id ? Color.primary.opacity(0.12) : pinned ? settingsAccent.opacity(0.10) : .clear,
-                        in: .rect(cornerRadius: 9))
+            .frame(maxWidth: .infinity).frame(height: grid ? 66 : 36)
+            .background(hovered == item.id ? Color.primary.opacity(0.12) : .clear, in: .rect(cornerRadius: 9))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain).onHover { hovered = $0 ? item.id : nil }
         .accessibilityLabel(item.name).help(item.name)
         .contextMenu {
-            ForEach(MenuBarPins.Place.allCases, id: \.self) { place in
-                Button { tray.move(item, to: place) } label: {
-                    Label(place.title, systemImage: tray.place(item) == place ? "checkmark" : place.symbol)
+            if tray.modern {
+                Button(tr("Залишити в рядку меню", "Keep in menu bar")) { tray.setHidden(item, false) }
+                if case .app(let path) = item.target {
+                    Button(tr("Відкрити програму", "Open app")) { close(); AppCatalog.open(path) }
+                }
+            } else {
+                ForEach(MenuBarPins.Place.allCases, id: \.self) { place in
+                    Button { tray.move(item, to: place) } label: {
+                        Label(place.title, systemImage: tray.place(item) == place ? "checkmark" : place.symbol)
+                    }
                 }
             }
         }

@@ -147,7 +147,6 @@ struct MenuBarPreview: View {
     @ObservedObject var tray: MenuBarIcons
     let options: PanelOptions.MenuBar
     let animated: Bool
-    private let others = ["paperplane.fill", "message.fill", "drop.fill", "shield.lefthalf.filled", "command", "moon.fill", "wifi"]
 
     var body: some View {
         let left = options.hidesIcons && !tray.revealed ? Array(tray.pinned(.left).prefix(3)) : []
@@ -155,18 +154,21 @@ struct MenuBarPreview: View {
         HStack(spacing: 14) {
             UnevenRoundedRectangle(bottomTrailingRadius: 11).fill(.black).frame(width: 96)
             Spacer(minLength: 0)
-            if !options.hidesIcons || tray.revealed {
+            if options.hidesIcons && tray.modern && tray.allowed {
+                let visible = tray.visibility.warning == nil ? tray.visibleIcons : tray.inventory
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 12) { ForEach(others, id: \.self) { Image(systemName: $0) } }
-                    HStack(spacing: 10) { ForEach(others.suffix(3), id: \.self) { Image(systemName: $0) } }
-                    Image(systemName: "wifi")
-                }
+                    preview(visible, max: 6)
+                    preview(visible, max: 3)
+                    preview(visible, max: 1)
+                    EmptyView()
+                }.animation(animated ? .smooth(duration: 0.20) : nil, value: visible.map(\.key))
             }
             if options.icon || options.monitor || options.hidesIcons {
                 Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil,
                                                  left: left, right: right, drawer: options.hidesIcons))
                     .resizable().scaledToFit().frame(maxHeight: 22)
             }
+            Image(systemName: "wifi")
             Image(systemName: "battery.75percent")
             Image(systemName: "switch.2")
             Text(verbatim: "9:41").monospacedDigit().padding(.trailing, 15)
@@ -180,5 +182,16 @@ struct MenuBarPreview: View {
         .animation(animated ? .smooth(duration: 0.20) : nil, value: left.map(\.id))
         .animation(animated ? .smooth(duration: 0.20) : nil, value: right.map(\.id))
         .accessibilityHidden(true)
+    }
+
+    private func preview(_ icons: [MenuBarIcons.Icon], max limit: Int) -> some View {
+        HStack(spacing: 9) {
+            if icons.count > limit {
+                Text("+\(icons.count - limit)").font(.system(size: 11, weight: .semibold)).monospacedDigit()
+            }
+            ForEach(icons.prefix(limit)) { icon in
+                Image(nsImage: icon.image).resizable().interpolation(.high).scaledToFit().frame(width: 19, height: 19)
+            }
+        }.fixedSize()
     }
 }

@@ -1,8 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Notchly's part of the menu bar: the hamster with the monitor's numbers and, to its left, an empty
-/// item that gets longer than the screen and pushes the other icons out of sight.
+/// The status item owns the drawer button. Only macOS 26 and earlier use a spacer.
 @MainActor
 final class MenuBar {
     // The first item had this name before 1.6.0 too, so the icon stays where the user put it.
@@ -27,7 +26,7 @@ final class MenuBar {
         build()
     }
 
-    var hides: Bool { spacer != nil }
+    var hides: Bool { options.hidesIcons }
 
     /// The icons on the left of this line are the hidden ones. Nil until they are out of sight.
     var edge: CGFloat? {
@@ -39,6 +38,7 @@ final class MenuBar {
     var revealed = false {
         didSet {
             guard revealed != oldValue else { return }
+            guard !MenuVisibilityAPI.modern else { return }
             if revealed { left.removeAll(); right.removeAll() }
             // While the icons were visible, the user can have moved the hamster to their side.
             if (needsItem != (item != nil)) || (!revealed && hides && item != nil && !Self.places.inOrder) { return build() }
@@ -114,7 +114,9 @@ final class MenuBar {
 
     private func build(places saved: MenuBarPlaces? = nil) {
         var places = saved ?? Self.places
-        places.update(hides: options.hidesIcons, numbers: options.monitor)
+        // In 27 the old wide separator just forces the entire bar into Apple's « overflow.
+        let divider = options.hidesIcons && !MenuVisibilityAPI.modern
+        places.update(hides: divider, numbers: options.monitor || options.hidesIcons)
         for item in [spacer, item].compactMap({ $0 }) { NSStatusBar.system.removeStatusItem(item) }
         item = nil
         spacer = nil
@@ -131,7 +133,7 @@ final class MenuBar {
             self.item = item
             draw()
         }
-        if options.hidesIcons {
+        if divider {
             let item = NSStatusBar.system.statusItem(withLength: 16)
             item.autosaveName = Self.spacer
             item.button?.setAccessibilityElement(false)
@@ -225,7 +227,7 @@ enum MenuBarFace {
             return true
         }
         image.cacheMode = .never
-        let center = drawer ? [tr("Показати програми", "Show apps"), "Notchly"] : ["Notchly"]
+        let center = drawer ? [tr("Приховані значки", "Hidden icons"), "Notchly"] : ["Notchly"]
         let stats = columns.map { "\($0.0) \($0.1)" }
         image.accessibilityDescription = (left.map(\.name) + center + stats + right.map(\.name)).joined(separator: ", ")
         return image

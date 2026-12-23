@@ -77,6 +77,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.hub.tray.stop()
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
     }
@@ -97,7 +98,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshMenus() }.store(in: &observations)
         hub.tray.bar = menuBar
-        hub.tray.attach(hub.apps)
+        hub.tray.attach()
         hub.showAppPopup = { [weak self] in self?.presentApps(atNotch: true) }
         for (name, holding) in [(NSPopover.willShowNotification, true), (NSPopover.didCloseNotification, false)] {
             NotificationCenter.default.publisher(for: name, object: appsPopover)
@@ -149,7 +150,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
         }
         quickMenu.addItem(.separator())
-        let apps = quickMenu.addItem(withTitle: tr("Показати програми", "Show apps"), action: #selector(showApps), keyEquivalent: "")
+        let apps = quickMenu.addItem(withTitle: tr("Приховані значки", "Hidden icons"), action: #selector(showApps), keyEquivalent: "")
         apps.target = self
         apps.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
         let settings = quickMenu.addItem(withTitle: advancedTitle + "…", action: #selector(advanced), keyEquivalent: ",")

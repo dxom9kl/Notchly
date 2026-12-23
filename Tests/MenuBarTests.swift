@@ -6,12 +6,80 @@ struct MenuBarTests {
         findsPlaces()
         repairsPlaces()
         choosesShortcuts()
+        nativeSelection()
+        detectsClientButtons()
         hitsOnlyShortcuts()
         modelsDrawer()
         knowsSystemItems()
         opensTheRightThing()
         drawsTiles()
-        print("PASS — menu bar positions, persistent shortcuts, hit testing, system icons and their targets")
+        print("PASS — menu bar visibility, owner selection, shortcuts, hit testing and system icons")
+    }
+
+    static func detectsClientButtons() {
+        // Two displays, a missing node, a system button, Apple's overflow
+        // control and two extras from the same owner. Only two apps qualify.
+        struct Node {
+            let pid: pid_t
+            let role: String
+            let children: [Int]
+            init(_ pid: pid_t, _ role: String, _ children: [Int] = []) {
+                self.pid = pid
+                self.role = role
+                self.children = children
+            }
+        }
+        let tree: [Int: Node] = [
+            0: Node(1, kAXWindowRole, [1, 3, 4, 7, 8, 9, 99]),
+            1: Node(1, kAXGroupRole, [2]),
+            2: Node(10, kAXButtonRole),
+            3: Node(1, kAXButtonRole),
+            4: Node(1, kAXGroupRole, [5]),
+            5: Node(1, kAXGroupRole, [6]),
+            6: Node(20, kAXMenuButtonRole),
+            7: Node(1, kAXGroupRole, [11]),
+            8: Node(1, kAXGroupRole, [12]),
+            9: Node(1, kAXMenuRole, [13]),
+            11: Node(10, kAXButtonRole),
+            12: Node(30, kAXMenuBarItemRole),
+            13: Node(40, kAXButtonRole)
+        ]
+        let result = MenuStatusOwners.find(in: [0, 0], host: 1, candidates: [10, 20, 40],
+            pid: { tree[$0]?.pid }, role: { tree[$0]?.role }, children: { tree[$0]?.children ?? [] })
+        precondition(result.map(\.pid) == [10, 20] && result.map(\.button) == [2, 6])
+    }
+
+    static func nativeSelection() {
+        let suite = "MenuOwnerTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let owners = Set((1...12).map { "org.example.tray\($0)" })
+        let protected = ["ua.obriy.notch", "com.apple.controlcenter", "com.apple.SystemUIServer"]
+        let active = owners.union(protected).union(["org.example.new"])
+        let stay: Set<String> = ["org.example.tray3", "org.example.tray10"]
+        var selection = MenuVisibilitySelection(defaults)
+        precondition(selection.policy(running: active, inventory: owners) == nil)
+        selection.mark(active.subtracting(["org.example.new"]).union([""]), hidden: true)
+        precondition(selection.hidden == owners)
+        selection.mark(stay, hidden: false)
+        let saved = MenuVisibilitySelection(defaults)
+        let policy = saved.policy(running: active, inventory: owners)!
+        precondition(policy.excluded.count == 10 && policy.excluded == owners.subtracting(stay))
+        precondition(Set(policy.allowed) == active.subtracting(policy.excluded))
+        precondition(policy.allowed.contains("org.example.new"))
+        let clicked = "org.example.tray9"
+        let temporary = saved.policy(running: active, inventory: owners, revealing: clicked)!
+        precondition(temporary.excluded.count == 9 && temporary.allowed.contains(clicked))
+        precondition(saved.policy(running: active, inventory: owners) == policy)
+        precondition(saved.policy(running: active, inventory: stay) == nil)
+        precondition(saved.policy(running: stay, inventory: owners) == nil)
+        precondition(saved.policy(running: active, inventory: [clicked], revealing: clicked) == nil)
+        selection.reset()
+        precondition(MenuVisibilitySelection(defaults).hidden.isEmpty)
+        // An in-memory preview must not write the live set.
+        var preview = MenuVisibilitySelection(nil)
+        preview.mark(owners, hidden: true)
+        precondition(MenuVisibilitySelection(nil).hidden.isEmpty)
     }
 
     static func updated(_ places: MenuBarPlaces, hides: Bool, numbers: Bool) -> MenuBarPlaces {

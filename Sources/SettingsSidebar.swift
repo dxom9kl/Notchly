@@ -12,7 +12,7 @@ private extension SettingsPage {
         case .bubble: tr("файли струшування", "files shake")
         case .media: tr("музика браузер відтворення програми звук хвиля пауза фільтри", "music browser playback apps sound wave pause filters sources") + " YouTube Music Apple Spotify Safari Chrome"
         case .agents: tr("активність сповіщення ліміти ШІ ключі", "activity notifications AI limits keys balances") + " Claude Code Codex API DeepSeek Kimi MiniMax OpenRouter"
-        case .menuBar: tr("сховати приховані значки монітор процесор пам’ять температура ліворуч праворуч ярлики вікно", "hide hidden icons monitor CPU processor memory temperature left right shortcuts popup grid")
+        case .menuBar: tr("сховати приховані видимі значки монітор процесор пам’ять температура вікно доступ", "hide hidden visible icons monitor CPU processor memory temperature popup grid list accessibility")
         case .about: tr("версія оновлення клавіатура клавіші", "version updates keyboard shortcuts")
         }
     }

@@ -434,70 +434,77 @@ private struct SettingsView: SettingsPart {
     private var menuBar: some View {
         Group {
             MenuBarPreview(monitor: hub.monitor, tray: tray, options: hub.options.menuBar, animated: animated)
+                .onAppear(perform: tray.refresh)
             group {
-                row(tr("Вікно програм", "App popup"),
-                    tr("Правий клік на чолці відкриває всі програми. Також можна натиснути стрілку біля Notchly.",
-                       "Right-click the notch or click the arrow next to Notchly to see all apps.")) {
-                    Button { showingApps = true } label: {
-                        Label(tr("Відкрити", "Show apps"), systemImage: "chevron.down.circle.fill")
-                    }.popover(isPresented: $showingApps) {
-                        MenuBarPopup(tray: tray, hub: hub) { showingApps = false }
-                    }
-                }
-                divider
-                row(tr("Вигляд вікна", "Popup style")) {
-                    Picker(tr("Вигляд вікна", "Popup style"), selection: $hub.options.menuBar.style) {
-                        ForEach(PanelOptions.MenuBar.Style.allCases, id: \.self) { style in
-                            Text(style.title).tag(style)
-                        }
-                    }.labelsHidden().pickerStyle(.segmented).frame(width: 218)
-                }
-                divider
                 toggle(tr("Сховати значки", "Hide menu bar icons"), $hub.options.menuBar.hidesIcons,
-                       tr("Щоб сховати оригінал, натисни «Показати» й перетягни його з ⌘ ліворуч від риски.",
-                          "To hide an original, click Show and ⌘-drag it to the left of the divider."))
+                       tray.modern
+                       ? tr("Вибери, які значки перенести під стрілку біля Notchly. Усі значки однієї програми переміщуються разом.",
+                            "Choose which icons go under the arrow next to Notchly. Icons from the same app move together.")
+                       : tr("Натисни «Показати» й перетягни значки з ⌘ ліворуч від розділювача.",
+                            "Click Show and ⌘-drag icons to the left of the divider."))
                 if hub.options.menuBar.hidesIcons {
                     divider
-                    row(tr("Показати приховані значки", "Reveal hidden icons"),
-                        tr("На 30 секунд. Утримуй ⌘ і перетягни значок праворуч від розділювача, щоб залишити його вгорі.",
-                           "Icons return for 30 seconds. Hold ⌘ and drag an icon right of the divider to keep it visible.")) {
-                        Button(tray.revealed ? tr("Сховати", "Hide") : tr("Показати", "Show"), action: tray.reveal)
+                    row(tr("Сховані значки", "Hidden icons")) {
+                        Button { showingApps = true } label: {
+                            Label(tr("Відкрити", "Open popup"), systemImage: "chevron.down.circle.fill")
+                        }.popover(isPresented: $showingApps) {
+                            MenuBarPopup(tray: tray, hub: hub) { showingApps = false }
+                        }
                     }
-                    if tray.missingDivider || (!tray.revealed && tray.icons?.isEmpty != false) {
+                    divider
+                    row(tr("Вигляд вікна", "Popup style")) {
+                        Picker(tr("Вигляд вікна", "Popup style"), selection: $hub.options.menuBar.style) {
+                            ForEach(PanelOptions.MenuBar.Style.allCases, id: \.self) { style in
+                                Text(style.title).tag(style)
+                            }
+                        }.labelsHidden().pickerStyle(.segmented).frame(width: 218)
+                    }
+                    if !tray.modern {
                         divider
-                        row(tr("Положення розділювача", "Divider position"),
-                            tr("Поверни розділювач, якщо значки не ховаються.", "Restore the divider if icons stay visible.")) {
-                            Button(tr("Відновити", "Restore"), action: tray.restoreDivider)
+                        row(tr("Показати значки на 30 секунд", "Reveal icons for 30 seconds"),
+                            tr("Перетягни значок із ⌘ праворуч від розділювача, щоб залишити його вгорі.",
+                               "Hold ⌘ and drag an icon right of the divider to keep it visible.")) {
+                            Button(tray.revealed ? tr("Сховати", "Hide") : tr("Показати", "Show"), action: tray.reveal)
+                        }
+                        if tray.missingDivider || (!tray.revealed && tray.icons?.isEmpty != false) {
+                            divider
+                            row(tr("Положення розділювача", "Divider position")) {
+                                Button(tr("Відновити", "Restore"), action: tray.restoreDivider)
+                            }
                         }
                     }
                 }
             }
             if hub.options.menuBar.hidesIcons {
-                heading(tr("Ярлики біля Notchly", "Shortcuts beside Notchly"))
-                Text(tr("Ярлики відкривають програми. «У вікні» прибирає ярлик з рядка меню. Якщо місця бракує, решта залишається у вікні.",
-                        "Left and Right add app shortcuts beside Notchly. Popup removes the shortcut from the bar. Extra icons stay in the popup."))
-                    .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
-                MenuBarIconPicker(tray: tray, animated: animated)
-                heading(tr("Оригінальні меню", "Original menus"))
-                group {
-                    row(tr("Універсальний доступ", "Accessibility"), tray.allowed
-                        ? tr("Доступ до прихованих значків надано.", "Notchly can read hidden menu bar items.")
-                        : tr("Ярлики працюють без дозволу. Якщо доступ уже ввімкнено, перевір його знову. Після зміни підпису повторно додай цю копію Notchly.",
-                             "App shortcuts work without access. If already enabled, check again. After a signature change you may need to re-add this copy of Notchly.")) {
-                        if tray.allowed {
-                            Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-                        } else {
-                            Button(tr("Дозволити…", "Allow…"), action: { tray.ask(thenShow: false) })
+                if tray.allowed {
+                    heading(tray.modern ? tr("Значки у рядку меню", "Menu bar items") : tr("Сховані значки", "Hidden icons"))
+                    MenuBarIconPicker(tray: tray, animated: animated)
+                } else {
+                    group {
+                        row(tr("Універсальний доступ", "Accessibility"),
+                            tr("Дозволь Notchly знаходити значки в рядку меню й відкривати їх за натисканням.",
+                               "Allow Notchly to find your menu bar icons and open their menus.")) {
+                            Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) }
                         }
+                        divider
+                        Text(tr("Уже ввімкнено? У налаштуваннях доступу вилучи старий запис Notchly і додай цю копію з Finder.",
+                                "Already on? In Accessibility, remove the old Notchly entry and add this copy from Finder."))
+                            .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 10)
+                        HStack {
+                            Button(tr("Показати у Finder", "Show in Finder")) {
+                                NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                            }
+                            Spacer()
+                            Button(tr("Перевірити ще раз", "Check again"), action: tray.refresh)
+                        }.padding(.vertical, 10)
                     }
-                    divider
-                    HStack {
-                        Button(tr("Перевірити ще раз", "Check again"), action: tray.refresh)
-                        Spacer()
-                        Button(tr("Показати у Finder", "Show in Finder")) {
-                            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
-                        }
-                    }.padding(.vertical, 10)
+                }
+                if tray.modern {
+                    Text(tr("macOS може також сховати «Зосередження», поточне відтворення та значки програм поза /Applications. Коли камера чи мікрофон активні, Notchly тимчасово повертає значки.",
+                            "macOS may also hide Focus, Now Playing and icons from outside /Applications. Notchly temporarily restores icons during camera or microphone use."))
+                        .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 3)
                 }
             }
             group {
@@ -509,7 +516,6 @@ private struct SettingsView: SettingsPart {
                           "Without it, the notch and ⌃ ⌥ O still open the panel."))
             }
         }
-        .onAppear(perform: tray.refresh)
     }
 
     private var clock: some View {

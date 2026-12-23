@@ -58,7 +58,7 @@
     </td>
     <td width="50%" valign="top">
       <img src="docs/menubar.gif" alt="Icons leave the menu bar and move into Notchly">
-      <p><b>A tidy menu bar</b><br>Hide icons behind a divider, place shortcuts on either side of Notchly and right-click the notch to find apps.</p>
+      <p><b>A tidy menu bar</b><br>Choose which icons to hide. The arrow beside Notchly opens just the hidden icons.</p>
     </td>
   </tr>
   <tr>
@@ -87,7 +87,9 @@ Some browser controls depend on the Automation permission and the active playbac
 
 ### Choose what appears in the player
 
-Go to **Advanced Settings → Media**. Use **None** to start with an empty list, then search for the apps you want. **All** restores every supported source. Website switches apply to enabled copies of Safari and Google Chrome. Try turning off **YouTube** during a video. The player should disappear or switch to another source while the video keeps playing. **YouTube Music** has its own switch.
+Go to **Advanced Settings → Media → Music players**. This list contains recognized music players installed on this Mac, such as Apple Music and Spotify. The **Apps** tab still holds the full application catalog.
+
+**Browsers and websites** has separate switches for Safari, Google Chrome, YouTube, YouTube Music and other websites. Try turning off **YouTube** during a video. The player should disappear or switch to another source while the video keeps playing.
 
 With site filters on, Notchly hides browser audio it cannot identify. macOS may ask for Automation access. If the browser permits playback-state queries, Notchly checks the active YouTube video about every quarter second. Otherwise it follows audio output, which can stay active after a pause. The Music and Spotify apps also send playback notifications. A pause briefly replaces the wave with a pause symbol.
 
@@ -101,11 +103,15 @@ Activity is opt-in and independent of the usage limits plugin. It reads event me
 
 ### Organize the menu bar
 
-In **Advanced Settings → Menu bar**, enable **Hide menu bar icons**. Use **Show** to reveal the originals for 30 seconds. Hold ⌘ and drag movable icons left of the divider to hide them, or to its right to keep them visible. You can always disable hiding to bring them back.
+In **Advanced Settings → Menu bar**, enable **Hide menu bar icons**. Grant Accessibility to let Notchly find status items and open their menus. For a locally signed build, use **Show in Finder** to identify the running copy. If an older build already has access, remove that entry in System Settings → Privacy & Security → Accessibility, add the current copy and click **Check again**.
 
-Choose **Left**, **Popup** or **Right** beside each app to place its shortcut relative to Notchly. Use the arrows to reorder shortcuts. They disappear while the originals are visible. Overflow stays in the popup. The original items belong to their respective apps and keep their macOS positions.
+**macOS 27**. Run Notchly from /Applications. Set each running third-party status app to **Menu bar** or **Hidden**. For example, choose **Hide all**, then set two apps to **Menu bar** to keep those two alongside Notchly. An app with several icons moves as a group. New apps start visible. **Show all** clears the saved choices. Turning hiding off restores the bar and keeps the choices for later.
 
-Right-click the notch, click the arrow beside Notchly or use **Show apps** to open the searchable popup. Choose **Icons**, **Grid** or **List**. Right-click any app in the popup to change its shortcut. Installed apps work without Accessibility. Granting Accessibility also lets Notchly find and open hidden menus. If a local build still shows **Allow**, use **Show in Finder** to identify the running copy, check its entry in System Settings and click **Check again**. An ad hoc signature changes between builds, so macOS may need you to remove the old entry and add the current copy.
+Click the arrow beside Notchly, right-click the notch or use **Open popup**. Choose **Icons**, **Grid** or **List**. The popup contains only hidden items, with search above ten items. Clicking one temporarily makes its original available and asks the app to open its menu. Some apps require a second click on the original. Right-click a hidden icon and choose **Keep in menu bar** to restore it.
+
+This feature uses an undocumented, reversible macOS 27 menu visibility interface. It checks compatibility at runtime. [System limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md) include Focus, Now Playing, live activities, some privacy indicators, and items from outside /Applications disappearing during filtering. Notchly reads device busy flags and suspends hiding during detected camera or microphone use. This does not detect screen recording. Turn hiding off to restore all system indicators. The system overflow chevron can still appear when the remaining items do not fit.
+
+**macOS 26 and earlier**. Click **Show** for 30 seconds, then ⌘-drag movable icons left of the divider to hide them or to its right to keep them visible. The Left and Right controls add shortcuts for hidden items beside Notchly. Choose Popup to remove the shortcut.
 
 ### Choose the tabs
 
@@ -160,7 +166,7 @@ Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, 
 
 [Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
 
-If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. From 1.6.1 on, updates also keep the permissions that you gave Notchly.
+If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. Official versions signed by the same developer also keep permissions from 1.6.1 on. Ad hoc builds can require another authorization. Installing an official update replaces changes specific to this fork.
 
 ## Privacy
 
