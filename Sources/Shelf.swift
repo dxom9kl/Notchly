@@ -255,7 +255,8 @@ struct ShelfPage: View {
 
     private var empty: some View {
         HStack(spacing: 24) {
-            ShelfIllustration().scaleEffect(0.78).frame(width: 122, height: 100)
+            Image(nsImage: Hamster.folder).resizable().interpolation(.high).scaledToFit()
+                .frame(width: 122, height: 100).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 5) {
                 Text(tr("Перетягни файли сюди", "Drop files here"))
                     .font(.system(size: 17, weight: .semibold))
@@ -358,36 +359,6 @@ private struct ShelfButton: ButtonStyle {
                 .background(.white.opacity(hovered && enabled ? 0.12 : 0), in: Capsule())
                 .onHover { hovered = $0 }
         }
-    }
-}
-
-private struct ShelfIllustration: View {
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 13).fill(Color.indigo.gradient).frame(width: 108, height: 72)
-                .offset(y: 15)
-            ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(.white.gradient)
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach([29, 38, 34, 20], id: \.self) { n in
-                        Capsule().fill(Color.indigo.opacity(0.38)).frame(width: CGFloat(n), height: 4)
-                    }
-                }.offset(y: -7)
-            }.frame(width: 56, height: 73).rotationEffect(.degrees(-18)).offset(x: -23, y: -11)
-            ZStack {
-                RoundedRectangle(cornerRadius: 8).fill(LinearGradient(colors: [.purple, .pink, .orange],
-                    startPoint: .topLeading, endPoint: .bottomTrailing))
-                Image(systemName: "mountain.2.fill").font(.system(size: 30)).foregroundStyle(.white.opacity(0.95))
-                RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 3)
-            }.frame(width: 65, height: 55).rotationEffect(.degrees(13)).offset(x: 19, y: -15)
-            RoundedRectangle(cornerRadius: 12).fill(LinearGradient(colors: [Color(red: 0.82, green: 0.75, blue: 1), .indigo],
-                startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.white.opacity(0.28)))
-                .overlay(Image(systemName: "arrow.down").font(.system(size: 22, weight: .bold)).foregroundStyle(.white))
-                .frame(width: 116, height: 52).offset(y: 26).shadow(color: .black.opacity(0.25), radius: 8, y: 4)
-            Image(systemName: "sparkle").font(.system(size: 15)).foregroundStyle(shelfTint).offset(x: -69, y: -25)
-            Image(systemName: "sparkles").font(.system(size: 19)).foregroundStyle(shelfTint).offset(x: 66, y: -46)
-        }.rotationEffect(.degrees(-6)).accessibilityHidden(true)
     }
 }
 

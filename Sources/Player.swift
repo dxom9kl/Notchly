@@ -760,21 +760,10 @@ private struct PlayerCover: View {
             } else {
                 let dusk = [Color(red: 0.53, green: 0.35, blue: 1), Color(red: 0.98, green: 0.55, blue: 0.71), Color(red: 1, green: 0.80, blue: 0.56)]
                 LinearGradient(colors: dusk, startPoint: .topLeading, endPoint: .bottomTrailing)
-                ZStack {
-                    let black = Color(red: 0.095, green: 0.065, blue: 0.17)
-                    Circle().fill(AngularGradient(colors: [black, playerPurple.opacity(0.65), black, black,
-                                                           .white.opacity(0.28), black, black],
-                                                  center: .center, angle: .degrees(-25)))
-                        .background(black, in: Circle())
-                    ForEach(0..<9, id: \.self) { i in
-                        Circle().strokeBorder(.white.opacity(0.095), lineWidth: max(0.45, size*0.004))
-                            .padding(size * (0.03 + CGFloat(i)*0.024))
-                    }
-                    Circle().fill(LinearGradient(colors: dusk, startPoint: .top, endPoint: .bottom))
-                        .frame(width: size * 0.32)
-                    Circle().fill(black).frame(width: size * 0.085)
-                }.frame(width: size*0.87, height: size*0.87)
+                Image(nsImage: Hamster.record).resizable().interpolation(.high).scaledToFit()
+                    .frame(width: size*0.90, height: size*0.90)
                     .shadow(color: .black.opacity(0.36), radius: size*0.04, y: size*0.035)
+                    .accessibilityHidden(true)
             }
         }
         .frame(width: size, height: size)

@@ -113,6 +113,16 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   </tr>
 </table>
 
+<details>
+<summary>Meet the hamster in Music and Files</summary>
+
+| Music | Files |
+| --- | --- |
+| ![The hamster wears headphones on a vinyl record](docs/demos/empty-music.png) | ![The hamster peeks out of a lavender folder beside Choose files and Paste](docs/demos/empty-files.png) |
+| The record appears when the player has neither cover art nor an app icon. | The folder appears when the shelf is empty and no downloads are in progress. |
+
+</details>
+
 ## Make it yours
 
 Open the panel with **⌃⌥O**, then press **⌘,** for Advanced Settings. Press **⌘F** to find a setting, even if its tab is hidden. The [settings guide](docs/customization.md) covers [agent activity](docs/customization.md#agent-activity), [menu bar icons](docs/customization.md#menu-bar), [popups](docs/customization.md#popups), [tabs](docs/customization.md#tabs) and [playback](docs/customization.md#media).
