@@ -31,7 +31,7 @@ final class SoundOutputs: ObservableObject {
 
     /// A slow Bluetooth device must not hold up the panel.
     func look() {
-        work.async { [laptop = Self.laptop] in
+        work.async { [weak self, laptop = Self.laptop] in
             let list = SoundDevice.outputs(laptop: laptop), now = SoundDevice.current()
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }

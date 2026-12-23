@@ -19,6 +19,8 @@ mkdir -p "$sparkle"
 tar -xf "$archive" -C "$sparkle" Sparkle.framework LICENSE bin
 ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$DEST/Frameworks/Sparkle.framework"
 cp "$sparkle/LICENSE" "$DEST/Resources/Sparkle-LICENSE.txt"
+# Synced build directories can retain Finder metadata on nested XPC bundles between builds.
+xattr -rd com.apple.FinderInfo "$DEST/Frameworks/Sparkle.framework" 2>/dev/null || true
 codesign --verify --strict --deep "$DEST/Frameworks/Sparkle.framework"
 if [[ "${REGENERATE_ICON:-0}" == 1 ]]; then
     rm -rf "$BUILD/Notchly.iconset"
@@ -48,7 +50,8 @@ done
 lipo -create "${parts[@]}" -output "$DEST/MacOS/Notchly"
 chmod +x "$DEST/MacOS/Notchly"
 # Cloud folders sometimes attach Finder metadata to the new bundle and hide files whose names begin with a dot.
-xattr -d com.apple.FinderInfo "$APP" 2>/dev/null || true
+# File Provider can tag nested Sparkle apps and XPC services too.
+xattr -rd com.apple.FinderInfo "$APP" 2>/dev/null || true
 chflags -R nohidden "$APP"
 # Builds with the same certificate are one app to macOS, so an update keeps the permissions that people gave.
 # Only the maintainer has the certificate. Every other build is signed ad hoc.
