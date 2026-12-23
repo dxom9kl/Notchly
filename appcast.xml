@@ -5,19 +5,19 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.9.1</title>
-            <pubDate>Wed, 23 Dec 2026 18:03:00 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.1</link>
-            <sparkle:version>18</sparkle:version>
-            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
+            <title>1.9.2</title>
+            <pubDate>Wed, 23 Dec 2026 18:55:44 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.2</link>
+            <sparkle:version>19</sparkle:version>
+            <sparkle:shortVersionString>1.9.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Easier Accessibility setup.</strong> Click <strong>Allow…</strong> in Menu bar, Popups or Monitor. A guide opens beside System Settings. Drag the highlighted app into the Accessibility list and turn it on.</p>
-<p>The tile always points to the running copy. If you see an old entry after a rebuild, remove only that entry with <strong>−</strong>. The guide closes when macOS confirms access.</p>
+            <description><![CDATA[<p><strong>Keep icons hidden during audio calls.</strong> On macOS 27, enable <strong>Keep icons hidden during microphone use</strong> under Menu bar. A blue dot appears next to the drawer. Click it to open your hidden apps.</p>
+<p>This option is off by default. The dot can replace the system microphone badge. The native menu returns if the camera turns on, the device status is unclear or Notchly cannot confirm the dot is visible. Your choices stay saved.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.1/Notchly-1.9.1-macOS-universal.zip" length="10041594" type="application/octet-stream" sparkle:edSignature="6HGP7MNRfrnv2W8hQ8XMkFUdH0mbQwfKdKSD8g57Aqdo7fkz4+5L0BJILh9pwn12KKN74ike8H7vgpyU16LTCA=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.2/Notchly-1.9.2-macOS-universal.zip" length="10079130" type="application/octet-stream" sparkle:edSignature="Jon5IBAGPPVYwqoXfqAnafANaFxgvEucz1WMCFxoTFtF+s9Lgzg+e+ZCFuxn6It9FoI5S6t6NK0fi8/DYNeVDQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: e34WY+4Gb+w7AK3Q/vn/uCdW08X3ALBPbTki8I7VwZD9jy15dWMhfaQIofDB8/XRjitBln9/4LGvDpW02GVnBg==
-length: 1673
+edSignature: Jwebtlx8oBAazeiNMYxU149CtUr/wbiCUWtXDzm1hxCAB5lMaYUa4kfaEafuBk9sozifnPO3gY42JF+qgO11Bw==
+length: 1727
 -->
