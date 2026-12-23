@@ -20,8 +20,6 @@
 
 ## Features
 
-The download above is the latest release. [Build from source](#build) to try changes that haven’t shipped yet.
-
 The short demos use sample data. Open an MP4 to pause or replay a step.
 
 <table>
@@ -40,7 +38,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   <tr>
     <td width="50%" valign="top">
       <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.gif" alt="Volume, brightness and other cards appear below the camera while both agent indicators stay in view."></a>
-      <p><b>Popups</b><br>Give volume, brightness, charging and other events a place below the camera. Choose a segmented bar, a smooth bar or a ring.</p>
+      <p><b>Popups</b><br>Brightness, keyboard light, playback keys and the input source can appear in the notch too. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
       <a href="docs/customization.md#popups">Preview cards</a> · <a href="docs/demos/popups.mp4">MP4</a>
     </td>
     <td width="50%" valign="top">
@@ -56,9 +54,8 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
       <a href="docs/customization.md#media">Filter sources</a> · <a href="docs/demos/media.mp4">MP4</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/demos/settings.mp4"><img src="docs/demos/settings.gif" alt="Searching for brightness, YouTube and tabs in English and Ukrainian opens the matching settings pages."></a>
-      <p><b>Settings search</b><br>Press ⌘F in Advanced Settings and type the name of a feature. Return takes you to the first match.</p>
-      <a href="docs/customization.md">Settings guide</a> · <a href="docs/demos/settings.mp4">MP4</a>
+      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
+      <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
     </td>
   </tr>
   <tr>
@@ -94,11 +91,11 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   <tr>
     <td width="50%" valign="top">
       <img src="docs/charging.gif" alt="A charger snaps on, the ring fills up and the hamster wakes up">
-      <p><b>Charging</b><br>Connect MagSafe or USB-C to see the charge, power and estimated time left. Enable Detailed cards for the illustrated version.</p>
+      <p><b>Charging</b><br>Connect MagSafe or USB-C, and the hamster shows the charge, the power and the time left.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/airpods.gif" alt="AirPods connect and the notch shows the charge of both buds and the case">
-      <p><b>AirPods</b><br>See the charge of each bud and the case. Turn on Detailed cards to see the hamster put on headphones.</p>
+      <p><b>AirPods</b><br>The hamster puts on headphones when your AirPods connect and tells you when they run low.</p>
     </td>
   </tr>
   <tr>
@@ -138,7 +135,7 @@ Choose up to five parts for Home from music, apps, AI limits, the monitor, files
 Settings follow your Mac’s light or dark appearance. Use the language menu in the sidebar to switch between English and Ukrainian.
 
 <p align="center">
-  <img src="docs/settings.png" width="640" alt="Advanced Settings with a live preview of the notch">
+  <a href="docs/demos/settings.mp4"><img src="docs/demos/settings.gif" width="640" alt="Searching for brightness, YouTube and tabs in English and Ukrainian opens the matching settings pages."></a>
 </p>
 
 ## Trackpad and keyboard

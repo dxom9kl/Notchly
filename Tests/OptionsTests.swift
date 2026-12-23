@@ -143,6 +143,20 @@ struct OptionsTests {
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
+        // Whoever updates keeps the cards with the hamster, the volume beside the camera and the keys of macOS.
+        let fresh = PanelOptions()
+        precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
+        precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
+        precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
+        // A look of a newer version doesn't reset the other choices.
+        for (key, saved) in [("panel.popups", #"{"style":"cloud","duration":"long","display":true,"illustrations":false}"#), ("panel.media", #"{"youtube":false,"allApps":true,"exceptions":["com.spotify.client"],"wave":"tide"}"#)] {
+            let kept = defaults.data(forKey: key)!
+            defaults.set(Data(saved.utf8), forKey: key)
+            var expected = options
+            if key == "panel.popups" { expected.popups = .init(duration: .long, display: true, illustrations: false) } else { expected.media.wave = .aurora }
+            precondition(PanelOptions.load(defaults) == expected)
+            defaults.set(kept, forKey: key)
+        }
         // Earlier builds stored the same hidden tabs, order and menu choices without styling.
         for (key, added) in [("panel.menuBar", ["face", "trigger", "hiddenMetrics"]), ("panel.tabs", ["style"])] {
             let saved = defaults.data(forKey: key)!

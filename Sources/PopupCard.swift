@@ -32,7 +32,7 @@ private struct PopupContent {
             let title = state.isFull ? tr("Заряджено", "Fully charged") : state.isCharging
                 ? tr("Заряджання", "Charging") : tr("Живлення підключено", "Power connected")
             let watts = state.watts.map { tr("\($0) Вт", "\($0) W") }
-            let time = state.minutes.map { tr("\($0) хв до повного заряду", "\($0) min to full") }
+            let time = state.minutes.map { tr("\(PowerScene.duration($0)) до повного заряду", "\(PowerScene.duration($0)) to full") }
             let detail = [watts, time].compactMap { $0 }.joined(separator: " · ")
             return .init(title: title, detail: detail.isEmpty ? nil : detail, symbol: "bolt.fill",
                          tint: obGreen, percent: state.level)
@@ -52,13 +52,13 @@ private struct PopupContent {
         case .agent(let news):
             let title: String
             switch news.kind {
-            case .low: title = tr("Залишок ліміту", "Remaining limit")
-            case .out: title = tr("Ліміт вичерпано", "Limit reached")
-            case .back: title = tr("Ліміт оновився", "Limit reset")
+            case .low: title = tr("залишок ліміту", "Remaining limit")
+            case .out: title = tr("ліміт вичерпано", "Limit reached")
+            case .back: title = tr("ліміт оновився", "Limit reset")
             }
             let now = Date()
             let time = news.kind == .back ? nil : news.window.reset(from: now).map { tr("оновиться \($0)", "resets \($0)") }
-            return .init(title: title, detail: [news.window.title, time].compactMap { $0 }.joined(separator: " · "),
+            return .init(title: news.agent.name + " · " + title, detail: [news.window.title, time].compactMap { $0 }.joined(separator: " · "),
                          symbol: "sparkles", tint: news.kind == .back ? obGreen : obCoral,
                          percent: Int((news.window.remaining(at: now) * 100).rounded()))
         }

@@ -66,6 +66,36 @@ struct NotchCardView: View {
     }
 }
 
+/// The volume on both sides of the camera, or on one line where there is no camera.
+struct VolumeStrip: View {
+    static let side: CGFloat = 130
+    let level: VolumeLevel
+    let camera: CGFloat
+
+    var body: some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 7) {
+                Image(systemName: level.symbol).font(.system(size: 13, weight: .semibold)).contentTransition(.symbolEffect(.replace))
+                    .frame(width: 21, alignment: .leading)
+                Text(level.muted ? tr("Без звуку", "Muted") : tr("Гучність", "Volume")).font(.system(size: 13, weight: .medium))
+                    .contentTransition(.opacity).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+            }.padding(.leading, 20).frame(width: Self.side)
+            Color.clear.frame(width: camera)
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Capsule().fill(.white.opacity(0.2)).frame(width: 66, height: 5)
+                    .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(level.percent == 0 ? 0 : 5, 66 * CGFloat(level.percent) / 100), height: 5) }
+                Text(verbatim: String(level.percent)).font(.system(size: 13, weight: .medium)).monospacedDigit()
+                    .contentTransition(.numericText(value: Double(level.percent))).frame(width: 25, alignment: .trailing)
+            }.padding(.trailing, 20).frame(width: Self.side)
+        }
+        .animation(.easeOut(duration: 0.13), value: level)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tr("Гучність", "Volume")).accessibilityValue("\(level.percent)%")
+    }
+}
+
 /// A file has arrived. A click opens it on the Files page.
 private struct DownloadCard: View {
     let file: Downloads.File

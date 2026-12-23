@@ -136,7 +136,14 @@ final class MenuBar {
     func target(at point: CGPoint) -> MenuBarLayout.Target? {
         guard let layout, let button = item?.button else { return nil }
         let start = (button.bounds.width - (button.image?.size.width ?? 0)) / 2
-        return layout.hit(button.convert(point, from: nil).x - start)
+        // The padding of the item belongs to the part beside it.
+        return layout.hit(min(max(button.convert(point, from: nil).x - start, 0), layout.width - 0.01))
+    }
+
+    /// Whether the shortcut has found room in the bar.
+    func draws(_ icon: MenuBarIcons.Icon) -> Bool {
+        guard let layout else { return false }
+        return (left.prefix(layout.leftCount) + right.prefix(layout.rightCount)).contains { $0.id == icon.id }
     }
 
     func openPinned(_ target: MenuBarLayout.Target) {
@@ -227,9 +234,15 @@ enum MenuBarFace {
     typealias Options = PanelOptions.MenuBar
     private static let side = MenuBarLayout.mark, height: CGFloat = 22
 
+    /// Some Macs don't tell their temperature.
+    private static func metrics(_ options: Options, _ load: SystemLoad) -> [Options.Metric] {
+        let known = options.metrics.filter { $0 != .temperature || load.temperature != nil }
+        return known.isEmpty ? options.metrics : known
+    }
+
     static func layout(options: Options, load: SystemLoad?, left: Int, right: Int) -> MenuBarLayout {
         MenuBarLayout(leftCount: left, rightCount: right, drawer: options.hidesIcons, icon: options.icon,
-                      columns: load == nil ? 0 : options.metrics.count,
+                      columns: load.map { metrics(options, $0).count } ?? 0,
                       columnWidth: options.face == .rings ? 23 : MenuBarLayout.column)
     }
 
@@ -264,7 +277,7 @@ enum MenuBarFace {
     static func image(options: Options, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
                       right: [MenuBarIcons.Icon] = []) -> NSImage {
         let layout = layout(options: options, load: load, left: left.count, right: right.count)
-        let columns = load.map { sample in options.metrics.map { Reading($0, sample) } } ?? []
+        let columns = load.map { sample in metrics(options, sample).map { Reading($0, sample) } } ?? []
         let image = NSImage(size: NSSize(width: layout.width, height: height), flipped: false) { _ in
             for (pins, offset) in [(left, CGFloat.zero), (right, layout.rightX)] {
                 for (index, pin) in pins.enumerated() {

@@ -48,6 +48,11 @@ struct MediaSettings: SettingsPart {
                 source(app)
             }
         }
+        group {
+            toggle(tr("Інші програми", "Other apps"), $hub.options.media.otherApps,
+                   tr("Показувати й програми, яких немає у списку, наприклад VLC, Podcasts чи Firefox.",
+                      "Also show apps that aren’t listed, such as VLC, Podcasts or Firefox."))
+        }
         .onAppear { catalog.prepare([]) }
         .task(id: catalog.entries) {
             let entries = catalog.entries

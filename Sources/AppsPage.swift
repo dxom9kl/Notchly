@@ -142,8 +142,8 @@ struct HomeApps: View {
             }
             if hub.options.home.hasRoom {
                 let choose = {
-                    catalog.choosing = true
-                    hub.go(.apps)
+                    if !hub.options.tabs.hidden.contains(.apps) { catalog.choosing = true }
+                    hub.visit(.apps)
                 }
                 Button(action: choose) {
                     Image(systemName: "plus").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white.opacity(0.6))

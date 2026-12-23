@@ -256,8 +256,17 @@ private struct SettingsView: SettingsPart {
         edit = nil
         switch page {
         case .appearance: hub.options.appearance = .init()
-        case .compact: hub.options.compact = .init()
-        case .popups: hub.options.popups = .init()
+        case .compact:
+            // The volume has its switch among the popups.
+            let volume = hub.options.compact.volume
+            hub.options.compact = .init()
+            hub.options.compact.volume = volume
+        case .popups:
+            let usual = PanelOptions.Compact()
+            hub.options.popups = .init()
+            (hub.options.compact.volume, hub.options.compact.airpods) = (usual.volume, usual.airpods)
+            (hub.options.compact.power, hub.options.compact.downloads) = (usual.power, usual.downloads)
+            hub.options.agents.cards = PanelOptions.Agents().cards
         case .tabs: hub.options.tabs = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()

@@ -122,7 +122,7 @@ final class Hub: ObservableObject {
     /// The menu hangs below the open panel. The window needs room for both.
     var menuSize: CGSize {
         let scale = options.appearance.scale
-        let slots = options.tabs.visible.count + (options.tabs.showPin ? 1 : 0)
+        let slots = NavPill.pages(self).count + (options.tabs.showPin ? 1 : 0)
         let label = options.tabs.labels && !options.tabs.hidden.contains(page) ? 98 : 0
         return .init(width: (CGFloat(6 + slots * 36 + label) * scale).rounded(), height: ((NavPill.gap + NavPill.height) * scale).rounded())
     }
@@ -131,14 +131,29 @@ final class Hub: ObservableObject {
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
     var cardSize: CGSize { size(of: card) }
     var extendedCard: Bool { options.popups.illustrations && card?.isIndicator == false }
+    /// The volume stays on both sides of the camera, unless an agent is there or somebody chose another look.
+    func isSlim(_ card: NotchCard?, beside badges: AgentActivity? = nil) -> Bool {
+        card?.kind == .volume && options.popups.illustrations && !open && !(badges ?? activity).visible
+    }
+    /// The page with more about the card on the screen.
+    var cardPage: SectionID? {
+        switch card?.kind {
+        case .download: .shelf
+        case .agent: .agents
+        default: nil
+        }
+    }
     var extraHeight: CGFloat {
         guard open, let card else { return 0 }
         return (card.size(options.popups).height * options.appearance.scale).rounded() + 18
     }
-    func size(of card: NotchCard?) -> CGSize {
-        guard let card else { return smallSize }
+    /// Now, or as soon as the closed notch has another width and other badges.
+    func size(of card: NotchCard?, collapsed: CGFloat? = nil, beside badges: AgentActivity? = nil) -> CGSize {
+        let collapsed = collapsed ?? collapsedWidth
+        guard let card else { return .init(width: collapsed, height: cameraHeight) }
+        if isSlim(card, beside: badges) { return .init(width: max(collapsed, cameraWidth + 2 * VolumeStrip.side), height: cameraHeight) }
         let scale = options.appearance.scale, row = card.size(options.popups)
-        return .init(width: max(collapsedWidth, (row.width * scale).rounded()),
+        return .init(width: max(collapsed, (row.width * scale).rounded()),
                      height: cameraHeight + (row.height * scale).rounded())
     }
     /// The size of what the notch shows now.
@@ -150,6 +165,13 @@ final class Hub: ObservableObject {
             settingsPage = .agents
             openSettings()
         } else { go(.agents) }
+    }
+    /// A button that leads to a page. Without its tab the settings say where to bring it back.
+    func visit(_ next: SectionID) {
+        if next == .agents { return showActivity() }
+        guard options.tabs.hidden.contains(next) else { return go(next) }
+        settingsPage = .tabs
+        openSettings()
     }
 
     /// Pages come from the side where their button is.
@@ -347,6 +369,7 @@ struct IslandRoot: View {
                         .frame(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
                         .padding(.top, 9)
                         .background(.black, in: .rect(cornerRadius: 22)).clipShape(.rect(cornerRadius: 22))
+                        .onTapGesture { if let page = hub.cardPage { hub.visit(page) } }
                         .padding(.top, 9).transition(contentFade)
                 }
             }
@@ -382,7 +405,7 @@ struct IslandRoot: View {
 
     private var shape: some View {
         let size = hub.size, content = hub.contentSize, panel = SectionID.panel(around: content)
-        let closed = !hub.open && hub.card == nil
+        let closed = !hub.open && (hub.card == nil || hub.isSlim(hub.card))
         return ZStack(alignment: .top) {
             PanelFill(appearance: hub.options.appearance, closed: !hub.open && !hub.extendedCard, overWindow: hub.overWindow, still: lowMotion)
             if hub.open {
@@ -426,6 +449,10 @@ struct IslandRoot: View {
                             .frame(height: SectionID.topHeight * hub.options.appearance.scale)
                     }.buttonStyle(.plain).transition(.opacity)
                 }
+            } else if case .volume(let level) = hub.card, hub.isSlim(hub.card) {
+                VolumeStrip(level: level, camera: hub.cameraWidth)
+                    .frame(width: hub.cardSize.width, height: hub.cardSize.height)
+                    .transition(.opacity)
             } else if let card = hub.card {
                 NotchCardView(card: card, still: lowMotion, options: hub.options.popups)
                     .id(card.kind)
@@ -548,7 +575,13 @@ struct NavPill: View {
     @State private var hovered: String?
     @Namespace private var space
 
-    static func pages(_ hub: Hub) -> [SectionID] { hub.options.tabs.visible }
+    /// Whoever has no AI agents doesn't need their page, unless it is the only one.
+    static func pages(_ hub: Hub) -> [SectionID] {
+        let visible = hub.options.tabs.visible
+        guard hub.agentCount == 0, hub.page != .agents, !hub.options.agents.watchesActivity else { return visible }
+        let pages = visible.filter { $0 != .agents }
+        return pages.isEmpty ? visible : pages
+    }
     private var style: PanelOptions.Tabs.Style { hub.options.tabs.style }
     private var glass: Bool { style == .glass && hub.options.appearance.isGlass }
 

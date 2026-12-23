@@ -52,7 +52,7 @@ struct TabsSettings: SettingsPart {
                         .background(on ? settingsAccent.opacity(0.12) : surfaceColor, in: .rect(cornerRadius: 7))
                     Text(item.title)
                     Spacer()
-                    if let index = tabs.visible.firstIndex(of: item) {
+                    if let index = NavPill.pages(hub).firstIndex(of: item) {
                         Text(verbatim: "⌘ \(index+1)").font(.system(size: 11)).foregroundStyle(secondaryText)
                     }
                     HStack(spacing: 5) {

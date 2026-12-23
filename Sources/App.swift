@@ -110,13 +110,16 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hub.tray.showMusic = { [weak self] in self?.controller.expand(.music) }
         hub.$options.map(\.menuBar).removeDuplicates().receive(on: DispatchQueue.main)
             .sink { [weak self] options in
-                self?.menuBar.apply(options)
+                guard let self else { return }
+                let toggled = menuBar.hides != options.hidesIcons
+                menuBar.apply(options)
                 hub.monitor.inMenuBar = options.monitor
+                // The scan asks the item, so the item changes first. A second subscription could come before this one.
+                // Restyling the button must not restart an in-flight owner scan.
+                if toggled { hub.tray.refresh() }
             }.store(in: &observations)
-        // Restyling the button must not restart an in-flight owner scan.
-        hub.$options.map(\.menuBar.hidesIcons).removeDuplicates().receive(on: DispatchQueue.main)
-            .sink { [weak hub] _ in hub?.tray.refresh() }.store(in: &observations)
         hub.monitor.$load.sink { [weak self] in self?.menuBar.show($0) }.store(in: &observations)
+        hub.tray.refresh()
     }
 
     private static var tip: String { tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu") }

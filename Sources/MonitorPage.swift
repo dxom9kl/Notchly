@@ -146,6 +146,14 @@ private struct TrayStrip: View {
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject var hub: Hub
     @State private var popup = false
+    @State private var holding = false
+
+    /// The panel counts these messages. The content of a popover doesn't always say that it is gone, its button does.
+    private func hold(_ on: Bool) {
+        guard on != holding else { return }
+        holding = on
+        NotificationCenter.default.post(name: .init("NotchlyHold"), object: on)
+    }
 
     var body: some View {
         let hides = hub.options.menuBar.hidesIcons
@@ -161,9 +169,9 @@ private struct TrayStrip: View {
                     SmallButton(title: tr("Сховані", "Hidden"), symbol: "chevron.down", bright: true) { popup = true }
                         .popover(isPresented: $popup) {
                             MenuBarPopup(tray: tray, hub: hub) { popup = false }
-                                .onAppear { NotificationCenter.default.post(name: .init("NotchlyHold"), object: true) }
-                                .onDisappear { NotificationCenter.default.post(name: .init("NotchlyHold"), object: false) }
                         }
+                        .onChange(of: popup) { _, shown in hold(shown) }
+                        .onDisappear { popup = false; hold(false) }
                     SmallButton(title: tr("Вибрати", "Choose"), symbol: "slider.horizontal.3", bright: false) {
                         hub.settingsPage = .menuBar
                         hub.openSettings()

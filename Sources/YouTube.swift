@@ -11,6 +11,8 @@ struct YouTubeTab {
     var duration: Double
     /// Retain only the active tab reference for a cheap play/pause check on the media queue.
     var probe: (() -> Bool?)?
+    /// The browser runs no scripts for Notchly. A page that only has no video yet does answer.
+    var silent = false
 }
 
 // All calls run on the media queue, addressed to an existing PID. No browser
@@ -96,8 +98,10 @@ enum YouTubeBridge {
                 if chrome { return try send("CrSu", "ExJa", tab, ("JvSc", script))?.stringValue }
                 return try send("sfri", "dojs", script, ("dcnm", tab))?.stringValue
             } catch {
-                if (error as NSError).code != -1728 {
-                    nextScriptCheck.setObject(NSDate(timeIntervalSinceNow: 60), forKey: process)
+                // A page that is only busy gets another chance soon.
+                let code = (error as NSError).code
+                if code != -1728 {
+                    nextScriptCheck.setObject(NSDate(timeIntervalSinceNow: code == -1712 ? 4 : 60), forKey: process)
                 }
                 throw error
             }
@@ -231,13 +235,15 @@ enum YouTubeBridge {
         if candidates.isEmpty { return options.otherSites ? .other : .hidden }
         let permitted = candidates.filter { options.allows(site: $0[keyPath: music] ? .music : .video) }
         let ambiguous = permitted.count != candidates.count
+        // A tab that can't be asked may be the one that plays. A page without a video never is.
+        func rank(_ tab: YouTubeTab) -> Int { tab.silent ? 2 : tab.playing == nil ? 0 : 1 }
         var fallback: YouTubeTab?
         for candidate in permitted.prefix(12) {
             guard let tab = inspect(candidate) else { continue }
             if tab.playing == true { return .video(tab) }
-            if fallback == nil || (fallback?.playing == false && tab.playing == nil) { fallback = tab }
+            if fallback.map({ rank($0) < rank(tab) }) ?? true { fallback = tab }
             // Script execution is unavailable. Avoid reading every inactive tab title.
-            if tab.playing == nil { break }
+            if tab.silent { break }
         }
         if ambiguous { return .hidden }
         if let fallback { return .video(fallback) }
@@ -260,6 +266,7 @@ enum YouTubeBridge {
                              artist:details?.artist ?? "", thumbnail:URL(string:"https://i.ytimg.com/vi/\(id)/hqdefault.jpg"),
                              isMusic:candidate.isMusic, playing:details?.playing,
                              elapsed:max(0,details?.elapsed ?? 0), duration:max(0,details?.duration ?? 0))
+        tab.silent = raw == nil
         if details != nil {
             let check = javascript(id, "state", music: candidate.isMusic)
             tab.probe = {

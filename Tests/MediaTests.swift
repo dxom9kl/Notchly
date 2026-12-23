@@ -88,6 +88,23 @@ struct MediaTests {
         for state: Bool? in [nil, false] {
             guard case .hidden = select([video, tab(music: true, playing: state)]) else { fatalError("Ambiguous playback") }
         }
+        // A page that has no video yet answers, and the search goes on. A browser without scripts ends it.
+        do {
+            let all = MediaOptions(), empty = tab(music: false, playing: nil), paused = tab(music: true, playing: false)
+            var silent = empty
+            silent.silent = true
+            func first(_ tabs: [YouTubeTab], _ asked: inout Int) -> YouTubeTab? {
+                let reading = YouTubeBridge.select(tabs, options: all, music: \.isMusic) { asked += 1; return $0 }
+                if case .video(let tab) = reading { return tab } else { return nil }
+            }
+            var asked = 0
+            precondition(first([empty, song], &asked)?.playing == true && asked == 2)
+            precondition(first([empty, paused], &asked)?.playing == false && first([paused, empty], &asked)?.playing == false)
+            precondition(first([empty], &asked)?.playing == nil)
+            asked = 0
+            precondition(first([silent, song], &asked)?.silent == true && asked == 1)
+            precondition(first([paused, silent, song], &asked)?.silent == true)
+        }
         web.youtubeMusic = false
         guard case .hidden = select([song, video]) else { fatalError("Both sites disabled") }
         web.youtube = true

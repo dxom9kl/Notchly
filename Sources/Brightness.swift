@@ -111,12 +111,10 @@ final class Brightness {
     private func observe(_ source: LightSource, _ device: Device) {
         let now = ProcessInfo.processInfo.systemUptime
         guard let value = device.endpoint.read(), (0...1).contains(value) else { return }
-        let delta = abs(device.value - value)
         guard now >= device.ignoreUntil else { return }
+        // Nobody announces this: the light sensor and an idle keyboard change it all day.
         device.value = value
         if value > 0 { device.lastLit = value }
-        // Ignore tiny continuous corrections from the ambient light sensor.
-        if delta >= 0.01 { changed(source, Int((value * 100).rounded())) }
     }
 
     /// Only a dedicated brightness key can write a value. Previews never call this.
@@ -145,6 +143,7 @@ final class Brightness {
 private enum DisplayLight {
     private typealias Get = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias SetValue = @convention(c) (CGDirectDisplayID, Float) -> Int32
+    private typealias Able = @convention(c) (CGDirectDisplayID) -> Bool
     private typealias Change = @convention(c) (UnsafeRawPointer?, CGDirectDisplayID, CFString?, Double) -> Void
     private typealias Subscribe = @convention(c) (CGDirectDisplayID, UnsafeRawPointer, Change) -> Int32
     private typealias Cancel = @convention(c) (CGDirectDisplayID, UnsafeRawPointer) -> Int32
@@ -156,6 +155,8 @@ private enum DisplayLight {
         guard let id = screens.first(where: { CGDisplayIsBuiltin($0) != 0 && CGDisplayIsActive($0) != 0 }),
               let library, let getter = dlsym(library, "DisplayServicesGetBrightness"),
               let setter = dlsym(library, "DisplayServicesSetBrightness") else { return nil }
+        // Reference presets lock the brightness. Then the keys stay with macOS.
+        if let able = dlsym(library, "DisplayServicesCanChangeBrightness"), !unsafeBitCast(able, to: Able.self)(id) { return nil }
         let get = unsafeBitCast(getter, to: Get.self)
         let set = unsafeBitCast(setter, to: SetValue.self)
         return .init(read: {

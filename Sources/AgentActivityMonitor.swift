@@ -68,6 +68,9 @@ private struct ActivityLine: Decodable {
         var sawStart = false
     }
 
+    /// Esc leaves nothing but this note of Claude Code behind. It is compared as it is, and no message is decoded for it.
+    private static let interruption = Data(#""[Request interrupted by user"#.utf8)
+
     static func latest(in file: URL, agent: Agent, since: Date?) -> Event? {
         var ended = false
         var terminal: Event?
@@ -79,7 +82,8 @@ private struct ActivityLine: Decodable {
                 ended = true
                 return nil
             }
-            guard let state = agent == .codex ? line.codex : line.claude,
+            let interrupted = agent == .claude && line.type == "user" && data.range(of: interruption) != nil
+            guard let state = agent == .codex ? line.codex : interrupted ? .stopped : line.claude,
                   let time = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(line.timestamp)) ??
                     (try? Date.ISO8601FormatStyle().parse(line.timestamp)) else { return nil }
             let id = line.payload?.turn_id
@@ -132,6 +136,12 @@ struct AgentActivityScan {
     private var began = Date.distantFuture
     private var finishedAt: [URL: Date] = [:]
     private var statuses: [URL: (probe: Probe, time: Date)] = [:]
+    /// The session of every status file, for as long as Claude keeps the file.
+    private var owners: [URL: String] = [:]
+    /// Sessions that were closed, and when. Claude writes to the transcript once more while it quits.
+    private var closed: [String: Date] = [:]
+    /// Helpers of Codex have files of their own, but they are a part of the same task.
+    private var helpers: [URL: Bool] = [:]
     // A tool may legitimately work for many minutes without producing output.
     // Completion and cancellation are immediate. This guards abandoned logs.
     static let timeout: TimeInterval = 30 * 60
@@ -168,7 +178,7 @@ struct AgentActivityScan {
                     continue
                 }
                 guard file.pathExtension == (root == statusRoot ? "json" : "jsonl"), info.isRegularFile == true,
-                      let time = info.contentModificationDate, time > since else { continue }
+                      let time = info.contentModificationDate, time > since || root == statusRoot else { continue }
                 files.append((file, time))
             }
         }
@@ -178,7 +188,7 @@ struct AgentActivityScan {
     /// An occasional metadata check recovers lost notifications, even if an
     /// app or a session directory first appeared while the Mac was asleep.
     func rescanPaths(discover: Bool, force: Bool = false, now: Date = Date()) -> [URL] {
-        var paths = Set(running.keys).union(statuses.keys)
+        var paths = Set(running.keys).union(owners.keys)
         if discover { paths.formUnion(recent(since: now - Self.timeout)) }
         return paths.filter { path in
             if force || path.pathExtension == "json" { return true }
@@ -188,6 +198,28 @@ struct AgentActivityScan {
                   let modified = info.contentModificationDate else { return true }
             return stamps[path] != Stamp(modified: modified, bytes: info.fileSize)
         }
+    }
+
+    private static func session(_ file: URL) -> String { file.deletingPathExtension().lastPathComponent }
+
+    /// The process or its status file is gone. Another one can go on with the same session.
+    private mutating func close(_ file: URL, _ session: String?, at now: Date) {
+        statuses[file] = nil
+        let known = owners.removeValue(forKey: file)
+        guard let session = session ?? known, !owners.values.contains(session) else { return }
+        closed[session] = now
+    }
+
+    /// The first line of a Codex file names its source. It is a word for a task and an object for a helper.
+    private mutating func isHelper(_ file: URL) -> Bool {
+        if let known = helpers[file] { return known }
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return false }
+        defer { try? handle.close() }
+        guard let start = try? handle.read(upToCount: 4096), !start.isEmpty else { return false }
+        let line = String(decoding: start.prefix { $0 != 10 }, as: UTF8.self)
+        let helper = line.contains("\"session_meta\"") && line.range(of: #""source"\s*:\s*\{\s*"sub_?agent""#, options: .regularExpression) != nil
+        helpers[file] = helper
+        return helper
     }
 
     /// A nil list is a new baseline. An empty one only expires sessions without reading the disk.
@@ -200,7 +232,12 @@ struct AgentActivityScan {
             began = now
             finishedAt.removeAll()
             stamps.removeAll()
+            owners.removeAll()
+            closed.removeAll()
+            helpers.removeAll()
         }
+        closed = closed.filter { $0.value > cutoff }
+        helpers = helpers.filter { stamps[$0.key] != nil || files?.contains($0.key) == true }
         finishedAt = finishedAt.filter { $0.value > cutoff }
         running = running.filter { $0.value.time > cutoff }
         statuses = statuses.filter { $0.value.time > cutoff }
@@ -210,27 +247,28 @@ struct AgentActivityScan {
             guard let root = roots.first(where: { file.path.hasPrefix($0.path + "/") }),
                   file.pathExtension == (root == statusRoot ? "json" : "jsonl") else { continue }
             if files != nil { file.removeAllCachedResourceValues() }
-            guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]),
-                  info.isRegularFile == true, let modified = info.contentModificationDate, modified > cutoff else {
+            let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey])
+            guard let info, info.isRegularFile == true, let modified = info.contentModificationDate, modified > cutoff || root == statusRoot else {
                 running[file] = nil
                 stamps[file] = nil
                 // Closing Claude removes its probe. Don't revive an old transcript left mid-turn.
-                if let removed = statuses.removeValue(forKey: file) {
-                    running = running.filter { path, turn in
-                        turn.agent != .claude || changed.contains(path) || path.deletingPathExtension().lastPathComponent != removed.probe.sessionId
-                    }
-                }
+                if root == statusRoot { close(file, nil, at: now) }
                 continue
             }
             if root == statusRoot {
-                // Recent Claude Code versions explicitly distinguish working from waiting for input.
-                guard let pid = Int32(file.deletingPathExtension().lastPathComponent), pid > 0, getpgid(pid) >= 0,
+                guard let pid = Int32(Self.session(file)), pid > 0,
                       let size = info.fileSize, size <= 64 << 10, let data = try? Data(contentsOf: file),
                       let probe = try? JSONDecoder().decode(Probe.self, from: data) else { statuses[file] = nil; continue }
-                statuses[file] = (probe, min(modified, now))
+                // A crash or a closed terminal leaves the file behind.
+                guard getpgid(pid) >= 0 else { close(file, probe.sessionId, at: now); continue }
+                owners[file] = probe.sessionId
+                closed[probe.sessionId] = nil
+                // Recent Claude Code versions explicitly distinguish working from waiting for input.
+                statuses[file] = modified > cutoff ? (probe, min(modified, now)) : nil
                 continue
             }
             let agent: Agent = root == codexRoot ? .codex : .claude
+            if agent == .codex, isHelper(file) { continue }
             // Claude also keeps nested transcripts for tools and subagents of the same conversation.
             if agent == .claude && file.pathComponents.count != root.pathComponents.count + 2 { continue }
             let old = running[file]
@@ -243,27 +281,29 @@ struct AgentActivityScan {
             if state == .busy {
                 running[file] = Turn(agent: agent, time: time, id: id ?? old?.id)
             } else {
-                // The end of one turn and a whole following turn can share
-                // one FSEvent. Require evidence before accepting a new ID.
-                if let old, let was = old.id, let id, was != id, !event.sawStart { continue }
+                // The last word of the file is that nothing runs in it any more.
                 running[file] = nil
-                // Reopening the app, expiring, cancellation and a repeated notification aren't finishes.
                 finishedAt[file] = time
+                // The end of one turn and a whole following turn can share
+                // one FSEvent. Require evidence before celebrating a new ID.
+                if let old, let was = old.id, let id, was != id, !event.sawStart { continue }
+                // Reopening the app, expiring, cancellation and a repeated notification aren't finishes.
                 if state == .done && (old != nil || event.sawStart) { result.finished.append(agent) }
             }
         }
         var claude = Set<String>()
-        for (file, turn) in running {
+        let open = running.filter { file, turn in turn.agent == .codex || closed[Self.session(file)] == nil }
+        for (file, turn) in open {
             if turn.agent == .codex { result.codex += 1 }
-            else { claude.insert(file.deletingPathExtension().lastPathComponent) }
+            else { claude.insert(Self.session(file)) }
         }
         for (probe, stamp) in statuses.values.sorted(by: { $0.time < $1.time }) {
             // A probe often lags behind a transcript write, in both directions.
             // Don't let a stale "idle" mask a new task or an old "busy" revive a finish.
             if running.contains(where: { path, turn in
-                turn.agent == .claude && turn.time > stamp + 0.5 && path.deletingPathExtension().lastPathComponent == probe.sessionId
+                turn.agent == .claude && turn.time > stamp + 0.5 && Self.session(path) == probe.sessionId
             }) || finishedAt.contains(where: { path, time in
-                time > stamp && path.deletingPathExtension().lastPathComponent == probe.sessionId
+                time > stamp && Self.session(path) == probe.sessionId
             }) { continue }
             switch probe.status {
             case "busy", "working", "running", "thinking", "executing": claude.insert(probe.sessionId)
@@ -272,7 +312,7 @@ struct AgentActivityScan {
             }
         }
         result.claude = claude.count
-        let times = running.values.map(\.time) + statuses.values.map(\.time)
+        let times = open.values.map(\.time) + statuses.values.map(\.time)
         result.expires = times.min().map { $0 + Self.timeout }
         return result
     }

@@ -21,7 +21,7 @@ Activity works independently of usage limits. Codex reports limits through its l
 
 Choose **Refresh sessions**. Notchly also checks for missed events automatically and after wake. It looks for local session updates under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. Regular ChatGPT and Claude chats and remote sessions without local records are outside its scope.
 
-Completion and cancellation take effect when the session reports them. A turn that has been silent for 30 minutes expires so an abandoned session can clear. Long silent tasks, missing logs and changes to the session format can affect detection.
+Completion and cancellation take effect when the session reports them, and closing Claude Code clears its badge right away. A turn that has been silent for 30 minutes expires so an abandoned session can clear. Long silent tasks, missing logs and changes to the session format can affect detection.
 
 ## Menu bar
 
@@ -63,10 +63,12 @@ A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/9
   <img src="popup-volume.png" width="416" alt="Volume at 19 percent with both coding agents visible above the meter">
 </p>
 
-Choose **Pixels**, **Smooth** or **Ring**, then pick a duration. Select an example and click **Preview in notch**. This uses the card layout without changing a device setting. A closed panel shows the card below the camera. An open panel shows it below the tabs.
+**Detailed cards** are on at first: AirPods, charging, downloads and limits come as big cards with pictures, and the volume stays beside the camera. Choose **Pixels**, **Smooth** or **Ring** to get compact cards below the camera instead.
 
-- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. Each has its own switch.
-- **Notchly cards** cover AirPods, charging, downloads and agent limits. Turn on **Detailed cards** to use their original illustrations.
+Pick a duration, select an example and click **Preview in notch**. This uses the card layout without changing a device setting. An open panel shows its cards below the tabs. While an agent badge is beside the camera, the volume moves below it.
+
+- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. Each has its own switch, and only the volume is on at first.
+- **Notchly cards** cover AirPods, charging, downloads and agent limits.
 
 Accessibility allows Notchly to handle supported volume and brightness keys. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.
 
@@ -82,11 +84,11 @@ Choose **Glass**, **Pearl** or **Line**. The active label and pin button have se
 
 [Watch the three waves and the YouTube filter](demos/media.mp4)
 
-**Media → Music players** lists recognized music apps installed on your Mac, such as Apple Music and Spotify. The **Apps** tab still holds the full application catalog.
+**Media → Music players** lists recognized music apps installed on your Mac, such as Apple Music and Spotify. **Other apps** covers everything else that plays, like VLC, Podcasts or Firefox. The **Apps** tab still holds the full application catalog.
 
 Under **Browsers and websites**, Safari, Google Chrome, YouTube, YouTube Music and other sites have independent switches. Try turning off **YouTube** during a video. Its player should leave the notch or switch to another source while the video keeps playing.
 
-If a site filter is active, Notchly hides browser audio it cannot identify. macOS may request Automation access. When the browser permits playback-state queries, Notchly checks the active YouTube video about every quarter second. Otherwise it follows audio output, which can stay active briefly after a pause. Apple Music and Spotify also send playback notifications.
+If a site filter is active, Notchly hides browser audio it cannot identify. macOS may request Automation access. When the browser permits playback-state queries, Notchly checks the active YouTube video about every quarter second while the notch shows it. Otherwise it follows audio output, which can stay active briefly after a pause. Apple Music and Spotify also send playback notifications.
 
 Choose **Aurora**, **Ribbon** or **Dots**. These animations indicate playback without sampling sound. A pause briefly replaces the wave with a pause symbol. **Compact notch** controls visibility and motion. Reduce Motion keeps the wave still.
 

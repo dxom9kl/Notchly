@@ -103,7 +103,8 @@ final class MenuBarIcons: ObservableObject {
     }
 
     var visibleIcons: [Icon] { inventory.filter { !isHidden($0) } }
-    var hiddenIcons: [Icon] { (icons ?? []).filter { modern || !isPinned($0) } }
+    /// A shortcut that found no room in the bar stays here.
+    var hiddenIcons: [Icon] { (icons ?? []).filter { icon in modern || !isPinned(icon) || bar.map { !$0.draws(icon) } ?? false } }
     var hasSelection: Bool { !selection.hidden.isEmpty }
     var canUndo: Bool { selection.previous != nil && selection.previous != selection.hidden }
     var inactiveCount: Int { selection.hidden.subtracting(inventory.map(\.key)).count }
@@ -266,15 +267,19 @@ final class MenuBarIcons: ObservableObject {
         bar?.setPins(left: chosen.filter { place($0) == .left }, right: chosen.filter { place($0) == .right }) {
             [weak self] icon in self?.open(icon)
         }
-        // Keep status owners in sync without polling every running application.
-        guard bar?.hides == true && (allowed || !modern) else { changes = nil; return }
+        // Keep status owners in sync without polling every running application. Before macOS 27 only the shortcuts
+        // need that, because the page and the popup look for themselves when they open.
+        guard bar?.hides == true, allowed, modern || !pins.keys.isEmpty else { changes = nil; return }
         guard changes == nil else { return }
         let workspace = NSWorkspace.shared.notificationCenter
-        changes = workspace.publisher(for: NSWorkspace.didLaunchApplicationNotification)
-            .merge(with: workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification),
-                   workspace.publisher(for: NSWorkspace.didWakeNotification),
+        // Apps without a Dock icon start and quit without a notification, and most menu bar apps are like that.
+        let apps = NSWorkspace.shared.publisher(for: \.runningApplications)
+            .map { Set($0.filter { $0.activationPolicy != .prohibited }.compactMap(\.bundleIdentifier)) }
+            .removeDuplicates().dropFirst().map { _ in }
+        changes = workspace.publisher(for: NSWorkspace.didWakeNotification)
+            .merge(with: workspace.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification),
                    NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
-            .merge(with: workspace.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification))
+            .map { _ in }.merge(with: apps)
             .debounce(for: .milliseconds(550), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
     }
@@ -604,8 +609,7 @@ final class MenuBarIcons: ObservableObject {
         Task.detached { MenuBarScan.press(element) }
         var opened = false, quiet = 0
         // Some icons only listen to a real click. They stay for eight seconds, so that the user can do it.
-        let deadline = Date().addingTimeInterval(120)
-        while !Task.isCancelled, quiet < (opened ? 4 : 80), Date() < deadline {
+        while !Task.isCancelled, quiet < (opened ? 4 : 80) {
             try? await Task.sleep(for: .milliseconds(100))
             let isOpen = !MenuBarScan.windows(of: pid).subtracting(before).isEmpty
             opened = opened || isOpen

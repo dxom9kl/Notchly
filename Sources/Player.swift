@@ -23,6 +23,9 @@ private struct RemoteSong {
 
 private struct BrowserSnapshot {
     let revision = UUID()
+    let born = Date()
+    /// The browser didn't answer in time.
+    var failed = false
     let allowed: Bool
     let denied: Bool
     var song: RemoteSong
@@ -49,8 +52,15 @@ private struct BrowserSnapshot {
         case .failure(let error):
             allowed = options.allows(site: .unknown)
             denied = [-1743, -1744].contains((error as NSError).code)
+            failed = true
             song = RemoteSong(playing: true)
         }
+    }
+
+    /// Whether this answer says less than the one before, because the browser or the page was busy.
+    func isPoorer(than old: Self) -> Bool {
+        guard !denied, old.song.videoID != nil, Date().timeIntervalSince(old.born) < 15 else { return false }
+        return failed || song.videoID == old.song.videoID && probe == nil && old.probe != nil
     }
 }
 
@@ -355,7 +365,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let enabled = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter {
             guard options.allows($0), let owner = app($0), owner.activationPolicy == .regular else { return false }
-            return SourceSelection.browsers.contains($0)
+            return options.otherApps || SourceSelection.browsers.contains($0)
                 || MusicPlayers.contains($0, name: owner.localizedName, path: owner.bundleURL?.path)
         }
         let browsers = options.hasSite ? enabled.intersection(SourceSelection.browsers) : []
@@ -474,7 +484,11 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.checks[id] == token else { return }
                 self.checks[id] = nil
-                self.snapshots[id] = snapshot
+                if !options.filtersSites, let old = self.snapshots[id], snapshot.isPoorer(than: old) {
+                    self.snapshots[id]?.checked = Date()
+                } else {
+                    self.snapshots[id] = snapshot
+                }
                 self.detect(self.lastClients)
             }
         }
@@ -495,7 +509,8 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         observedVideo = video
         probing = Task { [weak self] in
             while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(220), tolerance: .milliseconds(25)) } catch { return }
+                let pace = self?.visible == true ? 220 : 900
+                do { try await Task.sleep(for: .milliseconds(pace), tolerance: .milliseconds(pace / 9)) } catch { return }
                 guard let self, self.bundle == id, self.observedVideo == video,
                       let current = self.snapshots[id], let probe = current.probe else { return }
                 if self.fetching || Date() < self.changingUntil { continue }
@@ -604,11 +619,14 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let music = remoteLabel == "YouTube Music"
         let restricted = denied
         let before = isPlaying
-        if case .toggle = command, bundle != nil {
+        // Without scripts nobody can tell whether a page has paused, so its sound decides.
+        if case .toggle = command, bundle != nil, !SourceSelection.browsers.contains(id) || snapshots[id]?.probe != nil {
             changingUntil = Date(timeIntervalSinceNow: 0.32)
             isPlaying.toggle()
         }
         version += 1
+        // An answer that is still on its way tells the state from before.
+        checks[id] = nil
         let token = version
         fetching = true
         events.async { [weak self] in

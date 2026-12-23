@@ -54,8 +54,10 @@ struct PopupSettings: SettingsPart {
         preview
         HStack(spacing: 9) {
             ForEach(PanelOptions.Popups.Style.allCases, id: \.self) { style in
-                StyleTile(title: style.title, selected: options.style == style) {
+                StyleTile(title: style.title, selected: !options.illustrations && options.style == style) {
+                    // The big cards have a look of their own.
                     hub.options.popups.style = style
+                    hub.options.popups.illustrations = false
                 } sample: {
                     sample(style)
                 }
@@ -71,8 +73,8 @@ struct PopupSettings: SettingsPart {
             }
             divider
             toggle(tr("Картки з ілюстраціями", "Detailed cards"), $hub.options.popups.illustrations,
-                   tr("Повернути великі картки для AirPods, живлення, завантажень і лімітів.",
-                      "Use the original illustrations for AirPods, charging, downloads and limits."))
+                   tr("Великі картки з хом’яком для AirPods, живлення, завантажень і лімітів, а гучність обабіч камери.",
+                      "Big cards with the hamster for AirPods, charging, downloads and limits, and the volume beside the camera."))
         }
         heading(tr("Системні індикатори", "System indicators"))
         group {
@@ -94,8 +96,8 @@ struct PopupSettings: SettingsPart {
         if !tray.allowed && (options.display || options.keyboard || options.transport || hub.options.compact.volume) {
             group {
                 row(tr("Універсальний доступ", "Accessibility"),
-                    tr("Дозволь керування клавішами гучності та яскравості, щоб уникнути двох індикаторів.",
-                       "Allow volume and brightness keys to use Notchly instead of showing two indicators.")) {
+                    tr("Без нього гучність видно двічі, а яскравість і клавіші плеєра в чолці не з’являються.",
+                       "Without it the volume shows up twice, and the brightness and playback keys don’t appear in the notch.")) {
                     Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) }
                 }
             }
@@ -117,8 +119,13 @@ struct PopupSettings: SettingsPart {
     private var preview: some View {
         let card = selected.example
         return VStack(spacing: 14) {
-            NotchCardView(card: card, still: true, options: options)
-                .padding(.top, 23)
+            Group {
+                if case .volume(let level) = card, options.illustrations {
+                    VolumeStrip(level: level, camera: 70).frame(height: 30)
+                } else {
+                    NotchCardView(card: card, still: true, options: options).padding(.top, 23)
+                }
+            }
                 .background(.black, in: Island(radius: 24))
                 .foregroundStyle(.white)
                 .environment(\.colorScheme, .dark)

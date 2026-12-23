@@ -129,11 +129,13 @@ struct PanelOptions: Equatable {
         }
         var style = Style.pixels
         var duration = Duration.regular
-        var display = true
-        var keyboard = true
+        // Notchly takes over the keys of an indicator, so everybody turns these on themselves.
+        var display = false
+        var keyboard = false
         var transport = false
         var inputSource = false
-        var illustrations = false
+        /// The big cards with the hamster and the volume beside the camera.
+        var illustrations = true
     }
 
     struct MenuBar: Codable, Equatable {
@@ -289,6 +291,20 @@ struct PanelOptions: Equatable {
         if tabs != old.tabs { write(tabs, "panel.tabs") }
         if bubble != old.bubble { write(bubble, "panel.bubble") }
         if agents != old.agents { write(agents, "panel.agents") }
+    }
+}
+
+extension PanelOptions.Popups {
+    // A look that only a newer version knows must not switch anything else.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
+        if let saved = try? values.decode(Duration.self, forKey: .duration) { duration = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .display) { display = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .keyboard) { keyboard = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .transport) { transport = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .inputSource) { inputSource = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .illustrations) { illustrations = saved }
     }
 }
 

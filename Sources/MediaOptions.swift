@@ -40,6 +40,8 @@ struct MediaOptions: Codable, Equatable {
     var otherSites = true
     var allApps = true
     var exceptions = Set<String>()
+    /// Apps that aren't on the list of players, like VLC, Podcasts or Firefox.
+    var otherApps = true
     var wave = Wave.aurora
 
     func allows(_ bundle: String) -> Bool { allApps != exceptions.contains(bundle) }
@@ -69,6 +71,20 @@ struct MediaOptions: Codable, Equatable {
 
     func sameSources(as other: Self) -> Bool {
         youtube == other.youtube && youtubeMusic == other.youtubeMusic && otherSites == other.otherSites
-            && allApps == other.allApps && exceptions == other.exceptions
+            && allApps == other.allApps && exceptions == other.exceptions && otherApps == other.otherApps
+    }
+}
+
+extension MediaOptions {
+    // A wave or a switch that only another version knows must not bring excluded players back.
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let saved = try? values.decode(Bool.self, forKey: .youtube) { youtube = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .youtubeMusic) { youtubeMusic = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .otherSites) { otherSites = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .allApps) { allApps = saved }
+        if let saved = try? values.decode(Set<String>.self, forKey: .exceptions) { exceptions = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .otherApps) { otherApps = saved }
+        if let saved = try? values.decode(Wave.self, forKey: .wave) { wave = saved }
     }
 }

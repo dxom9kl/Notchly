@@ -11,12 +11,12 @@ struct Overview: View {
                 if block != blocks.first { HomeLine() }
                 Group {
                     switch block {
-                    case .music: PlayerCard(player: hub.player) { hub.go(.music) }
+                    case .music: PlayerCard(player: hub.player) { hub.visit(.music) }
                     case .apps: HomeApps(hub: hub, catalog: hub.apps)
                     case .agents: HomeAgents(agents: hub.agents, still: still) { hub.showActivity() }
-                    case .monitor: HomeMonitor(monitor: hub.monitor) { hub.go(.monitor) }
-                    case .files: HomeFiles(shelf: hub.shelf) { hub.go(.shelf) }
-                    case .clipboard: HomeClip(clipboard: hub.clipboard) { hub.go(.clipboard) }
+                    case .monitor: HomeMonitor(monitor: hub.monitor) { hub.visit(.monitor) }
+                    case .files: HomeFiles(shelf: hub.shelf) { hub.visit(.shelf) }
+                    case .clipboard: HomeClip(clipboard: hub.clipboard) { hub.visit(.clipboard) }
                     case .clock:
                         Button { AppCatalog.open("/System/Applications/Calendar.app") } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
                             .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
@@ -74,7 +74,7 @@ private struct HomeAgents: View {
     }
 
     private func note(_ usage: AgentUsage?, _ window: AgentUsage.Window?, _ now: Date) -> String {
-        if let window { return window.title + " · " + tr("залишок", "left") }
+        if let window { return window.reset(from: now).map { tr("до \($0)", "until \($0)") } ?? tr("залишок", "left") }
         return usage?.money == nil ? " " : tr("на рахунку", "left")
     }
 }

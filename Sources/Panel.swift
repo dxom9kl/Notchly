@@ -10,7 +10,7 @@ final class EdgePanel: GlassPanel {
     override var canBecomeMain: Bool { false }
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown || event.type == .rightMouseDown, let owner {
-            if event.type == .rightMouseDown, !owner.hub.open || event.locationInWindow.y > frame.height - owner.hub.cameraHeight {
+            if event.type == .rightMouseDown, owner.hub.options.menuBar.hidesIcons, !owner.hub.open || event.locationInWindow.y > frame.height - owner.hub.cameraHeight {
                 owner.hub.showAppPopup()
                 return
             }
@@ -291,9 +291,25 @@ final class IslandController: NSObject {
         edit(&activity)
         activity.showLimits(hub.agents.usage)
         guard activity != hub.activity else { return }
+        // The window makes room before the badges appear. The volume may have to go below them, or back beside the camera.
+        let old = hub.size
+        makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
         hub.activity = activity
         hub.agents.inNotch = activity.visible
         updateSize()
+        if !hub.open, hub.card != nil, hub.size != old { settleCard() }
+    }
+
+    private func compactWidth(_ agentSide: CGFloat) -> CGFloat {
+        hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.showsPlayback,
+                                  listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty, agentSide: agentSide)
+    }
+    /// A closed notch or its card is going to be this big. The window never gets smaller here, because the shape is still moving.
+    private func makeRoom(_ size: CGSize) {
+        guard !hub.open, resize == nil, !reduceMotion else { return }
+        let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room)
+        guard size.width > now.width || size.height > now.height else { return }
+        fit(CGSize(width: max(size.width, now.width), height: max(size.height, now.height)), swinging: true)
     }
 
     private func finished(_ agent: Agent) {
@@ -361,20 +377,15 @@ final class IslandController: NSObject {
     }
 
     private func updateSize() {
-        let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.showsPlayback,
-                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty,
-                                                 agentSide: hub.activity.side)
+        let newWidth = compactWidth(hub.activity.side)
         guard newWidth != hub.collapsedWidth else { return }
         if !hub.open, hub.card != nil {
             // A completion can be wider than the indicator below the camera.
             // Make room for it before SwiftUI draws the first frame.
-            let old = hub.cardSize
+            let old = hub.cardSize.width
+            makeRoom(hub.size(of: hub.card, collapsed: newWidth))
             hub.collapsedWidth = newWidth
-            if hub.cardSize.width > old.width {
-                fit(hub.cardSize, swinging: true)
-            } else if hub.cardSize.width < old.width {
-                settleCard()
-            }
+            if hub.cardSize.width != old { settleCard() }
             return
         }
         let grows = newWidth > hub.collapsedWidth, alone = !hub.open && hub.card == nil && resize == nil
@@ -439,9 +450,11 @@ final class IslandController: NSObject {
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
+            // The volume or the brightness is there for a moment only, and the mouse may want the window below it.
+            if hub.card?.isIndicator == true, mouse.y < screenTop.y - hub.cameraHeight { return }
             Haptics.tap()
             let overAgent = hub.card == nil && pointsToAgent(mouse.x - screenTop.x)
-            expand(overAgent ? .agents : cardPage, for:0.36)
+            expand(overAgent ? .agents : hub.cardPage, for:0.36)
         }
         hoverTask = work
         DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
@@ -464,23 +477,14 @@ final class IslandController: NSObject {
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
         if hub.options.tabs.hidden.contains(.agents),
-           (hub.card == nil && pointsToAgent(offset)) || cardPage == .agents { hub.showActivity() }
-        else if hub.card != nil { expand(cardPage) }
+           (hub.card == nil && pointsToAgent(offset)) || hub.cardPage == .agents { hub.showActivity() }
+        else if hub.card != nil { expand(hub.cardPage) }
         else if pointsToAgent(offset) { expand(.agents) }
         else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
         else if abs(offset) > side && hub.showsMusic { expand(.music) }
         // The charge takes the place of the number of files.
         else if offset > side && hub.shelf.count > 0 && hub.airpods.pair?.charge == nil { expand(.shelf) }
         else { expand(nil) }
-    }
-
-    /// The page with more about the card on the screen.
-    private var cardPage: SectionID? {
-        switch hub.card?.kind {
-        case .download: .shelf
-        case .agent: .agents
-        default: nil
-        }
     }
 
     private func showAirPods() {
@@ -642,6 +646,8 @@ final class IslandController: NSObject {
     }
     /// Without a page it opens the last one. A second click on the same place closes the panel.
     func toggle(_ page: SectionID? = nil) {
+        // A page without a tab can't open, so it is like no page.
+        let page = page.flatMap { hub.options.tabs.hidden.contains($0) ? nil : $0 }
         if hub.open && (page == nil || page == hub.page) { collapse() } else { expand(page, for: 6) }
     }
     /// The shortcut brings the keyboard along: the arrows work at once.
@@ -655,10 +661,7 @@ final class IslandController: NSObject {
 
     func expand(_ target: SectionID?, for seconds: TimeInterval = 0.8) {
         hoverTask?.cancel()
-        if !hub.open {
-            cardTask?.cancel()
-            hub.card = nil
-        }
+        if !hub.open { cardTask?.cancel() }
         resize?.cancel()
         resize = nil
         ignoreHover = false
@@ -669,7 +672,9 @@ final class IslandController: NSObject {
         else if !hub.open { hub.go(hub.options.tabs.start(hub.options.behavior.startPage ?? hub.page)) }
         if !hub.open {
             lookBehind(hub.largeSize)
+            // SwiftUI has to know the new window before anything changes in it, otherwise the shape jumps to the side.
             fit(hub.largeSize, swinging: true, opening: true)
+            hub.card = nil
             hub.open = true
             hub.player.visible = true
             hub.apps.prepare(hub.options.home.apps)

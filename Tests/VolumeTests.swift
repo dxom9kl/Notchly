@@ -56,8 +56,10 @@ struct VolumeTests {
 
     @MainActor static func lights() {
         var available = true, subscriptions = 0, writes = 0, events: [Int] = []
+        var room: [() -> Void] = []
         let controller = Brightness { source in
             var level: Float = 0.5
+            room.append { level = 0.2 }
             return .init(read: { level }, set: { value in
                 guard available else { return false }
                 writes += 1
@@ -75,6 +77,9 @@ struct VolumeTests {
         controller.press(toggle, fine: false)
         controller.press(toggle, fine: false)
         precondition(events == [56, 55, 0, 50] && writes == 4)
+        room.forEach { $0() }
+        RunLoop.main.run(until: Date() + 0.05)
+        precondition(events.count == 4)
         available = false
         controller.press(up, fine: false)
         precondition(!controller.displayKeys && controller.keyboardKeys && events.count == 4)
