@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home, the monitor, the limits of AI agents, the clipboard, apps, files and music">
+  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
 ## Features
@@ -34,7 +34,17 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
-      <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera. The letter L beside the title opens the lyrics, which follow the song and can fill the whole panel. A button next to the controls moves the sound to other speakers or headphones.</p>
+      <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera.</p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/lyrics.gif" alt="The lyrics open beside the player, follow the song and then fill the whole panel">
+      <p><b>Lyrics</b><br>Press the letter L beside the title. The lines follow the song, a click on one jumps there, and they can fill the whole panel.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
+      <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
