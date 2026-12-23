@@ -153,6 +153,9 @@ private struct TrayStrip: View {
             HStack(spacing: 6) {
                 Image(systemName: "menubar.rectangle").foregroundStyle(obLilac)
                 Text(tr("Значки рядка меню", "Menu bar icons")).foregroundStyle(.white.opacity(0.72))
+                if hides, let warning = tray.visibility.warning, !tray.hiddenIcons.isEmpty {
+                    Image(systemName: "info.circle").foregroundStyle(obAmber).help(warning).accessibilityLabel(warning)
+                }
                 Spacer(minLength: 4)
                 if hides {
                     SmallButton(title: tr("Сховані", "Hidden"), symbol: "chevron.down", bright: true) { popup = true }
@@ -186,7 +189,7 @@ private struct TrayStrip: View {
                         Spacer(minLength: 0)
                         SmallButton(title: tr("Відновити", "Restore"), bright: true, action: tray.restoreDivider)
                     }
-                } else if let warning = tray.visibility.warning {
+                } else if let warning = tray.visibility.warning, tray.hiddenIcons.isEmpty {
                     note(warning)
                 } else if tray.icons != nil {
                     if tray.hiddenIcons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) }

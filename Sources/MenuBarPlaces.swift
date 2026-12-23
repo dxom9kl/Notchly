@@ -120,10 +120,11 @@ struct MenuBarLayout {
     let drawer: Bool, icon: Bool
     let columns: Int
     static let column: CGFloat = 32, button: CGFloat = 22, mark: CGFloat = 19
+    var columnWidth: CGFloat = MenuBarLayout.column
     var drawerX: CGFloat { CGFloat(leftCount) * MenuBarPins.pitch }
     var markX: CGFloat { drawerX + (drawer ? Self.button : 0) }
     var monitorX: CGFloat { markX + (icon ? Self.mark + (columns > 0 ? 4 : 0) : 0) }
-    var rightX: CGFloat { monitorX + CGFloat(columns) * Self.column }
+    var rightX: CGFloat { monitorX + CGFloat(columns) * columnWidth }
     var width: CGFloat { rightX + CGFloat(rightCount) * MenuBarPins.pitch }
 
     func hit(_ x: CGFloat) -> Target? {

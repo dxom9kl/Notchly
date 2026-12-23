@@ -72,6 +72,22 @@ struct MenuBarIconPicker: SettingsPart {
             if tray.modern {
                 toolbar
                 divider
+                if tray.canUndo || tray.inactiveCount > 0 {
+                    HStack(spacing: 8) {
+                        if tray.inactiveCount > 0 {
+                            Text(tr("Налаштування для \(tray.inactiveCount) неактивних програм збережено.",
+                                    "Saved for \(tray.inactiveCount) inactive apps."))
+                                .font(.system(size: 12)).foregroundStyle(secondaryText)
+                        }
+                        Spacer(minLength: 0)
+                        if tray.canUndo {
+                            Button(action: tray.undoBulkEdit) {
+                                Label(tr("Повернути вибір", "Restore previous selection"), systemImage: "arrow.uturn.backward")
+                            }.controlSize(.small)
+                        }
+                    }.padding(.vertical, 8)
+                    divider
+                }
                 if let warning = tray.visibility.warning {
                     Label(warning, systemImage: "info.circle")
                         .font(.system(size: 12)).foregroundStyle(secondaryText)
@@ -237,11 +253,32 @@ struct MenuBarPopup: View {
     }
 
     var body: some View {
-        let hidden = hub.options.menuBar.hidesIcons && tray.allowed && tray.visibility.warning == nil ? tray.hiddenIcons : []
+        // A temporary pause makes originals visible, but doesn't change the
+        // selection. Keep these shortcuts available and explain the pause.
+        let hidden = hub.options.menuBar.hidesIcons && tray.allowed ? tray.hiddenIcons : []
         let count = hidden.count
         let size = Self.size(count: count, style: style)
         let search = count > 10 ? query.trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let items = search.isEmpty ? hidden : hidden.filter { $0.name.localizedCaseInsensitiveContains(search) }
+        VStack(spacing: 0) {
+            if count > 0, let warning = tray.visibility.warning {
+                Label(warning, systemImage: "info.circle")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(width: max(234, size.width - 24), alignment: .leading)
+                    .padding(.horizontal, 12).padding(.top, 10)
+            }
+            contents(hidden: hidden, items: items, search: search)
+                .frame(width: size.width, height: size.height)
+        }
+        .tint(settingsAccent)
+        .onExitCommand { if query.isEmpty { close() } else { query = "" } }
+        .onAppear { tray.refresh() }
+    }
+
+    @ViewBuilder private func contents(hidden: [MenuBarIcons.Icon], items: [MenuBarIcons.Icon], search: String) -> some View {
+        let count = hidden.count
         Group {
             if hidden.isEmpty {
                 VStack(spacing: 8) {
@@ -284,10 +321,6 @@ struct MenuBarPopup: View {
                 }.padding(9)
             }
         }
-        .frame(width: size.width, height: size.height)
-        .tint(settingsAccent)
-        .onExitCommand { if query.isEmpty { close() } else { query = "" } }
-        .onAppear { tray.refresh() }
     }
 
     private var placeholder: String {
@@ -295,6 +328,7 @@ struct MenuBarPopup: View {
         if !tray.allowed { return tr("Потрібен «Універсальний доступ».", "Accessibility access is required.") }
         if let warning = tray.visibility.warning { return warning }
         if tray.icons == nil { return tr("Шукаємо значки…", "Finding menu bar icons…") }
+        if tray.inactiveCount > 0 { return tr("Вибір збережено. Запусти приховану програму.", "Selection saved. Open a hidden app to see it here.") }
         return tr("Схованих значків немає", "No hidden icons")
     }
 

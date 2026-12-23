@@ -33,7 +33,7 @@ run AgentActivityTests Sources/AgentUsage.swift Sources/AgentActivity.swift Sour
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
 run LyricsTests Sources/Lyrics.swift
-run VolumeTests Sources/Volume.swift
+run VolumeTests Sources/Volume.swift Sources/Brightness.swift
 run KeysTests Sources/Keys.swift
-run OutputsTests Sources/Volume.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/AirPods.swift Sources/Power.swift
+run OutputsTests Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/AirPods.swift Sources/Power.swift
 run SwipeTests Sources/Swipe.swift

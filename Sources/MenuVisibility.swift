@@ -5,12 +5,15 @@ import ObjectiveC
 /// Only an explicit choice from the real menu-bar inventory ever enters this set.
 struct MenuVisibilitySelection {
     private static let preference = "panel.menuBar.hiddenOwners"
+    private static let previousPreference = "panel.menuBar.previousOwners"
     private let defaults: UserDefaults?
     private(set) var hidden: Set<String>
+    private(set) var previous: Set<String>?
 
     init(_ defaults: UserDefaults? = .standard) {
         self.defaults = defaults
         hidden = Set((defaults?.stringArray(forKey: Self.preference) ?? []).filter(Self.isUserApp))
+        previous = defaults?.stringArray(forKey: Self.previousPreference).map { Set($0.filter(Self.isUserApp)) }
     }
 
     static func isUserApp(_ owner: String) -> Bool {
@@ -18,13 +21,37 @@ struct MenuVisibilitySelection {
     }
 
     mutating func mark(_ ids: Set<String>, hidden conceal: Bool) {
+        let old = hidden
         if conceal { hidden.formUnion(ids.filter(Self.isUserApp)) }
         else { hidden.subtract(ids) }
+        guard hidden != old else { return }
+        persist()
+    }
+
+    private func persist() {
         if hidden.isEmpty { defaults?.removeObject(forKey: Self.preference) }
         else { defaults?.set(hidden.sorted(), forKey: Self.preference) }
     }
 
-    mutating func reset() { mark(hidden, hidden: false) }
+    /// Remember the exact choices before a bulk edit, including absent apps.
+    mutating func checkpoint() {
+        previous = hidden
+        defaults?.set(hidden.sorted(), forKey: Self.previousPreference)
+    }
+
+    mutating func undo() {
+        guard let previous else { return }
+        hidden = previous
+        self.previous = nil
+        defaults?.removeObject(forKey: Self.previousPreference)
+        persist()
+    }
+
+    mutating func reset() {
+        guard !hidden.isEmpty else { return }
+        checkpoint()
+        mark(hidden, hidden: false)
+    }
 
     /// Earlier selections used the bundle that published a button. A helper
     /// now follows its enclosing app when one of them was already hidden.
@@ -36,7 +63,7 @@ struct MenuVisibilitySelection {
         }
         if merged != hidden {
             hidden = merged
-            defaults?.set(hidden.sorted(), forKey: Self.preference)
+            persist()
         }
     }
 
@@ -139,10 +166,19 @@ enum MenuVisibilityAPI {
     static let current = Interface()
 }
 
+protocol MenuVisibilityDriver {
+    func configuration(for identifiers: [String]) -> NSObject?
+    func makeToken() -> NSObject?
+    func start(_ token: NSObject, configuration: NSObject, reply: @escaping MenuVisibilityAPI.Reply)
+    func end(_ token: NSObject)
+}
+
+extension MenuVisibilityAPI.Interface: MenuVisibilityDriver {}
+
 @MainActor
 final class MenuVisibility {
     enum State: Equatable { case idle, applying, active, unavailable, needsInstall, refused, paused }
-    private let api = MenuVisibilityAPI.current
+    private let api: MenuVisibilityDriver?
     private var current: NSObject?
     private var pending: NSObject?
     private var request: MenuVisibilitySelection.Policy?
@@ -152,6 +188,8 @@ final class MenuVisibility {
         didSet { if oldValue != state { onChange(state) } }
     }
     var onChange: (State) -> Void = { _ in }
+
+    init(api: MenuVisibilityDriver? = MenuVisibilityAPI.current) { self.api = api }
 
     func restore(_ reason: State = .idle) {
         generation &+= 1
@@ -168,6 +206,13 @@ final class MenuVisibility {
     func apply(_ policy: MenuVisibilitySelection.Policy?) {
         guard let policy else { restore(); return }
         guard request != policy else { return }
+        request = policy
+        // Do not invalidate a token in the middle of activation for every
+        // click. A burst of choices only needs the last configuration.
+        if pending == nil { activate(policy) }
+    }
+
+    private func activate(_ policy: MenuVisibilitySelection.Policy) {
         guard let api, let config = api.configuration(for: policy.allowed), let token = api.makeToken() else {
             restore(.unavailable)
             return
@@ -175,27 +220,31 @@ final class MenuVisibility {
         generation &+= 1
         let attempt = generation
         watchdog?.cancel()
-        if let pending { api.end(pending) }
         pending = token
-        request = policy
         state = .applying
         watchdog = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
-            guard let self, generation == attempt, pending != nil else { return }
-            restore(.refused)
+            self?.finish(policy, attempt: attempt, success: false)
         }
         api.start(token, configuration: config) { [weak self] error in
             let success = error == nil
             DispatchQueue.main.async {
-                guard let self, self.generation == attempt, let accepted = self.pending else { return }
-                guard success else { self.restore(.refused); return }
-                self.watchdog?.cancel()
-                self.watchdog = nil
-                if let old = self.current { api.end(old) }
-                self.current = accepted
-                self.pending = nil
-                self.state = .active
+                self?.finish(policy, attempt: attempt, success: success)
             }
         }
+    }
+
+    private func finish(_ policy: MenuVisibilitySelection.Policy, attempt: Int, success: Bool) {
+        guard generation == attempt, let api, let token = pending, let request else { return }
+        watchdog?.cancel()
+        watchdog = nil
+        pending = nil
+        if success {
+            if let old = current { api.end(old) }
+            current = token
+        } else { api.end(token) }
+        if request != policy { activate(request) }
+        else if success { state = .active }
+        else { restore(.refused) }
     }
 }

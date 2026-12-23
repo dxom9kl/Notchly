@@ -95,6 +95,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // @Published emits before didSet persists the selected language.
         hub.$language.removeDuplicates().dropFirst().map { _ in }
             .merge(with: AppUpdates.shared.$available.removeDuplicates().dropFirst().map { _ in })
+            .merge(with: hub.$options.map(\.tabs.visible).removeDuplicates().dropFirst().map { _ in })
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshMenus() }.store(in: &observations)
         hub.tray.bar = menuBar
@@ -111,8 +112,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] options in
                 self?.menuBar.apply(options)
                 hub.monitor.inMenuBar = options.monitor
-                hub.tray.refresh()
             }.store(in: &observations)
+        // Restyling the button must not restart an in-flight owner scan.
+        hub.$options.map(\.menuBar.hidesIcons).removeDuplicates().receive(on: DispatchQueue.main)
+            .sink { [weak hub] _ in hub?.tray.refresh() }.store(in: &observations)
         hub.monitor.$load.sink { [weak self] in self?.menuBar.show($0) }.store(in: &observations)
     }
 
@@ -143,10 +146,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = bar
         menuBar.item?.button?.toolTip = Self.tip
         quickMenu.removeAllItems()
-        for (id,page) in SectionID.allCases.enumerated() {
+        for page in controller.hub.options.tabs.visible {
             let item = quickMenu.addItem(withTitle: page.title, action: #selector(show(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName:page.glyph,accessibilityDescription:nil)
-            item.tag = id
+            item.representedObject = page.rawValue
             item.target = self
         }
         quickMenu.addItem(.separator())
@@ -204,7 +207,9 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuDidClose(_ menu: NSMenu) { menuBar.item?.menu = nil }
     @objc private func show(_ sender: NSMenuItem) {
-        controller.expand(SectionID.allCases[sender.tag], for: 6)
+        guard let raw = sender.representedObject as? String, let page = SectionID(rawValue: raw),
+              controller.hub.options.tabs.visible.contains(page) else { return }
+        controller.expand(page, for: 6)
     }
 }
 

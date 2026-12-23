@@ -123,6 +123,38 @@ struct AgentActivityTests {
         let ignored = disabled.update(files: [first, claude], now: now)
         precondition(ignored.codex == 0 && ignored.claude == 0)
 
+        // A long build, a large result and a lost file event must not make
+        // the badge vanish or force a restart of monitoring.
+        var long = AgentActivityScan(home: home, codex: true, claude: true)
+        let compacted = line(#""type":"compacted","payload":{"body":"\#(String(repeating: "a", count: 2 << 20))"}"#)
+        let beganLongAgo = line(#""type":"event_msg","payload":{"type":"task_started","turn_id":"turn"}"#, 510)
+        try write(first, beganLongAgo + compacted)
+        try write(claude, line(#""type":"assistant","message":{"stop_reason":"tool_use"}"#, 540))
+        let longState = long.update(files: nil, now: now)
+        precondition(longState.codex == 1 && longState.claude == 1 && longState.finished.isEmpty)
+        let silent = long.update(files: [], now: now + 360)
+        precondition(silent.codex == 1 && silent.claude == 1)
+        precondition(long.rescanPaths(discover: false, now: now).isEmpty)
+        try write(first, start + end)
+        let missedEnd = long.rescanPaths(discover: false, now: now)
+        precondition(missedEnd == [first])
+        precondition(long.update(files: missedEnd, now: now).finished == [.codex])
+        let item = line(#""type":"event_msg","payload":{"type":"item_completed","turn_id":"other"}"#)
+        try write(second, item)
+        let lostStart = long.rescanPaths(discover: true, now: now)
+        precondition(lostStart.contains(second))
+        precondition(long.update(files: lostStart, now: now).codex == 1)
+        try write(second, line(#""type":"event_msg","payload":{"type":"error","will_retry":true}"#))
+        precondition(long.update(files: [second], now: now).codex == 1)
+        try write(second, cancelled)
+        precondition(long.update(files: [second], now: now).codex == 0)
+        try write(probe, #"{"sessionId":"chat","status":"idle"}"#)
+        try manager.setAttributes([.modificationDate: now - 60], ofItemAtPath: probe.path)
+        try write(claude, user)
+        precondition(long.update(files: [probe, claude], now: now).claude == 1)
+        try manager.removeItem(at: probe)
+        try write(first, start)
+
         // Writes batched by macOS count once, but a pre-existing finish never does.
         var batch = AgentActivityScan(home: home, codex: true, claude: true)
         _ = batch.update(files: nil, now: now)
@@ -134,6 +166,13 @@ struct AgentActivityTests {
         try write(quick, start + end + short)
         precondition(batch.update(files: [quick], now: now + 1).finished == [.codex])
         precondition(batch.update(files: [quick], now: now + 1).finished.isEmpty)
+        try write(quick, start)
+        precondition(batch.update(files: [quick], now: now).codex == 2)
+        try write(quick, start + end + short)
+        let swapped = batch.update(files: [quick], now: now + 1)
+        precondition(swapped.codex == 1 && swapped.finished == [.codex])
+        let forced = batch.rescanPaths(discover: true, force: true)
+        precondition(forced.contains(quick) && batch.update(files: forced, now: now + 1).finished.isEmpty)
         try manager.removeItem(at: quick)
 
         // Exercise the actual watcher using only temporary files.
@@ -153,13 +192,22 @@ struct AgentActivityTests {
         try manager.removeItem(at: next)
         for _ in 0..<100 where monitor.codexCount > 0 { try await Task.sleep(for: .milliseconds(50)) }
         precondition(monitor.codexCount == 0 && finished == [.codex])
-        monitor.configure(codex: false, claude: true)
+        monitor.configure(codex: true, claude: true)
+        for _ in 0..<100 where monitor.claudeCount == 0 { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(monitor.claudeCount == 1)
+        try write(next, start)
+        await withCheckedContinuation { finished in monitor.rescan { finished.resume() } }
+        precondition(monitor.claudeCount == 1 && monitor.codexCount == 1 && finished == [.codex])
+        try write(claude, answer)
+        for _ in 0..<100 where monitor.claudeCount > 0 { try await Task.sleep(for: .milliseconds(50)) }
+        precondition(monitor.codexCount == 1 && finished == [.codex, .claude])
+        try write(claude, user)
         for _ in 0..<100 where monitor.claudeCount == 0 { try await Task.sleep(for: .milliseconds(50)) }
         precondition(monitor.claudeCount == 1)
         try write(claude, answer)
         monitor.configure(codex: false, claude: false)
         try await Task.sleep(for: .milliseconds(500))
-        precondition(monitor.codexCount == 0 && monitor.claudeCount == 0 && finished == [.codex])
+        precondition(monitor.codexCount == 0 && monitor.claudeCount == 0 && finished == [.codex, .claude])
         print("PASS — local agent sessions, concurrent turns, completion, interruption, expiry and file events")
     }
 }

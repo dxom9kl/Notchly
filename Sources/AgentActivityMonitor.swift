@@ -5,8 +5,9 @@ import Foundation
 /// Only the envelope of a log entry. No prompt, reply, command or tool result is decoded.
 private struct ActivityLine: Decodable {
     struct Payload: Decodable {
-        let type: String
+        let type: String?
         let turn_id: String?
+        let will_retry: Bool?
         let error: Failure?
         struct Failure: Decodable {
             // The presence of a non-null error is enough, whatever its shape.
@@ -27,15 +28,19 @@ private struct ActivityLine: Decodable {
         guard let payload else { return nil }
         if type == "response_item" {
             switch payload.type {
-            case "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output", "reasoning": return .busy
+            case "function_call", "function_call_output", "custom_tool_call", "custom_tool_call_output",
+                 "web_search_call", "image_generation_call", "reasoning": return .busy
             default: return nil
             }
         }
         guard type == "event_msg" else { return nil }
         switch payload.type {
-        case "task_started", "turn_started", "exec_command_begin", "exec_command_end", "agent_reasoning": return .busy
+        case "task_started", "turn_started", "exec_command_begin", "exec_command_end",
+             "agent_reasoning", "agent_message", "user_message", "item_started", "item_completed",
+             "mcp_tool_call_begin", "mcp_tool_call_end", "web_search_begin", "web_search_end": return .busy
         case "task_complete", "turn_complete": return payload.error == nil ? .done : .stopped
-        case "turn_aborted", "task_aborted", "error", "shutdown_complete": return .stopped
+        case "error": return payload.will_retry == true ? .busy : .stopped
+        case "turn_aborted", "task_aborted", "shutdown_complete": return .stopped
         default: return nil
         }
     }
@@ -67,7 +72,7 @@ private struct ActivityLine: Decodable {
         var ended = false
         var terminal: Event?
         let decoder = JSONDecoder()
-        let event: Event? = LogTail.last(of: file, with: "\"type\"", reach: 256 << 10, piece: 16 << 10) { data in
+        func parse(_ data: Data) -> Event? {
             guard let line = try? decoder.decode(ActivityLine.self, from: data) else { return nil }
             // A duration can follow the real stop reason in the same write, including on cancellation.
             if agent == .claude && line.type == "system" && line.subtype == "turn_duration" {
@@ -93,7 +98,16 @@ private struct ActivityLine: Decodable {
             }
             return latest
         }
-        return event ?? terminal
+        // Typical writes fit in a single 16 KiB read. A tool result or a
+        // compaction envelope can be several MiB and obscure the last event.
+        if let event = LogTail.last(of: file, with: "\"type\"", reach: 256 << 10, piece: 16 << 10, read: parse) {
+            return event
+        }
+        guard let bytes = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              bytes > 256 << 10 else { return terminal }
+        ended = false
+        terminal = nil
+        return LogTail.last(of: file, with: "\"type\"", reach: 8 << 20, piece: 512 << 10, read: parse) ?? terminal
     }
 }
 
@@ -118,8 +132,14 @@ struct AgentActivityScan {
     private var began = Date.distantFuture
     private var finishedAt: [URL: Date] = [:]
     private var statuses: [URL: (probe: Probe, time: Date)] = [:]
-    // Covers a quiet spell during a long tool call, but not a crashed session forever.
-    static let timeout: TimeInterval = 180
+    // A tool may legitimately work for many minutes without producing output.
+    // Completion and cancellation are immediate. This guards abandoned logs.
+    static let timeout: TimeInterval = 30 * 60
+    private struct Stamp: Equatable {
+        let modified: Date
+        let bytes: Int?
+    }
+    private var stamps: [URL: Stamp] = [:]
 
     init(home: URL, codex: Bool, claude: Bool) {
         // Both the file enumerator and FSEvents return physical paths, even for
@@ -155,9 +175,19 @@ struct AgentActivityScan {
         return files.sorted { $0.time > $1.time }.prefix(128).map(\.file)
     }
 
-    /// Used only when macOS could not start a file event stream.
-    fileprivate func rescanPaths() -> [URL] {
-        recent(since: Date() - Self.timeout) + Array(running.keys) + Array(statuses.keys)
+    /// An occasional metadata check recovers lost notifications, even if an
+    /// app or a session directory first appeared while the Mac was asleep.
+    func rescanPaths(discover: Bool, force: Bool = false, now: Date = Date()) -> [URL] {
+        var paths = Set(running.keys).union(statuses.keys)
+        if discover { paths.formUnion(recent(since: now - Self.timeout)) }
+        return paths.filter { path in
+            if force || path.pathExtension == "json" { return true }
+            var file = path
+            file.removeAllCachedResourceValues()
+            guard let info = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey]),
+                  let modified = info.contentModificationDate else { return true }
+            return stamps[path] != Stamp(modified: modified, bytes: info.fileSize)
+        }
     }
 
     /// A nil list is a new baseline. An empty one only expires sessions without reading the disk.
@@ -169,10 +199,12 @@ struct AgentActivityScan {
             statuses.removeAll()
             began = now
             finishedAt.removeAll()
+            stamps.removeAll()
         }
         finishedAt = finishedAt.filter { $0.value > cutoff }
         running = running.filter { $0.value.time > cutoff }
         statuses = statuses.filter { $0.value.time > cutoff }
+        stamps = stamps.filter { $0.value.modified > cutoff }
         let changed = Set(files ?? recent(since: cutoff))
         for var file in changed {
             guard let root = roots.first(where: { file.path.hasPrefix($0.path + "/") }),
@@ -181,6 +213,7 @@ struct AgentActivityScan {
             guard let info = try? file.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]),
                   info.isRegularFile == true, let modified = info.contentModificationDate, modified > cutoff else {
                 running[file] = nil
+                stamps[file] = nil
                 // Closing Claude removes its probe. Don't revive an old transcript left mid-turn.
                 if let removed = statuses.removeValue(forKey: file) {
                     running = running.filter { path, turn in
@@ -201,7 +234,8 @@ struct AgentActivityScan {
             // Claude also keeps nested transcripts for tools and subagents of the same conversation.
             if agent == .claude && file.pathComponents.count != root.pathComponents.count + 2 { continue }
             let old = running[file]
-            let since = old == nil && files != nil ? max(began, finishedAt[file] ?? cutoff) : nil
+            stamps[file] = Stamp(modified: modified, bytes: info.fileSize)
+            let since = files == nil ? nil : old?.time ?? max(began, finishedAt[file] ?? cutoff)
             guard let event = ActivityLine.latest(in: file, agent: agent, since: since),
                   event.time > cutoff, event.time <= now + 5 else { continue }
             let (state, time, id) = (event.state, event.time, event.id)
@@ -209,7 +243,9 @@ struct AgentActivityScan {
             if state == .busy {
                 running[file] = Turn(agent: agent, time: time, id: id ?? old?.id)
             } else {
-                if let old, let was = old.id, let id, was != id { continue }
+                // The end of one turn and a whole following turn can share
+                // one FSEvent. Require evidence before accepting a new ID.
+                if let old, let was = old.id, let id, was != id, !event.sawStart { continue }
                 running[file] = nil
                 // Reopening the app, expiring, cancellation and a repeated notification aren't finishes.
                 finishedAt[file] = time
@@ -221,9 +257,19 @@ struct AgentActivityScan {
             if turn.agent == .codex { result.codex += 1 }
             else { claude.insert(file.deletingPathExtension().lastPathComponent) }
         }
-        for (probe, _) in statuses.values.sorted(by: { $0.time < $1.time }) {
-            if probe.status == "busy" { claude.insert(probe.sessionId) }
-            else { claude.remove(probe.sessionId) }
+        for (probe, stamp) in statuses.values.sorted(by: { $0.time < $1.time }) {
+            // A probe often lags behind a transcript write, in both directions.
+            // Don't let a stale "idle" mask a new task or an old "busy" revive a finish.
+            if running.contains(where: { path, turn in
+                turn.agent == .claude && turn.time > stamp + 0.5 && path.deletingPathExtension().lastPathComponent == probe.sessionId
+            }) || finishedAt.contains(where: { path, time in
+                time > stamp && path.deletingPathExtension().lastPathComponent == probe.sessionId
+            }) { continue }
+            switch probe.status {
+            case "busy", "working", "running", "thinking", "executing": claude.insert(probe.sessionId)
+            case "waiting", "idle", "stopped", "waiting_for_input", "waiting_for_permission": claude.remove(probe.sessionId)
+            default: break
+            }
         }
         result.claude = claude.count
         let times = running.values.map(\.time) + statuses.values.map(\.time)
@@ -239,6 +285,7 @@ private final class AgentSessionWatcher {
     private var scan: AgentActivityScan
     private var stream: FSEventStreamRef?
     private var reported: (Int, Int)?
+    private var nextDiscovery = Date.distantPast
     var publish: ((AgentActivityScan.Update) -> Void)?
 
     init(scan: AgentActivityScan) {
@@ -260,14 +307,17 @@ private final class AgentSessionWatcher {
                 let names = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
                 var changed: [URL] = []
                 for i in 0..<count {
-                    if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs) != 0 { watcher.refresh(nil); return }
+                    if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged) != 0 {
+                        watcher.reconcile(discover: true)
+                        return
+                    }
                     changed.append(URL(fileURLWithPath: String(cString: names[i]), isDirectory: false))
                 }
                 watcher.refresh(changed)
             }
-            let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents)
+            let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
             stream = FSEventStreamCreate(nil, callback, &context, scan.roots.map(\.path) as CFArray,
-                                         FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.35, flags)
+                                         FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.18, flags)
             if let stream {
                 FSEventStreamSetDispatchQueue(stream, queue)
                 if !FSEventStreamStart(stream) {
@@ -278,20 +328,31 @@ private final class AgentSessionWatcher {
             }
             timer.setEventHandler { [weak self] in
                 guard let self else { return }
-                self.refresh(self.stream == nil ? self.scan.rescanPaths() : [])
+                self.reconcile(discover: self.stream == nil || Date() >= self.nextDiscovery)
             }
             timer.resume()
+            nextDiscovery = Date() + 45
             refresh(nil)
         }
     }
 
+    func rescan(completion: (@MainActor () -> Void)? = nil) {
+        queue.async { [weak self] in
+            self?.reconcile(discover: true, force: true)
+            if let completion { DispatchQueue.main.async { completion() } }
+        }
+    }
+
+    private func reconcile(discover: Bool, force: Bool = false) {
+        if discover { nextDiscovery = Date() + 45 }
+        refresh(scan.rescanPaths(discover: discover, force: force))
+    }
+
     private func refresh(_ files: [URL]?) {
         let update = scan.update(files: files)
-        if stream == nil {
-            timer.schedule(deadline: .now() + 15)
-        } else if let expires = update.expires {
-            timer.schedule(wallDeadline: .now() + max(0, expires.timeIntervalSinceNow))
-        } else { timer.schedule(deadline: .distantFuture) }
+        let untilCheck: TimeInterval = stream == nil ? 5 : update.expires == nil ? 45 : 4
+        let delay = min(untilCheck, nextDiscovery.timeIntervalSinceNow, update.expires?.timeIntervalSinceNow ?? 45)
+        timer.schedule(wallDeadline: .now() + max(0.1, delay), leeway: .milliseconds(250))
         let counts = (update.codex, update.claude)
         if let reported, reported == counts, update.finished.isEmpty { return }
         reported = counts
@@ -322,6 +383,11 @@ final class AgentActivityMonitor: ObservableObject {
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) { self.home = home }
     deinit { watcher?.stop() }
+
+    func rescan(completion: (@MainActor () -> Void)? = nil) {
+        guard let watcher else { completion?(); return }
+        watcher.rescan(completion: completion)
+    }
 
     func configure(codex: Bool, claude: Bool) {
         guard enabled != (codex, claude) else { return }

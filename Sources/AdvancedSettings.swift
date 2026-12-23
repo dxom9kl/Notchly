@@ -65,12 +65,13 @@ final class SettingsController: NSWindowController {
 }
 
 enum SettingsPage: CaseIterable {
-    case appearance, compact, tabs, home, behavior, media, agents, menuBar, bubble, about
+    case appearance, compact, popups, tabs, home, behavior, media, agents, menuBar, bubble, about
 
     var title: String {
         switch self {
         case .appearance: tr("Вигляд", "Appearance")
         case .compact: tr("Згорнута чолка", "Compact notch")
+        case .popups: tr("Сповіщення", "Popups")
         case .tabs: tr("Вкладки", "Tabs")
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
@@ -86,6 +87,7 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .appearance: "paintpalette.fill"
         case .compact: "rectangle.compress.vertical"
+        case .popups: "bell.badge.fill"
         case .tabs: "rectangle.3.group.fill"
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
@@ -101,6 +103,7 @@ enum SettingsPage: CaseIterable {
         switch self {
         case .appearance: .purple
         case .compact: .blue
+        case .popups: .orange
         case .tabs: .indigo
         case .behavior: .orange
         case .home: .teal
@@ -207,6 +210,7 @@ private struct SettingsView: SettingsPart {
                         switch page {
                         case .appearance: appearance
                         case .compact: compact
+                        case .popups: PopupSettings(hub: hub, tray: tray)
                         case .tabs: TabsSettings(hub: hub)
                         case .behavior: behavior
                         case .home: home
@@ -253,6 +257,7 @@ private struct SettingsView: SettingsPart {
         switch page {
         case .appearance: hub.options.appearance = .init()
         case .compact: hub.options.compact = .init()
+        case .popups: hub.options.popups = .init()
         case .tabs: hub.options.tabs = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
@@ -358,20 +363,12 @@ private struct SettingsView: SettingsPart {
                        tr("Прогрес видно біля камери. Останні шість файлів самі з’являються у «Файлах».",
                           "The progress stays beside the camera. The last six files appear in Files by themselves."))
                 divider
-                row(tr("Гучність", "Volume"), volumeNote) {
-                    if hub.options.compact.volume, !tray.allowed { Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) } }
-                    Toggle(tr("Гучність", "Volume"), isOn: $hub.options.compact.volume).labelsHidden().controlSize(.small)
+                row(tr("Гучність, яскравість і картки", "Volume, brightness and cards"),
+                    tr("Стиль і тривалість сповіщень під камерою.", "Style and duration of popups below the camera.")) {
+                    Button(tr("Налаштувати…", "Customize…")) { hub.settingsPage = .popups }
                 }
-            }.onAppear(perform: tray.refresh)
+            }
         }
-    }
-
-    private var volumeNote: String {
-        !hub.options.compact.volume || tray.allowed
-            ? tr("Коли змінюєш гучність, вона з’являється обабіч камери замість індикатора macOS.",
-                 "When you change the volume, it appears beside the camera instead of the indicator of macOS.")
-            : tr("Поруч з’являється й індикатор macOS. Щоб його не було, дозволь «Універсальний доступ».",
-                 "The indicator of macOS appears too. Allow Accessibility to replace it.")
     }
 
     private var behavior: some View {
@@ -435,6 +432,7 @@ private struct SettingsView: SettingsPart {
         Group {
             MenuBarPreview(monitor: hub.monitor, tray: tray, options: hub.options.menuBar, animated: animated)
                 .onAppear(perform: tray.refresh)
+            MenuBarDesign(options: $hub.options.menuBar)
             group {
                 toggle(tr("Сховати значки", "Hide menu bar icons"), $hub.options.menuBar.hidesIcons,
                        tray.modern
@@ -445,6 +443,11 @@ private struct SettingsView: SettingsPart {
                 if hub.options.menuBar.hidesIcons {
                     divider
                     row(tr("Сховані значки", "Hidden icons")) {
+                        if tray.modern {
+                            Button(tr("Вернути кнопку", "Restore button"), action: tray.restoreButton)
+                                .help(tr("Відновити значок Notchly та зберегти вибір програм.",
+                                         "Reattach Notchly without changing the selection."))
+                        }
                         Button { showingApps = true } label: {
                             Label(tr("Відкрити", "Open popup"), systemImage: "chevron.down.circle.fill")
                         }.popover(isPresented: $showingApps) {
@@ -507,13 +510,9 @@ private struct SettingsView: SettingsPart {
                         .padding(.horizontal, 3)
                 }
             }
-            group {
-                toggle(tr("Процесор, пам’ять і температура", "Processor, memory and temperature"), $hub.options.menuBar.monitor,
-                       tr("Клік по цифрах відкриває сторінку «Монітор».", "Click the numbers to open the Monitor page."))
-                divider
-                toggle(tr("Значок Notchly", "Notchly icon"), $hub.options.menuBar.icon,
-                       tr("Без нього панель відкривається наведенням на чолку або через ⌃ ⌥ O.",
-                          "Without it, the notch and ⌃ ⌥ O still open the panel."))
+            if !hub.options.menuBar.icon && !hub.options.menuBar.monitor {
+                Text(tr("Панель можна відкрити через чолку або ⌃ ⌥ O.", "The notch and ⌃ ⌥ O still open the panel."))
+                    .font(.system(size: 12)).foregroundStyle(secondaryText)
             }
         }
     }

@@ -6,11 +6,33 @@ struct AgentActivitySettings: SettingsPart {
     @State private var replay = 0
     @State private var playing = false
     @State private var done = false
+    @State private var checking = false
+    @State private var checked = 0
+    @State private var showCheck = false
     private var moves: Bool { !reduced && hub.options.behavior.animations }
 
     var body: some View {
         preview
-        heading(tr("Активність у чолці", "Activity in the notch"))
+        HStack {
+            heading(tr("Активність у чолці", "Activity in the notch"))
+            Spacer()
+            Button {
+                checking = true
+                AgentActivityMonitor.shared.rescan {
+                    checking = false
+                    checked += 1
+                }
+            } label: {
+                Label(showCheck ? tr("Сеанси оновлено", "Sessions refreshed") : tr("Оновити сеанси", "Refresh sessions"),
+                      systemImage: showCheck ? "checkmark.circle.fill" : "arrow.clockwise")
+            }.controlSize(.small).disabled(checking || !hub.options.agents.watchesActivity)
+                .task(id: checked) {
+                    guard checked > 0 else { return }
+                    showCheck = true
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    showCheck = false
+                }
+        }
         group {
             provider(.codex, $hub.options.agents.codexActivity, hub.activity.codex)
             divider
@@ -20,8 +42,8 @@ struct AgentActivitySettings: SettingsPart {
                    tr("Індикатор і галочка на три секунди.", "Show a green checkmark for three seconds."))
                 .disabled(!hub.options.agents.watchesActivity)
         }
-        Text(tr("Читає події з локальних журналів сеансів. Текст розмов не зберігається й нікуди не надсилається.",
-                "Uses local session logs to detect activity. Conversation text is never saved or sent by Notchly."))
+        Text(tr("Стежить за локальними сеансами Codex та Claude Code у програмах і терміналі. Звичайні чати не відстежуються. Текст розмов не зберігається й не надсилається.",
+                "Tracks local Codex and Claude Code sessions in desktop apps and Terminal. Regular chats are excluded. Notchly never saves or sends conversation text."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
     }
 

@@ -18,6 +18,7 @@ final class MenuBar {
     private var layout: MenuBarLayout?
     private var open: (MenuBarIcons.Icon) -> Void = { _ in }
     private var needsItem: Bool { options.icon || options.monitor || options.hidesIcons }
+    private var restoreWork: DispatchWorkItem?
 
     /// `configure` prepares every new button for clicks.
     init(options: PanelOptions.MenuBar, configure: @escaping (NSStatusBarButton) -> Void) {
@@ -64,15 +65,55 @@ final class MenuBar {
 
     func apply(_ options: PanelOptions.MenuBar) {
         let old = self.options
-        guard options != old else { return }
+        guard options != old else { checkItem(); return }
         self.options = options
         if !options.hidesIcons { left.removeAll(); right.removeAll() }
-        let needsPlace = options.monitor && Self.places.hamster == nil
-        if options.hidesIcons != old.hidesIcons || needsItem != (item != nil) || needsPlace {
+        // A status item on macOS 27 is hosted remotely. Recreating it while
+        // MenuBarAgent is updating its filter can strand it in overflow.
+        let dividerChanged = !MenuVisibilityAPI.modern && (options.hidesIcons != old.hidesIcons ||
+            (options.monitor && Self.places.hamster == nil))
+        if dividerChanged || needsItem != (item != nil) {
             build()
         } else {
-            draw()
+            checkItem()
+            draw(force: true)
         }
+    }
+
+    /// Recover a lost binding without touching the user's layout or replacing
+    /// a healthy item. A nil local window alone is normal on macOS 27.
+    func checkItem() {
+        guard MenuVisibilityAPI.modern, needsItem else { return }
+        guard let item, let button = item.button else {
+            if restoreWork == nil { scheduleCheck(rebuild: true) }
+            return
+        }
+        if !item.isVisible { item.isVisible = true }
+        if button.image == nil || button.target == nil {
+            configure(button)
+            draw(force: true)
+        }
+    }
+
+    private func scheduleCheck(rebuild: Bool) {
+        restoreWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            restoreWork = nil
+            guard needsItem else { return }
+            if item?.button == nil {
+                if rebuild { build() }
+            } else { checkItem() }
+        }
+        restoreWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55, execute: work)
+    }
+
+    func restoreButton() {
+        guard needsItem else { return }
+        var places = Self.places
+        if MenuVisibilityAPI.modern { places.hamster = 0 }
+        build(places: places)
     }
 
     func show(_ load: SystemLoad?) {
@@ -113,6 +154,8 @@ final class MenuBar {
     }
 
     private func build(places saved: MenuBarPlaces? = nil) {
+        restoreWork?.cancel()
+        restoreWork = nil
         var places = saved ?? Self.places
         // In 27 the old wide separator just forces the entire bar into Apple's « overflow.
         let divider = options.hidesIcons && !MenuVisibilityAPI.modern
@@ -126,12 +169,14 @@ final class MenuBar {
         if needsItem {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.autosaveName = Self.main
+            if !item.isVisible { item.isVisible = true }
             if let button = item.button {
                 button.imagePosition = .imageOnly
                 configure(button)
             }
             self.item = item
             draw()
+            if MenuVisibilityAPI.modern { scheduleCheck(rebuild: false) }
         }
         if divider {
             let item = NSStatusBar.system.statusItem(withLength: 16)
@@ -147,15 +192,17 @@ final class MenuBar {
         let load = options.monitor && !(revealed && options.icon) ? load ?? SystemLoad() : nil
         let screen = button.window?.screen ?? NSScreen.main
         let budget = (screen?.auxiliaryTopRightArea?.width ?? (screen?.frame.width ?? 1200) / 2) * 0.52
-        let fixed = (options.icon ? 23 : 0) + (options.hidesIcons ? 22 : 0) + (load == nil ? 0 : 96)
-        let capacity = min(10, max(2, Int((budget - CGFloat(fixed)) / MenuBarPins.pitch)))
+        let fixed = MenuBarFace.layout(options: options, load: load, left: 0, right: 0).width
+        let capacity = min(10, max(2, Int((budget - fixed) / MenuBarPins.pitch)))
         let fit = MenuBarLayout.fit(left: left.count, right: right.count, capacity: capacity)
-        let image = MenuBarFace.image(icon: options.icon, load: load, left: Array(left.prefix(fit.left)),
-                                      right: Array(right.prefix(fit.right)), drawer: options.hidesIcons)
-        layout = MenuBarFace.layout(icon: options.icon, load: load, left: fit.left, right: fit.right, drawer: options.hidesIcons)
+        let image = MenuBarFace.image(options: options, load: load, left: Array(left.prefix(fit.left)),
+                                      right: Array(right.prefix(fit.right)))
+        layout = MenuBarFace.layout(options: options, load: load, left: fit.left, right: fit.right)
         // The description contains every number, so the same one means the same picture.
         if force || button.image?.accessibilityDescription != image.accessibilityDescription || button.image?.size != image.size {
             button.image = image
+            button.toolTip = [image.accessibilityDescription, tr("Правий клік для меню", "Right-click for menu")]
+                .compactMap { $0 }.joined(separator: "\n")
         }
     }
 
@@ -177,21 +224,47 @@ final class MenuBar {
 
 /// The picture for the menu bar. Its colors follow the bar, which can be dark or light.
 enum MenuBarFace {
-    private static let column = MenuBarLayout.column, side = MenuBarLayout.mark, height: CGFloat = 22
+    typealias Options = PanelOptions.MenuBar
+    private static let side = MenuBarLayout.mark, height: CGFloat = 22
 
-    static func layout(icon: Bool, load: SystemLoad?, left: Int, right: Int, drawer: Bool) -> MenuBarLayout {
-        MenuBarLayout(leftCount: left, rightCount: right, drawer: drawer, icon: icon,
-                      columns: load.map { $0.temperature == nil ? 2 : 3 } ?? 0)
+    static func layout(options: Options, load: SystemLoad?, left: Int, right: Int) -> MenuBarLayout {
+        MenuBarLayout(leftCount: left, rightCount: right, drawer: options.hidesIcons, icon: options.icon,
+                      columns: load == nil ? 0 : options.metrics.count,
+                      columnWidth: options.face == .rings ? 23 : MenuBarLayout.column)
     }
 
-    static func image(icon: Bool, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
-                      right: [MenuBarIcons.Icon] = [], drawer: Bool = false) -> NSImage {
-        let layout = layout(icon: icon, load: load, left: left.count, right: right.count, drawer: drawer)
-        let columns = load.map { load in
-            [("CPU", SystemLoad.percent(load.processor), load.processorLevel),
-             ("RAM", SystemLoad.percent(load.memory), load.memoryLevel)] +
-                (load.temperature == nil ? [] : [("TEMP", load.degrees, load.temperatureLevel)])
-        } ?? []
+    private struct Reading {
+        let title, value: String
+        let share: CGFloat
+        let level: SystemLoad.Level
+        let tint: NSColor
+        init(_ metric: Options.Metric, _ load: SystemLoad) {
+            switch metric {
+            case .cpu:
+                title = "CPU"; value = SystemLoad.percent(load.processor)
+                share = load.processor; level = load.processorLevel; tint = .systemTeal
+            case .ram:
+                title = "RAM"; value = SystemLoad.percent(load.memory)
+                share = load.memory; level = load.memoryLevel; tint = .systemPurple
+            case .temperature:
+                title = "TEMP"; value = load.degrees
+                share = (load.temperature ?? 0) / 100; level = load.temperatureLevel; tint = .systemOrange
+            }
+        }
+
+        var color: NSColor {
+            switch level {
+            case .calm: .labelColor
+            case .raised: .systemOrange
+            case .high: .systemRed
+            }
+        }
+    }
+
+    static func image(options: Options, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
+                      right: [MenuBarIcons.Icon] = []) -> NSImage {
+        let layout = layout(options: options, load: load, left: left.count, right: right.count)
+        let columns = load.map { sample in options.metrics.map { Reading($0, sample) } } ?? []
         let image = NSImage(size: NSSize(width: layout.width, height: height), flipped: false) { _ in
             for (pins, offset) in [(left, CGFloat.zero), (right, layout.rightX)] {
                 for (index, pin) in pins.enumerated() {
@@ -199,38 +272,80 @@ enum MenuBarFace {
                     pin.image.draw(in: NSRect(x: x, y: (height - side) / 2, width: side, height: side))
                 }
             }
-            if drawer {
-                let x = layout.drawerX + MenuBarLayout.button / 2
-                let path = NSBezierPath()
-                path.lineWidth = 2
-                path.lineCapStyle = .round
-                path.lineJoinStyle = .round
-                path.move(to: .init(x: x - 4.5, y: 13))
-                path.line(to: .init(x: x, y: 8.5))
-                path.line(to: .init(x: x + 4.5, y: 13))
-                NSColor.labelColor.setStroke()
-                path.stroke()
-            }
-            if icon {
+            if options.hidesIcons { drawTrigger(options.trigger, x: layout.drawerX + MenuBarLayout.button / 2) }
+            if options.icon {
                 NotchlyMark.artwork.draw(in: NSRect(x: layout.markX, y: (height - side) / 2, width: side, height: side))
             }
             for (index, value) in columns.enumerated() {
+                let column = layout.columnWidth
                 let area = NSRect(x: layout.monitorX + CGFloat(index) * column, y: 0, width: column, height: height)
-                let color: NSColor = switch value.2 {
-                case .calm: .labelColor
-                case .raised: .systemOrange
-                case .high: .systemRed
-                }
-                write(value.0, size: 7.5, color: .secondaryLabelColor, in: area, y: 13)
-                write(value.1, size: 11, color: color, in: area, y: 1)
+                draw(value, face: options.face, in: area)
             }
             return true
         }
         image.cacheMode = .never
-        let center = drawer ? [tr("Приховані значки", "Hidden icons"), "Notchly"] : ["Notchly"]
-        let stats = columns.map { "\($0.0) \($0.1)" }
+        let center = options.hidesIcons ? [tr("Приховані значки", "Hidden icons"), "Notchly"] : ["Notchly"]
+        let stats = columns.map { "\($0.title) \($0.value)" }
         image.accessibilityDescription = (left.map(\.name) + center + stats + right.map(\.name)).joined(separator: ", ")
         return image
+    }
+
+    private static func drawTrigger(_ trigger: Options.Trigger, x: CGFloat) {
+        NSColor.labelColor.set()
+        switch trigger {
+        case .chevron:
+            let path = NSBezierPath()
+            path.lineWidth = 2
+            path.lineCapStyle = .round
+            path.lineJoinStyle = .round
+            path.move(to: .init(x: x - 4.5, y: 13))
+            path.line(to: .init(x: x, y: 8.5))
+            path.line(to: .init(x: x + 4.5, y: 13))
+            path.stroke()
+        case .dots:
+            for i in -1...1 {
+                NSBezierPath(ovalIn: .init(x: x + CGFloat(i) * 5 - 1.65, y: 9.35, width: 3.3, height: 3.3)).fill()
+            }
+        case .tiles:
+            for i in 0..<4 {
+                let tile = CGRect(x: x - 6 + CGFloat(i % 2) * 7, y: 5 + CGFloat(i / 2) * 7, width: 5, height: 5)
+                NSBezierPath(roundedRect: tile, xRadius: 1.45, yRadius: 1.45).fill()
+            }
+        }
+    }
+
+    private static func draw(_ reading: Reading, face: Options.Face, in area: NSRect) {
+        let fraction = min(1, max(0, reading.share))
+        let tint = reading.level == .high ? NSColor.systemRed : reading.tint
+        switch face {
+        case .classic:
+            write(reading.title, size: 7.5, color: .secondaryLabelColor, in: area, y: 13)
+            write(reading.value, size: 11, color: reading.color, in: area, y: 1)
+        case .meters:
+            for step in 0..<9 {
+                let frame = CGRect(x: area.minX + 3 + 3 * CGFloat(step), y: 15, width: 2, height: 4.5)
+                let lit = CGFloat(step) < (fraction * 9).rounded()
+                (lit ? tint : NSColor.labelColor.withAlphaComponent(0.24)).setFill()
+                NSBezierPath(roundedRect: frame, xRadius: 0.9, yRadius: 0.9).fill()
+            }
+            write(reading.value, size: 11, color: .labelColor, in: area, y: 1)
+        case .rings:
+            let center = CGPoint(x: area.midX, y: area.midY)
+            let track = NSBezierPath(ovalIn: .init(x: center.x - 9, y: center.y - 9, width: 18, height: 18))
+            track.lineWidth = 2
+            NSColor.labelColor.withAlphaComponent(0.18).setStroke()
+            track.stroke()
+            if fraction > 0 {
+                let arc = NSBezierPath()
+                arc.lineWidth = 2
+                arc.lineCapStyle = .round
+                arc.appendArc(withCenter: center, radius: 9, startAngle: 90, endAngle: 90 - 360 * fraction, clockwise: true)
+                tint.setStroke()
+                arc.stroke()
+            }
+            let number = reading.value.trimmingCharacters(in: CharacterSet(charactersIn: "°%"))
+            write(number, size: number.count >= 3 ? 7.5 : 9, color: .labelColor, in: area, y: number.count >= 3 ? 6.5 : 5.6)
+        }
     }
 
     private static func write(_ text: String, size: CGFloat, color: NSColor, in area: NSRect, y: CGFloat) {

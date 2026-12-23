@@ -3,8 +3,8 @@ import ApplicationServices
 import Combine
 import UniformTypeIdentifiers
 
-/// Only status items reported by Accessibility enter the inventory. On macOS 27
-/// visibility belongs to an owner. Older macOS versions use a movable divider.
+/// Real menu extras, their running helpers and saved choices. Older macOS
+/// versions use a movable divider instead of per-app visibility.
 @MainActor
 final class MenuBarIcons: ObservableObject {
     struct Icon: Identifiable {
@@ -30,10 +30,13 @@ final class MenuBarIcons: ObservableObject {
     private var usingDevice: Bool?
     private var temporarilyVisible: String?
     private var index = MenuStatusOwners.Index()
+    private var registry: MenuStatusOwners.Registry
     private var sweep: MenuStatusOwners.Sweep?
     private var rescan: Task<Void, Never>?
     private var activation: AnyCancellable?
-    private var sleep: AnyCancellable?
+    private var session: AnyCancellable?
+    private var suspended = false
+    private var host: pid_t?
     @Published private(set) var missingDivider = false
     @Published private(set) var revealed = false {
         didSet {
@@ -59,7 +62,11 @@ final class MenuBarIcons: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         pins = MenuBarPins(defaults)
         selection = MenuVisibilitySelection(defaults)
-        filter.onChange = { [weak self] in self?.visibility = $0 }
+        registry = MenuStatusOwners.Registry(defaults)
+        filter.onChange = { [weak self] state in
+            self?.visibility = state
+            if state != .applying { self?.bar?.checkItem() }
+        }
     }
 
     func attach() {
@@ -68,19 +75,38 @@ final class MenuBarIcons: ObservableObject {
             .merge(with: center.publisher(for: NSWindow.didBecomeKeyNotification))
             .debounce(for: .milliseconds(160), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.checkAccess() }
-        sleep = NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)
-            .sink { [weak self] _ in
-                if self?.modern == true { self?.stop() }
+        let workspace = NSWorkspace.shared.notificationCenter
+        session = workspace.publisher(for: NSWorkspace.willSleepNotification)
+            .merge(with: workspace.publisher(for: NSWorkspace.sessionDidResignActiveNotification))
+            .map { _ in true }
+            .merge(with: workspace.publisher(for: NSWorkspace.didWakeNotification)
+                .merge(with: workspace.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification))
+                .map { _ in false })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] inactive in
+                guard let self, modern else { return }
+                suspended = inactive
+                if inactive { stop() }
+                else { refresh() }
             }
     }
 
     func checkAccess() {
+        bar?.checkItem()
         if AXIsProcessTrusted() != allowed { refresh() }
+    }
+
+    func restoreButton() {
+        bar?.restoreButton()
+        if modern { filter.restore() }
+        refresh()
     }
 
     var visibleIcons: [Icon] { inventory.filter { !isHidden($0) } }
     var hiddenIcons: [Icon] { (icons ?? []).filter { modern || !isPinned($0) } }
     var hasSelection: Bool { !selection.hidden.isEmpty }
+    var canUndo: Bool { selection.previous != nil && selection.previous != selection.hidden }
+    var inactiveCount: Int { selection.hidden.subtracting(inventory.map(\.key)).count }
 
     func isHidden(_ item: Icon) -> Bool { selection.hidden.contains(item.key) }
 
@@ -99,10 +125,22 @@ final class MenuBarIcons: ObservableObject {
             let apps = Self.runningOwners()
             sweep = .init(running: apps.compactMapValues(\.bundleIdentifier))
         }
-        if value { selection.mark(Set(inventory.map(\.key)), hidden: true) }
+        if value {
+            selection.checkpoint()
+            selection.mark(Set(inventory.map(\.key)), hidden: true)
+        }
         else { selection.reset() }
         syncVisibility()
         if bar?.hides == true, allowed { checkLayout(after: value ? [430, 670, 1100] : [450]) }
+    }
+
+    func undoBulkEdit() {
+        guard modern, canUndo else { return }
+        rescan?.cancel()
+        sweep = nil
+        selection.undo()
+        syncVisibility()
+        if bar?.hides == true, allowed { checkLayout(after: [300, 700]) }
     }
 
     /// Wait for MenuBarAgent's layout transitions, without polling continuously.
@@ -115,7 +153,10 @@ final class MenuBarIcons: ObservableObject {
                 refresh()
                 await looking?.value
             }
-            if !Task.isCancelled { self?.sweep = nil }
+            if !Task.isCancelled {
+                self?.sweep = nil
+                self?.rescan = nil
+            }
         }
     }
 
@@ -123,6 +164,7 @@ final class MenuBarIcons: ObservableObject {
         showing?.cancel()
         looking?.cancel()
         rescan?.cancel()
+        rescan = nil
         sweep = nil
         index = .init()
         deviceCheck?.cancel()
@@ -135,7 +177,8 @@ final class MenuBarIcons: ObservableObject {
     private func syncVisibility() {
         guard modern, allowed else { return }
         icons = inventory.filter(isHidden)
-        guard bar?.hides == true else { return }
+        guard !suspended, bar?.hides == true else { return }
+        registry.remember(index.aliases, hidden: selection.hidden.union(selection.previous ?? []))
         guard icons?.isEmpty == false else {
             deviceCheck?.cancel()
             deviceCheck = nil
@@ -156,6 +199,7 @@ final class MenuBarIcons: ObservableObject {
                     let busy = await Task.detached(priority: .utility) { MenuDevices.busy() }.value
                     guard !Task.isCancelled, let self else { return }
                     guard AXIsProcessTrusted() else { self.refresh(); return }
+                    self.bar?.checkItem()
                     if self.usingDevice != busy {
                         self.usingDevice = busy
                         self.applyVisibility()
@@ -171,7 +215,10 @@ final class MenuBarIcons: ObservableObject {
     private func applyVisibility() {
         guard let usingDevice, allowed, bar?.hides == true else { return }
         if usingDevice { filter.restore(.paused); return }
+        // Some menu-only clients run without the enclosing app (Little Snitch).
+        // Include both identities when allowing an owner back into the bar.
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
+            .union(index.groups.keys)
         let policy = selection.policy(running: running, inventory: Set(inventory.map(\.key)),
                                       aliases: index.aliases, revealing: temporarilyVisible)
         filter.apply(policy)
@@ -207,6 +254,7 @@ final class MenuBarIcons: ObservableObject {
     func resetPins() {
         pins.reset()
         rescan?.cancel()
+        rescan = nil
         sweep = nil
         selection.reset()
         syncVisibility()
@@ -226,6 +274,7 @@ final class MenuBarIcons: ObservableObject {
             .merge(with: workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification),
                    workspace.publisher(for: NSWorkspace.didWakeNotification),
                    NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
+            .merge(with: workspace.publisher(for: NSWorkspace.sessionDidBecomeActiveNotification))
             .debounce(for: .milliseconds(550), scheduler: DispatchQueue.main)
             .sink { [weak self] _ in self?.refresh() }
     }
@@ -253,6 +302,8 @@ final class MenuBarIcons: ObservableObject {
         looking?.cancel()
         if missingDivider { missingDivider = false }
         if modern {
+            guard !suspended else { return }
+            bar?.checkItem()
             updatePins()
             guard trusted, bar?.hides == true else {
                 stop()
@@ -260,9 +311,15 @@ final class MenuBarIcons: ObservableObject {
                 if icons != nil { icons = nil }
                 return
             }
-            let initial = icons == nil
+            // A relaunched MenuBarAgent no longer owns the old assertion.
+            // Keep the user's inventory and issue the same choices again.
+            let nextHost = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first?.processIdentifier
+            let replacement = host != nil && nextHost != host
+            if replacement { filter.restore() }
+            host = nextHost
+            let initial = replacement || icons == nil || index.groups.isEmpty
             loadStatusOwners()
-            if initial && sweep == nil { checkLayout(after: [900]) }
+            if initial && sweep == nil && rescan == nil { checkLayout(after: [650, 1300]) }
             return
         }
         guard let bar, bar.hides else {
@@ -331,14 +388,17 @@ final class MenuBarIcons: ObservableObject {
             let running = Self.runningOwners()
             let found = await scanner.owners(Array(running.keys))
             guard !Task.isCancelled else { return }
-            let clients = found.compactMap { item -> MenuStatusOwners.Client? in
-                guard let app = running[item.pid], !app.isTerminated, let id = app.bundleIdentifier,
-                      let path = app.bundleURL?.path, case .app(let main) = IconTarget(owner: path) else { return nil }
-                let owner = main == path ? id : Bundle(path: main)?.bundleIdentifier ?? id
-                guard MenuVisibilitySelection.isUserApp(owner) else { return nil }
-                return .init(pid: item.pid, identifier: id, owner: owner)
+            let reported = Set(found.map(\.pid))
+            let live = running.compactMap { pid, app -> MenuStatusOwners.Client? in
+                guard !app.isTerminated, let id = app.bundleIdentifier, let path = app.bundleURL?.path else { return nil }
+                return .resolve(pid: pid, identifier: id, path: path)
             }
-            index.update(clients, running: running.compactMapValues(\.bundleIdentifier), hidden: selection.hidden)
+            let clients = live.filter { reported.contains($0.pid) }
+                + registry.recover(live: live, reported: reported, hidden: selection.hidden)
+            // An overflow or an incomplete AX snapshot must not evict a known
+            // button while its verified process is still running.
+            index.update(clients, running: running.compactMapValues(\.bundleIdentifier),
+                         hidden: selection.hidden, keepVisible: true)
             if clients.contains(where: { $0.owner != $0.identifier && selection.hidden.contains($0.identifier) }) {
                 selection.groupHelpers(index.aliases)
             }
@@ -347,11 +407,13 @@ final class MenuBarIcons: ObservableObject {
                 if !more.isEmpty { selection.mark(more, hidden: true) }
             }
             let next = index.groups.compactMap { key, members -> Icon? in
-                guard let pid = members.first?.pid, let app = running[pid], let path = app.bundleURL?.path,
+                let publisher = members.first { reported.contains($0.pid) } ?? members.first
+                guard let pid = publisher?.pid, let app = running[pid], let path = app.bundleURL?.path,
                       case .app(let main) = IconTarget(owner: path) else { return nil }
-                let cached = inventory.first { $0.pid == pid && $0.key == key }
-                let element = found.first { $0.pid == pid }?.element ?? cached?.element
-                let picture = cached?.image ?? app.icon ?? NSWorkspace.shared.icon(for: .application)
+                let cached = inventory.first { $0.key == key && $0.target == .app(main) }
+                let element = found.first { $0.pid == pid }?.element ?? (cached?.pid == pid ? cached?.element : nil)
+                let picture = cached?.image ?? (path == main ? app.icon : NSWorkspace.shared.icon(forFile: main))
+                    ?? NSWorkspace.shared.icon(for: .application)
                 return Icon(id: key, key: key, name: cached?.name ?? AppCatalog.name(main), image: picture,
                             target: .app(main), pid: pid, element: element)
             }
@@ -481,7 +543,13 @@ final class MenuBarIcons: ObservableObject {
                         return
                     }
                 }
-                if let original = icon.element, !Task.isCancelled { await pressAndWait(original, pid: icon.pid) }
+                if let original = icon.element, !Task.isCancelled {
+                    await pressAndWait(original, pid: icon.pid)
+                } else if !Task.isCancelled {
+                    // A custom view may implement only mouseDown. Leave its
+                    // original visible long enough to interact with it.
+                    try? await Task.sleep(for: .seconds(8))
+                }
             }
             return
         }

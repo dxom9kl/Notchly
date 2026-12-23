@@ -13,7 +13,7 @@ struct Overview: View {
                     switch block {
                     case .music: PlayerCard(player: hub.player) { hub.go(.music) }
                     case .apps: HomeApps(hub: hub, catalog: hub.apps)
-                    case .agents: HomeAgents(agents: hub.agents, still: still) { hub.go(.agents) }
+                    case .agents: HomeAgents(agents: hub.agents, still: still) { hub.showActivity() }
                     case .monitor: HomeMonitor(monitor: hub.monitor) { hub.go(.monitor) }
                     case .files: HomeFiles(shelf: hub.shelf) { hub.go(.shelf) }
                     case .clipboard: HomeClip(clipboard: hub.clipboard) { hub.go(.clipboard) }

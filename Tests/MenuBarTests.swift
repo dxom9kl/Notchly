@@ -2,19 +2,129 @@ import AppKit
 
 @main
 struct MenuBarTests {
-    static func main() {
+    @MainActor static func main() async {
         findsPlaces()
         repairsPlaces()
         choosesShortcuts()
         nativeSelection()
         detectsClientButtons()
         groupsStatusHelpers()
+        recoversMissingAndRestartedHelpers()
+        await changingSelection()
         hitsOnlyShortcuts()
         modelsDrawer()
         knowsSystemItems()
         opensTheRightThing()
         drawsTiles()
         print("PASS — menu bar visibility, owner selection, shortcuts, hit testing and system icons")
+    }
+
+    // An isolated stand-in. No test changes the real menu bar or activates a system filter.
+    final class Driver: MenuVisibilityDriver {
+        var requests: [[String]] = []
+        var replies: [MenuVisibilityAPI.Reply] = []
+        var issued: [NSObject] = []
+        var ended: [NSObject] = []
+        func configuration(for identifiers: [String]) -> NSObject? { requests.append(identifiers); return NSObject() }
+        func makeToken() -> NSObject? {
+            let token = NSObject()
+            issued.append(token)
+            return token
+        }
+        func start(_ token: NSObject, configuration: NSObject, reply: @escaping MenuVisibilityAPI.Reply) {
+            replies.append(reply)
+        }
+        func end(_ token: NSObject) {
+            precondition(!ended.contains(token))
+            ended.append(token)
+        }
+    }
+
+    @MainActor static func changingSelection() async {
+        func flush() async {
+            await withCheckedContinuation { continuation in
+                DispatchQueue.main.async { continuation.resume() }
+            }
+        }
+        let driver = Driver()
+        let filter = MenuVisibility(api: driver)
+        let one = MenuVisibilitySelection.Policy(excluded: ["A"], allowed: ["B", "C"])
+        let two = MenuVisibilitySelection.Policy(excluded: ["A", "B"], allowed: ["C"])
+        let last = MenuVisibilitySelection.Policy(excluded: ["B"], allowed: ["A", "C"])
+        for choice in [one, two, one, two, last, last] { filter.apply(choice) }
+        precondition(filter.state == .applying && driver.requests == [one.allowed] && driver.ended.isEmpty)
+        driver.replies[0](nil)
+        await flush()
+        precondition(driver.requests == [one.allowed, last.allowed] && driver.ended.isEmpty)
+        driver.replies[1](nil)
+        await flush()
+        filter.apply(last)
+        precondition(filter.state == .active && driver.ended == [driver.issued[0]] && driver.requests.count == 2)
+        filter.apply(two)
+        filter.restore(.paused)
+        driver.replies[2](nil)
+        await flush()
+        precondition(filter.state == .paused && driver.ended.count == 3)
+        filter.apply(last)
+        filter.apply(one)
+        driver.replies[3](NSError(domain: "test", code: 1))
+        await flush()
+        precondition(filter.state == .applying && driver.requests.last == one.allowed)
+        driver.replies[4](NSError(domain: "test", code: 2))
+        await flush()
+        precondition(filter.state == .refused && driver.ended.count == 5)
+        filter.apply(one)
+        filter.apply(nil)
+        driver.replies[5](nil)
+        await flush()
+        precondition(filter.state == .idle && driver.issued.count == driver.ended.count)
+    }
+
+    static func recoversMissingAndRestartedHelpers() {
+        typealias Client = MenuStatusOwners.Client
+        let domain = "NotchlyMenuHelpers.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let chat = Client(pid: 101, identifier: "com.openai.codex", owner: "com.openai.codex")
+        let spot = Client(pid: 102, identifier: "com.openai.sky.app", owner: chat.owner)
+        let agent = Client(pid: 103, identifier: "at.obdev.littlesnitch.agent", owner: "at.obdev.littlesnitch")
+        let other = Client(pid: 104, identifier: "org.other.client", owner: "org.other")
+        let unrelated = Client(pid: 105, identifier: spot.identifier, owner: "org.unrelated")
+        let live = [chat, spot, agent, other, unrelated]
+        var remembered = MenuStatusOwners.Registry(defaults)
+        precondition(remembered.recover(live: live, reported: [], hidden: []) == [spot, agent])
+        precondition(remembered.recover(live: live, reported: [spot.pid, agent.pid], hidden: []) == [])
+        var selection = MenuVisibilitySelection(defaults)
+        let owners: Set<String> = [chat.owner, agent.owner, other.owner]
+        selection.mark(owners, hidden: true)
+        remembered.remember([chat.owner: [chat.identifier, spot.identifier], other.owner: [other.identifier],
+                             "org.example": ["org.example.unselected"]], hidden: owners)
+        let afterWake = MenuStatusOwners.Registry(defaults)
+        precondition(afterWake.saved == [chat.owner: [spot.identifier], other.owner: [other.identifier]])
+        let restart = Client(pid: 401, identifier: other.identifier, owner: other.owner)
+        let snapshot = [chat, spot, agent, restart, unrelated]
+        let recovered = afterWake.recover(live: snapshot, reported: [], hidden: selection.hidden)
+        precondition(recovered == [chat, spot, agent, restart])
+        let running = Dictionary(uniqueKeysWithValues: snapshot.map { ($0.pid, $0.identifier) })
+        var index = MenuStatusOwners.Index()
+        index.update(recovered, running: running, hidden: owners)
+        precondition(index.groups.count == 3 && index.groups[chat.owner] == [chat, spot])
+        precondition(index.groups[agent.owner] == [agent])
+        let policy = selection.policy(running: Set(running.values), inventory: owners, aliases: index.aliases)
+        precondition(policy?.excluded == [chat.identifier, spot.identifier, agent.identifier, other.identifier])
+        let reveal = selection.policy(running: Set(running.values), inventory: owners, aliases: index.aliases, revealing: agent.owner)
+        precondition(reveal?.allowed.contains(agent.identifier) == true && reveal?.excluded.contains(spot.identifier) == true)
+        selection.reset()
+        var restored = MenuVisibilitySelection(defaults)
+        precondition(restored.hidden.isEmpty && restored.previous == owners)
+        restored.undo()
+        precondition(MenuVisibilitySelection(defaults).hidden == owners && restored.previous == nil)
+        index.update([], running: running, hidden: [], keepVisible: true)
+        precondition(index.groups.count == 3)
+        index.update([], running: [chat.pid: "com.other"], hidden: owners, keepVisible: true)
+        precondition(index.groups.isEmpty)
+        remembered.remember([:], hidden: [])
+        precondition(MenuStatusOwners.Registry(defaults).saved.isEmpty)
     }
 
     static func groupsStatusHelpers() {
@@ -199,6 +309,14 @@ struct MenuBarTests {
         precondition(bar.hit(bar.width - 0.1) == .right(1) && bar.hit(bar.width) == nil)
         let alone = MenuBarLayout(leftCount: 0, rightCount: 0, drawer: true, icon: false, columns: 0)
         precondition(alone.width == MenuBarLayout.button && alone.hit(2) == .drawer)
+        for width in [23.0, 32.0] {
+            for count in 1...3 {
+                let face = MenuBarLayout(leftCount: 0, rightCount: 0, drawer: true, icon: true, columns: count, columnWidth: width)
+                precondition(face.width == 45 + width * CGFloat(count))
+                precondition(face.hit(11) == .drawer && face.hit(35) == .panel)
+                precondition(face.hit(45) == .monitor && face.hit(face.width - 0.1) == .monitor && face.hit(face.width) == nil)
+            }
+        }
         for left in 0...10 { for right in 0...10 { for capacity in 0...10 {
             let size = MenuBarLayout.fit(left: left, right: right, capacity: capacity)
             precondition(size.left <= left && size.right <= right && size.left + size.right == min(capacity,left+right))

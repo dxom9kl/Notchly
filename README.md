@@ -20,6 +20,8 @@
 
 ## Features
 
+This branch includes custom popups, activity badges and per-app menu bar controls. The download button above links to the upstream release. To try the changes in this branch, follow [Build](#build).
+
 <table>
   <tr>
     <td width="50%" valign="top">
@@ -43,8 +45,8 @@
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
-      <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
+      <img src="docs/popup-volume.png" alt="Volume at 19 percent under the camera, with Codex and Claude Code still visible above it">
+      <p><b>Popups</b><br>Volume and brightness drop below the camera. Choose a segmented bar, a smooth bar or a ring.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
@@ -64,7 +66,7 @@
   <tr>
     <td width="50%" valign="top">
       <img src="docs/charging.gif" alt="A charger snaps on, the ring fills up and the hamster wakes up">
-      <p><b>Charging</b><br>Connect MagSafe or USB-C, and the hamster shows the charge, the power and the time left.</p>
+      <p><b>Charging</b><br>Connect MagSafe or USB-C to see the charge, power and estimated time left. Enable Detailed cards for the illustrated version.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/airpods.gif" alt="AirPods connect and the notch shows the charge of both buds and the case">
@@ -99,7 +101,15 @@ Choose **Aurora**, **Ribbon** or **Dots** in Media. These animations indicate pl
 
 In **Advanced Settings → Agents**, try **Preview activity**, then turn on Codex, Claude Code or both. Blue pixels on the left mean Codex is working. Orange pixels on the right mean Claude Code is working. A number shows concurrent sessions. A percentage shows how much remains in the most restrictive known limit. Click the indicator to see all limits and reset times. A completed turn gets a green checkmark for three seconds. You can switch off the checkmark separately. The preview uses sample data.
 
-Activity is opt-in and independent of the usage limits plugin. It reads event metadata from local session files under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. The activity monitor never stores or sends conversations. It stops showing a silent session after three minutes. Missing logs, long silent operations or a change in a client's log format can cause a missed indicator. A checkmark reports the end of a turn. You still need to verify the result.
+Activity is opt-in and independent of the usage limits plugin. It follows local Codex and Claude Code sessions from desktop apps and Terminal under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. Regular ChatGPT and Claude chats are outside its scope. The monitor reads event metadata and never stores or sends conversation text. With the Agents tab hidden, clicking a badge opens its settings.
+
+Completion or cancellation ends activity as soon as the log reports it. A silent turn expires after 30 minutes to avoid leaving abandoned sessions on screen. Missing logs, remote sessions, a longer silent task or a new file format can still affect detection. The monitor rechecks for missed updates automatically and on wake. **Refresh sessions** forces a new check without restarting the app.
+
+### Customize popups
+
+In **Advanced Settings → Popups**, choose **Pixels**, **Smooth** or **Ring**, then set the duration. Select a sample and click **Preview in notch**. Samples use the real layout without changing hardware levels. While the panel is open, cards appear below its tabs. Enable **Detailed cards** for the illustrated AirPods, charging, download and limit cards.
+
+Volume and mute share a switch. Display brightness and MacBook keyboard lights each have their own. Accessibility lets Notchly handle the dedicated volume and brightness keys. Brightness support uses optional macOS interfaces, which may change across releases. Unsupported devices keep their normal controls. Playback key feedback and input source names are optional. Other apps' notifications and some system overlays can still appear.
 
 ### Organize the menu bar
 
@@ -107,7 +117,11 @@ In **Advanced Settings → Menu bar**, enable **Hide menu bar icons**. Grant Acc
 
 **macOS 27**. Run Notchly from /Applications. Set each running third-party status app to **Menu bar** or **Hidden**. For example, choose **Hide all**, then set two apps to **Menu bar** to keep those two alongside Notchly. An app and its nested menu helpers move as a group. Notchly checks for icons emerging from overflow for a few seconds after **Hide all**. Any apps you restore stay visible, as do newly launched apps. **Show all** clears the saved choices. Turning hiding off restores the bar and keeps the choices for later.
 
-Click the arrow beside Notchly, right-click the notch or use **Open popup**. Choose **Icons**, **Grid** or **List**. The popup contains only hidden items, with search above ten items. Clicking one temporarily makes its original available and asks the app to open its menu. Some apps require a second click on the original. Right-click a hidden icon and choose **Keep in menu bar** to restore it.
+Choose **Classic**, **Meters** or **Rings** for the monitor. Select the CPU, RAM and temperature readings to keep. The drawer button can be an arrow, three dots or four tiles. Changing the design keeps the selection intact.
+
+Click the drawer button, right-click the notch or use **Open popup**. Choose **Icons**, **Grid** or **List**. The popup contains only hidden items, with search above ten items. Clicking one temporarily makes its original available and asks the app to open its menu. Some apps require a second click on the original. Right-click a hidden icon and choose **Keep in menu bar** to restore it.
+
+On macOS 27, **Restore button** reattaches Notchly without clearing any choices. **Restore previous selection** undoes the last bulk edit. The app remembers choices for inactive programs and groups the Little Snitch and ChatGPT menu helpers with their parent apps. If the button is missing, use **⌃⌥O**, then **⌘,** and open **Menu bar**.
 
 This feature uses an undocumented, reversible macOS 27 menu visibility interface. It checks compatibility at runtime. [System limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md) include Focus, Now Playing, live activities, some privacy indicators, and items from outside /Applications disappearing during filtering. Notchly reads device busy flags and suspends hiding during detected camera or microphone use. This does not detect screen recording. Turn hiding off to restore all system indicators. The system overflow chevron can still appear when the remaining items do not fit.
 
@@ -115,7 +129,7 @@ This feature uses an undocumented, reversible macOS 27 menu visibility interface
 
 ### Choose the tabs
 
-Right-click the tab bar and choose **Customize tabs**, or open **Advanced Settings → Tabs**. Set a count from one to eight, toggle individual pages and reorder them. The active label and pin button have separate switches. Swipes and number shortcuts follow the visible order. With the panel focused, **⌘,** opens Advanced Settings even if the Settings tab is hidden.
+Right-click the tab bar and open **Visible tabs** to switch individual pages on or off. **Customize tabs** opens **Advanced Settings → Tabs**. Choose **Glass**, **Pearl** or **Line**, set a count from one to eight and reorder the pages. The active label and pin button have separate switches. Swipes and number shortcuts follow the visible order. With the panel focused, **⌘,** opens Advanced Settings even if the Settings tab is hidden.
 
 ## Make it yours
 
@@ -173,7 +187,7 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 - **Stays on your Mac:** settings, file references, pictures you paste or drop, pinned clips and the clock photo.
 - **Isn’t saved:** the charge, the monitor’s numbers and the progress of downloads. They come from macOS and need no permission.
 - **AI limits:** Notchly reads those of Codex and Claude from files on your Mac. For Claude it adds a small plugin after you press Connect, which writes down only the percentages and the time of the reset. API keys stay in the Keychain, and each one goes only to its own service.
-- **Is optional:** clipboard history, which lives only in memory and skips what password managers mark as private, and the Accessibility permission, which Notchly uses only to list and open the hidden menu bar icons and to take the volume keys over.
+- **Optional permissions and feedback**. Clipboard history lives in memory and skips items marked private. Accessibility lets Notchly find and open menu bar items, handle volume and brightness keys, and show playback key feedback. The indicator listener receives system-defined events only. The optional input source indicator reads the selected layout name.
 - **Goes online:** update checks contact GitHub, artwork can come from YouTube or Spotify, and services with your API key are asked for the balance while you look at it. While lyrics are open, [LRCLIB](https://lrclib.net) gets the title, the artist and the length of the song.
 - **Reads browser tabs:** media detection can see their URLs to find out what is playing.
 

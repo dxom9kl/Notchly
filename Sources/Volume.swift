@@ -26,13 +26,6 @@ struct VolumeLevel: Equatable {
 enum VolumeKey: Equatable {
     case up, down, mute
 
-    /// The fields that AppKit calls `subtype` and `data1`. AppKit itself may read such events only on the main thread.
-    static func read(_ event: CGEvent) -> (key: VolumeKey, pressed: Bool)? {
-        guard event.type.rawValue == 14, let subtype = CGEventField(rawValue: 99), let data = CGEventField(rawValue: 149),
-              event.getIntegerValueField(subtype) == 8 else { return nil }
-        return read(Int(event.getIntegerValueField(data)))
-    }
-
     /// Nil for all other keys, like the ones for brightness and playback.
     static func read(_ data: Int) -> (key: VolumeKey, pressed: Bool)? {
         let key: VolumeKey
@@ -90,15 +83,24 @@ enum SoundDevice {
     }
 }
 
-/// Takes the volume keys over. Every click of the mouse passes here too, so this has a thread of its own and
-/// never waits for the rest of Notchly.
+/// One shared tap, restricted to system-defined events. No ordinary keys or
+/// text are observed. Never wait for the UI or a hardware read on this thread.
 final class VolumeKeys: @unchecked Sendable {
     /// What Notchly can do with the device now.
     struct Wanted: Equatable {
         var steps = false, mute = false
+        var display = false, keyboard = false, transport = false
+    }
+    enum Action: Equatable {
+        case sound(VolumeKey), light(LightKey), transport(MediaCommand)
     }
     struct Press {
-        let key: VolumeKey, pressed: Bool, fine: Bool, shift: Bool
+        let action: Action, pressed: Bool, fine: Bool, shift: Bool
+
+        var consumes: Bool {
+            if case .transport = action { return false }
+            return true
+        }
     }
 
     private let lock = NSLock()
@@ -143,13 +145,31 @@ final class VolumeKeys: @unchecked Sendable {
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return false
         }
-        guard let (key, pressed) = VolumeKey.read(event) else { return false }
-        let option = event.flags.contains(.maskAlternate), shift = event.flags.contains(.maskShift)
-        // Option alone opens the sound settings.
-        guard !option || shift, lock.withLock({ key == .mute ? wanted.mute : wanted.steps }) else { return false }
-        let press = Press(key: key, pressed: pressed, fine: option, shift: shift)
+        guard event.type.rawValue == 14, let subtype = CGEventField(rawValue: 99), let data = CGEventField(rawValue: 149),
+              event.getIntegerValueField(subtype) == 8,
+              let press = Self.route(Int(event.getIntegerValueField(data)), flags: event.flags,
+                                     wanted: lock.withLock({ wanted })) else { return false }
         DispatchQueue.main.async { [tell] in tell(press) }
-        return true
+        return press.consumes
+    }
+
+    static func route(_ data: Int, flags: CGEventFlags, wanted: Wanted) -> Press? {
+        let option = flags.contains(.maskAlternate), shift = flags.contains(.maskShift)
+        let code = data >> 16 & 0xFFFF, phase = data >> 8 & 0xFF
+        // Option alone opens System Settings. Leave display shortcuts intact.
+        guard (phase == 0x0A || phase == 0x0B), (!option || shift),
+              !flags.contains(.maskControl), !flags.contains(.maskCommand) else { return nil }
+        let action: Action
+        if let (key, _) = VolumeKey.read(data) {
+            guard key == .mute ? wanted.mute : wanted.steps else { return nil }
+            action = .sound(key)
+        } else if let key = LightKey(code: code) {
+            guard key.source == .display ? wanted.display : wanted.keyboard else { return nil }
+            action = .light(key)
+        } else if wanted.transport, phase == 0x0A, data & 1 == 0, let key = MediaCommand(code: code) {
+            action = .transport(key)
+        } else { return nil }
+        return Press(action: action, pressed: phase == 0x0A, fine: option, shift: shift)
     }
 }
 
@@ -158,7 +178,10 @@ final class VolumeKeys: @unchecked Sendable {
 @MainActor
 final class Volume {
     var announce: (VolumeLevel) -> Void = { _ in }
-    /// While the panel is open, macOS gets the keys and shows the volume itself.
+    var transport: (MediaCommand) -> Void = { _ in }
+    let brightness = Brightness()
+    private var indicators = (display: false, keyboard: false, transport: false)
+    /// Leave control to macOS while this login session is inactive.
     var rests = false { didSet { wantKeys() } }
     var enabled = false {
         didSet {
@@ -189,6 +212,16 @@ final class Volume {
     }
     private var me: UnsafeMutableRawPointer { Unmanaged.passUnretained(self).toOpaque() }
 
+    func configureIndicators(display: Bool, keyboard: Bool, transport: Bool) {
+        guard indicators != (display, keyboard, transport) else { return }
+        let lightsChanged = (indicators.display, indicators.keyboard) != (display, keyboard)
+        indicators = (display, keyboard, transport)
+        if lightsChanged {
+            brightness.available = { [weak self] in self?.takeKeys() }
+            brightness.configure(display: display, keyboard: keyboard)
+        } else { takeKeys() }
+    }
+
     private func start() {
         var address = SoundDevice.selected
         AudioObjectAddPropertyListener(AudioObjectID(kAudioObjectSystemObject), &address, Self.switched, me)
@@ -202,8 +235,7 @@ final class Volume {
         listen(false)
         device = nil
         level = nil
-        keys?.stop()
-        keys = nil
+        takeKeys()
     }
 
     private func listen(_ on: Bool) {
@@ -240,10 +272,22 @@ final class Volume {
     }
 
     func takeKeys() {
-        guard enabled, keys == nil else { return }
+        guard (enabled || brightness.displayKeys || brightness.keyboardKeys || indicators.transport), AXIsProcessTrusted() else {
+            keys?.stop()
+            keys = nil
+            return
+        }
+        guard keys == nil else { wantKeys(); return }
         keys = VolumeKeys { [weak self] press in
-            if press.pressed { self?.change(press.key, fine: press.fine) }
-            else if press.key != .mute { Self.pop(shift: press.shift && !press.fine) }
+            switch press.action {
+            case .sound(let key):
+                if press.pressed { self?.change(key, fine: press.fine) }
+                else if key != .mute { Self.pop(shift: press.shift && !press.fine) }
+            case .light(let key):
+                if press.pressed { self?.brightness.press(key, fine: press.fine) }
+            case .transport(let key):
+                self?.transport(key)
+            }
         }
         wantKeys()
     }
@@ -251,7 +295,15 @@ final class Volume {
     /// Displays without a volume of their own leave the keys to macOS.
     private func wantKeys() {
         var wanted = VolumeKeys.Wanted()
-        if let device, !rests { wanted = .init(steps: SoundDevice.canChange(device), mute: SoundDevice.canMute(device)) }
+        if !rests {
+            if let device, level != nil {
+                wanted.steps = SoundDevice.canChange(device)
+                wanted.mute = SoundDevice.canMute(device)
+            }
+            wanted.display = brightness.displayKeys
+            wanted.keyboard = brightness.keyboardKeys
+            wanted.transport = indicators.transport
+        }
         keys?.want(wanted)
     }
 

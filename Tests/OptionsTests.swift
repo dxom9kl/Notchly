@@ -108,10 +108,19 @@ struct OptionsTests {
         precondition(!options.menuBar.monitor)
         precondition(options.menuBar.style == .strip)
         options.menuBar.style = .grid
+        options.menuBar.face = .rings
+        options.menuBar.trigger = .tiles
+        options.menuBar.show(.ram, false)
+        options.menuBar.show(.temperature, false)
+        options.menuBar.show(.cpu, false)
+        precondition(options.menuBar.metrics == [.cpu])
+        options.menuBar.show(.temperature, true)
+        precondition(options.menuBar.metrics == [.cpu, .temperature])
         options.media.youtube = false
         options.media.wave = .ribbon
         options.media.set("com.spotify.client", enabled: false)
         options.tabs.count(3)
+        options.tabs.style = .pearl
         precondition(options.tabs.visible == [.overview, .shelf, .music])
         options.tabs.shift(.music, by: -1)
         options.tabs.show(.shelf, false)
@@ -126,12 +135,30 @@ struct OptionsTests {
         options.appearance.glass = false
         options.appearance.shade = 35
         options.compact.volume = false
+        options.popups = .init(style: .ring, duration: .long, display: false, keyboard: false,
+                               transport: true, inputSource: true, illustrations: true)
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true, showCompletion: false)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
+        // Earlier builds stored the same hidden tabs, order and menu choices without styling.
+        for (key, added) in [("panel.menuBar", ["face", "trigger", "hiddenMetrics"]), ("panel.tabs", ["style"])] {
+            let saved = defaults.data(forKey: key)!
+            var old = try! JSONSerialization.jsonObject(with: saved) as! [String: Any]
+            for name in added { old.removeValue(forKey: name) }
+            defaults.set(try! JSONSerialization.data(withJSONObject: old), forKey: key)
+            var expected = options
+            if key == "panel.tabs" { expected.tabs.style = .glass }
+            else {
+                expected.menuBar.face = .classic
+                expected.menuBar.trigger = .chevron
+                expected.menuBar.show(.ram, true)
+            }
+            precondition(PanelOptions.load(defaults) == expected)
+            defaults.set(saved, forKey: key)
+        }
 
         for damaged in [#"{"percent":0,"corner":3,"opacity":30}"#, #"{"percent":100,"corner":29,"opacity":100,"glass":true,"shade":500}"#] {
             defaults.set(Data(damaged.utf8), forKey: "panel.appearance")

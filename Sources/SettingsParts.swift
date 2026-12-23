@@ -164,9 +164,8 @@ struct MenuBarPreview: View {
                 }.animation(animated ? .smooth(duration: 0.20) : nil, value: visible.map(\.key))
             }
             if options.icon || options.monitor || options.hidesIcons {
-                Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil,
-                                                 left: left, right: right, drawer: options.hidesIcons))
-                    .resizable().scaledToFit().frame(maxHeight: 22)
+                Image(nsImage: MenuBarFace.image(options: options, load: options.monitor ? monitor.load ?? SystemLoad() : nil,
+                                                 left: left, right: right)).fixedSize()
             }
             Image(systemName: "wifi")
             Image(systemName: "battery.75percent")
@@ -193,5 +192,101 @@ struct MenuBarPreview: View {
                 Image(nsImage: icon.image).resizable().interpolation(.high).scaledToFit().frame(width: 19, height: 19)
             }
         }.fixedSize()
+    }
+}
+
+/// Show the result of each choice before the user changes a live status item.
+struct StyleTile<Sample: View>: View {
+    let title: String
+    let selected: Bool
+    let choose: () -> Void
+    @ViewBuilder var sample: () -> Sample
+
+    var body: some View {
+        Button(action: choose) {
+            VStack(spacing: 7) {
+                sample().frame(height: 39).frame(maxWidth: .infinity)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                HStack(spacing: 4) {
+                    if selected { Image(systemName: "checkmark.circle.fill") }
+                    Text(title).lineLimit(1).minimumScaleFactor(0.8)
+                }.font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(selected ? settingsAccent : .primary)
+            }
+            .padding(.vertical, 10)
+            .background(selected ? settingsAccent.opacity(0.11) : surfaceColor, in: .rect(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected ? settingsAccent : Color.primary.opacity(0.08),
+                                                                      lineWidth: selected ? 1.5 : 0.5))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore).accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+extension PanelOptions.MenuBar.Face {
+    var title: String {
+        switch self {
+        case .classic: tr("Класика", "Classic")
+        case .meters: tr("Шкали", "Meters")
+        case .rings: tr("Кільця", "Rings")
+        }
+    }
+}
+
+struct MenuBarDesign: SettingsPart {
+    @Binding var options: PanelOptions.MenuBar
+
+    var body: some View {
+        if options.monitor {
+            HStack(spacing: 9) {
+                ForEach(PanelOptions.MenuBar.Face.allCases, id: \.self) { face in
+                    StyleTile(title: face.title, selected: options.face == face) {
+                        options.face = face
+                    } sample: {
+                        Image(nsImage: sample(face)).fixedSize()
+                    }
+                }
+            }
+        }
+        group {
+            row(tr("Показники системи", "System monitor"),
+                tr("Наведи курсор, щоб побачити точні значення.", "Hover over the menu bar item for exact values.")) {
+                if options.monitor {
+                    HStack(spacing: 6) {
+                        ForEach(PanelOptions.MenuBar.Metric.allCases, id: \.self) { metric in
+                            let on = !options.hiddenMetrics.contains(metric)
+                            let name = metric == .temperature ? "TEMP" : metric.rawValue.uppercased()
+                            Toggle(name, isOn: Binding(get: { !options.hiddenMetrics.contains(metric) },
+                                                       set: { options.show(metric, $0) }))
+                                .toggleStyle(.button).controlSize(.small)
+                                .disabled(on && options.metrics.count == 1)
+                        }
+                    }
+                }
+                Toggle(tr("Показники системи", "System monitor"), isOn: $options.monitor)
+                    .labelsHidden().controlSize(.small)
+            }
+            divider
+            toggle(tr("Значок Notchly", "Notchly icon"), $options.icon)
+            if options.hidesIcons {
+                divider
+                row(tr("Кнопка прихованих значків", "Drawer button")) {
+                    Picker(tr("Кнопка прихованих значків", "Drawer button"), selection: $options.trigger) {
+                        Image(systemName: "chevron.down").accessibilityLabel(tr("Стрілка", "Arrow")).tag(PanelOptions.MenuBar.Trigger.chevron)
+                        Image(systemName: "ellipsis").accessibilityLabel(tr("Крапки", "Dots")).tag(PanelOptions.MenuBar.Trigger.dots)
+                        Image(systemName: "square.grid.2x2.fill").accessibilityLabel(tr("Плитки", "Tiles")).tag(PanelOptions.MenuBar.Trigger.tiles)
+                    }.labelsHidden().pickerStyle(.segmented).frame(width: 159)
+                }
+            }
+        }
+    }
+
+    private func sample(_ face: PanelOptions.MenuBar.Face) -> NSImage {
+        var look = PanelOptions.MenuBar()
+        look.icon = false
+        look.face = face
+        return MenuBarFace.image(options: look, load: SystemLoad(processor: 0.38, memory: 0.64, temperature: 72))
     }
 }

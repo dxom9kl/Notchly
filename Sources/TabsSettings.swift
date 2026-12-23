@@ -1,5 +1,15 @@
 import SwiftUI
 
+extension PanelOptions.Tabs.Style {
+    var title: String {
+        switch self {
+        case .glass: tr("Скло", "Glass")
+        case .pearl: tr("Перлина", "Pearl")
+        case .line: tr("Лінія", "Line")
+        }
+    }
+}
+
 struct TabsSettings: SettingsPart {
     @ObservedObject var hub: Hub
     @Environment(\.accessibilityReduceMotion) private var reduced
@@ -16,9 +26,18 @@ struct TabsSettings: SettingsPart {
         }
         .frame(height: 86).clipShape(.rect(cornerRadius: 16))
         group {
+            row(tr("Стиль вкладок", "Tab style")) {
+                Picker(tr("Стиль вкладок", "Tab style"), selection: $hub.options.tabs.style) {
+                    ForEach(PanelOptions.Tabs.Style.allCases, id: \.self) { style in
+                        Text(style.title).tag(style)
+                    }
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 227)
+            }
+        }
+        group {
             row(tr("Видимі вкладки", "Visible tabs"),
-                tr("Переміщуй вкладки стрілками. Свайпи та ⌘1–⌘8 повторюють цей порядок.",
-                   "Use the arrows to reorder. Swipes and ⌘1–⌘8 follow the same order.")) {
+                tr("Вимкни непотрібні вкладки. Стрілки змінюють порядок у меню, свайпах і ⌘1–⌘8.",
+                   "Turn off individual tabs below. The arrows reorder the menu, swipes and ⌘1–⌘8.")) {
                 Text("\(tabs.visible.count) / \(tabs.order.count)").monospacedDigit().foregroundStyle(settingsAccent)
                 Stepper(tr("Кількість вкладок", "Tab count"), value: Binding(
                     get: { hub.options.tabs.visible.count }, set: { hub.options.tabs.count($0) }

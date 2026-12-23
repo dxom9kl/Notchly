@@ -2,11 +2,13 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// News that drops out of the notch for a few seconds.
+/// News and controls always have a dedicated row below the camera. The
+/// current agent badges can remain in the wings while a card is visible.
 enum NotchCard: Equatable {
-    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), volume(VolumeLevel)
+    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News)
+    case volume(VolumeLevel), brightness(LightSource, Int), media(MediaCommand), input(String)
 
-    enum Kind { case airpods, power, download, agent, volume }
+    enum Kind: CaseIterable { case volume, display, keyboard, media, input, airpods, power, download, agent }
     var kind: Kind {
         switch self {
         case .airpods: .airpods
@@ -14,10 +16,17 @@ enum NotchCard: Equatable {
         case .download: .download
         case .agent: .agent
         case .volume: .volume
+        case .brightness(let source, _): source == .display ? .display : .keyboard
+        case .media: .media
+        case .input: .input
         }
     }
-    /// The volume stays beside the camera, all other news drop below it.
-    var isSlim: Bool { kind == .volume }
+    var isIndicator: Bool {
+        switch self {
+        case .volume, .brightness, .media, .input: true
+        default: false
+        }
+    }
 
     var seconds: Double {
         switch self {
@@ -25,54 +34,35 @@ enum NotchCard: Equatable {
         case .power: 5.6
         case .download: 5
         case .agent: 6
-        case .volume: 1.6
+        case .volume, .brightness, .media, .input: 1.6
         }
+    }
+
+    func size(_ options: PanelOptions.Popups) -> CGSize {
+        if !isIndicator && options.illustrations { return ChargeCard.size }
+        return CGSize(width: isIndicator ? 296 : 368, height: isIndicator ? 55 : 66)
     }
 }
 
 struct NotchCardView: View {
     let card: NotchCard
     let still: Bool
+    var options = PanelOptions.Popups()
 
     var body: some View {
-        switch card {
-        case .airpods(let pair):
-            if let charge = pair.charge { ChargeCard(model: pair.model, charge: charge) }
-        case .power(let state): PowerCard(state: state, still: still)
-        case .download(let file): DownloadCard(file: file, still: still)
-        case .agent(let news): AgentNewsCard(news: news, still: still)
-        case .volume: EmptyView()
+        if !card.isIndicator && options.illustrations {
+            switch card {
+            case .airpods(let pair):
+                if let charge = pair.charge { ChargeCard(model: pair.model, charge: charge) }
+            case .power(let state): PowerCard(state: state, still: still)
+            case .download(let file): DownloadCard(file: file, still: still)
+            case .agent(let news): AgentNewsCard(news: news, still: still)
+            default: EmptyView()
+            }
+        } else {
+            PopupCard(card: card, style: options.style, still: still)
+                .frame(width: card.size(options).width, height: card.size(options).height)
         }
-    }
-}
-
-/// The volume on both sides of the camera, or on one line where there is no camera.
-struct VolumeStrip: View {
-    static let side: CGFloat = 130
-    let level: VolumeLevel
-    let camera: CGFloat
-
-    var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 7) {
-                Image(systemName: level.symbol).font(.system(size: 13, weight: .semibold)).contentTransition(.symbolEffect(.replace))
-                    .frame(width: 21, alignment: .leading)
-                Text(level.muted ? tr("Без звуку", "Muted") : tr("Гучність", "Volume")).font(.system(size: 13, weight: .medium))
-                    .contentTransition(.opacity).lineLimit(1).minimumScaleFactor(0.8)
-                Spacer(minLength: 0)
-            }.padding(.leading, 20).frame(width: Self.side)
-            Color.clear.frame(width: camera)
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
-                Capsule().fill(.white.opacity(0.2)).frame(width: 66, height: 5)
-                    .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(level.percent == 0 ? 0 : 5, 66 * CGFloat(level.percent) / 100), height: 5) }
-                Text(verbatim: String(level.percent)).font(.system(size: 13, weight: .medium)).monospacedDigit()
-                    .contentTransition(.numericText(value: Double(level.percent))).frame(width: 25, alignment: .trailing)
-            }.padding(.trailing, 20).frame(width: Self.side)
-        }
-        .animation(.easeOut(duration: 0.13), value: level)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tr("Гучність", "Volume")).accessibilityValue("\(level.percent)%")
     }
 }
 

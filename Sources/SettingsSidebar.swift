@@ -6,13 +6,14 @@ private extension SettingsPage {
         switch self {
         case .appearance: tr("розмір чолки кути матеріал прозорість скло", "size notch corner radius material opacity glass shade")
         case .compact: tr("камера значки ширина музика хвиля заряд завантаження гучність", "camera icons width music waveform charging downloads volume") + " AirPods"
-        case .tabs: tr("порядок меню навігація значки сторінки закріпити кількість", "navigation pages bottom order rearrange icons pin number")
+        case .popups: tr("гучність звук яскравість екран клавіатура підсвітка картки завантаження анімація мова введення заряд ліміти", "volume mute brightness display keyboard light backlight cards hud downloads notification indicator charging limits playback keys input source pixels smooth ring duration") + " AirPods"
+        case .tabs: tr("порядок меню навігація значки сторінки закріпити кількість стиль", "navigation pages bottom order rearrange icons pin number style pearl line glass")
         case .home: tr("програми файли годинник час дата фото блоки", "apps files clock time date photo blocks")
         case .behavior: tr("вібрація наведення затримка анімації сторінка", "haptics vibration hover delay animations start page")
         case .bubble: tr("файли струшування", "files shake")
         case .media: tr("музика браузер відтворення програми звук хвиля пауза фільтри", "music browser playback apps sound wave pause filters sources") + " YouTube Music Apple Spotify Safari Chrome"
         case .agents: tr("активність сповіщення ліміти ШІ ключі", "activity notifications AI limits keys balances") + " Claude Code Codex API DeepSeek Kimi MiniMax OpenRouter"
-        case .menuBar: tr("сховати приховані видимі значки монітор процесор пам’ять температура вікно доступ", "hide hidden visible icons monitor CPU processor memory temperature popup grid list accessibility")
+        case .menuBar: tr("сховати приховані видимі значки монітор процесор пам’ять температура вікно доступ стиль стрілка", "hide hidden visible icons monitor CPU RAM processor memory temperature popup grid list accessibility style meters rings arrow restore")
         case .about: tr("версія оновлення клавіатура клавіші", "version updates keyboard shortcuts")
         }
     }

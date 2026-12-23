@@ -130,14 +130,27 @@ final class Hub: ObservableObject {
     var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
     var cardSize: CGSize { size(of: card) }
+    var extendedCard: Bool { options.popups.illustrations && card?.isIndicator == false }
+    var extraHeight: CGFloat {
+        guard open, let card else { return 0 }
+        return (card.size(options.popups).height * options.appearance.scale).rounded() + 18
+    }
     func size(of card: NotchCard?) -> CGSize {
-        let scale = options.appearance.scale
-        if card?.isSlim == true { return .init(width: max(collapsedWidth, cameraWidth + 2 * VolumeStrip.side), height: cameraHeight) }
-        return .init(width: max(collapsedWidth, (ChargeCard.size.width * scale).rounded()),
-                     height: cameraHeight + (ChargeCard.size.height * scale).rounded())
+        guard let card else { return smallSize }
+        let scale = options.appearance.scale, row = card.size(options.popups)
+        return .init(width: max(collapsedWidth, (row.width * scale).rounded()),
+                     height: cameraHeight + (row.height * scale).rounded())
     }
     /// The size of what the notch shows now.
     var size: CGSize { open ? largeSize : card == nil ? smallSize : cardSize }
+
+    /// Activity works independently of which pages are in the tab bar.
+    func showActivity() {
+        if options.tabs.hidden.contains(.agents) {
+            settingsPage = .agents
+            openSettings()
+        } else { go(.agents) }
+    }
 
     /// Pages come from the side where their button is.
     private(set) var forward = true
@@ -145,7 +158,7 @@ final class Hub: ObservableObject {
     private(set) var swiped = false
 
     func go(_ next: SectionID, swiped: Bool = false) {
-        guard next != page else { return }
+        guard next != page, !options.tabs.hidden.contains(next) else { return }
         self.swiped = swiped
         beforeResize(options.appearance.size(around: contentSize(of: next)))
         let order = options.tabs.order
@@ -326,6 +339,16 @@ struct IslandRoot: View {
                     .frame(width: hub.menuSize.width, height: hub.menuSize.height, alignment: .bottom)
                     .background(.black.opacity(GlassPanel.trace))
                     .transition(menuFade)
+                if let card = hub.card {
+                    let scale = hub.options.appearance.scale
+                    let size = card.size(hub.options.popups)
+                    NotchCardView(card: card, still: lowMotion, options: hub.options.popups)
+                        .scaleEffect(scale)
+                        .frame(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+                        .padding(.top, 9)
+                        .background(.black, in: .rect(cornerRadius: 22)).clipShape(.rect(cornerRadius: 22))
+                        .padding(.top, 9).transition(contentFade)
+                }
             }
         }
         .animation(lowMotion ? nil : Motion.page, value: hub.page)
@@ -359,9 +382,9 @@ struct IslandRoot: View {
 
     private var shape: some View {
         let size = hub.size, content = hub.contentSize, panel = SectionID.panel(around: content)
-        let closed = !hub.open && hub.card?.isSlim != false
+        let closed = !hub.open && hub.card == nil
         return ZStack(alignment: .top) {
-            PanelFill(appearance: hub.options.appearance, closed: closed, overWindow: hub.overWindow, still: lowMotion)
+            PanelFill(appearance: hub.options.appearance, closed: !hub.open && !hub.extendedCard, overWindow: hub.overWindow, still: lowMotion)
             if hub.open {
                 ZStack(alignment: .top) {
                     Group {
@@ -398,24 +421,20 @@ struct IslandRoot: View {
                 .transition(contentFade)
                 if hub.activity.visible {
                     let side = min(100, (size.width - hub.cameraWidth) / 2 - 16)
-                    Button { hub.go(.agents) } label: {
+                    Button { hub.showActivity() } label: {
                         AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion)
                             .frame(height: SectionID.topHeight * hub.options.appearance.scale)
                     }.buttonStyle(.plain).transition(.opacity)
                 }
-            } else if case .volume(let level) = hub.card {
-                VolumeStrip(level: level, camera: hub.cameraWidth)
-                    .frame(width: hub.cardSize.width, height: hub.cardSize.height)
-                    .transition(lowMotion ? .identity : AnyTransition(.blurReplace))
             } else if let card = hub.card {
-                NotchCardView(card: card, still: lowMotion)
+                NotchCardView(card: card, still: lowMotion, options: hub.options.popups)
                     .id(card.kind)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height - hub.cameraHeight, alignment: .top)
                     .padding(.top, hub.cameraHeight)
-                    .legible(on: hub.options.appearance.isGlass)
+                    .legible(on: hub.extendedCard && hub.options.appearance.isGlass)
                     .transition(contentFade)
-                if hub.activity.completed {
+                if hub.activity.visible {
                     AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion)
                         .frame(height: hub.cameraHeight).transition(.opacity)
                 }
@@ -530,6 +549,8 @@ struct NavPill: View {
     @Namespace private var space
 
     static func pages(_ hub: Hub) -> [SectionID] { hub.options.tabs.visible }
+    private var style: PanelOptions.Tabs.Style { hub.options.tabs.style }
+    private var glass: Bool { style == .glass && hub.options.appearance.isGlass }
 
     var body: some View {
         let page = preview ? hub.options.tabs.start(.overview) : hub.page
@@ -544,13 +565,34 @@ struct NavPill: View {
             if tabs.hidden.contains(.prefs) && tabs.showPin { pinButton }
         }
         .padding(4)
-        .background(.black.opacity(!hub.options.appearance.isGlass ? 0.94 : hub.overWindow ? 0.66 : 0.5), in: Capsule())
-        .modifier(PillGlass(on: hub.options.appearance.isGlass))
+        .background {
+            if style == .line {
+                RoundedRectangle(cornerRadius: 13).fill(Color(white: 0.065))
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.13), lineWidth: 0.7))
+            } else {
+                Capsule().fill(.black.opacity(!glass ? 0.94 : hub.overWindow ? 0.66 : 0.5))
+                    .overlay(Capsule().strokeBorder(.white.opacity(glass ? 0 : 0.16), lineWidth: 0.8))
+            }
+        }
+        .modifier(PillGlass(on: glass))
         .fixedSize()
         .contextMenu {
-            Button(tr("Приховані значки", "Hidden icons")) { hub.showAppPopup() }
+            Menu(tr("Видимі вкладки", "Visible tabs")) {
+                ForEach(tabs.order, id: \.self) { item in
+                    Toggle(item.title, isOn: Binding(
+                        get: { !hub.options.tabs.hidden.contains(item) },
+                        set: { hub.options.tabs.show(item, $0) }
+                    )).disabled(!tabs.hidden.contains(item) && tabs.visible.count == 1)
+                }
+            }
             Button(tr("Налаштувати вкладки", "Customize tabs")) {
                 hub.settingsPage = .tabs
+                hub.openSettings()
+            }
+            Divider()
+            Button(tr("Сховані значки", "Hidden icons")) { hub.showAppPopup() }
+            Button(tr("Налаштувати рядок меню", "Customize menu bar")) {
+                hub.settingsPage = .menuBar
                 hub.openSettings()
             }
         }
@@ -573,16 +615,24 @@ struct NavPill: View {
                 }
                 if named { Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).fixedSize().transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading))) }
             }
-            .foregroundStyle(.white.opacity(on || hovered == symbol ? 1 : 0.8))
+            .foregroundStyle(on && style == .pearl ? Color.black :
+                                on && style == .line ? obLilac : Color.white.opacity(on || hovered == symbol ? 1 : 0.8))
             .padding(.horizontal, named ? 13 : 0).frame(minWidth: 34).frame(height: 29)
             .background {
                 // The mark of the open page glides from button to button.
-                if named {
-                    Capsule().fill(.white.opacity(0.2))
-                        .overlay { if keys.active, keys.spot == nil, !preview { Capsule().strokeBorder(obLilac, lineWidth: 2) } }
-                        .matchedGeometryEffect(id: "page", in: space)
+                if on && symbol != "pin.fill" {
+                    if style == .line {
+                        Capsule().fill(obLilac).frame(width: 18, height: 2.5)
+                            .matchedGeometryEffect(id: "line", in: space)
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    } else {
+                        Capsule().fill(.white.opacity(style == .pearl ? 1 : 0.2))
+                            .matchedGeometryEffect(id: "page", in: space)
+                    }
+                    if keys.active, keys.spot == nil, !preview { Capsule().strokeBorder(obLilac, lineWidth: 2) }
+                } else if on || hovered == symbol {
+                    Capsule().fill(.white.opacity(on && style == .pearl ? 1 : on ? 0.2 : 0.1))
                 }
-                else if on || hovered == symbol { Capsule().fill(.white.opacity(on ? 0.2 : 0.1)) }
             }
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
