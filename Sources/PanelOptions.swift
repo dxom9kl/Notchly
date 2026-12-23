@@ -154,6 +154,8 @@ struct PanelOptions: Equatable {
         }
         /// Moves the icons out of the menu bar.
         var hidesIcons = false
+        /// Opt in to the visible Notchly microphone indicator during audio calls.
+        var hideDuringMicrophone = false
         /// Shows the hamster.
         var icon = true
         // The numbers take the place of hidden icons. Beside visible ones there is often no room for them.
@@ -386,6 +388,7 @@ extension PanelOptions.MenuBar {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
+        if let saved = try? values.decode(Bool.self, forKey: .hideDuringMicrophone) { hideDuringMicrophone = saved }
         icon = try values.decode(Bool.self, forKey: .icon)
         if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
         if let saved = try? values.decode(Face.self, forKey: .face) { face = saved }

@@ -224,9 +224,18 @@ extension MenuVisibility.State {
         case .refused:
             tr("macOS не застосувала вибір. Значки повернуто в рядок меню. Онови список, щоб спробувати знову.",
                "macOS declined the change. Icons have been restored. Refresh to try again.")
+        case .camera:
+            tr("Працює камера. Значки повернулися, щоб було видно системний індикатор.",
+               "Camera in use. All icons are visible so you can see the system indicator.")
+        case .microphone:
+            tr("Працює мікрофон. Значки повернуться до свого розташування, коли мікрофон вимкнеться.",
+               "Microphone in use. Your layout will return when the microphone stops.")
+        case .missingIndicator:
+            tr("Не вдалося підтвердити, що крапку біля стрілки видно. Системний індикатор мікрофона залишається ввімкненим.",
+               "Notchly can’t confirm the blue dot is visible. The system microphone indicator stays on.")
         case .paused:
-            tr("Камера або мікрофон можуть бути активні. Усі значки тимчасово видно.",
-               "The camera or microphone may be in use. All icons are visible temporarily.")
+            tr("Не вдалося перевірити камеру або мікрофон. Усі значки тимчасово видно.",
+               "Camera or microphone status is unavailable. All icons are visible temporarily.")
         case .applying, .active, .idle: nil
         }
     }

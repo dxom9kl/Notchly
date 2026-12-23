@@ -177,7 +177,10 @@ extension MenuVisibilityAPI.Interface: MenuVisibilityDriver {}
 
 @MainActor
 final class MenuVisibility {
-    enum State: Equatable { case idle, applying, active, unavailable, needsInstall, refused, paused }
+    enum State: Equatable {
+        case idle, applying, active, unavailable, needsInstall, refused, paused
+        case camera, microphone, missingIndicator
+    }
     private let api: MenuVisibilityDriver?
     private var current: NSObject?
     private var pending: NSObject?

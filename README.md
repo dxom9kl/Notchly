@@ -124,7 +124,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
 
 Open the panel with **⌃⌥O**, then press **⌘,** for Advanced Settings. Press **⌘F** to find a setting, even if its tab is hidden. The [settings guide](docs/customization.md) covers [agent activity](docs/customization.md#agent-activity), [menu bar icons](docs/customization.md#menu-bar), [popups](docs/customization.md#popups), [tabs](docs/customization.md#tabs) and [playback](docs/customization.md#media).
 
-Per-app hiding requires macOS 27. Earlier systems use a divider. [Read the menu bar limitations](docs/customization.md#menu-bar) before enabling hiding, especially if you rely on system privacy indicators.
+Per-app hiding requires macOS 27. Earlier systems use a divider. On macOS 27 you can [keep icons hidden during audio calls](docs/customization.md#microphone-use-on-macos-27) with a blue microphone indicator beside the drawer. [Read the menu bar limitations](docs/customization.md#menu-bar) before enabling hiding, especially if you rely on system privacy indicators.
 
 <p align="center">
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">

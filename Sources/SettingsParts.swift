@@ -165,7 +165,7 @@ struct MenuBarPreview: View {
             }
             if options.icon || options.monitor || options.hidesIcons {
                 Image(nsImage: MenuBarFace.image(options: options, load: options.monitor ? monitor.load ?? SystemLoad() : nil,
-                                                 left: left, right: right)).fixedSize()
+                                                 left: left, right: right, microphone: tray.showingMicrophone)).fixedSize()
             }
             Image(systemName: "wifi")
             Image(systemName: "battery.75percent")

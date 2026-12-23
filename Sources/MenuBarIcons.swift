@@ -27,7 +27,11 @@ final class MenuBarIcons: ObservableObject {
     let modern = MenuVisibilityAPI.modern
     private let filter = MenuVisibility()
     private var deviceCheck: Task<Void, Never>?
-    private var usingDevice: Bool?
+    private var deviceActivity: MenuDevices.Activity?
+    private var confirmedIndicator: MenuMicrophone.Position?
+    private var microphoneNotice: MenuMicrophone.Notice?
+    private var indicatorExpiry: Task<Void, Never>?
+    @Published private(set) var showingMicrophone = false
     private var temporarilyVisible: String?
     private var index = MenuStatusOwners.Index()
     private var registry: MenuStatusOwners.Registry
@@ -99,8 +103,8 @@ final class MenuBarIcons: ObservableObject {
     }
 
     func restoreButton() {
+        resetDeviceCheck()
         bar?.restoreButton()
-        if modern { filter.restore() }
         refresh()
     }
 
@@ -170,11 +174,32 @@ final class MenuBarIcons: ObservableObject {
         rescan = nil
         sweep = nil
         index = .init()
-        deviceCheck?.cancel()
-        deviceCheck = nil
-        usingDevice = nil
         temporarilyVisible = nil
         filter.restore()
+        stopDeviceCheck()
+    }
+
+    private func stopDeviceCheck() {
+        deviceCheck?.cancel()
+        deviceCheck = nil
+        deviceActivity = nil
+        clearIndicator()
+    }
+
+    private func clearIndicator() {
+        indicatorExpiry?.cancel()
+        indicatorExpiry = nil
+        confirmedIndicator = nil
+        microphoneNotice?.close()
+        microphoneNotice = nil
+        if showingMicrophone { showingMicrophone = false }
+        bar?.showMicrophone(false)
+    }
+
+    func resetDeviceCheck() {
+        guard modern else { return }
+        filter.restore()
+        stopDeviceCheck()
     }
 
     private func syncVisibility() {
@@ -183,31 +208,34 @@ final class MenuBarIcons: ObservableObject {
         guard !suspended, bar?.hides == true else { return }
         registry.remember(index.aliases, hidden: selection.hidden.union(selection.previous ?? []))
         guard icons?.isEmpty == false else {
-            deviceCheck?.cancel()
-            deviceCheck = nil
-            usingDevice = nil
             filter.restore()
+            stopDeviceCheck()
             return
         }
         // Outside /Applications, the operating system can hide Notchly itself
         // even though it is explicitly in the list of allowed apps.
         guard Bundle.main.bundleURL.path.hasPrefix("/Applications/") else {
             filter.restore(.needsInstall)
+            stopDeviceCheck()
             return
         }
         if deviceCheck == nil {
             // Only run the safety check while the user has actually hidden an app.
             deviceCheck = Task { [weak self] in
                 while !Task.isCancelled {
-                    let busy = await Task.detached(priority: .utility) { MenuDevices.busy() }.value
+                    let activity = await Task.detached(priority: .utility) { MenuDevices.activity() }.value
                     guard !Task.isCancelled, let self else { return }
                     guard AXIsProcessTrusted() else { self.refresh(); return }
                     self.bar?.checkItem()
-                    if self.usingDevice != busy {
-                        self.usingDevice = busy
+                    if self.deviceActivity != activity {
+                        self.deviceActivity = activity
                         self.applyVisibility()
                     }
-                    do { try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(120)) } catch { return }
+                    if self.showingMicrophone { await self.verifyIndicator() }
+                    do {
+                        if self.microphoneNotice != nil { try await Task.sleep(for: .milliseconds(120)) }
+                        else { try await Task.sleep(for: .seconds(1), tolerance: .milliseconds(120)) }
+                    } catch { return }
                 }
             }
         } else {
@@ -215,9 +243,91 @@ final class MenuBarIcons: ObservableObject {
         }
     }
 
+    /// The host may need a layout pass to take the drawer out of overflow.
+    /// Until the actual button is verified, the temporary indicator must stay visible.
+    private func verifyIndicator() async {
+        if let microphoneNotice {
+            guard microphoneNotice.visible else {
+                if visibility == .active || visibility == .applying { loseIndicator() }
+                return
+            }
+            if visibility == .missingIndicator { applyVisibility() }
+            guard visibility == .active else { return }
+        }
+        guard let position = bar?.microphonePosition else {
+            if microphoneNotice == nil { loseIndicator() }
+            return
+        }
+        let notice = microphoneNotice
+        let started = ContinuousClock.now
+        let visible = await Task.detached(priority: .utility) {
+            MenuMicrophone.isVisible(position, remoteFrames: MenuBarScan.ownFrames)
+        }.value
+        guard !Task.isCancelled, showingMicrophone, notice === microphoneNotice else { return }
+        guard visible, started.duration(to: .now) < .seconds(1), position == bar?.microphonePosition else {
+            if notice == nil {
+                // A width change can move the dot while the AX request is in flight.
+                if let confirmedIndicator, confirmedIndicator != bar?.microphonePosition { applyVisibility() }
+                else { loseIndicator() }
+            }
+            return
+        }
+        microphoneNotice?.close()
+        microphoneNotice = nil
+        expireIndicator()
+        if confirmedIndicator != position {
+            confirmedIndicator = position
+            applyVisibility()
+        }
+    }
+
+    /// Bound both the initial layout transition and the lifetime of every AX result.
+    private func expireIndicator() {
+        indicatorExpiry?.cancel()
+        indicatorExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            self?.loseIndicator()
+        }
+    }
+
+    private func loseIndicator() {
+        guard showingMicrophone else { return }
+        indicatorExpiry?.cancel()
+        indicatorExpiry = nil
+        confirmedIndicator = nil
+        if visibility != .refused && visibility != .unavailable && visibility != .missingIndicator {
+            filter.restore(.missingIndicator)
+        }
+        microphoneNotice?.close()
+        microphoneNotice = nil
+    }
+
     private func applyVisibility() {
-        guard let usingDevice, allowed, bar?.hides == true else { return }
-        if usingDevice { filter.restore(.paused); return }
+        guard let deviceActivity, allowed, let bar, bar.hides else { return }
+        if deviceActivity == .microphone && bar.hideDuringMicrophone {
+            if !showingMicrophone || (confirmedIndicator != nil && confirmedIndicator != bar.microphonePosition) {
+                confirmedIndicator = nil
+                showingMicrophone = true
+                bar.showMicrophone(true)
+                microphoneNotice = MenuMicrophone.Notice()
+                expireIndicator()
+            }
+            let verified = confirmedIndicator != nil && confirmedIndicator == bar.microphonePosition
+            guard verified || microphoneNotice?.visible == true else {
+                self.confirmedIndicator = nil
+                filter.restore(.missingIndicator)
+                return
+            }
+        } else {
+            switch deviceActivity {
+            case .camera: filter.restore(.camera)
+            case .microphone: filter.restore(.microphone)
+            case .unknown: filter.restore(.paused)
+            case .idle: break
+            }
+            clearIndicator()
+            guard deviceActivity == .idle else { return }
+        }
         // Some menu-only clients run without the enclosing app (Little Snitch).
         // Include both identities when allowing an owner back into the bar.
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
@@ -325,7 +435,7 @@ final class MenuBarIcons: ObservableObject {
             // Keep the user's inventory and issue the same choices again.
             let nextHost = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").first?.processIdentifier
             let replacement = host != nil && nextHost != host
-            if replacement { filter.restore() }
+            if replacement { resetDeviceCheck() }
             host = nextHost
             let initial = replacement || icons == nil || index.groups.isEmpty
             loadStatusOwners()
@@ -715,6 +825,30 @@ enum MenuBarScan {
         guard let raw: AXValue = value(kAXPositionAttribute, of: element) else { return nil }
         var point = CGPoint.zero
         return AXValueGetValue(raw, .cgPoint, &point) ? point : nil
+    }
+
+    /// On recent systems the local button can have no window. Ask the host for
+    /// our own button on each display, without reading other apps' menu titles.
+    static func ownFrames() -> [CGRect] {
+        var frames = [CGRect]()
+        for agent in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent") {
+            let host = agent.processIdentifier
+            let app = AXUIElementCreateApplication(host)
+            AXUIElementSetMessagingTimeout(app, 0.2)
+            guard let windows: [AXUIElement] = value(kAXWindowsAttribute, of: app) else { continue }
+            for window in windows {
+                let item = MenuStatusOwners.find(in: [window], host: host, candidates: [getpid()], pid: { element in
+                    var pid: pid_t = 0
+                    return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+                }, role: { value(kAXRoleAttribute, of: $0) },
+                   children: { value(kAXChildrenAttribute, of: $0) ?? [] }).first
+                guard let button = item?.button, let origin = position(of: button),
+                      let raw: AXValue = value(kAXSizeAttribute, of: button) else { continue }
+                var size = CGSize.zero
+                if AXValueGetValue(raw, .cgSize, &size) { frames.append(CGRect(origin: origin, size: size)) }
+            }
+        }
+        return frames
     }
 
     static func press(_ element: AXUIElement) {

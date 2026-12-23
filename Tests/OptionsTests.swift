@@ -95,6 +95,8 @@ struct OptionsTests {
         options.home.photoPosition = 12
         // The numbers come and go with the hidden icons. What the user changes stays for each of the two states.
         precondition(options.menuBar == .init() && options.menuBar.icon && !options.menuBar.monitor)
+        precondition(!options.menuBar.hideDuringMicrophone)
+        options.menuBar.hideDuringMicrophone = true
         options.menuBar.hidesIcons = true
         precondition(options.menuBar.monitor)
         options.menuBar.hidesIcons = false
@@ -158,7 +160,7 @@ struct OptionsTests {
             defaults.set(kept, forKey: key)
         }
         // Earlier builds stored the same hidden tabs, order and menu choices without styling.
-        for (key, added) in [("panel.menuBar", ["face", "trigger", "hiddenMetrics"]), ("panel.tabs", ["style"])] {
+        for (key, added) in [("panel.menuBar", ["face", "trigger", "hiddenMetrics", "hideDuringMicrophone"]), ("panel.tabs", ["style"])] {
             let saved = defaults.data(forKey: key)!
             var old = try! JSONSerialization.jsonObject(with: saved) as! [String: Any]
             for name in added { old.removeValue(forKey: name) }
@@ -168,6 +170,7 @@ struct OptionsTests {
             else {
                 expected.menuBar.face = .classic
                 expected.menuBar.trigger = .chevron
+                expected.menuBar.hideDuringMicrophone = false
                 expected.menuBar.show(.ram, true)
             }
             precondition(PanelOptions.load(defaults) == expected)

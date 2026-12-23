@@ -13,6 +13,7 @@ struct MenuBarTests {
         await changingSelection()
         hitsOnlyShortcuts()
         modelsDrawer()
+        checksMicrophoneVisibility()
         knowsSystemItems()
         opensTheRightThing()
         drawsTiles()
@@ -61,10 +62,10 @@ struct MenuBarTests {
         filter.apply(last)
         precondition(filter.state == .active && driver.ended == [driver.issued[0]] && driver.requests.count == 2)
         filter.apply(two)
-        filter.restore(.paused)
+        filter.restore(.missingIndicator)
         driver.replies[2](nil)
         await flush()
-        precondition(filter.state == .paused && driver.ended.count == 3)
+        precondition(filter.state == .missingIndicator && driver.ended.count == 3)
         filter.apply(last)
         filter.apply(one)
         driver.replies[3](NSError(domain: "test", code: 1))
@@ -332,6 +333,42 @@ struct MenuBarTests {
         precondition(MenuBarPins.index(at: width - 0.1, count: 2) == 0)
         precondition(MenuBarPins.index(at: width, count: 2) == 1)
         precondition(MenuBarPins.index(at: 2 * width, count: 2) == nil)
+    }
+
+    static func checksMicrophoneVisibility() {
+        let call = MenuBarLayout(leftCount: 0, rightCount: 0, drawer: true, icon: false, columns: 0, microphone: true)
+        precondition(call.width == 32 && call.drawerX == 10 && call.hit(5) == .drawer && call.hit(27) == .drawer)
+        for width in [23.0, 32.0] {
+            let normal = MenuBarLayout(leftCount: 1, rightCount: 2, drawer: true, icon: true, columns: 3, columnWidth: width)
+            var active = normal
+            active.microphone = true
+            precondition(active.width == normal.width + 10 && active.hit(10) == .left(0))
+            precondition(active.width - active.drawerX == normal.width - normal.drawerX)
+            precondition(active.hit(active.microphoneX) == .drawer && active.hit(active.drawerX) == .drawer)
+            precondition(active.hit(active.markX) == .panel && active.hit(active.monitorX) == .monitor)
+            precondition(active.hit(active.rightX) == .right(0))
+        }
+        let bar = CGRect(x: 800, y: 0, width: 600, height: 32)
+        let frame = CGRect(x: 1200, y: 0, width: 60, height: 32)
+        let test = MenuMicrophone.Position(bars: [bar], button: frame, width: 44, center: 11)
+        precondition(test.visible(frames: [frame]) { $0 == CGPoint(x: 1219, y: 16) })
+        precondition(!test.visible(frames: [frame]) { _ in false }) // Stale AX frame in overflow.
+        precondition(!test.visible(frames: []) { _ in true })
+        precondition(!test.visible(frames: [frame.offsetBy(dx: -415, dy: 0)]) { _ in true })
+        precondition(!test.visible(frames: [frame.offsetBy(dx: 170, dy: 0)]) { _ in true }) // Only the dot fits.
+        precondition(!test.visible(frames: [frame.offsetBy(dx: 0, dy: -10)]) { _ in true })
+        precondition(!test.visible(frames: [frame.insetBy(dx: 10, dy: 0)]) { _ in true })
+        let compact = MenuMicrophone.Position(bars: [bar], button: frame, width: call.width,
+                                              center: call.microphoneX + MenuBarLayout.microphoneWidth / 2)
+        precondition(compact.visible(frames: [frame]) { $0 == CGPoint(x: 1219, y: 16) })
+        let overflow = MenuMicrophone.Position(bars: [], button: frame, width: call.width, center: 5)
+        precondition(!overflow.visible(frames: [frame]) { _ in true })
+        let second = bar.offsetBy(dx: -2100, dy: -250)
+        let screens = MenuMicrophone.Position(bars: [bar, second], button: frame, width: 44, center: 11)
+        let both = [frame, frame.offsetBy(dx: -2100, dy: -250)]
+        precondition(!screens.visible(frames: [frame]) { _ in true })
+        precondition(!screens.visible(frames: both) { $0.x > 0 })
+        precondition(screens.visible(frames: both) { _ in true })
     }
 
     static func knowsSystemItems() {

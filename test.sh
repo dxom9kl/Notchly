@@ -27,7 +27,7 @@ run PowerTests Sources/Power.swift
 run DownloadsTests Sources/Downloads.swift
 run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
-run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift Sources/MenuVisibility.swift Sources/MenuStatusOwners.swift
+run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift Sources/MenuVisibility.swift Sources/MenuStatusOwners.swift Sources/MenuMicrophone.swift Sources/Language.swift
 run AgentsTests Sources/AgentUsage.swift Sources/AgentSources.swift
 run AgentActivityTests Sources/AgentUsage.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/Shake.swift

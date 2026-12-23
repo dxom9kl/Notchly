@@ -112,11 +112,13 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] options in
                 guard let self else { return }
                 let toggled = menuBar.hides != options.hidesIcons
+                let microphoneChanged = menuBar.hideDuringMicrophone != (options.hidesIcons && options.hideDuringMicrophone)
+                if microphoneChanged { hub.tray.resetDeviceCheck() }
                 menuBar.apply(options)
                 hub.monitor.inMenuBar = options.monitor
                 // The scan asks the item, so the item changes first. A second subscription could come before this one.
                 // Restyling the button must not restart an in-flight owner scan.
-                if toggled { hub.tray.refresh() }
+                if toggled || microphoneChanged { hub.tray.refresh() }
             }.store(in: &observations)
         hub.monitor.$load.sink { [weak self] in self?.menuBar.show($0) }.store(in: &observations)
         hub.tray.refresh()
