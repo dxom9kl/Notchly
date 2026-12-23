@@ -86,8 +86,9 @@ struct PanelOptions: Equatable {
         var downloads = true
         var volume = true
 
-        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool) -> CGFloat {
-            let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
+        /// A session of Claude Code that works or waits shows itself even without the icons.
+        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool, working: Bool = false) -> CGFloat {
+            let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading) || working
             return camera + (visible ? 2 * side : 0) + 20
         }
     }
@@ -120,6 +121,8 @@ struct PanelOptions: Equatable {
         var cards = true
         /// Agents that the user doesn't want to see.
         var hidden = Set<String>()
+        /// Sessions of Claude Code in the notch: working, waiting for the user or done.
+        var sessions = true
     }
 
     struct Home: Codable, Equatable {
@@ -259,6 +262,8 @@ extension PanelOptions.Agents {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         cards = try values.decode(Bool.self, forKey: .cards)
         if let saved = try? values.decode(Set<String>.self, forKey: .hidden) { hidden = saved }
+        // Added in 1.9.0.
+        if let saved = try? values.decode(Bool.self, forKey: .sessions) { sessions = saved }
     }
 }
 

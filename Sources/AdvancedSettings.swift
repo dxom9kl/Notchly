@@ -625,7 +625,7 @@ private struct NotchPreview: View {
             Backdrop()
             GeometryReader { proxy in
                 if compact {
-                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
+                    CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads, sessions: hub.sessions)
                         .frame(width: size.width, height: size.height)
                         .background(.black).clipShape(Island(radius: 14))
                         .scaleEffect(1.15, anchor: .top)

@@ -83,6 +83,7 @@ final class Hub: ObservableObject {
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()
+    let sessions = Sessions()
     let volume = Volume()
     let words = SongWords()
     let sound = SoundOutputs()
@@ -116,6 +117,8 @@ final class Hub: ObservableObject {
     }
     var showsMusic: Bool { options.compact.music && player.isPlaying }
     var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
+    /// A session of Claude Code works or waits for the user.
+    var showsSessions: Bool { sessions.waiting != nil || !sessions.working.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
     var cardSize: CGSize { size(of: card) }
     func size(of card: NotchCard?) -> CGSize {
@@ -366,6 +369,9 @@ struct IslandRoot: View {
                 .frame(width: content.width, height: content.height, alignment: .top).padding(.top, SectionID.topHeight)
                 .id(hub.language)
                 .frame(width: panel.width, height: panel.height, alignment: .top)
+                .overlay(alignment: .topLeading) {
+                    SessionPill(sessions: hub.sessions, camera: hub.cameraWidth / hub.options.appearance.scale, width: panel.width, moves: !lowMotion)
+                }
                 .scaleEffect(hub.options.appearance.scale, anchor: .top)
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .transition(contentFade)
@@ -382,7 +388,7 @@ struct IslandRoot: View {
                     .legible(on: hub.options.appearance.isGlass)
                     .transition(contentFade)
             } else {
-                CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
+                CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads, sessions: hub.sessions)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
                     .transition(.opacity)
             }
@@ -409,15 +415,20 @@ struct CompactStrip: View {
     @ObservedObject var shelf: Shelf
     @ObservedObject var airpods: AirPods
     @ObservedObject var downloads: Downloads
+    @ObservedObject var sessions: Sessions
     var body: some View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
+        let moves = hub.options.behavior.animations
         let playing = hub.options.compact.music && player.isPlaying
         let downloading = hub.showsDownloads
         let charge = airpods.pair?.charge
         HStack(spacing: 0) {
             if width >= 24 {
                 Group {
-                    if playing, let art = player.picture {
+                    // A session that waits for the user goes before everything else until it gets an answer.
+                    if let waiting = sessions.waiting {
+                        SessionMark(session: waiting, moves: moves).transition(.blurReplace)
+                    } else if playing, let art = player.picture {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)
                     } else if playing {
@@ -445,6 +456,8 @@ struct CompactStrip: View {
                         Text(verbatim: "\(level)%").font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(charge.isLow ? obCoral : obLilac)
                             .accessibilityLabel("\(airpods.pair?.model.rawValue ?? ""): \(level)%")
+                    } else if let first = sessions.working.first {
+                        SessionMark(session: first, count: sessions.working.count, side: 19, moves: moves)
                     } else if shelf.count > 0 {
                         HStack(spacing: 3) {
                             Image(systemName: "tray.fill").foregroundStyle(obBlue)

@@ -28,6 +28,7 @@ run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
 run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift
 run AgentsTests Sources/AgentUsage.swift Sources/AgentSources.swift
+run SessionsTests Sources/ClaudeSessions.swift Sources/Language.swift
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
 run LyricsTests Sources/Lyrics.swift

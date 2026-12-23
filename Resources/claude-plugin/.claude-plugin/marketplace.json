@@ -5,7 +5,7 @@
     {
       "name": "notchly-limits",
       "source": "./",
-      "description": "Tells Notchly on this Mac how much of the five-hour and weekly limits is used."
+      "description": "Tells Notchly on this Mac how much of the five-hour and weekly limits is used and what the sessions do."
     }
   ]
 }

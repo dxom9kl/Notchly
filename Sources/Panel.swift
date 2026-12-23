@@ -172,7 +172,7 @@ final class IslandController: NSObject {
             self.lookBehind(size)
             self.prepareTransition(to: size)
         }
-        Publishers.MergeMany(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange, hub.downloads.objectWillChange)
+        Publishers.MergeMany(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange, hub.downloads.objectWillChange, hub.sessions.objectWillChange)
             .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.updateSize() }
@@ -196,6 +196,12 @@ final class IslandController: NSObject {
             self?.show(.download(file))
         }
         hub.agents.announce = { [weak self] in self?.show(.agent($0)) }
+        hub.sessions.announce = { [weak self] in self?.show(.session($0)) }
+        hub.sessions.$list.receive(on: DispatchQueue.main).sink { [weak self] list in
+            guard let self, case .session(let shown) = hub.card, shown.state == .waiting else { return }
+            // The question was answered in the terminal. The card has nothing more to say.
+            if list.first(where: { $0.id == shown.id })?.state != .waiting { hideCard() }
+        }.store(in: &observations)
         hub.volume.announce = { [weak self] in self?.show(.volume($0)) }
         hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.hub.agentsChanged() }.store(in: &observations)
         hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
@@ -216,6 +222,7 @@ final class IslandController: NSObject {
         hub.power.enabled = hub.options.compact.power
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
+        hub.sessions.enabled = hub.options.agents.sessions
         hub.volume.enabled = hub.options.compact.volume
         hub.agentsChanged()
         bubble.options = hub.options.bubble
@@ -269,7 +276,7 @@ final class IslandController: NSObject {
 
     private func updateSize() {
         let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying,
-                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty)
+                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty, working: hub.showsSessions)
         guard newWidth != hub.collapsedWidth else { return }
         let grows = newWidth > hub.collapsedWidth, alone = !hub.open && hub.card == nil && resize == nil
         // The window makes room before the notch gets wider, and follows after it got narrower.
@@ -345,7 +352,12 @@ final class IslandController: NSObject {
         // Whoever clicks here wants to use Notchly, with the keys too.
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
-        if hub.card != nil { expand(cardPage) }
+        // A card about a session and the mark of a waiting one lead to the app that shows the session.
+        if case .session(let session) = hub.card {
+            if hub.sessions.bringForward(session) { hideCard() } else { expand(nil) }
+        }
+        else if hub.card != nil { expand(cardPage) }
+        else if offset < -side, let session = hub.sessions.waiting { if !hub.sessions.bringForward(session) { expand(nil) } }
         else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
         else if abs(offset) > side && hub.showsMusic { expand(.music) }
         // The charge takes the place of the number of files.

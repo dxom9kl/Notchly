@@ -131,9 +131,13 @@ struct AgentSettings: SettingsPart {
             toggle(tr("Повідомляти про ліміти", "News about limits"), $hub.options.agents.cards,
                    tr("Картка випадає з чолки, коли ліміт майже вичерпано, вичерпано й коли він оновився.",
                       "A card drops out of the notch when a limit is almost used up, gone or back."))
+            divider
+            toggle(tr("Сесії Claude Code у чолці", "Claude Code sessions in the notch"), $hub.options.agents.sessions,
+                   tr("Біля камери видно, що Claude працює або чекає на тебе, а картка каже, коли він закінчив. Клік відкриває термінал цієї сесії. Потрібен під’єднаний Claude.",
+                      "Beside the camera you see when Claude works or waits for you, and a card tells when it is done. A click opens the terminal of that session. Claude has to be connected."))
         }
-        Text(tr("Ліміти Claude і Codex Notchly читає з файлів на цьому Mac. Ключі зберігаються у В’язці ключів, і кожен іде лише до свого сервісу.",
-                "Notchly reads the limits of Claude and Codex from files on this Mac. The keys stay in the Keychain, and each one goes only to its own service."))
+        Text(tr("Ліміти Claude і Codex Notchly читає з файлів на цьому Mac. Про сесії плагін записує лише папку проєкту, що робить сесія і в якій програмі вона відкрита. Запити, відповіді й код лишаються в Claude. Ключі зберігаються у В’язці ключів, і кожен іде лише до свого сервісу.",
+                "Notchly reads the limits of Claude and Codex from files on this Mac. About sessions the plugin writes down only the project folder, what the session does and the app it runs in. The prompts, the answers and the code stay in Claude. The keys stay in the Keychain, and each one goes only to its own service."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 3)
     }
 
@@ -169,8 +173,8 @@ struct AgentSettings: SettingsPart {
         }
         if agent == .claude {
             return agents.claudeLinked ? tr("Почни нову розмову на вкладці Code у Claude. Відсотки з’являться після першої відповіді.", "Start a new chat on the Code tab of Claude. The percentages appear after the first answer.")
-                : tr("Notchly додасть у Claude маленький плагін, який передає відсотки. Ключі не потрібні.",
-                     "Notchly adds a small plugin to Claude that passes the percentages on. No keys are needed.")
+                : tr("Notchly додасть у Claude маленький плагін, який передає відсотки й стан сесій. Ключі не потрібні.",
+                     "Notchly adds a small plugin to Claude that passes the percentages and the state of sessions on. No keys are needed.")
         }
         return agent.needsKey ? tr("Питаю сервіс…", "Asking the service…") : tr("Ліміти з’являться після наступної відповіді.", "The limits appear after the next answer.")
     }

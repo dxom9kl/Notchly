@@ -4,9 +4,9 @@ import UniformTypeIdentifiers
 
 /// News that drops out of the notch for a few seconds.
 enum NotchCard: Equatable {
-    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), volume(VolumeLevel)
+    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), volume(VolumeLevel), session(ClaudeSession)
 
-    enum Kind { case airpods, power, download, agent, volume }
+    enum Kind { case airpods, power, download, agent, volume, session }
     var kind: Kind {
         switch self {
         case .airpods: .airpods
@@ -14,6 +14,7 @@ enum NotchCard: Equatable {
         case .download: .download
         case .agent: .agent
         case .volume: .volume
+        case .session: .session
         }
     }
     /// The volume stays beside the camera, all other news drop below it.
@@ -26,6 +27,8 @@ enum NotchCard: Equatable {
         case .download: 5
         case .agent: 6
         case .volume: 1.6
+        // Whoever is busy elsewhere needs longer to notice a question.
+        case .session(let session): session.state == .waiting ? 9 : 6
         }
     }
 }
@@ -42,6 +45,7 @@ struct NotchCardView: View {
         case .download(let file): DownloadCard(file: file, still: still)
         case .agent(let news): AgentNewsCard(news: news, still: still)
         case .volume: EmptyView()
+        case .session(let session): SessionCard(session: session, still: still)
         }
     }
 }

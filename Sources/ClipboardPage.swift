@@ -142,11 +142,13 @@ private struct ClipCard: View {
         case .picture:
             ClipPicture(clip: clip).frame(width: 128, height: 114)
         case .color:
-            let value = Clip.hex(clip.text.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-            Color(red: Double(value >> 16 & 255) / 255, green: Double(value >> 8 & 255) / 255, blue: Double(value & 255) / 255)
+            let text = clip.text.trimmingCharacters(in: .whitespacesAndNewlines), value = Clip.hex(text) ?? 0
+            // Separate numbers, so that the Swift of the Command Line Tools can check the types in time.
+            let red: Double = Double(value >> 16 & 255), green: Double = Double(value >> 8 & 255), blue: Double = Double(value & 255)
+            Color(red: red / 255, green: green / 255, blue: blue / 255)
                 .overlay {
-                    Text(clip.text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()).font(.system(size: 13, weight: .bold, design: .monospaced))
-                        .foregroundStyle((value >> 16 & 255) * 3 + (value >> 8 & 255) * 6 + (value & 255) > 1400 ? .black : .white)
+                    Text(text.uppercased()).font(.system(size: 13, weight: .bold, design: .monospaced))
+                        .foregroundStyle(red * 3 + green * 6 + blue > 1400 ? .black : .white)
                 }
         case .link:
             let url = URL(string: clip.text.trimmingCharacters(in: .whitespacesAndNewlines))

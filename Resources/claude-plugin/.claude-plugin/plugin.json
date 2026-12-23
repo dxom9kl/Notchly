@@ -1,6 +1,6 @@
 {
   "name": "notchly-limits",
-  "version": "1.0.0",
-  "description": "Tells Notchly on this Mac how much of the five-hour and weekly limits is used. It reads nothing else and sends nothing anywhere.",
+  "version": "1.1.0",
+  "description": "Tells Notchly on this Mac how much of the five-hour and weekly limits is used and whether a session works, waits for you or is done. The prompts, the answers and the code stay in Claude, and nothing is sent anywhere.",
   "author": { "name": "xom9k", "url": "https://github.com/dxom9kl/Notchly" }
 }
