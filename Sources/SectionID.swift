@@ -7,16 +7,19 @@ enum SectionID: String, CaseIterable, Codable {
     static let headerHeight: CGFloat = 38
     /// How long the panel takes to change its height between two pages.
     static let transitionDuration: TimeInterval = 0.4
+    static let width: CGFloat = 514, tall: CGFloat = 172
 
     var contentHeight: CGFloat {
         switch self {
         case .overview, .shelf, .music: 114
-        case .monitor, .agents, .clipboard, .apps, .prefs: 172
+        case .monitor, .agents, .clipboard, .apps, .prefs: Self.tall
         }
     }
 
+    static func height(around content: CGFloat) -> CGFloat { headerHeight + content + 13 }
+
     var panelSize: CGSize {
-        CGSize(width: 514, height: Self.headerHeight + contentHeight + 13)
+        CGSize(width: Self.width, height: Self.height(around: contentHeight))
     }
 
     var title: String {

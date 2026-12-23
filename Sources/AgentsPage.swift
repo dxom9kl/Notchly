@@ -182,13 +182,13 @@ private struct AgentCard: View {
                 VStack(spacing: 4) {
                     Text(verbatim: money.text).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText(value: money.left))
                         .foregroundStyle(money.left > 0 ? .white : obCoral).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                    Text(tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
                 }
             } else { nothing }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
-        .frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .frame(maxWidth: .infinity, maxHeight: .infinity).tile()
     }
 
     @ViewBuilder private var nothing: some View {
@@ -275,7 +275,7 @@ private struct AgentTile: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 11).padding(.vertical, 7).frame(height: Self.height)
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .tile()
     }
 }
 

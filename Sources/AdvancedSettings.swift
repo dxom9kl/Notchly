@@ -326,10 +326,8 @@ private struct SettingsView: SettingsPart {
                     divider
                 }
                 liveSlider(.corner)
-                if !hub.options.appearance.isGlass {
-                    divider
-                    liveSlider(.opacity)
-                }
+                divider
+                liveSlider(hub.options.appearance.isGlass ? .shade : .opacity)
             }
         }
     }
@@ -368,8 +366,21 @@ private struct SettingsView: SettingsPart {
                 toggle(tr("Завантаження з браузера", "Browser downloads"), $hub.options.compact.downloads,
                        tr("Прогрес видно біля камери. Останні шість файлів самі з’являються у «Файлах».",
                           "The progress stays beside the camera. The last six files appear in Files by themselves."))
-            }
+                divider
+                row(tr("Гучність", "Volume"), volumeNote) {
+                    if hub.options.compact.volume, !tray.allowed { Button(tr("Дозволити…", "Allow…")) { tray.ask(thenShow: false) } }
+                    Toggle(tr("Гучність", "Volume"), isOn: $hub.options.compact.volume).labelsHidden().controlSize(.small)
+                }
+            }.onAppear(perform: tray.refresh)
         }
+    }
+
+    private var volumeNote: String {
+        !hub.options.compact.volume || tray.allowed
+            ? tr("Коли змінюєш гучність, вона з’являється обабіч камери замість індикатора macOS.",
+                 "When you change the volume, it appears beside the camera instead of the indicator of macOS.")
+            : tr("Поруч з’являється й індикатор macOS. Щоб його не було, дозволь «Універсальний доступ».",
+                 "The indicator of macOS appears too. Allow Accessibility to replace it.")
     }
 
     private var behavior: some View {
@@ -431,7 +442,7 @@ private struct SettingsView: SettingsPart {
                             : tr("Для цього macOS просить дозвіл «Універсальний доступ».", "macOS asks for the Accessibility permission for this.")) {
                         if tray.allowed {
                             Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(obGreen)
-                        } else { Button(tr("Дозволити…", "Allow…"), action: tray.ask) }
+                        } else { Button(tr("Дозволити…", "Allow…"), action: { tray.ask() }) }
                     }
                     divider
                     row(tr("Залишити значок угорі", "Keep an icon in the menu bar"),

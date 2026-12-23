@@ -129,7 +129,10 @@ private struct AudioBridge {
 
 @MainActor
 final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        // After a pause the time goes on from where it stood.
+        didSet { if isPlaying, !oldValue { base.stamp = Date() } }
+    }
     @Published private(set) var title = ""
     @Published private(set) var artwork: NSImage?
     @Published fileprivate private(set) var artist = ""
@@ -177,6 +180,15 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private let local = "ua.obriy.audio"
     var visible = false { didSet { if visible { refresh() } } }
     var picture: NSImage? { artwork ?? sourceIcon }
+    /// Where the song is at this very moment, between two looks at the player.
+    var position: Double {
+        if let audio { return audio.currentTime }
+        return base.time + (isPlaying ? max(0, -base.stamp.timeIntervalSinceNow) : 0)
+    }
+    /// Nil if only the name of an app is known.
+    var song: Song? {
+        title.isEmpty || bundle == nil ? nil : Song(title: title, artist: artist, length: length, isVideo: videoID != nil && remoteLabel == "YouTube")
+    }
 
     override init() {
         super.init()
@@ -335,6 +347,11 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         elapsed = length * min(1,max(0,fraction))
         base = (elapsed, Date())
         if let audio { audio.currentTime = elapsed } else { send(.seek(elapsed)) }
+    }
+
+    func jump(to seconds: Double) {
+        guard length > 0 else { return }
+        seek(seconds / length)
     }
 
     private func send(_ command: PlayerCommand) {
@@ -655,12 +672,25 @@ struct PlayerCard: View {
     }
 }
 
+/// The player alone, or a smaller one with the lyrics beside it.
 struct PlayerPage: View {
     @ObservedObject var player: Player
+    @ObservedObject var hub: Hub
+    @Namespace private var space
 
     var body: some View {
+        Group {
+            if hub.lyrics { beside } else { alone }
+        }
+        .frame(width: 466, height: hub.contentHeight(of: .music))
+        .onAppear { hub.words.follow(hub.lyrics ? player.song : nil) }
+        .onChange(of: hub.lyrics) { _, shown in hub.words.follow(shown ? player.song : nil) }
+        .onChange(of: player.song) { _, song in if hub.lyrics { hub.words.follow(song) } }
+    }
+
+    private var alone: some View {
         HStack(spacing: 18) {
-            PlayerCover(image: player.picture, size: 108)
+            PlayerCover(image: player.picture, size: 108).matchedGeometryEffect(id: "cover", in: space)
             VStack(alignment: .leading, spacing: 0) {
                 SongName(player: player, full: true)
                 Spacer(minLength: 3)
@@ -668,10 +698,42 @@ struct PlayerPage: View {
                     PlayerSlider(player: player, timed: true)
                     Spacer(minLength: 3)
                 }
-                PlayerControls(player: player, large: true).frame(maxWidth: .infinity)
+                PlayerControls(player: player, large: true).frame(maxWidth: .infinity).overlay(alignment: .trailing) { button }
             }.frame(height: player.length > 0 ? 101 : 87)
+        }.padding(.trailing, 7)
+    }
+
+    private var beside: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    PlayerCover(image: player.picture, size: 74).matchedGeometryEffect(id: "cover", in: space)
+                    SongName(player: player, full: false)
+                }
+                Spacer(minLength: 6)
+                if player.length > 0 {
+                    PlayerSlider(player: player, timed: true)
+                    Spacer(minLength: 6)
+                }
+                HStack(spacing: 0) {
+                    PlayerControls(player: player, large: true)
+                    Spacer(minLength: 0)
+                    button
+                }
+            }.padding(.vertical, 8).frame(width: 204)
+            LinearGradient(colors: [.white.opacity(0.05), .white.opacity(0.2), .white.opacity(0.05)], startPoint: .top, endPoint: .bottom).frame(width: 1)
+            LyricsColumn(words: hub.words, player: player, still: !hub.options.behavior.animations)
+                .transition(.opacity.combined(with: .offset(x: 24)))
         }
-        .padding(.trailing, 7)
-        .frame(width: 466, height: SectionID.music.contentHeight)
+    }
+
+    private var button: some View {
+        let title = hub.lyrics ? tr("Сховати текст", "Hide lyrics") : tr("Текст пісні", "Lyrics")
+        return Button(action: hub.toggleLyrics) {
+            Image(systemName: hub.lyrics ? "quote.bubble.fill" : "quote.bubble").font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(hub.lyrics ? .black : .white).frame(width: 34, height: 27)
+                .background { if hub.lyrics { Capsule().fill(playerPurple) } }
+                .tile(in: Capsule())
+        }.buttonStyle(SoftAction()).help(title).accessibilityLabel(title)
     }
 }

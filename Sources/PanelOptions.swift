@@ -14,20 +14,23 @@ struct PanelOptions: Equatable {
         static let sizes = 85.0 ... 130.0
         static let radii = 12.0 ... 42.0
         static let opacities = 80.0 ... 100.0
+        static let shades = 0.0 ... 70.0
         var percent = 100.0
         var corner = 29.0
         var opacity = 100.0
         /// Liquid Glass instead of black, from macOS 26 on.
         var glass = true
+        /// How much black is in the glass at the lower edge.
+        var shade = 10.0
         var scale: CGFloat { percent / 100 }
 
-        func size(for page: SectionID) -> CGSize {
-            let base = page.panelSize
-            return CGSize(width: (base.width * scale).rounded(), height: (base.height * scale).rounded())
+        func size(for page: SectionID) -> CGSize { size(around: page.contentHeight) }
+        func size(around content: CGFloat) -> CGSize {
+            CGSize(width: (SectionID.width * scale).rounded(), height: (SectionID.height(around: content) * scale).rounded())
         }
 
         var valid: Bool {
-            Self.sizes.contains(percent) && Self.radii.contains(corner) && Self.opacities.contains(opacity)
+            Self.sizes.contains(percent) && Self.radii.contains(corner) && Self.opacities.contains(opacity) && Self.shades.contains(shade)
         }
     }
 
@@ -54,6 +57,7 @@ struct PanelOptions: Equatable {
         var airpods = true
         var power = true
         var downloads = true
+        var volume = true
 
         func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool) -> CGFloat {
             let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
@@ -182,6 +186,8 @@ extension PanelOptions.Appearance {
         corner = try values.decode(Double.self, forKey: .corner)
         opacity = try values.decode(Double.self, forKey: .opacity)
         if let saved = try? values.decode(Bool.self, forKey: .glass) { glass = saved }
+        // Added in 1.8.0.
+        if let saved = try? values.decode(Double.self, forKey: .shade) { shade = saved }
     }
 }
 
@@ -226,6 +232,8 @@ extension PanelOptions.Compact {
         // Added in 1.6.0.
         if let saved = try? values.decode(Bool.self, forKey: .power) { power = saved }
         if let saved = try? values.decode(Bool.self, forKey: .downloads) { downloads = saved }
+        // Added in 1.8.0.
+        if let saved = try? values.decode(Bool.self, forKey: .volume) { volume = saved }
     }
 }
 

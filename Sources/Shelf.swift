@@ -274,7 +274,7 @@ struct ShelfPage: View {
                         Label(tr("Вставити", "Paste"), systemImage: "doc.on.clipboard")
                             .font(.system(size: 12.5, weight: .semibold))
                             .padding(.horizontal, 14).frame(height: 30)
-                            .background(.white.opacity(0.13), in: Capsule())
+                            .tile(in: Capsule())
                             .contentShape(Capsule())
                     }.help(pasteHint)
                 }.padding(.top, 3)

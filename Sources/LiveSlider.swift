@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum PreviewField {
-    case size, corner, opacity, width, opening, closing, photo
+    case size, corner, opacity, shade, width, opening, closing, photo
 
     var step: Double { self == .opening || self == .closing ? 10 : 1 }
 
@@ -10,6 +10,7 @@ enum PreviewField {
         case .size: tr("Розмір чолки", "Notch size")
         case .corner: tr("Заокруглення кутів", "Corner radius")
         case .opacity: tr("Непрозорість", "Opacity")
+        case .shade: tr("Затемнення скла", "Glass shade")
         case .width: tr("Ширина з кожного боку", "Width on each side")
         case .opening: tr("Затримка відкриття", "Open delay")
         case .closing: tr("Затримка згортання", "Collapse delay")
@@ -21,7 +22,7 @@ enum PreviewField {
         switch self {
         case .size: "arrow.left.and.right"
         case .corner: "rectangle.roundedbottom"
-        case .opacity: "circle.lefthalf.filled"
+        case .opacity, .shade: "circle.lefthalf.filled"
         case .width: "arrow.left.and.right"
         case .opening, .closing: "timer"
         case .photo: "photo"
@@ -33,6 +34,7 @@ enum PreviewField {
         case .size: \.appearance.percent
         case .corner: \.appearance.corner
         case .opacity: \.appearance.opacity
+        case .shade: \.appearance.shade
         case .width: \.compact.side
         case .opening: \.behavior.openMS
         case .closing: \.behavior.closeMS
@@ -45,6 +47,7 @@ enum PreviewField {
         case .size: PanelOptions.Appearance.sizes
         case .corner: PanelOptions.Appearance.radii
         case .opacity: PanelOptions.Appearance.opacities
+        case .shade: PanelOptions.Appearance.shades
         case .width: PanelOptions.Compact.widths
         case .opening: PanelOptions.Behavior.opening
         case .closing: PanelOptions.Behavior.closing
@@ -56,7 +59,7 @@ enum PreviewField {
         let number = String(Int(value.rounded()))
         switch self {
         case .opening, .closing: return number + tr(" мс", " ms")
-        case .size, .opacity, .photo: return number + "%"
+        case .size, .opacity, .shade, .photo: return number + "%"
         default: return number + " pt"
         }
     }

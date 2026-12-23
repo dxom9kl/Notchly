@@ -106,7 +106,7 @@ final class MenuBarIcons: ObservableObject {
     }
 
     /// Opens the permission in System Settings and waits until it is given.
-    func ask() {
+    func ask(thenShow: Bool = true) {
         guard !AXIsProcessTrusted() else { return refresh() }
         close()
         waiting?.cancel()
@@ -120,7 +120,8 @@ final class MenuBarIcons: ObservableObject {
                 guard !Task.isCancelled else { return }
                 if AXIsProcessTrusted() {
                     refresh()
-                    return show()
+                    if thenShow { show() }
+                    return
                 }
             }
         }

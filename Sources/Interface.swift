@@ -39,6 +39,8 @@ final class Hub: ObservableObject {
     /// The news on the screen, if there is any.
     @Published var card: NotchCard?
     @Published var pinned = false
+    /// Whether the panel hangs over a window of an app and not over the desktop.
+    @Published var overWindow = false
     @Published var dropping = false
     @Published private(set) var page = SectionID(rawValue: UserDefaults.standard.string(forKey:"lastTab") ?? "") ?? .overview {
         didSet {
@@ -67,16 +69,30 @@ final class Hub: ObservableObject {
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()
+    let volume = Volume()
+    let words = SongWords()
     var close: () -> Void = {}
-    var beforePageChange: (SectionID) -> Void = { _ in }
+    /// Tells the window how big the panel is going to be.
+    var beforeResize: (CGSize) -> Void = { _ in }
+    /// Whether the player shows lyrics beside it.
+    @Published private(set) var lyrics = UserDefaults.standard.bool(forKey: "lyrics")
     var openSettings: () -> Void = {}
     var showCard: (NotchCard) -> Void = { _ in }
-    var largeSize: CGSize { options.appearance.size(for: page) }
+    var largeSize: CGSize { largeSize(of: page) }
+    private func largeSize(of page: SectionID, lyrics: Bool? = nil) -> CGSize {
+        options.appearance.size(around: contentHeight(of: page, lyrics: lyrics))
+    }
+    /// The player gets higher for the lyrics.
+    func contentHeight(of page: SectionID, lyrics: Bool? = nil) -> CGFloat {
+        page == .music && lyrics ?? self.lyrics ? SectionID.tall : page.contentHeight
+    }
     var showsMusic: Bool { options.compact.music && player.isPlaying }
     var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
-    var cardSize: CGSize {
+    var cardSize: CGSize { size(of: card) }
+    func size(of card: NotchCard?) -> CGSize {
         let scale = options.appearance.scale
+        if card?.isSlim == true { return .init(width: max(collapsedWidth, cameraWidth + 2 * VolumeStrip.side), height: cameraHeight) }
         return .init(width: max(collapsedWidth, (ChargeCard.size.width * scale).rounded()),
                      height: cameraHeight + (ChargeCard.size.height * scale).rounded())
     }
@@ -88,10 +104,15 @@ final class Hub: ObservableObject {
 
     func go(_ next: SectionID) {
         guard next != page else { return }
-        beforePageChange(next)
+        beforeResize(largeSize(of: next))
         let order = SectionID.allCases
         forward = order.firstIndex(of: next)! > order.firstIndex(of: page)!
         page = next
+    }
+    func toggleLyrics() {
+        beforeResize(largeSize(of: page, lyrics: !lyrics))
+        lyrics.toggle()
+        UserDefaults.standard.set(lyrics, forKey: "lyrics")
     }
     /// Selects the new photo. Without one, the clock returns to its default look.
     func setClockPhoto(_ data: Data?) {
@@ -138,6 +159,8 @@ struct PanelFill: View {
     let appearance: PanelOptions.Appearance
     /// The closed notch is black like the camera.
     var closed = false
+    /// A window can be white and full of text, so the glass over it is a little darker than over the desktop.
+    var overWindow = false
     var still = false
     @Environment(\.accessibilityReduceTransparency) private var plain
 
@@ -146,15 +169,24 @@ struct PanelFill: View {
         ZStack {
             if glass, !closed {
                 // The glass comes and goes under black, because half of it would show what is behind without the blur.
-                Color.clear.liquidGlass(in: outline)
+                Color.clear.liquidGlass(in: outline, clear: true)
                     .transition(.asymmetric(insertion: .identity, removal: still ? .identity : .opacity.animation(.linear(duration: 0.04).delay(0.2))))
                 GlassRim(shape: outline, line: 2).mask(LinearGradient(colors: [.clear, .black], startPoint: .init(x: 0.5, y: 0.2), endPoint: .bottom)).transition(.opacity)
             }
-            LinearGradient(stops: [.init(color: .black, location: 0.2),
-                                   .init(color: .black.opacity(glass ? 0.36 : appearance.opacity / 100), location: glass ? 0.62 : 0.54)],
+            LinearGradient(gradient: glass ? shade : Gradient(stops: [.init(color: .black, location: 0.2), .init(color: .black.opacity(appearance.opacity / 100), location: 0.54)]),
                            startPoint: .top, endPoint: .bottom)
             Color.black.animation(still ? nil : closed ? .easeOut(duration: 0.1) : .easeOut(duration: 0.34).delay(0.1)) { $0.opacity(closed ? 1 : 0) }
         }
+    }
+
+    /// Black where the camera is, almost nothing at the lower edge and no visible border in between.
+    private var shade: Gradient {
+        // Whoever wants no shade at all gets none.
+        let floor = min(0.85, (appearance.shade + (overWindow && appearance.shade > 0 ? 25 : 0)) / 100)
+        return Gradient(stops: (0...8).map { step in
+            let way = Double(step) / 8, soft = way * way * (3 - 2 * way)
+            return .init(color: .black.opacity(1 - (1 - floor) * soft), location: 0.2 + 0.8 * way)
+        })
     }
 }
 
@@ -197,9 +229,9 @@ struct IslandRoot: View {
 
     var body: some View {
         let size = hub.size
-        let closed = !hub.open && hub.card == nil
+        let closed = !hub.open && hub.card?.isSlim != false
         ZStack(alignment: .top) {
-            PanelFill(appearance: hub.options.appearance, closed: closed, still: lowMotion)
+            PanelFill(appearance: hub.options.appearance, closed: closed, overWindow: hub.overWindow, still: lowMotion)
             if hub.open {
                 VStack(spacing: 0) {
                     NavStrip(hub: hub, shelf: hub.shelf, downloads: hub.downloads, agents: hub.agents)
@@ -210,7 +242,7 @@ struct IslandRoot: View {
                             switch hub.page {
                             case .overview: Overview(hub: hub)
                             case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads)
-                            case .music: PlayerPage(player: hub.player)
+                            case .music: PlayerPage(player: hub.player, hub: hub)
                             case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
                             case .agents: AgentsPage(agents: hub.agents, hub: hub)
                             case .clipboard: ClipboardPage(clipboard: hub.clipboard)
@@ -218,7 +250,8 @@ struct IslandRoot: View {
                             case .prefs: PrefsPage(hub: hub)
                             }
                         }
-                        .frame(width: 466, height: hub.page.contentHeight)
+                        .frame(width: 466, height: hub.contentHeight(of: hub.page))
+                        .legible(on: hub.options.appearance.isGlass)
                         .id(hub.page)
                         .transition(pageFade)
                         if hub.dropping {
@@ -228,18 +261,23 @@ struct IslandRoot: View {
                                 Text(tr("Відпусти, щоб додати на полицю", "Drop to add to Files")).font(.system(size: 17, weight: .medium))
                             }.frame(maxHeight: .infinity)
                         }
-                    }.frame(width: 466, height: hub.page.contentHeight, alignment: .top)
+                    }.frame(width: 466, height: hub.contentHeight(of: hub.page), alignment: .top)
                 }.id(hub.language)
-                    .frame(width: hub.page.panelSize.width, height: hub.page.panelSize.height, alignment: .top)
+                    .frame(width: SectionID.width, height: SectionID.height(around: hub.contentHeight(of: hub.page)), alignment: .top)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.largeSize.width, height: hub.largeSize.height, alignment: .top)
                     .transition(contentFade)
+            } else if case .volume(let level) = hub.card {
+                VolumeStrip(level: level, camera: hub.cameraWidth)
+                    .frame(width: hub.cardSize.width, height: hub.cardSize.height)
+                    .transition(lowMotion ? .identity : AnyTransition(.blurReplace))
             } else if let card = hub.card {
                 NotchCardView(card: card, still: lowMotion)
                     .id(card.kind)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height - hub.cameraHeight, alignment: .top)
                     .padding(.top, hub.cameraHeight)
+                    .legible(on: hub.options.appearance.isGlass)
                     .transition(contentFade)
             } else {
                 CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
@@ -250,12 +288,14 @@ struct IslandRoot: View {
         .frame(width: size.width, height: size.height, alignment: .top)
         .clipShape(Island(radius: closed ? 14 : hub.options.appearance.corner * hub.options.appearance.scale))
         .animation(lowMotion ? nil : Motion.page, value: hub.page)
+        .animation(lowMotion ? nil : Motion.page, value: hub.lyrics)
         .animation(lowMotion ? nil : hub.open ? Motion.opening : Motion.closing, value: hub.open)
         .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
         .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)
+        .environment(\.tileLook, !hub.options.appearance.isGlass ? .black : hub.overWindow ? .shaded : .clear)
         .preferredColorScheme(.dark)
     }
 }
@@ -455,7 +495,7 @@ private struct PrefsPage: View {
                 Button { NSApp.terminate(nil) } label: {
                     Label(tr("Вийти з Notchly", "Quit Notchly"), systemImage: "power")
                         .frame(maxWidth: .infinity).frame(height: 28)
-                        .background(.white.opacity(0.09), in: Capsule())
+                        .tile(in: Capsule())
                 }.buttonStyle(SoftAction())
             }.padding(.vertical, 8).frame(width: 143)
             VStack(spacing: 0) {
@@ -473,7 +513,7 @@ private struct PrefsPage: View {
                                     .background(on ? Color.white : .clear, in: Capsule())
                             }.buttonStyle(SoftAction()).accessibilityAddTraits(on ? .isSelected : [])
                         }
-                    }.padding(2).background(.white.opacity(0.09), in: Capsule())
+                    }.padding(2).tile(in: Capsule())
                 }.frame(maxHeight: .infinity)
                 setting(tr("Відкриття наведенням", "Open on hover"), "cursorarrow.rays", $hub.options.behavior.hover)
                 setting(tr("Значки обабіч камери", "Icons beside the camera"), "macbook", $hub.options.compact.icons)
@@ -492,7 +532,7 @@ private struct PrefsPage: View {
                     }
                     .font(.system(size: 12, weight: .semibold)).padding(.horizontal, 13)
                     .frame(height: 28).foregroundStyle(obLilac)
-                    .background(obLilac.opacity(0.17), in: Capsule())
+                    .background(obLilac.opacity(0.17), in: Capsule()).tile(in: Capsule())
                 }.buttonStyle(SoftAction()).padding(.top, 4)
             }.toggleStyle(.switch).controlSize(.small).padding(.vertical, 8)
         }.font(.system(size: 12, weight: .medium))

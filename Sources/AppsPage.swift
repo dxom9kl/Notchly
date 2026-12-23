@@ -22,7 +22,7 @@ struct AppsPage: View {
                     }
                 }
                 .font(.system(size: 12.5)).padding(.horizontal, 11).frame(height: 28)
-                .background(.white.opacity(0.08), in: Capsule())
+                .tile(in: Capsule())
                 .simultaneousGesture(TapGesture().onEnded { NotificationCenter.default.post(name: .init("NotchlyKeyboard"), object: nil) })
                 if catalog.choosing {
                     Label(tr("Вибери програму для «Огляду»", "Choose an app for Home"), systemImage: "house.fill")

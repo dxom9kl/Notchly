@@ -96,13 +96,13 @@ private struct MonitorCard: View {
                 Text(value).font(.system(size: 25, weight: .semibold, design: .rounded)).monospacedDigit()
                 Spacer(minLength: 0)
             }.padding(.top, 2)
-            Text(note).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+            Text(note).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
                 .lineLimit(1).truncationMode(.middle)
         }
         .padding(.horizontal, 12).padding(.top, 9)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(alignment: .bottom) { Trend(points: points, tint: tint).frame(height: 30) }
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .tile()
         .clipShape(.rect(cornerRadius: 14))
         .accessibilityElement(children: .combine)
     }
@@ -162,7 +162,7 @@ private struct TrayStrip: View {
                         note(tr("Щоб відкривати значки звідси, macOS просить дозвіл «Універсальний доступ».",
                                 "To open the icons from here, macOS asks for the Accessibility permission."))
                         Spacer(minLength: 0)
-                        SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: tray.ask)
+                        SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: { tray.ask() })
                     }
                 } else if let icons = tray.icons {
                     if icons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) } else { row(icons) }
@@ -170,7 +170,7 @@ private struct TrayStrip: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
         .padding(.leading, 12).padding(.trailing, 8).padding(.vertical, 5)
-        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .tile()
         .onAppear { tray.refresh() }
     }
 
@@ -187,7 +187,7 @@ private struct TrayStrip: View {
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6))
+        Text(text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.74))
             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
     }
 }

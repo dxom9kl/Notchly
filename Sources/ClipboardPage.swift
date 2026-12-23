@@ -48,7 +48,7 @@ struct ClipboardPage: View {
                       "Allow Notchly to use the clipboard in System Settings, then turn this on again.")
                  : tr("Історія живе лише в пам’яті Mac і зникає, коли ти вимкнеш її або закриєш Notchly. Паролі з менеджерів паролів сюди не потрапляють.",
                       "The history lives only in memory and disappears when you turn it off or quit Notchly. Passwords from password managers stay out."))
-                .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center)
+                .font(.system(size: 11.5)).foregroundStyle(.white.opacity(0.74)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true).frame(width: 390)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -80,7 +80,7 @@ private struct ClipCard: View {
                 .padding(.horizontal, 10).frame(height: 24)
             }
             .frame(width: 128, height: 138)
-            .background(.white.opacity(hovered ? 0.11 : 0.065), in: .rect(cornerRadius: 13))
+            .background(.white.opacity(hovered ? 0.05 : 0), in: .rect(cornerRadius: 13)).tile(in: .rect(cornerRadius: 13))
             .overlay {
                 if done {
                     VStack(spacing: 5) {

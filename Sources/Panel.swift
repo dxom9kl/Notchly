@@ -146,12 +146,12 @@ final class IslandController: NSObject {
         nc.addObserver(self,selector:#selector(menuBegan),name:NSMenu.didBeginTrackingNotification,object:nil)
         nc.addObserver(self,selector:#selector(menuEnded),name:NSMenu.didEndTrackingNotification,object:nil)
         NSWorkspace.shared.notificationCenter.addObserver(self, selector:#selector(wake),name:NSWorkspace.didWakeNotification,object:nil)
-        hub.beforePageChange = { [weak self] next in
+        hub.beforeResize = { [weak self] size in
             guard let self else { return }
             self.editing = false
-            let nextSize = self.hub.options.appearance.size(for: next)
-            guard self.hub.open, nextSize != self.hub.largeSize else { return }
-            self.prepareTransition(to: nextSize)
+            guard self.hub.open, size != self.hub.largeSize else { return }
+            self.lookBehind(size)
+            self.prepareTransition(to: size)
         }
         Publishers.MergeMany(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange, hub.downloads.objectWillChange)
             .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
@@ -177,6 +177,11 @@ final class IslandController: NSObject {
             self?.show(.download(file))
         }
         hub.agents.announce = { [weak self] in self?.show(.agent($0)) }
+        hub.volume.announce = { [weak self] in self?.show(.volume($0)) }
+        hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] allowed in
+            if allowed { self?.hub.volume.takeKeys() }
+        }.store(in: &observations)
+        hub.$open.removeDuplicates().sink { [weak self] open in self?.hub.volume.rests = open }.store(in: &observations)
         bubble.toShelf = { [weak self] in self?.drop($0) }
         bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
@@ -189,6 +194,7 @@ final class IslandController: NSObject {
         hub.power.enabled = hub.options.compact.power
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
+        hub.volume.enabled = hub.options.compact.volume
         bubble.options = hub.options.bubble
         Haptics.enabled = hub.options.behavior.haptics
     }
@@ -332,11 +338,21 @@ final class IslandController: NSObject {
 
     /// Opens a card for a few seconds. It never covers an open panel, and a newer card takes the place of an older one.
     private func show(_ card: NotchCard) {
+        // The volume can change again while the notch is still closing.
+        if card.isSlim, !hub.open { resize?.cancel(); resize = nil }
         guard !hub.open, resize == nil else { return }
         updateSize()
-        let hovered = containsMouse()
-        fit(hub.cardSize, swinging: true)
+        let hovered = containsMouse(), old = hub.size, new = hub.size(of: card)
+        if !card.isSlim { lookBehind(new) }
+        fit(CGSize(width: max(old.width, new.width), height: max(old.height, new.height)), swinging: true)
         hub.card = card
+        settling?.cancel()
+        let settled = DispatchWorkItem { [weak self] in
+            guard let self, !hub.open, hub.card != nil else { return }
+            fit(hub.size)
+        }
+        settling = settled
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.settled, execute: settled)
         // The card may open under a mouse that is busy with the window below.
         if !hovered { ignoreHover = containsMouse() }
         panel.orderFrontRegardless()
@@ -380,6 +396,7 @@ final class IslandController: NSObject {
         lastMouseInside = containsMouse()
         if let target = target ?? (hub.open ? nil : hub.options.behavior.startPage) { hub.go(target) }
         if !hub.open {
+            lookBehind(hub.largeSize)
             fit(hub.largeSize, swinging: true)
             hub.card = nil
             hub.open = true
@@ -393,6 +410,14 @@ final class IslandController: NSObject {
             RunLoop.main.add(timer, forMode:.common)
         }
         panel.orderFrontRegardless()
+    }
+
+    /// The upper part of the panel is black anyway.
+    private func lookBehind(_ size: CGSize) {
+        guard hub.options.appearance.isGlass, let top = NSScreen.screens.first?.frame.maxY else { return }
+        let area = CGRect(x: screenTop.x - size.width / 2, y: top - screenTop.y + size.height * 0.45, width: size.width, height: size.height * 0.55)
+        let over = WindowsBehind.cover(area, below: panel.windowNumber)
+        if over != hub.overWindow { hub.overWindow = over }
     }
 
     /// Only the visible shape counts, not the empty room around it.

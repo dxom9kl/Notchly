@@ -83,6 +83,8 @@ struct OptionsTests {
         options.menuBar.hidesIcons = true
         precondition(!options.menuBar.monitor)
         options.appearance.glass = false
+        options.appearance.shade = 35
+        options.compact.volume = false
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"])
@@ -90,9 +92,11 @@ struct OptionsTests {
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
 
-        defaults.set(Data(#"{"percent":0,"corner":3,"opacity":30}"#.utf8), forKey: "panel.appearance")
-        options.appearance = .init()
-        precondition(PanelOptions.load(defaults) == options)
+        for damaged in [#"{"percent":0,"corner":3,"opacity":30}"#, #"{"percent":100,"corner":29,"opacity":100,"glass":true,"shade":500}"#] {
+            defaults.set(Data(damaged.utf8), forKey: "panel.appearance")
+            options.appearance = .init()
+            precondition(PanelOptions.load(defaults) == options)
+        }
         defaults.set(Data(#"{"apps":7,"showDate":"no"}"#.utf8), forKey: "panel.home")
         options.home = .init()
         precondition(PanelOptions.load(defaults) == options)
@@ -100,7 +104,7 @@ struct OptionsTests {
         options.menuBar = .init()
         precondition(PanelOptions.load(defaults) == options)
 
-        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents.
+        // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents, those from 1.7.0 the shade of the glass and the volume.
         options.bubble = .init()
         options.agents = .init()
         for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#)] as [(String?, String?)] {
@@ -112,7 +116,7 @@ struct OptionsTests {
         defaults.set(Data(#"{"hover":true,"openMS":200,"closeMS":500,"animations":false,"startPage":"A page of a newer version"}"#.utf8), forKey: "panel.behavior")
         options.appearance = .init(percent: 115, corner: 20, opacity: 90)
         options.behavior = .init(hover: true, openMS: 200, closeMS: 500, animations: false)
-        precondition(PanelOptions.load(defaults) == options && options.appearance.glass && options.behavior.haptics)
+        precondition(PanelOptions.load(defaults) == options && options.appearance.glass && options.appearance.shade == 10 && options.behavior.haptics)
 
         // Settings from 1.4.2 don't mention AirPods, those from 1.5.0 the charger and downloads. That must not reset the rest.
         options.compact = .init()
@@ -122,7 +126,7 @@ struct OptionsTests {
             defaults.set(Data(#"{"icons":false,"music":true,"wave":true,"side":50\#(extra)}"#.utf8), forKey: "panel.compact")
             precondition(PanelOptions.load(defaults) == options)
         }
-        precondition(options.compact.airpods && options.compact.power && options.compact.downloads)
+        precondition(options.compact.airpods && options.compact.power && options.compact.downloads && options.compact.volume)
 
         // Settings from 1.4.1 have no clock. An unknown clock or position must not reset the shortcuts either.
         options.home.showDate = false
