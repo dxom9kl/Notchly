@@ -14,6 +14,9 @@ final class MenuBar {
     private var options: PanelOptions.MenuBar
     private var load: SystemLoad?
     private let configure: (NSStatusBarButton) -> Void
+    private var pins: [MenuBarIcons.Icon] = []
+    private var open: (MenuBarIcons.Icon) -> Void = { _ in }
+    private var needsItem: Bool { options.icon || options.monitor || !pins.isEmpty }
 
     /// `configure` prepares every new button for clicks.
     init(options: PanelOptions.MenuBar, configure: @escaping (NSStatusBarButton) -> Void) {
@@ -34,19 +37,36 @@ final class MenuBar {
     var revealed = false {
         didSet {
             guard revealed != oldValue else { return }
+            if revealed { pins.removeAll() }
             // While the icons were visible, the user can have moved the hamster to their side.
-            if !revealed, hides, item != nil, !Self.places.inOrder { return build() }
-            spacer?.length = revealed ? 1 : Self.hiding
+            if (needsItem != (item != nil)) || (!revealed && hides && item != nil && !Self.places.inOrder) { return build() }
+            sizeDivider()
             draw()
         }
+    }
+
+    /// A visible divider gives the user a real target for a ⌘-drag, even
+    /// when both the hamster and the monitor are switched off.
+    private func sizeDivider() {
+        guard let spacer else { return }
+        spacer.button?.title = revealed ? "│" : ""
+        spacer.length = revealed ? 16 : Self.hiding
+    }
+
+    func restoreDivider() {
+        guard hides else { return }
+        var places = Self.places
+        places.restoreDivider()
+        build(places: places)
     }
 
     func apply(_ options: PanelOptions.MenuBar) {
         let old = self.options
         guard options != old else { return }
         self.options = options
+        if !options.hidesIcons { pins.removeAll() }
         let needsPlace = options.monitor && Self.places.hamster == nil
-        if options.hidesIcons != old.hidesIcons || (options.icon || options.monitor) != (item != nil) || needsPlace {
+        if options.hidesIcons != old.hidesIcons || needsItem != (item != nil) || needsPlace {
             build()
         } else {
             draw()
@@ -58,15 +78,33 @@ final class MenuBar {
         if options.monitor { draw() }
     }
 
+    /// Draw the shortcuts in the same item, so they cannot slip behind the divider.
+    func setPins(_ icons: [MenuBarIcons.Icon], open: @escaping (MenuBarIcons.Icon) -> Void) {
+        self.open = open
+        let next = hides && !revealed ? icons : []
+        let changed = !pins.elementsEqual(next) { $0.id == $1.id && $0.name == $1.name && $0.image === $1.image }
+        pins = next
+        guard changed else { return }
+        if needsItem != (item != nil) { build() } else { draw(force: true) }
+    }
+
+    func openPinned(at point: CGPoint) -> Bool {
+        guard !pins.isEmpty, let button = item?.button else { return false }
+        let start = (button.bounds.width - (button.image?.size.width ?? 0)) / 2
+        guard let index = MenuBarPins.index(at: button.convert(point, from: nil).x - start, count: pins.count) else { return false }
+        open(pins[index])
+        return true
+    }
+
     /// True when the point, in the button's window, is on the numbers and not on the hamster.
     func isMonitor(at point: CGPoint) -> Bool {
         guard options.monitor, !revealed, let button = item?.button else { return false }
         let start = (button.bounds.width - (button.image?.size.width ?? 0)) / 2
-        return button.convert(point, from: nil).x > start + MenuBarFace.start(icon: options.icon) - 2
+        return button.convert(point, from: nil).x > start + CGFloat(pins.count) * MenuBarPins.pitch + MenuBarFace.start(icon: options.icon) - 2
     }
 
-    private func build() {
-        var places = Self.places
+    private func build(places saved: MenuBarPlaces? = nil) {
+        var places = saved ?? Self.places
         places.update(hides: options.hidesIcons, numbers: options.monitor)
         for item in [spacer, item].compactMap({ $0 }) { NSStatusBar.system.removeStatusItem(item) }
         item = nil
@@ -74,7 +112,7 @@ final class MenuBar {
         // A running app loses the saved place of every item that it removes. So the places are written
         // here, after the old items are gone and before the new ones look for them.
         Self.places = places
-        if options.icon || options.monitor {
+        if needsItem {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             item.autosaveName = Self.main
             if let button = item.button {
@@ -85,18 +123,22 @@ final class MenuBar {
             draw()
         }
         if options.hidesIcons {
-            let item = NSStatusBar.system.statusItem(withLength: revealed ? 1 : Self.hiding)
+            let item = NSStatusBar.system.statusItem(withLength: 16)
             item.autosaveName = Self.spacer
             item.button?.setAccessibilityElement(false)
             spacer = item
+            sizeDivider()
         }
     }
 
-    private func draw() {
+    private func draw(force: Bool = false) {
+        guard let button = item?.button else { return }
         let load = options.monitor && !(revealed && options.icon) ? load ?? SystemLoad() : nil
-        let image = MenuBarFace.image(icon: options.icon, load: load)
+        let image = MenuBarFace.image(icon: options.icon, load: load, pins: pins)
         // The description contains every number, so the same one means the same picture.
-        if item?.button?.image?.accessibilityDescription != image.accessibilityDescription { item?.button?.image = image }
+        if force || button.image?.accessibilityDescription != image.accessibilityDescription || button.image?.size != image.size {
+            button.image = image
+        }
     }
 
     /// macOS keeps the place of every item in the app's settings and updates it when the user drags one.
@@ -121,17 +163,22 @@ enum MenuBarFace {
 
     static func start(icon: Bool) -> CGFloat { icon ? side + 4 : 0 }
 
-    static func image(icon: Bool, load: SystemLoad?) -> NSImage {
-        let start = start(icon: icon)
+    static func image(icon: Bool, load: SystemLoad?, pins: [MenuBarIcons.Icon] = []) -> NSImage {
+        let offset = CGFloat(pins.count) * MenuBarPins.pitch
+        let start = offset + start(icon: icon)
         let columns = load.map { load in
             [("CPU", SystemLoad.percent(load.processor), load.processorLevel),
              ("RAM", SystemLoad.percent(load.memory), load.memoryLevel)] +
                 (load.temperature == nil ? [] : [("TEMP", load.degrees, load.temperatureLevel)])
         } ?? []
-        let width = columns.isEmpty ? side : start + CGFloat(columns.count) * column
+        let width = columns.isEmpty ? offset + (icon ? side : 0) : start + CGFloat(columns.count) * column
         let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            for (index, pin) in pins.enumerated() {
+                let x = CGFloat(index) * MenuBarPins.pitch + (MenuBarPins.pitch - side) / 2
+                pin.image.draw(in: NSRect(x: x, y: (height - side) / 2, width: side, height: side))
+            }
             if icon {
-                NotchlyMark.artwork.draw(in: NSRect(x: 0, y: (height - side) / 2, width: side, height: side))
+                NotchlyMark.artwork.draw(in: NSRect(x: offset, y: (height - side) / 2, width: side, height: side))
             }
             for (index, value) in columns.enumerated() {
                 let area = NSRect(x: start + CGFloat(index) * column, y: 0, width: column, height: height)
@@ -146,7 +193,7 @@ enum MenuBarFace {
             return true
         }
         image.cacheMode = .never
-        image.accessibilityDescription = (["Notchly"] + columns.map { "\($0.0) \($0.1)" }).joined(separator: ", ")
+        image.accessibilityDescription = (pins.map(\.name) + ["Notchly"] + columns.map { "\($0.0) \($0.1)" }).joined(separator: ", ")
         return image
     }
 

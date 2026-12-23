@@ -83,9 +83,23 @@
   </tr>
 </table>
 
-Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the AI limits page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
+Some browser controls depend on the Automation permission and the active playback queue. Download progress works with browsers that report it to macOS, such as Chrome and Safari. Opening the hidden menu bar icons needs the Accessibility permission. With it the volume appears in the notch instead of the indicator of macOS, without it beside that one. Lyrics come from the open library LRCLIB, which doesn’t know every song. Codex shows its limits by itself. For Claude press **Connect Claude** on the Agents page and start a new chat on its Code tab or in the terminal. Liquid Glass needs macOS 26, and older versions get a black panel.
+
+### Watch a task
+
+In **Advanced Settings → Agents**, try **Preview activity**, then turn on Codex, Claude Code or both. Blue pixels on the left mean Codex is working. Orange pixels on the right mean Claude Code is working. A number shows concurrent sessions. Click an indicator to open Agents. A completed turn gets a green checkmark for three seconds. You can switch off the checkmark separately. The preview uses sample data.
+
+Activity is opt-in and independent of the usage limits plugin. It reads event metadata from local session files under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. The activity monitor never stores or sends conversations. It stops showing a silent session after three minutes. Missing logs, long silent operations or a change in a client's log format can cause a missed indicator. A checkmark reports the end of a turn. You still need to verify the result.
+
+### Organize the menu bar
+
+In **Advanced Settings → Menu bar**, enable **Hide menu bar icons**. Use **Show** to reveal the originals for 30 seconds. Hold ⌘ and drag movable icons left of the divider to hide them, or to its right to keep them visible. You can always disable hiding to bring them back.
+
+Allow Accessibility to list the hidden items in **Monitor** and choose shortcuts in Settings. A shortcut opens the app or its menu. The original stays behind the divider, so a shortcut may look different from a changing status icon. Shortcuts disappear while the originals are visible. Right-click a hidden icon in Monitor to add or remove its shortcut.
 
 ## Make it yours
+
+Use ⌘F in Advanced Settings to search for a section or setting. Settings follow the Mac’s appearance. The notch keeps its dark background around the camera.
 
 <p align="center">
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">

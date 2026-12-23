@@ -1,5 +1,7 @@
 import AppKit
 import ApplicationServices
+import Combine
+import UniformTypeIdentifiers
 
 /// The hidden menu bar icons. Hiding them needs no permission. Finding out whose they are and
 /// opening them from the panel needs Accessibility, which only the user can give in System Settings.
@@ -7,6 +9,7 @@ import ApplicationServices
 final class MenuBarIcons: ObservableObject {
     struct Icon: Identifiable {
         let id: String
+        let key: String
         let name: String
         let image: NSImage
         let target: IconTarget
@@ -17,18 +20,63 @@ final class MenuBarIcons: ObservableObject {
     /// Nil until Notchly has looked for them.
     @Published private(set) var icons: [Icon]?
     @Published private(set) var allowed = AXIsProcessTrusted()
+    @Published private var pins = MenuBarPins()
+    @Published private(set) var missingDivider = false
     @Published private(set) var revealed = false {
-        didSet { bar?.revealed = revealed }
+        didSet {
+            guard oldValue != revealed else { return }
+            bar?.revealed = revealed
+            // The order may have changed while the originals were visible.
+            if revealed { looking?.cancel() } else { refresh() }
+        }
     }
     weak var bar: MenuBar?
     /// Closes the panel, opens it on this page or on the page of the player.
     var close: () -> Void = {}, show: () -> Void = {}, showMusic: () -> Void = {}
     private var waiting: Task<Void, Never>?
+    private var requestedAccess = false
     private var showing: Task<Void, Never>?
     private var looking: Task<Void, Never>?
+    private var changes: AnyCancellable?
+    private let scanner = Scanner()
     private var pictures: [Source: NSImage] = [:]
     /// Apps that turned out to have no window of their own.
     private var onlyIcons: Set<String> = []
+
+    var pinnedIcons: [Icon] {
+        guard allowed, !revealed else { return [] }
+        return pins.selected(from: icons ?? [], key: \.key)
+    }
+
+    func isPinned(_ icon: Icon) -> Bool { pins.keys.contains(icon.key) }
+
+    func togglePin(_ icon: Icon) {
+        pins.toggle(icon.key)
+        updatePins()
+    }
+
+    func resetPins() {
+        pins.reset()
+        updatePins()
+    }
+
+    private func updatePins() {
+        bar?.setPins(pinnedIcons) { [weak self] icon in self?.open(icon) }
+        // Keep shortcuts in sync across launches without polling every running app.
+        guard bar?.hides == true, allowed, !pins.keys.isEmpty else { changes = nil; return }
+        guard changes == nil else { return }
+        let workspace = NSWorkspace.shared.notificationCenter
+        changes = workspace.publisher(for: NSWorkspace.didLaunchApplicationNotification)
+            .merge(with: workspace.publisher(for: NSWorkspace.didTerminateApplicationNotification),
+                   NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification))
+            .debounce(for: .seconds(1), scheduler: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refresh() }
+    }
+
+    func restoreDivider() {
+        bar?.restoreDivider()
+        if revealed { reveal() } else { refresh() }
+    }
 
     /// Where the picture of an icon comes from.
     private enum Source: Hashable {
@@ -43,32 +91,62 @@ final class MenuBarIcons: ObservableObject {
 
     /// Looks through the running apps. Slow apps can't hold up the panel, because this happens in the background.
     func refresh() {
-        allowed = AXIsProcessTrusted()
+        let trusted = AXIsProcessTrusted()
+        if allowed != trusted { allowed = trusted }
         looking?.cancel()
+        if missingDivider { missingDivider = false }
         guard allowed, let bar, bar.hides else {
+            if self.bar?.hides != true {
+                showing?.cancel()
+                if revealed { revealed = false; return }
+            }
             if icons != nil { icons = nil }
+            updatePins()
             return
         }
         // While the icons are visible for a moment, the list stays as it is.
         guard !revealed else { return }
         looking = Task {
-            guard let edge = await Self.edge(of: bar) else { return }
+            guard let edge = await Self.edge(of: bar) else {
+                guard !Task.isCancelled else { return }
+                missingDivider = true
+                icons = []
+                updatePins()
+                return
+            }
+            guard !Task.isCancelled else { return }
             let apps = NSWorkspace.shared.runningApplications.filter {
                 $0.activationPolicy != .prohibited && $0.processIdentifier != getpid()
             }
             let pids = apps.map(\.processIdentifier)
-            let found = await Task.detached(priority: .userInitiated) { MenuBarScan.icons(of: pids, before: edge) }.value
+            let found = await scanner.scan(pids, before: edge)
+            guard !Task.isCancelled else { return }
             let owners = Dictionary(apps.map { ($0.processIdentifier, $0) }, uniquingKeysWith: { a, _ in a })
             let list = found.compactMap { item in owners[item.pid].map { (item: item, app: $0, source: Self.source(item, of: $0)) } }
-            let missing = Set(list.compactMap(\.source)).filter { pictures[$0] == nil }
+            let sources = Set(list.compactMap(\.source))
+            let missing = sources.filter { pictures[$0] == nil }
             let drawn = await Task.detached(priority: .userInitiated) { missing.map { ($0, $0.picture()) } }.value
             guard !Task.isCancelled else { return }
+            pictures = pictures.filter { sources.contains($0.key) }
             pictures.merge(drawn) { _, new in new }
+            let groups = Dictionary(grouping: found, by: \.pid)
             icons = list.map { item, app, source in
-                Icon(id: "\(item.pid).\(item.index)", name: Self.name(item, of: app, in: found),
-                     image: source.flatMap { pictures[$0] } ?? app.icon ?? NSImage(), target: Self.target(source),
-                     pid: item.pid, element: item.element)
+                let siblings = groups[item.pid] ?? []
+                let identifier = siblings.filter { $0.identifier == item.identifier }.count > 1 ? nil : item.identifier
+                let owner = app.bundleIdentifier ?? app.bundleURL?.path ?? app.localizedName ?? "unknown"
+                let key = MenuBarPins.key(owner: owner, identifier: identifier, index: item.index)
+                return Icon(id: "\(item.pid).\(item.index)", key: key, name: Self.name(item, of: app, multiple: siblings.count > 1),
+                            image: source.flatMap { pictures[$0] } ?? app.icon ?? NSWorkspace.shared.icon(for: .application),
+                            target: Self.target(source), pid: item.pid, element: item.element)
             }
+            updatePins()
+        }
+    }
+
+    /// A second refresh cannot fan out more AX calls while the first is still running.
+    private actor Scanner {
+        func scan(_ pids: [pid_t], before edge: CGFloat) -> [MenuBarScan.Item] {
+            Task.isCancelled ? [] : MenuBarScan.icons(of: pids, before: edge)
         }
     }
 
@@ -76,6 +154,7 @@ final class MenuBarIcons: ObservableObject {
     private static func edge(of bar: MenuBar) async -> CGFloat? {
         var last: CGFloat?
         for _ in 0 ..< 40 {
+            if Task.isCancelled { return nil }
             let edge = bar.edge
             if edge != nil, edge == last { return edge }
             last = edge
@@ -98,11 +177,11 @@ final class MenuBarIcons: ObservableObject {
         }
     }
 
-    private static func name(_ item: MenuBarScan.Item, of app: NSRunningApplication, in all: [MenuBarScan.Item]) -> String {
+    private static func name(_ item: MenuBarScan.Item, of app: NSRunningApplication, multiple: Bool) -> String {
         let owner = app.localizedName ?? app.bundleIdentifier ?? "?"
         if SystemIcon(owner: app.bundleIdentifier, identifier: item.identifier, label: item.label) != nil { return item.label ?? owner }
         // An app with several icons needs their own names to tell them apart.
-        return all.filter { $0.pid == item.pid }.count > 1 ? [owner, item.label].compactMap { $0 }.joined(separator: " · ") : owner
+        return multiple ? [owner, item.label].compactMap { $0 }.joined(separator: " · ") : owner
     }
 
     /// Opens the permission in System Settings and waits until it is given.
@@ -110,11 +189,20 @@ final class MenuBarIcons: ObservableObject {
         guard !AXIsProcessTrusted() else { return refresh() }
         close()
         waiting?.cancel()
-        waiting = Task {
-            // Before 1.6.1 macOS tied the answer to one exact copy of the app, and it still does so for builds without
-            // the certificate. Then the switch looks on but does nothing, so Notchly first forgets its own old answer.
-            await Task.detached { Self.forgetOldAnswer() }.value
+        // macOS may suppress a repeated prompt. On retry, take the user to
+        // Accessibility without resetting the permission of another build.
+        if requestedAccess {
+            let modern = "com.apple.settings.PrivacySecurity.extension"
+            let legacy = "com.apple.preference.security"
+            for page in [modern, legacy] {
+                if let url = URL(string: "x-apple.systempreferences:\(page)?Privacy_Accessibility"),
+                   NSWorkspace.shared.open(url) { break }
+            }
+        } else {
+            requestedAccess = true
             _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        }
+        waiting = Task {
             for _ in 0 ..< 300 {
                 try? await Task.sleep(for: .seconds(1))
                 guard !Task.isCancelled else { return }
@@ -125,16 +213,6 @@ final class MenuBarIcons: ObservableObject {
                 }
             }
         }
-    }
-
-    private nonisolated static func forgetOldAnswer() {
-        guard let id = Bundle.main.bundleIdentifier else { return }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        process.arguments = ["reset", "Accessibility", id]
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        if (try? process.run()) != nil { process.waitUntilExit() }
     }
 
     /// Brings the icons back to the menu bar for a moment.
@@ -188,6 +266,7 @@ final class MenuBarIcons: ObservableObject {
         let moves = bar?.hides == true && !revealed
         revealed = true
         if moves { await Self.settle(element, from: hidden) }
+        guard !Task.isCancelled else { return }
         let before = MenuBarScan.windows(of: icon.pid)
         // The call can last as long as the menu is open.
         Task.detached { MenuBarScan.press(element) }
@@ -207,6 +286,7 @@ final class MenuBarIcons: ObservableObject {
         var last = hidden
         for _ in 0 ..< 25 {
             try? await Task.sleep(for: .milliseconds(50))
+            guard !Task.isCancelled else { return }
             let now = MenuBarScan.position(of: element)
             if now != hidden, now == last { return }
             last = now
@@ -216,7 +296,7 @@ final class MenuBarIcons: ObservableObject {
     /// Shows made-up icons in pictures.
     func preview(_ icons: [(name: String, image: NSImage)], allowed: Bool) {
         self.allowed = allowed
-        self.icons = icons.map { Icon(id: $0.name, name: $0.name, image: $0.image, target: .menu, pid: 0, element: nil) }
+        self.icons = icons.map { Icon(id: $0.name, key: $0.name, name: $0.name, image: $0.image, target: .menu, pid: 0, element: nil) }
     }
 }
 

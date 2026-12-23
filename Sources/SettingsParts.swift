@@ -36,14 +36,14 @@ struct HomeBlockTile: View {
         let on = home.blocks.contains(block), locked = on ? home.blocks.count == 1 : home.blocks.count >= HomeBlock.places
         Button { home.toggle(block) } label: {
             VStack(spacing: 8) {
-                Image(systemName: block.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(on ? obLilac : .white.opacity(0.7)).frame(height: 24)
-                Text(block.title).font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.white.opacity(on ? 1 : 0.75))
+                Image(systemName: block.symbol).font(.system(size: 17, weight: .semibold)).foregroundStyle(on ? settingsAccent : .primary.opacity(0.7)).frame(height: 24)
+                Text(block.title).font(.system(size: 11.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).foregroundStyle(.primary.opacity(on ? 1 : 0.75))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 11).padding(.horizontal, 3)
-            .background(on ? obLilac.opacity(0.17) : surfaceColor, in: .rect(cornerRadius: 11))
-            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(on ? obLilac : .clear, lineWidth: 1.5))
+            .background(on ? settingsAccent.opacity(0.17) : surfaceColor, in: .rect(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(on ? settingsAccent : .clear, lineWidth: 1.5))
         }
-        .buttonStyle(SoftAction()).disabled(locked && !on).accessibilityAddTraits(on ? .isSelected : [])
+        .buttonStyle(SoftAction()).disabled(locked).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -64,22 +64,22 @@ struct HomeAppTile: View {
                 if let path {
                     AppIcon(image: catalog.icons[path], side: 46, gone: !FileManager.default.fileExists(atPath: path))
                 } else {
-                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(obLilac)
+                    Image(systemName: "plus").font(.system(size: 17, weight: .semibold)).foregroundStyle(settingsAccent)
                         .frame(width: 40, height: 40)
-                        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
+                        .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
                         .frame(width: 46, height: 46)
                 }
-                Text(name).font(.system(size: 11.5, weight: .medium)).lineLimit(1).foregroundStyle(.white.opacity(0.85)).padding(.horizontal, 5)
+                Text(name).font(.system(size: 11.5, weight: .medium)).lineLimit(1).foregroundStyle(.primary.opacity(0.85)).padding(.horizontal, 5)
             }
             .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .background(.white.opacity(hovered ? 0.09 : 0.055), in: .rect(cornerRadius: 11))
+            .background(.primary.opacity(hovered ? 0.09 : 0.055), in: .rect(cornerRadius: 11))
         }
         .buttonStyle(SoftAction())
         .overlay(alignment: .topTrailing) {
             if let path, hovered {
                 Button { hub.options.home.remove(path) } label: {
                     Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).frame(width: 19, height: 19)
-                        .background(Color(white: 0.3), in: Circle())
+                        .foregroundStyle(.white).background(Color(white: 0.3), in: Circle())
                 }
                 .buttonStyle(SoftAction()).padding(5)
                 .help(tr("Забрати з «Огляду»", "Remove from Home")).accessibilityLabel(tr("Забрати \(name)", "Remove \(name)"))
@@ -115,6 +115,9 @@ private struct AppPicker: View {
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
+                    if found.isEmpty, catalog.scanned {
+                        Text(tr("Програм не знайдено", "No matching apps")).foregroundStyle(secondaryText).padding(8)
+                    }
                     ForEach(found) { app in
                         Button { choose(app.id) } label: {
                             HStack(spacing: 8) {
@@ -123,13 +126,13 @@ private struct AppPicker: View {
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 8).frame(height: 27)
-                            .background(.white.opacity(hovered == app.id ? 0.12 : 0), in: .rect(cornerRadius: 6)).contentShape(Rectangle())
+                            .background(.primary.opacity(hovered == app.id ? 0.12 : 0), in: .rect(cornerRadius: 6)).contentShape(Rectangle())
                         }.buttonStyle(.plain).onHover { hovered = $0 ? app.id : nil }
                     }
                 }.padding(6)
             }
         }
-        .frame(width: 262, height: 330).foregroundStyle(.white).preferredColorScheme(.dark)
+        .frame(width: 262, height: 330)
         .onAppear {
             catalog.refresh()
             typing = true
@@ -139,29 +142,39 @@ private struct AppPicker: View {
 
 /// The right half of a menu bar with the current settings.
 struct MenuBarPreview: View {
+    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var monitor: SystemMonitor
+    @ObservedObject var tray: MenuBarIcons
     let options: PanelOptions.MenuBar
+    let animated: Bool
     private let others = ["paperplane.fill", "message.fill", "drop.fill", "shield.lefthalf.filled", "command", "moon.fill", "wifi"]
 
     var body: some View {
+        let pins = options.hidesIcons ? Array(tray.pinnedIcons.prefix(4)) : []
         HStack(spacing: 14) {
             UnevenRoundedRectangle(bottomTrailingRadius: 11).fill(.black).frame(width: 96)
             Spacer(minLength: 0)
-            if !options.hidesIcons {
-                ForEach(others, id: \.self) { Image(systemName: $0) }
+            if !options.hidesIcons || tray.revealed {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 12) { ForEach(others, id: \.self) { Image(systemName: $0) } }
+                    HStack(spacing: 10) { ForEach(others.suffix(3), id: \.self) { Image(systemName: $0) } }
+                    Image(systemName: "wifi")
+                }
             }
-            if options.icon || options.monitor {
-                Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil))
+            if options.icon || options.monitor || !pins.isEmpty {
+                Image(nsImage: MenuBarFace.image(icon: options.icon, load: options.monitor ? monitor.load ?? SystemLoad() : nil, pins: pins))
             }
             Image(systemName: "battery.75percent")
             Image(systemName: "switch.2")
             Text(verbatim: "9:41").monospacedDigit().padding(.trailing, 15)
         }
-        .font(.system(size: 13, weight: .medium)).foregroundStyle(.white)
-        .frame(height: 32).background(.black.opacity(0.3))
+        .font(.system(size: 13, weight: .medium)).foregroundStyle(.primary)
+        .frame(height: 32).background(colorScheme == .dark ? Color.black.opacity(0.3) : .white.opacity(0.75))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Backdrop()).frame(height: 84).clipShape(.rect(cornerRadius: 16))
-        .animation(.easeInOut(duration: 0.25), value: options)
+        .animation(animated ? .smooth(duration: 0.25) : nil, value: options)
+        .animation(animated ? .smooth(duration: 0.25) : nil, value: tray.revealed)
+        .animation(animated ? .smooth(duration: 0.20) : nil, value: pins.map(\.id))
         .accessibilityHidden(true)
     }
 }

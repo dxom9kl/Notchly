@@ -98,6 +98,7 @@ final class IslandController: NSObject {
     private var settling: DispatchWorkItem?
     private var hoverTask: DispatchWorkItem?
     private var cardTask: DispatchWorkItem?
+    private var completions: [Agent: Task<Void, Never>] = [:]
     private var cardWaits = false
     private var clickMonitor: Any?
     private var holds = 0
@@ -172,11 +173,21 @@ final class IslandController: NSObject {
             self.lookBehind(size)
             self.prepareTransition(to: size)
         }
-        Publishers.MergeMany(hub.shelf.objectWillChange, hub.player.objectWillChange, hub.airpods.objectWillChange, hub.downloads.objectWillChange)
-            .throttle(for:.milliseconds(220),scheduler:RunLoop.main,latest:true)
-            .sink { [weak self] _ in
-                DispatchQueue.main.async { self?.updateSize() }
-            }.store(in:&observations)
+        // Elapsed playback time, file sizes and download progress never change the window's width.
+        Publishers.CombineLatest3(hub.player.$isPlaying.removeDuplicates(),
+                                  hub.airpods.$pair.map { $0 != nil }.removeDuplicates(),
+                                  hub.downloads.$items.map(\.isEmpty).removeDuplicates())
+            .dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateSize() }.store(in: &observations)
+        let activity = AgentActivityMonitor.shared
+        activity.$codexCount.combineLatest(activity.$claudeCount)
+            .sink { [weak self] codex, claude in
+                self?.changeActivity {
+                    $0.codex.update(codex)
+                    $0.claude.update(claude)
+                }
+            }.store(in: &observations)
+        activity.onFinished = { [weak self] in self?.finished($0) }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.hub.open, !self.hub.pinned, self.holds == 0,
                   !self.containsMouse(), NSApp.modalWindow == nil else { return }
@@ -216,10 +227,36 @@ final class IslandController: NSObject {
         hub.power.enabled = hub.options.compact.power
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
+        let options = hub.options.agents
+        AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity)
+        changeActivity {
+            if !options.codexActivity || !options.showCompletion { $0.codex.finished = false }
+            if !options.claudeActivity || !options.showCompletion { $0.claude.finished = false }
+        }
         hub.volume.enabled = hub.options.compact.volume
         hub.agentsChanged()
         bubble.options = hub.options.bubble
         Haptics.enabled = hub.options.behavior.haptics
+    }
+
+    private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
+        var activity = hub.activity
+        edit(&activity)
+        guard activity != hub.activity else { return }
+        hub.activity = activity
+        updateSize()
+    }
+
+    private func finished(_ agent: Agent) {
+        guard hub.options.agents.showCompletion else { return }
+        let status = agent == .codex ? \AgentActivity.codex : \AgentActivity.claude
+        changeActivity { $0[keyPath: status].finished = true }
+        completions[agent]?.cancel()
+        completions[agent] = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            self?.changeActivity { $0[keyPath: status].finished = false }
+            self?.completions[agent] = nil
+        }
     }
 
     @objc func screenChanged() {
@@ -269,7 +306,8 @@ final class IslandController: NSObject {
 
     private func updateSize() {
         let newWidth = hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.isPlaying,
-                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty)
+                                                 listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty,
+                                                 agentSide: hub.activity.side)
         guard newWidth != hub.collapsedWidth else { return }
         let grows = newWidth > hub.collapsedWidth, alone = !hub.open && hub.card == nil && resize == nil
         // The window makes room before the notch gets wider, and follows after it got narrower.
@@ -333,7 +371,8 @@ final class IslandController: NSObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
             Haptics.tap()
-            expand(cardPage, for:0.36)
+            let overAgent = hub.card == nil && pointsToAgent(mouse.x - screenTop.x)
+            expand(overAgent ? .agents : cardPage, for:0.36)
         }
         hoverTask = work
         DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
@@ -341,11 +380,22 @@ final class IslandController: NSObject {
 
     func hoverEnded() { hoverTask?.cancel(); ignoreHover = false }
 
+    private func pointsToAgent(_ offset: CGFloat) -> Bool {
+        guard hub.activity.visible else { return false }
+        if hub.activity.hit(offset, camera: hub.cameraWidth) { return true }
+        // The free side names the active agent when no media or file needs it.
+        guard !hub.showsMusic, !hub.showsDownloads else { return false }
+        let side = hub.cameraWidth / 2
+        if offset < -side { return hub.activity.claude.visible && hub.airpods.pair == nil }
+        return offset > side && hub.activity.codex.visible && hub.airpods.pair?.charge?.lowest == nil && hub.shelf.count == 0
+    }
+
     func compactClick(_ offset: CGFloat) {
         // Whoever clicks here wants to use Notchly, with the keys too.
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
         if hub.card != nil { expand(cardPage) }
+        else if pointsToAgent(offset) { expand(.agents) }
         else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
         else if abs(offset) > side && hub.showsMusic { expand(.music) }
         // The charge takes the place of the number of files.

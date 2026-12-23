@@ -86,9 +86,9 @@ struct PanelOptions: Equatable {
         var downloads = true
         var volume = true
 
-        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool) -> CGFloat {
+        func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool, agentSide: CGFloat = 0) -> CGFloat {
             let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
-            return camera + (visible ? 2 * side : 0) + 20
+            return camera + 2 * max(visible ? side : 0, agentSide) + 20
         }
     }
 
@@ -120,6 +120,11 @@ struct PanelOptions: Equatable {
         var cards = true
         /// Agents that the user doesn't want to see.
         var hidden = Set<String>()
+        /// Watching local session activity is separate from checking usage limits.
+        var codexActivity = false
+        var claudeActivity = false
+        var showCompletion = true
+        var watchesActivity: Bool { codexActivity || claudeActivity }
     }
 
     struct Home: Codable, Equatable {
@@ -259,6 +264,9 @@ extension PanelOptions.Agents {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         cards = try values.decode(Bool.self, forKey: .cards)
         if let saved = try? values.decode(Set<String>.self, forKey: .hidden) { hidden = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .codexActivity) { codexActivity = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .claudeActivity) { claudeActivity = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
     }
 }
 

@@ -153,6 +153,12 @@ private struct TrayStrip: View {
                 Image(systemName: "menubar.rectangle").foregroundStyle(obLilac)
                 Text(tr("Значки рядка меню", "Menu bar icons")).foregroundStyle(.white.opacity(0.72))
                 Spacer(minLength: 4)
+                if hides {
+                    SmallButton(title: tr("Вибрати", "Choose"), symbol: "slider.horizontal.3", bright: false) {
+                        hub.settingsPage = .menuBar
+                        hub.openSettings()
+                    }
+                }
                 SmallButton(title: hides ? tr("Повернути вгору", "Show in the menu bar") : tr("Сховати", "Hide"),
                             symbol: hides ? "eye" : "eye.slash", bright: !hides) { hub.options.menuBar.hidesIcons.toggle() }
             }.font(.system(size: 11, weight: .semibold)).frame(height: 21)
@@ -167,8 +173,16 @@ private struct TrayStrip: View {
                         Spacer(minLength: 0)
                         SmallButton(title: tr("Дозволити", "Allow"), bright: true, action: { tray.ask() })
                     }
+                } else if tray.missingDivider {
+                    HStack(spacing: 10) {
+                        note(tr("Не вдалося знайти розділювач.", "Couldn’t locate the divider."))
+                        Spacer(minLength: 0)
+                        SmallButton(title: tr("Відновити", "Restore"), bright: true, action: tray.restoreDivider)
+                    }
                 } else if let icons = tray.icons {
                     if icons.isEmpty { note(tr("Схованих значків немає.", "There are no hidden icons.")) } else { row(icons) }
+                } else {
+                    note(tr("Шукаємо значки…", "Finding icons…"))
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         }
@@ -184,6 +198,12 @@ private struct TrayStrip: View {
                     Button { tray.open(icon) } label: {
                         Image(nsImage: icon.image).resizable().interpolation(.high).frame(width: 30, height: 30)
                     }.buttonStyle(SoftAction()).help(icon.name).accessibilityLabel(icon.name).keySpot("tray:" + icon.id, round: 8) { tray.open(icon) }
+                        .contextMenu {
+                            Button(tray.isPinned(icon) ? tr("Забрати ярлик із рядка меню", "Remove menu bar shortcut")
+                                                       : tr("Додати ярлик у рядок меню", "Add menu bar shortcut")) {
+                                tray.togglePin(icon)
+                            }
+                        }
                 }
             }
         }

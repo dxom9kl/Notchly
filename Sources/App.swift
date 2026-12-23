@@ -160,6 +160,8 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp || NSEvent.modifierFlags.contains(.control) {
             menuBar.item?.menu = quickMenu
             sender.performClick(nil)
+        } else if let event = NSApp.currentEvent, menuBar.openPinned(at: event.locationInWindow) {
+            return
         } else if let event = NSApp.currentEvent, menuBar.isMonitor(at: event.locationInWindow) {
             controller.toggle(.monitor)
         } else { controller.toggle() }

@@ -14,7 +14,11 @@ final class Agents: ObservableObject {
     @Published private(set) var claudeLinked = false
     @Published private(set) var asking = Set<Agent>()
     var announce: (AgentReminder.News) -> Void = { _ in }
-    var options = PanelOptions.Agents() { didSet { if options != oldValue || loop == nil { restart() } } }
+    var options = PanelOptions.Agents() {
+        didSet {
+            if options.cards != oldValue.cards || options.hidden != oldValue.hidden || loop == nil { restart() }
+        }
+    }
     var onPage = false { didSet { if onPage != oldValue { restart() } } }
     var inSettings = false { didSet { if inSettings != oldValue { restart() } } }
     private var watched: Bool { onPage || inSettings }

@@ -5,10 +5,12 @@ struct MenuBarTests {
     static func main() {
         findsPlaces()
         repairsPlaces()
+        choosesShortcuts()
+        hitsOnlyShortcuts()
         knowsSystemItems()
         opensTheRightThing()
         drawsTiles()
-        print("PASS — places of the hamster, order after dragging, items of macOS, their icons and what they open")
+        print("PASS — menu bar positions, persistent shortcuts, hit testing, system icons and their targets")
     }
 
     static func updated(_ places: MenuBarPlaces, hides: Bool, numbers: Bool) -> MenuBarPlaces {
@@ -39,6 +41,45 @@ struct MenuBarTests {
         // A place can be missing.
         precondition(updated(.init(line: 1), hides: true, numbers: true) == .init(hamster: 0, line: 1))
         precondition(!MenuBarPlaces(line: 1).inOrder && !MenuBarPlaces(hamster: 0).inOrder && !MenuBarPlaces(hamster: 1, line: 1).inOrder)
+        var misplaced = MenuBarPlaces(hamster: 57, line: 5, before: 412)
+        misplaced.restoreDivider()
+        precondition(misplaced.inOrder)
+        precondition(updated(misplaced, hides: false, numbers: false) == .init(hamster: 412))
+    }
+
+    static func choosesShortcuts() {
+        let domain = "MenuBarTests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: domain)!
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let wifi = MenuBarPins.key(owner: "com.apple.controlcenter", identifier: "wifi", index: 2)
+        let first = MenuBarPins.key(owner: "com.example.app", identifier: nil, index: 0)
+        let second = MenuBarPins.key(owner: "com.example.app", identifier: nil, index: 1)
+        precondition(wifi == MenuBarPins.key(owner: "com.apple.controlcenter", identifier: "wifi", index: 5))
+        precondition(wifi != MenuBarPins.key(owner: "com.example.app", identifier: "wifi", index: 2))
+        precondition(first != second)
+
+        var pins = MenuBarPins(defaults)
+        precondition(pins.keys.isEmpty)
+        pins.toggle(wifi)
+        pins.toggle(first)
+        // An original dragged out of the hidden group never gets a duplicate.
+        let saved = MenuBarPins(defaults)
+        precondition(saved.selected(from: [first, first, second], key: \.self) == [first])
+        precondition(saved.selected(from: [first, second, wifi], key: \.self) == [first, wifi])
+        pins.toggle(first)
+        precondition(MenuBarPins(defaults).keys == [wifi])
+        pins.reset()
+        precondition(MenuBarPins(defaults).keys.isEmpty)
+    }
+
+    static func hitsOnlyShortcuts() {
+        let width = MenuBarPins.pitch
+        precondition(MenuBarPins.index(at: 0, count: 0) == nil)
+        precondition(MenuBarPins.index(at: -0.1, count: 2) == nil)
+        precondition(MenuBarPins.index(at: 0, count: 2) == 0)
+        precondition(MenuBarPins.index(at: width - 0.1, count: 2) == 0)
+        precondition(MenuBarPins.index(at: width, count: 2) == 1)
+        precondition(MenuBarPins.index(at: 2 * width, count: 2) == nil)
     }
 
     static func knowsSystemItems() {

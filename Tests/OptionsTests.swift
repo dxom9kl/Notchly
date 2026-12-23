@@ -61,6 +61,8 @@ struct OptionsTests {
             }
         }
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false) == 199)
+        precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false, agentSide: 40) == 279)
+        precondition(options.compact.width(camera: 0, playing: true, listening: false, downloading: false, agentSide: 84) == 188)
         precondition(options.compact.width(camera: 179, playing: true, listening: false, downloading: false) == 277)
         precondition(options.compact.width(camera: 179, playing: false, listening: true, downloading: false) == 277)
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: true) == 277)
@@ -109,7 +111,7 @@ struct OptionsTests {
         options.compact.volume = false
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
-        options.agents = .init(cards: false, hidden: ["kimi"])
+        options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true, showCompletion: false)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -129,6 +131,9 @@ struct OptionsTests {
         // Settings from 1.6.1 don't mention glass, vibration, the bubble and the agents, those from 1.7.0 the shade of the glass and the volume.
         options.bubble = .init()
         options.agents = .init()
+        defaults.set(Data(#"{"cards":false,"hidden":["kimi"]}"#.utf8), forKey: "panel.agents")
+        let migrated = PanelOptions.load(defaults).agents
+        precondition(migrated == .init(cards: false, hidden: ["kimi"]) && !migrated.watchesActivity && migrated.showCompletion)
         for (bubble, agents) in [(nil, nil), (#"{"enabled":7}"#, #"{"hidden":[]}"#), (#"{"enabled":true,"shake":"wild","keeps":"no"}"#, #"{"cards":true,"hidden":5}"#)] as [(String?, String?)] {
             defaults.set(bubble.map { Data($0.utf8) }, forKey: "panel.bubble")
             defaults.set(agents.map { Data($0.utf8) }, forKey: "panel.agents")

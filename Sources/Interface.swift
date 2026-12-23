@@ -14,13 +14,14 @@ struct SoftAction: ButtonStyle {
     private struct SoftLabel: View {
         var configuration: ButtonStyleConfiguration
         @State var hovered = false
+        @Environment(\.accessibilityReduceMotion) private var reduced
         var body: some View {
             configuration.label
                 .contentShape(Rectangle())
                 .brightness(hovered ? 0.09 : 0)
-                .scaleEffect(configuration.isPressed ? 0.93 : 1)
-                .animation(.spring(response: 0.24, dampingFraction: 0.58), value: configuration.isPressed)
-                .animation(.easeOut(duration: 0.12), value: hovered)
+                .scaleEffect(!reduced && configuration.isPressed ? 0.965 : 1)
+                .animation(reduced ? nil : .spring(response: 0.23, dampingFraction: 0.84), value: configuration.isPressed)
+                .animation(reduced ? nil : .easeOut(duration: 0.14), value: hovered)
                 .onHover { hovered = $0 }
         }
     }
@@ -73,6 +74,7 @@ final class Hub: ObservableObject {
     @Published var shortcut = false
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
+    @Published var activity = AgentActivity()
     let player = Player()
     let shelf = Shelf()
     let airpods = AirPods()
@@ -256,22 +258,23 @@ struct PanelFill: View {
 
 /// How the panel moves. The window around it has to know how long that takes and how far a spring swings.
 enum Motion {
-    static let opening = Animation.spring(response: 0.44, dampingFraction: 0.77)
-    static let closing = Animation.spring(response: 0.36, dampingFraction: 0.93)
-    static let page = Animation.spring(response: 0.36, dampingFraction: 0.84)
+    static let opening = Animation.spring(response: 0.42, dampingFraction: 0.86, blendDuration: 0.1)
+    static let closing = Animation.spring(response: 0.34, dampingFraction: 0.96, blendDuration: 0.1)
+    static let page = Animation.spring(response: 0.35, dampingFraction: 0.89, blendDuration: 0.08)
+    static let status = Animation.smooth(duration: 0.24)
     /// After this time nothing moves visibly any more.
     static let settled = 0.44
     /// Room for the swing, in points.
     static let swing: CGFloat = 12
 }
 
-/// Pages and cards come out of a blur, like something that gets into focus.
+/// A short translation and fade avoid filtering a whole page of glass on every frame.
 private struct Focus: Transition {
     var from = CGSize.zero, to = CGSize.zero
     var scale = 0.94
 
     func body(content: Content, phase: TransitionPhase) -> some View {
-        content.blur(radius: phase.isIdentity ? 0 : 9).scaleEffect(phase.isIdentity ? 1 : scale, anchor: .top)
+        content.scaleEffect(phase.isIdentity ? 1 : scale, anchor: .top)
             .offset(phase == .willAppear ? from : phase == .didDisappear ? to : .zero).opacity(phase.isIdentity ? 1 : 0)
     }
 }
@@ -294,8 +297,8 @@ struct IslandRoot: View {
                            removal: AnyTransition(Focus(scale: 1)).animation(.easeOut(duration: 0.12)))
     }
     private var contentFade: AnyTransition {
-        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -10), scale: 0.9)).animation(.spring(response: 0.4, dampingFraction: 0.86).delay(0.05)),
-                                            removal: AnyTransition(Focus(scale: 0.93)).animation(.easeOut(duration: 0.11)))
+        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -8), scale: 0.97)).animation(Motion.page.delay(0.04)),
+                                            removal: AnyTransition(Focus(scale: 0.97)).animation(.easeOut(duration: 0.12)))
     }
 
     var body: some View {
@@ -317,9 +320,16 @@ struct IslandRoot: View {
         .animation(lowMotion ? nil : hub.open ? Motion.opening : Motion.closing, value: hub.open)
         .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
         .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
+        .animation(lowMotion ? nil : Motion.status, value: hub.activity)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)
+        .transaction { transaction in
+            if lowMotion {
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
+        }
         .environment(\.tileLook, !hub.options.appearance.isGlass ? .black : hub.overWindow ? .shaded : .clear)
         .preferredColorScheme(.dark)
     }
@@ -369,6 +379,13 @@ struct IslandRoot: View {
                 .scaleEffect(hub.options.appearance.scale, anchor: .top)
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .transition(contentFade)
+                if hub.activity.visible {
+                    let side = min(100, (size.width - hub.cameraWidth) / 2 - 16)
+                    Button { hub.go(.agents) } label: {
+                        AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion)
+                            .frame(height: SectionID.topHeight * hub.options.appearance.scale)
+                    }.buttonStyle(.plain).transition(.opacity)
+                }
             } else if case .volume(let level) = hub.card {
                 VolumeStrip(level: level, camera: hub.cameraWidth)
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height)
@@ -381,6 +398,14 @@ struct IslandRoot: View {
                     .padding(.top, hub.cameraHeight)
                     .legible(on: hub.options.appearance.isGlass)
                     .transition(contentFade)
+                if hub.activity.completed {
+                    AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion)
+                        .frame(height: hub.cameraHeight).transition(.opacity)
+                }
+            } else if hub.activity.completed {
+                AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion)
+                    .frame(width: hub.smallSize.width, height: hub.smallSize.height)
+                    .transition(.opacity)
             } else {
                 CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
@@ -409,6 +434,7 @@ struct CompactStrip: View {
     @ObservedObject var shelf: Shelf
     @ObservedObject var airpods: AirPods
     @ObservedObject var downloads: Downloads
+    @Environment(\.accessibilityReduceMotion) private var reduced
     var body: some View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
         let playing = hub.options.compact.music && player.isPlaying
@@ -417,7 +443,9 @@ struct CompactStrip: View {
         HStack(spacing: 0) {
             if width >= 24 {
                 Group {
-                    if playing, let art = player.picture {
+                    if hub.activity.codex.visible {
+                        AgentBadge(agent: .codex, status: hub.activity.codex, moves: hub.options.behavior.animations && !reduced)
+                    } else if playing, let art = player.picture {
                         Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)
                     } else if playing {
@@ -426,13 +454,17 @@ struct CompactStrip: View {
                         DownloadRing(share: downloads.share, side: 20)
                     } else if airpods.pair != nil {
                         Hamster(side: min(24, hub.cameraHeight - 3), headphones: true, asleep: charge?.isLow == true, headOnly: true)
+                    } else if hub.activity.claude.visible {
+                        Text(verbatim: "Claude").font(.system(size: 10.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                     } else {
                         NotchlyMark(side: min(22, hub.cameraHeight - 3))
                     }
                 }.frame(width: width)
                 Color.clear.frame(width: hub.cameraWidth)
                 Group {
-                    if downloading && playing {
+                    if hub.activity.claude.visible {
+                        AgentBadge(agent: .claude, status: hub.activity.claude, moves: hub.options.behavior.animations && !reduced)
+                    } else if downloading && playing {
                         // The music keeps its cover, the download takes the place of the wave.
                         DownloadRing(share: downloads.share, side: 19)
                     } else if downloading {
@@ -440,7 +472,7 @@ struct CompactStrip: View {
                             .font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(obBlue).lineLimit(1).minimumScaleFactor(0.7).padding(.trailing, 4)
                     } else if playing {
-                        SoundWave(moves: hub.options.compact.wave).accessibilityHidden(true)
+                        SoundWave(moves: hub.options.compact.wave && hub.options.behavior.animations && !reduced).accessibilityHidden(true)
                     } else if let charge, let level = charge.lowest {
                         Text(verbatim: "\(level)%").font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                             .foregroundStyle(charge.isLow ? obCoral : obLilac)
@@ -450,6 +482,8 @@ struct CompactStrip: View {
                             Image(systemName: "tray.fill").foregroundStyle(obBlue)
                             Text(shelf.count > 99 ? "99+" : String(shelf.count))
                         }.font(.system(size: 11,weight:.semibold))
+                    } else if hub.activity.codex.visible {
+                        Text(verbatim: "Codex").font(.system(size: 11, weight: .semibold))
                     } else {
                         Image(systemName: "chevron.down").font(.system(size: 11,weight:.bold)).foregroundStyle(.white.opacity(0.7))
                     }
@@ -472,7 +506,7 @@ struct NavPill: View {
 
     /// Whoever has no AI agents doesn't need their page.
     static func pages(_ hub: Hub) -> [SectionID] {
-        SectionID.allCases.filter { $0 != .prefs && ($0 != .agents || hub.agentCount > 0 || hub.page == .agents) } + [.prefs]
+        SectionID.allCases.filter { $0 != .prefs && ($0 != .agents || hub.agentCount > 0 || hub.options.agents.watchesActivity || hub.page == .agents) } + [.prefs]
     }
 
     var body: some View {

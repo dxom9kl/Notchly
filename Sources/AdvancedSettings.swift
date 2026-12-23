@@ -12,12 +12,11 @@ final class SettingsController: NSWindowController {
 
     init(hub: Hub) {
         self.hub = hub
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 884, height: 608),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         super.init(window: window)
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.titlebarSeparatorStyle = .none
@@ -42,14 +41,18 @@ final class SettingsController: NSWindowController {
         }.store(in: &observations)
         // Agents are asked only while their page is in front of the user. A closed window keeps its views.
         hub.$settingsPage.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.follow(closing: false) }.store(in: &observations)
-        NotificationCenter.default.publisher(for: NSWindow.willCloseNotification, object: window)
+        let center = NotificationCenter.default
+        center.publisher(for: NSWindow.willCloseNotification, object: window)
+            .merge(with: center.publisher(for: NSWindow.didMiniaturizeNotification, object: window))
             .sink { [weak self] _ in self?.follow(closing: true) }.store(in: &observations)
+        center.publisher(for: NSWindow.didDeminiaturizeNotification, object: window)
+            .sink { [weak self] _ in self?.follow(closing: false) }.store(in: &observations)
     }
 
     required init?(coder: NSCoder) { fatalError("Notchly uses programmatic windows") }
 
     private func follow(closing: Bool) {
-        hub.agents.inSettings = !closing && window?.isVisible == true && hub.settingsPage == .agents
+        hub.agents.inSettings = !closing && window?.isVisible == true && window?.isMiniaturized == false && hub.settingsPage == .agents
     }
 
     func show() {
@@ -62,7 +65,7 @@ final class SettingsController: NSWindowController {
 }
 
 enum SettingsPage: CaseIterable {
-    case appearance, compact, home, bubble, agents, menuBar, behavior, about
+    case appearance, compact, home, behavior, bubble, agents, menuBar, about
 
     var title: String {
         switch self {
@@ -71,7 +74,7 @@ enum SettingsPage: CaseIterable {
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
         case .bubble: tr("Бульбашка", "Bubble")
-        case .agents: tr("Ліміти ШІ", "AI limits")
+        case .agents: tr("Агенти", "Agents")
         case .menuBar: tr("Рядок меню", "Menu bar")
         case .about: tr("Про Notchly", "About Notchly")
         }
@@ -84,7 +87,7 @@ enum SettingsPage: CaseIterable {
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
         case .bubble: "bubbles.and.sparkles.fill"
-        case .agents: "sparkles"
+        case .agents: "square.grid.3x3.fill"
         case .menuBar: "menubar.rectangle"
         case .about: "info.circle.fill"
         }
@@ -92,21 +95,27 @@ enum SettingsPage: CaseIterable {
 
     var color: Color {
         switch self {
-        case .appearance: obLilac
-        case .compact: obBlue
-        case .behavior: Color(red: 1, green: 0.68, blue: 0.46)
-        case .home: Color(red: 0.45, green: 0.85, blue: 0.73)
-        case .bubble: Color(red: 0.55, green: 0.80, blue: 1)
-        case .agents: Color(red: 0.98, green: 0.83, blue: 0.45)
-        case .menuBar: Color(red: 0.98, green: 0.60, blue: 0.74)
-        case .about: .white.opacity(0.7)
+        case .appearance: .purple
+        case .compact: .blue
+        case .behavior: .orange
+        case .home: .teal
+        case .bubble: .cyan
+        case .agents: .indigo
+        case .menuBar: .pink
+        case .about: .gray
         }
     }
 }
 
-let secondaryText = Color.white.opacity(0.63)
-let surfaceColor = Color.white.opacity(0.055)
-private let rule = Color.white.opacity(0.08)
+let secondaryText = Color.primary.opacity(0.68)
+let surfaceColor = Color.primary.opacity(0.06)
+let settingsAccent = Color(nsColor: NSColor(name: nil) { appearance in
+    if appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua {
+        return NSColor(srgbRed: 0.73, green: 0.66, blue: 1, alpha: 1)
+    }
+    return NSColor(srgbRed: 0.33, green: 0.22, blue: 0.76, alpha: 1)
+})
+private let rule = Color.primary.opacity(0.10)
 
 /// The groups and rows that every settings page is built of.
 protocol SettingsPart: View {}
@@ -115,10 +124,16 @@ extension SettingsPart {
         VStack(alignment: .leading, spacing: 0, content: content)
             .padding(.horizontal, 17).padding(.vertical, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(surfaceColor, in: .rect(cornerRadius: 15))
+            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 14))
+            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(rule, lineWidth: 0.5))
     }
 
-    var divider: some View { Color.white.opacity(0.08).frame(height: 1) }
+    var divider: some View { rule.frame(height: 0.5) }
+
+    func heading(_ title: String) -> some View {
+        Text(title).font(.system(size: 13, weight: .semibold))
+            .padding(.leading, 3).padding(.top, 3).accessibilityAddTraits(.isHeader)
+    }
 
     func row<Control: View>(_ title: String, _ subtitle: String? = nil,
                             @ViewBuilder _ control: () -> Control) -> some View {
@@ -146,32 +161,42 @@ private struct SettingsView: SettingsPart {
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject private var updates = AppUpdates.shared
     private var page: SettingsPage { hub.settingsPage }
-    @State private var hovered: SettingsPage?
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var confirmingReset = false
+    private var animated: Bool { !reduceMotion && hub.options.behavior.animations }
     @State private var edit: PreviewEdit?
     @State private var photoFailed = false
 
     var body: some View {
         HStack(spacing: 0) {
-            sidebar
+            SettingsSidebar(page: $hub.settingsPage, language: $hub.language, animated: animated)
             rule.frame(width: 1)
             VStack(spacing: 0) {
                 HStack {
-                    Text(page.title).font(.system(size: 25, weight: .bold))
+                    Text(page.title).font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if page != .about {
-                        Button(action: reset) {
+                        Button { confirmingReset = true } label: {
                             Label(tr("Скинути", "Reset"), systemImage: "arrow.counterclockwise")
                                 .font(.system(size: 12, weight: .medium))
                                 .padding(.horizontal, 12).frame(height: 28)
                                 .background(surfaceColor, in: Capsule())
                         }
-                        .buttonStyle(SoftAction())
+                        .buttonStyle(.plain)
+                        .confirmationDialog(tr("Скинути налаштування розділу «\(page.title)»?",
+                                               "Reset “\(page.title)” to its defaults?"),
+                                            isPresented: $confirmingReset, titleVisibility: .visible) {
+                            Button(tr("Скинути", "Reset"), role: .destructive, action: reset)
+                            Button(tr("Скасувати", "Cancel"), role: .cancel) {}
+                        }
                         .help(tr("Відновити початкові значення цього розділу", "Restore defaults for this section"))
                     }
                 }
-                .padding(.horizontal, 28).padding(.top, 34).padding(.bottom, 18)
+                .frame(maxWidth: 800)
+                .padding(.horizontal, 26).padding(.top, 36).padding(.bottom, 17)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 14) {
                         switch page {
                         case .appearance: appearance
                         case .compact: compact
@@ -189,8 +214,11 @@ private struct SettingsView: SettingsPart {
                         }
                     }
                     .frame(maxWidth: 800).frame(maxWidth: .infinity)
-                    .padding(.horizontal, 28).padding(.bottom, 24)
-                }.id(page)
+                    .padding(.horizontal, 26).padding(.bottom, 24)
+                }
+                .id(page)
+                .transition(.opacity)
+                .animation(animated ? .easeOut(duration: 0.16) : nil, value: page)
             }
         }
         .id(hub.language)
@@ -201,69 +229,14 @@ private struct SettingsView: SettingsPart {
             if self.edit == edit { self.edit = nil }
         }
         .ignoresSafeArea()
-        .background(Color(red: 0.079, green: 0.079, blue: 0.10).ignoresSafeArea())
+        .background {
+            Color(nsColor: .windowBackgroundColor)
+                .overlay(.black.opacity(colorScheme == .dark ? 0.23 : 0.035))
+                .ignoresSafeArea()
+        }
         .font(.system(size: 13, weight: .medium))
-        .foregroundStyle(.white)
-        .tint(obLilac).toggleStyle(.switch)
+        .tint(settingsAccent).toggleStyle(.switch)
         .environment(\.locale, hub.language.locale)
-        .preferredColorScheme(.dark)
-    }
-
-    private var brand: some View {
-        HStack(spacing: 8) {
-            NotchlyMark(side: 43).frame(width: 49, height: 49)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Notchly").font(.system(size: 21, weight: .bold, design: .rounded))
-                HStack(spacing: 6) {
-                    Text("by xom9k").font(.system(size: 12, weight: .medium)).foregroundStyle(secondaryText)
-                    VersionBadge()
-                }
-            }
-        }
-    }
-
-    private var sidebar: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            brand.padding(.leading, 4).padding(.bottom, 22)
-            ForEach(SettingsPage.allCases, id: \.self) { item in
-                let selected = item == page
-                if item == .about { rule.frame(height: 1).padding(.horizontal, 8).padding(.vertical, 10) }
-                Button { hub.settingsPage = item } label: {
-                    HStack(spacing: 11) {
-                        Image(systemName: item.symbol).font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(item.color).frame(width: 20)
-                        Text(item.title).foregroundStyle(.white.opacity(selected ? 1 : 0.84))
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 11).frame(height: 36)
-                    .background(selected ? obLilac.opacity(0.17) : (hovered == item ? surfaceColor : .clear),
-                                in: .rect(cornerRadius: 10))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .onHover { over in hovered = over ? item : nil }
-                .accessibilityAddTraits(selected ? .isSelected : [])
-            }
-            Spacer(minLength: 18)
-            Menu {
-                Picker(tr("Мова", "Language"), selection: $hub.language) {
-                    ForEach(AppLanguage.allCases, id: \.self) { Text($0.name).tag($0) }
-                }.pickerStyle(.inline)
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "globe").frame(width: 20)
-                    Text(hub.language.name)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold))
-                }.padding(.horizontal, 11).frame(height: 33).contentShape(Rectangle())
-            }
-            .menuIndicator(.hidden).menuStyle(.borderlessButton)
-            .foregroundStyle(secondaryText).help(tr("Змінити мову", "Change language"))
-        }
-        .padding(.horizontal, 14).padding(.top, 48).padding(.bottom, 18)
-        .frame(width: 204)
-        .background(LinearGradient(colors: [obLilac.opacity(0.10), .white.opacity(0.028)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
     private func reset() {
@@ -275,7 +248,9 @@ private struct SettingsView: SettingsPart {
         case .home: hub.options.home = .init()
         case .bubble: hub.options.bubble = .init()
         case .agents: hub.options.agents = .init()
-        case .menuBar: hub.options.menuBar = .init()
+        case .menuBar:
+            tray.resetPins()
+            hub.options.menuBar = .init()
         case .about: break
         }
     }
@@ -284,7 +259,7 @@ private struct SettingsView: SettingsPart {
         let value = $hub.options[dynamicMember: field.key]
         return row(field.title) {
             LiveSlider(field: field, value: value, edit: $edit)
-            Text(field.label(value.wrappedValue)).monospacedDigit().foregroundStyle(obLilac)
+            Text(field.label(value.wrappedValue)).monospacedDigit().foregroundStyle(settingsAccent)
                 .frame(width: 62, alignment: .trailing)
         }
     }
@@ -308,8 +283,9 @@ private struct SettingsView: SettingsPart {
                             }
                             .font(.system(size: 12, weight: .semibold))
                             .frame(maxWidth: .infinity).frame(height: 32)
-                            .foregroundStyle(selected ? .black : .white.opacity(0.8))
-                            .background(selected ? obLilac : surfaceColor, in: .rect(cornerRadius: 9))
+                            .foregroundStyle(selected ? settingsAccent : secondaryText)
+                            .background(selected ? settingsAccent.opacity(0.15) : surfaceColor, in: .rect(cornerRadius: 9))
+                            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? settingsAccent : .clear))
                         }.buttonStyle(SoftAction()).accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }.padding(.bottom, 12)
@@ -442,27 +418,34 @@ private struct SettingsView: SettingsPart {
 
     private var menuBar: some View {
         Group {
-            MenuBarPreview(monitor: hub.monitor, options: hub.options.menuBar)
+            MenuBarPreview(monitor: hub.monitor, tray: tray, options: hub.options.menuBar, animated: animated)
             group {
-                toggle(tr("Сховати значки", "Hide the icons"), $hub.options.menuBar.hidesIcons,
-                       tr("Вони переїдуть на сторінку «Монітор». Годинник і Центр керування залишаться вгорі.",
-                          "They move to the Monitor page. The clock and Control Center stay in the menu bar."))
+                toggle(tr("Сховати значки", "Hide menu bar icons"), $hub.options.menuBar.hidesIcons,
+                       tr("Значки ліворуч від розділювача можна відкрити на сторінці «Монітор». Годинник і Центр керування залишаються вгорі.",
+                          "Icons left of the divider move to Monitor. The clock and Control Center stay visible."))
                 if hub.options.menuBar.hidesIcons {
                     divider
-                    row(tr("Відкривати значки з Notchly", "Open the icons from Notchly"),
+                    row(tr("Відкривати значки з Notchly", "Open icons from Notchly"),
                         tray.allowed ? tr("Натисни на значок на сторінці «Монітор», і відкриється його програма.", "Click an icon on the Monitor page to open its app.")
-                            : tr("Для цього macOS просить дозвіл «Універсальний доступ».", "macOS asks for the Accessibility permission for this.")) {
+                            : tr("Дозволь «Універсальний доступ», щоб бачити приховані значки й вибирати ярлики програм.", "Allow Accessibility to see hidden icons and choose app shortcuts.")) {
                         if tray.allowed {
-                            Label(tr("Дозволено", "Allowed"), systemImage: "checkmark.circle.fill").foregroundStyle(obGreen)
+                            Label {
+                                Text(tr("Дозволено", "Allowed"))
+                            } icon: {
+                                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                            }
                         } else { Button(tr("Дозволити…", "Allow…"), action: { tray.ask() }) }
                     }
                     divider
-                    row(tr("Залишити значок угорі", "Keep an icon in the menu bar"),
-                        tr("Покажи значки, затисни ⌘ і перетягни потрібний праворуч від значка Notchly.",
-                           "Show the icons, then hold ⌘ and drag one to the right of the Notchly icon.")) {
+                    row(tr("Показати приховані значки", "Reveal hidden icons"),
+                        tr("На 30 секунд. Утримуй ⌘ і перетягни значок праворуч від розділювача, щоб залишити його вгорі.",
+                           "Icons return for 30 seconds. Hold ⌘ and drag an icon right of the divider to keep it visible.")) {
                         Button(tray.revealed ? tr("Сховати", "Hide") : tr("Показати", "Show"), action: tray.reveal)
                     }
                 }
+            }
+            if hub.options.menuBar.hidesIcons && tray.allowed {
+                MenuBarIconPicker(tray: tray, animated: animated)
             }
             group {
                 toggle(tr("Процесор, пам’ять і температура", "Processor, memory and temperature"), $hub.options.menuBar.monitor,
@@ -522,18 +505,18 @@ private struct SettingsView: SettingsPart {
             VStack(spacing: 8) {
                 Group {
                     if style == .photo && hub.clockPhoto == nil {
-                        Image(systemName: "photo.badge.plus").font(.system(size: 20)).foregroundStyle(obLilac)
+                        Image(systemName: "photo.badge.plus").font(.system(size: 20)).foregroundStyle(settingsAccent)
                             .frame(width: 62, height: 62)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
+                            .overlay(Circle().strokeBorder(.primary.opacity(0.3), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3])))
                     } else {
-                        HomeClock(options: sample, photo: hub.clockPhoto).scaleEffect(62 / ClockFace.side).frame(width: 62, height: 62)
+                        HomeClock(options: sample, photo: hub.clockPhoto).foregroundStyle(.white).environment(\.colorScheme, .dark).scaleEffect(62 / ClockFace.side).frame(width: 62, height: 62)
                     }
                 }
-                Text(style.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(selected ? 1 : 0.8))
+                Text(style.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(.primary.opacity(selected ? 1 : 0.8))
             }
             .frame(maxWidth: .infinity).padding(.vertical, 10)
-            .background(selected ? obLilac.opacity(0.17) : surfaceColor, in: .rect(cornerRadius: 11))
-            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? obLilac : .clear, lineWidth: 1.5))
+            .background(selected ? settingsAccent.opacity(0.15) : surfaceColor, in: .rect(cornerRadius: 11))
+            .overlay(RoundedRectangle(cornerRadius: 11).strokeBorder(selected ? settingsAccent : .clear, lineWidth: 1.5))
         }
         .buttonStyle(SoftAction()).accessibilityLabel(style.title).accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -563,7 +546,7 @@ private struct SettingsView: SettingsPart {
                     NotchlyMark(side: 66)
                     Text("Notchly").font(.system(size: 31, weight: .bold, design: .rounded))
                     Text("by xom9k").font(.system(size: 15, weight: .medium))
-                }.shadow(color: .black.opacity(0.42), radius: 7, y: 3)
+                }.foregroundStyle(.white).shadow(color: .black.opacity(0.42), radius: 7, y: 3)
             }.frame(height: 145).clipShape(.rect(cornerRadius: 16))
             group {
                 row(tr("Версія ", "Version ") + VersionBadge.version) {
@@ -582,33 +565,37 @@ private struct SettingsView: SettingsPart {
             }
             group {
                 row(tr("Відкрити або згорнути панель", "Toggle panel")) {
-                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Рядок меню", "Menu bar")).foregroundStyle(obLilac)
+                    Text(hub.shortcut ? "⌃  ⌥  O" : tr("Рядок меню", "Menu bar")).foregroundStyle(settingsAccent)
                 }
                 divider
-                row(advancedTitle) { Text("⌘  ,").foregroundStyle(obLilac) }
+                row(advancedTitle) { Text("⌘  ,").foregroundStyle(settingsAccent) }
                 divider
-                row(tr("Згорнути панель", "Collapse panel")) { Text("Esc").foregroundStyle(obLilac) }
+                row(tr("Згорнути панель", "Collapse panel")) { Text("Esc").foregroundStyle(settingsAccent) }
             }
             group {
-                row(tr("Гортати сторінки", "Turn the pages"), tr("Або двома пальцями по трекпаду. Клавіатура працює після ⌃ ⌥ O чи кліку по панелі.", "Or with two fingers on the trackpad. The keyboard works after ⌃ ⌥ O or a click on the panel.")) { Text("←  →").foregroundStyle(obLilac) }
+                row(tr("Гортати сторінки", "Turn the pages"), tr("Або двома пальцями по трекпаду. Клавіатура працює після ⌃ ⌥ O чи кліку по панелі.", "Or with two fingers on the trackpad. The keyboard works after ⌃ ⌥ O or a click on the panel.")) { Text("←  →").foregroundStyle(settingsAccent) }
                 divider
-                row(tr("Переходити між кнопками й натискати їх", "Move between buttons and press them")) { Text("↑  ↓  ←  →  ↩").foregroundStyle(obLilac) }
+                row(tr("Переходити між кнопками й натискати їх", "Move between buttons and press them")) { Text("↑  ↓  ←  →  ↩").foregroundStyle(settingsAccent) }
                 divider
-                row(tr("Відкрити сторінку за номером", "Open a page by its number")) { Text("⌘ 1 … ⌘ \(NavPill.pages(hub).count)").foregroundStyle(obLilac) }
+                row(tr("Відкрити сторінку за номером", "Open a page by its number")) { Text("⌘ 1 … ⌘ \(NavPill.pages(hub).count)").foregroundStyle(settingsAccent) }
                 divider
-                row(tr("Попередня або наступна пісня", "Previous or next song")) { Text("⌘ ←  ⌘ →").foregroundStyle(obLilac) }
+                row(tr("Попередня або наступна пісня", "Previous or next song")) { Text("⌘ ←  ⌘ →").foregroundStyle(settingsAccent) }
                 divider
-                row(tr("Пауза або вибір файлу", "Pause, or select a file")) { Text(tr("Пробіл", "Space")).foregroundStyle(obLilac) }
+                row(tr("Пауза або вибір файлу", "Pause, or select a file")) { Text(tr("Пробіл", "Space")).foregroundStyle(settingsAccent) }
             }
         }
     }
 }
 
-// Light enough to show the panel's opacity in the preview.
+/// The same static backdrop for each live preview. Gradients cost no offscreen blur passes.
 struct Backdrop: View {
     var body: some View {
-        LinearGradient(colors: [Color(red: 0.37, green: 0.32, blue: 0.60), Color(red: 0.17, green: 0.17, blue: 0.33)],
+        LinearGradient(colors: [Color(red: 0.15, green: 0.11, blue: 0.21), Color(red: 0.08, green: 0.10, blue: 0.19)],
                        startPoint: .topLeading, endPoint: .bottomTrailing)
+            .overlay(RadialGradient(colors: [.indigo.opacity(0.78), .clear],
+                                    center: .topTrailing, startRadius: 0, endRadius: 450))
+            .overlay(RadialGradient(colors: [.orange.opacity(0.50), .clear],
+                                    center: .bottomLeading, startRadius: 0, endRadius: 360))
     }
 }
 
@@ -670,9 +657,9 @@ private struct NotchPreview: View {
                 Spacer()
                 if let edit {
                     HStack(spacing: 6) {
-                        Image(systemName: edit.field.symbol).foregroundStyle(obLilac)
+                        Image(systemName: edit.field.symbol).foregroundStyle(settingsAccent)
                         Text(edit.field.title)
-                        Text(edit.field.label(edit.value)).monospacedDigit().bold().foregroundStyle(obLilac)
+                        Text(edit.field.label(edit.value)).monospacedDigit().bold().foregroundStyle(settingsAccent)
                     }
                     .padding(.horizontal, 11).frame(height: 24)
                     .background(.black.opacity(0.74), in: Capsule())
@@ -682,7 +669,9 @@ private struct NotchPreview: View {
             .font(.system(size: 11, weight: .medium)).padding(13)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
-        .frame(height: compact ? 154 : 196)
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(.white)
+        .frame(height: compact ? 126 : 196)
         .clipShape(.rect(cornerRadius: 16))
     }
 }

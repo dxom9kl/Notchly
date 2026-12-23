@@ -28,7 +28,7 @@ enum SectionID: String, CaseIterable, Codable {
         case .shelf: tr("Файли", "Files")
         case .music: tr("Музика", "Music")
         case .monitor: tr("Монітор", "Monitor")
-        case .agents: tr("Ліміти ШІ", "AI limits")
+        case .agents: tr("Агенти", "Agents")
         case .clipboard: tr("Буфер обміну", "Clipboard")
         case .apps: tr("Програми", "Apps")
         case .prefs: tr("Параметри", "Settings")
