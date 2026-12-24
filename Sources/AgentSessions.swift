@@ -4,12 +4,13 @@ import AppKit
 /// Both surfaces observe the single activity scan. The switcher never infers
 /// a task from an ordinary chat or mirrors an answer into another app.
 struct ActiveSessionList:View {
+    @ObservedObject var relay:AgentRelay
     let claudeFirst:Bool
     let close:()->Void
     @ObservedObject private var source = AgentActivityMonitor.shared
 
     var body:some View {
-        AgentSessions(rows:source.snapshot.sessions,claudeFirst:claudeFirst,close:close)
+        AgentSessions(rows:source.snapshot.sessions,claudeFirst:claudeFirst,close:close,external:relay.rows)
     }
 }
 
@@ -18,6 +19,7 @@ struct AgentSessions:View {
     let claudeFirst:Bool
     let close:()->Void
     @Environment(\.accessibilityReduceMotion) private var quiet
+    var external:[AgentInbox.Run] = []
     @State private var filter = 0
     @State private var opening:Int?
     @State private var failed:Int?
@@ -51,7 +53,8 @@ struct AgentSessions:View {
                 Text(tr("Запитання","Questions","Вопросы")).tag(2)
             }.labelsHidden().pickerStyle(.segmented)
             let parents = sessions
-            if parents.isEmpty {
+            if filter != 2 { ClientRuns(rows:external) }
+            if parents.isEmpty && (filter == 2 || external.isEmpty) {
                 Text(empty).font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity).padding(.vertical,10)
             } else {
                 ForEach(parents) { item in

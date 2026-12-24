@@ -364,6 +364,38 @@ struct DockInterfaceTests {
         hub.liveActivity = AgentActivity(codex:.init(count:2),claude:.init(questions:[.example]))
         hub.options.agents = options
         defer { hub.liveActivity = previous;hub.options.agents = old }
+        let relay = AgentRelay(topic:Notification.Name(UUID().uuidString))
+        var prefs = options
+        prefs.clients = Set(AgentClient.allCases.map(\.rawValue))
+        prefs.sessionDetails = true
+        relay.configure(prefs)
+        hub.options.agents.clients = prefs.clients
+        hub.options.agents.sessionDetails = true
+        var ended = 0
+        relay.onDone = { ended += 1 }
+        let a = AgentHook(client:.cursor,key:String(repeating:"1",count:32),turn:nil,action:.running,at:.now-1)
+        let b = AgentHook(client:.copilot,key:String(repeating:"2",count:32),turn:nil,action:.running,at:.now-1)
+        relay.apply(a);relay.apply(b);relay.apply(a)
+        precondition(relay.rows.count == 2 && relay.badge?.count == 2)
+        let events = AgentSessions(rows:[],claudeFirst:false,close:{},external:relay.rows)
+        try render(events.padding(24),"session-clients",.init(width:390,height:255))
+        try render(AgentConnections(hub:hub,relay:relay).padding(21),"session-links",.init(width:710,height:407))
+        let indicator = AgentStrip(activity:AgentActivity(client:relay.badge),camera:141,side:58,moves:false)
+        try render(indicator.padding(12),"session-other",.init(width:281,height:52))
+        let done = AgentHook(client:.copilot,key:b.key,turn:nil,action:.done,at:.now)
+        relay.apply(done);relay.apply(done)
+        precondition(ended == 1 && relay.badge?.finished == true)
+        relay.configure(.init())
+        precondition(relay.rows.isEmpty && relay.badge == nil)
+        let saved = hub.options.agents
+        let privateRequest = AgentQuestion(agent:.claude,session:"x",call:"sample",index:0,text:"Private sample")
+        hub.liveActivity.claude.questions = [privateRequest]
+        hub.options.agents.questions = .badge
+        precondition(hub.liveActivity.claude.asking && hub.liveActivity.questions[0].text == nil)
+        hub.options.agents.questions = .off
+        precondition(hub.liveActivity.questions.isEmpty)
+        hub.options.agents = saved
+        hub.liveActivity.claude.questions = [.example]
         let rows:[AgentLiveSession] = [
             .init(id:1,agent:.codex,thread:UUID(),updated:.now,state:.running),
             .init(id:2,agent:.codex,thread:UUID(),parent:1,updated:.now-65,state:.running),

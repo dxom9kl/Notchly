@@ -271,6 +271,7 @@ struct PanelOptions: Equatable {
         var showCompletion = true
         var questions = Questions.preview
         var sessionDetails = false
+        var clients = Set<String>()
         var claudeFirst = false
         var questionSound = false
         var completionSound = false
@@ -485,6 +486,7 @@ extension PanelOptions.Agents {
         if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
         if let saved = try? values.decode(Questions.self, forKey: .questions) { questions = saved }
         sessionDetails = (try? values.decode(Bool.self,forKey:.sessionDetails)) ?? false
+        clients = (try? values.decode(Set<String>.self,forKey:.clients)) ?? []
         claudeFirst = (try? values.decode(Bool.self,forKey:.claudeFirst)) ?? false
         questionSound = (try? values.decode(Bool.self,forKey:.questionSound)) ?? false
         completionSound = (try? values.decode(Bool.self,forKey:.completionSound)) ?? false

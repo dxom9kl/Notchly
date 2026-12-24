@@ -71,6 +71,7 @@ struct AgentActivitySettings: SettingsPart {
             }
         }
         sessionSettings
+        if hub.options.agents.sessionDetails { AgentConnections(hub:hub,relay:hub.relay) }
         Text(tr("Для локальних сеансів Codex і Claude Code у програмах та терміналі. Текст запитання доступний до відповіді лише в пам’яті Mac. Відповідай у застосунку агента. Звичайні чати не відстежуються.",
                 "Tracks local Codex and Claude Code sessions in desktop apps and Terminal. Question previews stay in memory on this Mac until answered. Reply in the agent app. Regular chats are excluded."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)

@@ -41,6 +41,12 @@ final class Hub: ObservableObject {
                 if !options.tabs.showPin { pinned = false }
                 if options.tabs.hidden.contains(page) { go(options.tabs.start(page)) }
             }
+            if options.agents.questions != oldValue.agents.questions {
+                if !canPreviewQuestions {
+                    liveActivity.protect(enabled:options.agents.questions != .off,preview:false)
+                }
+                questionPolicyChanged?()
+            }
             options.save(changesFrom: oldValue)
             if options.home.blocks != oldValue.home.blocks { follow() }
         }
@@ -84,6 +90,8 @@ final class Hub: ObservableObject {
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
     /// The monitor updates one snapshot, even when the notch has no badges.
+    var questionPolicyChanged:(()->Void)?
+    var canPreviewQuestions:Bool { options.agents.questions == .preview }
     @Published var liveActivity = AgentActivity()
     var activity: AgentActivity { options.popups.agentEdge == .top ? liveActivity : AgentActivity() }
     var bottomActivity: AgentActivity { options.popups.agentEdge == .bottom ? liveActivity : AgentActivity() }
@@ -108,6 +116,7 @@ final class Hub: ObservableObject {
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()
+    let relay = AgentRelay()
     let volume = Volume()
     let words = SongWords()
     let sound = SoundOutputs()
@@ -469,7 +478,7 @@ struct IslandRoot: View {
                 if hub.activity.visible {
                     let side = min(100, (size.width - hub.cameraWidth) / 2 - 16)
                     Button {
-                        if hub.activity.questions.isEmpty { hub.showActivity() }
+                        if !hub.canPreviewQuestions || hub.activity.questions.isEmpty { hub.showActivity() }
                         else { hub.showCard(.question(hub.activity.questions)) }
                     } label: {
                         AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion,
@@ -494,7 +503,7 @@ struct IslandRoot: View {
                                liveHamster: hub.options.compact.liveHamster)
                         .frame(height: hub.cameraHeight).transition(.opacity)
                 }
-            } else if hub.activity.completed {
+            } else if hub.activity.completed || hub.activity.separateClient != nil {
                 AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion,
                            liveHamster: hub.options.compact.liveHamster)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)

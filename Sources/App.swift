@@ -371,6 +371,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 @main
 struct NotchlyApp {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == AgentHook.flag {
+            AgentHook.run(Array(CommandLine.arguments.dropFirst(2)))
+            return
+        }
         if CommandLine.arguments.dropFirst().first == "--widget" {
             exit(WidgetInbox.run(Array(CommandLine.arguments.dropFirst(2))))
         }

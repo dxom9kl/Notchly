@@ -91,12 +91,13 @@ struct AgentsPage: View {
                 }.labelsHidden().pickerStyle(.segmented).frame(width:252)
                 if showSessions {
                     ScrollView {
-                        ActiveSessionList(claudeFirst:hub.options.agents.claudeFirst) {
+                        ActiveSessionList(relay:hub.relay,claudeFirst:hub.options.agents.claudeFirst) {
                             NotificationCenter.default.post(name:.init("NotchlyClose"),object:nil)
                         }
                     }
                 } else { limits }
             }.frame(width:466,height:SectionID.agents.contentHeight)
+                .onAppear { if hub.liveActivity.visible { showSessions = true } }
         } else {
             limits.frame(width:466,height:SectionID.agents.contentHeight)
         }

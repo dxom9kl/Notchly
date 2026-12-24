@@ -213,7 +213,24 @@ final class IslandController: NSObject {
             if hub.options.tabs.hidden.contains(.agents) { hub.showActivity() }
             else { expand(.agents) }
         }
+        hub.relay.$badge.removeDuplicates().sink { [weak self] badge in
+            self?.changeActivity { $0.client = badge }
+        }.store(in:&observations)
+        hub.relay.onDone = { [weak self] in
+            guard let self,hub.options.agents.completionSound else { return }
+            playAgentAlert()
+        }
         activity.$snapshot.sink { [weak self] in self?.refreshActivity($0) }.store(in: &observations)
+        hub.questionPolicyChanged = { [weak self] in
+            guard let self else { return }
+            demonstration?.cancel()
+            demonstration = nil
+            questionExit?.cancel()
+            hoverTask?.cancel()
+            if hub.card?.kind == .question { hideCard() }
+            if bottom.card?.kind == .question { bottom.dismiss(immediate:true) }
+            bottom.refresh()
+        }
         hub.previewQuestion = { [weak self] in self?.previewQuestion() }
         activity.onFinished = { [weak self] in self?.finished($0) }
         activity.onQuestion = { [weak self] in
@@ -283,6 +300,7 @@ final class IslandController: NSObject {
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
         let options = hub.options.agents
+        hub.relay.configure(options)
         AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity,
                                               questions: options.questions != .off, preview: options.questions == .preview,
                                               details:options.sessionDetails)
@@ -343,12 +361,13 @@ final class IslandController: NSObject {
             $0.claude.update(update.claude)
             $0.codex.questions = update.questions.filter { $0.agent == .codex }
             $0.claude.questions = update.questions.filter { $0.agent == .claude }
+            $0.protect(enabled:hub.options.agents.questions != .off,preview:hub.canPreviewQuestions)
             if demonstration != nil && !$0.claude.asking { $0.claude.questions = [.example] }
         }
         // Never leave an answered question (or a disabled preview) on the screen.
-        guard case .question(let shown) = hub.card, let first = shown.first else { return }
-        let current = orderedQuestions(first.agent)
-        if !current.contains(where: { $0.agent == first.agent && $0.session == first.session }) { hideCard() }
+        guard case .question(let shown) = hub.card, !shown.isEmpty else { return }
+        let current = hub.liveActivity.pending(shown,showText:hub.canPreviewQuestions)
+        if current.isEmpty { hideCard() }
         else if shown != current { hub.card = .question(current) }
     }
 
@@ -456,6 +475,7 @@ final class IslandController: NSObject {
         dock.resting = false
         screenChanged()
         hub.player.refresh()
+        hub.relay.wake()
         AgentActivityMonitor.shared.rescan()
     }
     @objc private func menuBegan() { hoverTask?.cancel(); holds += 1 }
@@ -566,7 +586,7 @@ final class IslandController: NSObject {
             if hub.card?.isIndicator == true, mouse.y < screenTop.y - hub.cameraHeight { return }
             Haptics.tap()
             let offset = mouse.x - screenTop.x
-            if hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
+            if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
                 show(.question(orderedQuestions(agent)), untilExit: true)
                 return
             }
@@ -606,7 +626,7 @@ final class IslandController: NSObject {
         // Whoever clicks here wants to use Notchly, with the keys too.
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
-        if hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
+        if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
             hoverTask?.cancel()
             show(.question(orderedQuestions(agent)), untilExit: true)
             return
@@ -631,7 +651,13 @@ final class IslandController: NSObject {
     /// Repeated key presses update the same view and restart only its dismissal.
     private func show(_ card: NotchCard, untilExit: Bool = false) {
         guard !hub.volume.rests else { return }
-        if card.kind == .question, freezing || session != nil { return }
+        var card = card
+        if case .question(let asked) = card {
+            guard !freezing,session == nil else { return }
+            let pending = hub.liveActivity.pending(asked,showText:hub.canPreviewQuestions)
+            guard !pending.isEmpty else { return }
+            card = .question(pending)
+        }
         if card.kind.edge(in: hub.options.popups) == .bottom {
             bottom.show(card, untilExit: untilExit)
             return
@@ -788,6 +814,7 @@ final class IslandController: NSObject {
         guard session == nil, !freezing else { return }
         guard hub.shots.source.allowed() else { return askForScreen() }
         freezing = true
+        if hub.card?.kind == .question { hideCard() }
         bottom.capturing = true
         dock.capturing = true
         Task {

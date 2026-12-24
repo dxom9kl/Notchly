@@ -18,10 +18,39 @@ struct AgentActivity: Equatable {
 
     var codex = Status()
     var claude = Status()
-    var visible: Bool { codex.visible || claude.visible }
+    struct ClientStatus: Equatable {
+        let name:String
+        let symbol:String
+        let count:Int
+        let finished:Bool
+    }
+    var client:ClientStatus?
+    var separateClient:ClientStatus? { codex.visible || claude.visible ? nil:client }
+    var visible: Bool { codex.visible || claude.visible || client != nil }
     var completed: Bool { (codex.finished && !codex.asking) || (claude.finished && !claude.asking) }
     var both: Bool { codex.visible && claude.visible }
     var questions: [AgentQuestion] { codex.questions + claude.questions }
+
+    /// A transient surface must revalidate its request immediately before
+    /// drawing it. A session can ask twice or answer while a hover timer runs.
+    func pending(_ expected:[AgentQuestion],showText:Bool) -> [AgentQuestion] {
+        guard showText,let first = expected.first else { return [] }
+        let live = first.agent == .claude ? claude.questions + codex.questions:questions
+        guard live.contains(where:{ $0.id == first.id }) else { return [] }
+        return live
+    }
+    mutating func protect(enabled:Bool,preview:Bool) {
+        guard !enabled || !preview else { return }
+        func safe(_ items:[AgentQuestion]) -> [AgentQuestion] {
+            if !enabled { return [] }
+            return items.map {
+                AgentQuestion(agent:$0.agent,session:$0.session,call:$0.call,index:$0.index,
+                              text:nil,permission:$0.permission)
+            }
+        }
+        codex.questions = safe(codex.questions)
+        claude.questions = safe(claude.questions)
+    }
 
     func asking(at offset: CGFloat, camera: CGFloat) -> Agent? {
         guard abs(offset) >= camera / 2 else { return nil }
@@ -36,6 +65,7 @@ struct AgentActivity: Equatable {
     }
 
     var side: CGFloat {
+        if separateClient != nil { return 58 }
         if completed { return 86 }
         if !codex.windows.isEmpty || !claude.windows.isEmpty {
             return max(codex.count, claude.count) > 1 ? 76 : 55
@@ -47,6 +77,6 @@ struct AgentActivity: Equatable {
     /// A finish uses both sides for the quota and checkmark. During work the free side stays interactive.
     func hit(_ offset: CGFloat, camera: CGFloat) -> Bool {
         guard abs(offset) >= camera / 2 else { return false }
-        return completed || (offset < 0 ? codex.visible : claude.visible)
+        return separateClient != nil || completed || (offset < 0 ? codex.visible : claude.visible)
     }
 }

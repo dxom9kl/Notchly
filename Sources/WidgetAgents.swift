@@ -73,7 +73,7 @@ struct DockAgentFace:View {
     let live:Bool
     private var u:CGFloat { min(size.width,size.height) }
     private var activity: AgentActivity { hub.liveActivity }
-    private var total:Int { activity.codex.count+activity.claude.count }
+    private var total:Int { activity.codex.count+activity.claude.count+(activity.client?.count ?? 0) }
     @ViewBuilder private func quota(_ now:Date) -> some View {
         let options = hub.options.agents
         let choice = QuotaChoice(options:entry.options,usage:agents.usage,now:now,hidden:options.hidden,
@@ -121,12 +121,14 @@ struct DockAgentFace:View {
             TimelineView(.everyMinute) { tick in quota(tick.date) }
         case .sessions:
             HStack(spacing:5) {
+                if let client = activity.client { ClientTracker(status:client,compact:true) }
                 mark(.codex,activity.codex)
                 mark(.claude,activity.claude)
             }
         default:
             ZStack(alignment:.bottomTrailing) {
-                if activity.claude.asking || !activity.codex.visible && activity.claude.visible { mark(.claude,activity.claude) }
+                if let client = activity.separateClient { ClientTracker(status:client,compact:true) }
+                else if activity.claude.asking || !activity.codex.visible && activity.claude.visible { mark(.claude,activity.claude) }
                 else { mark(.codex,activity.codex) }
                 if total > 0 {
                     Text("\(total)").foregroundStyle(.white).font(.system(size:u*0.235,weight:.bold,design:.rounded))
@@ -181,7 +183,7 @@ struct DockAgentPanel:View {
             VStack(alignment:.leading,spacing:11) {
                 if item.widget == .usage { summary }
                 if hub.options.agents.sessionDetails,item.widget == .sessions || item.widget == .agents {
-                    ActiveSessionList(claudeFirst:hub.options.agents.claudeFirst,close:close)
+                    ActiveSessionList(relay:hub.relay,claudeFirst:hub.options.agents.claudeFirst,close:close)
                 }
                 if !activity.questions.isEmpty,hub.options.agents.questions != .off {
                     ForEach(activity.questions) { question in

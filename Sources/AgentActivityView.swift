@@ -85,7 +85,13 @@ struct AgentStrip: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if activity.both {
+            if let client = activity.separateClient {
+                ClientTracker(status:client).frame(width:side)
+                Color.clear.frame(width:camera)
+                Text(client.finished ? tr("Готово","Done","Готово"):client.name)
+                    .font(.system(size:11.5,weight:.semibold,design:.rounded))
+                    .lineLimit(1).minimumScaleFactor(0.61).frame(width:side)
+            } else if activity.both {
                 AgentBadge(agent: .codex, status: activity.codex, showsQuota: side >= 55, moves: moves)
                     .frame(width: side)
                 Color.clear.frame(width: camera)

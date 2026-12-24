@@ -124,6 +124,18 @@ struct AgentQuestionTests {
         var off = AgentActivityScan(home: home, codex: true, claude: true, questions: false)
         precondition(off.update(files: nil, now: now).questions.isEmpty)
         precondition(AgentQuestion.displayText(" \u{202E}\t ") == nil)
+        let outdated = AgentQuestion(agent:.codex,session:"safe",call:"first",index:0,text:"private")
+        let recentQuestion = AgentQuestion(agent:.codex,session:"safe",call:"next",index:0,text:"current")
+        var overlay = AgentActivity(codex:.init(questions:[recentQuestion]))
+        precondition(overlay.pending([outdated],showText:true).isEmpty)
+        precondition(overlay.pending([recentQuestion],showText:false).isEmpty)
+        precondition(overlay.pending([recentQuestion],showText:true) == [recentQuestion])
+        overlay.protect(enabled:true,preview:false)
+        precondition(overlay.visible && overlay.questions.count == 1 && overlay.questions[0].text == nil)
+        overlay.protect(enabled:true,preview:true)
+        precondition(overlay.questions[0].text == nil)
+        overlay.protect(enabled:false,preview:false)
+        precondition(!overlay.visible && overlay.questions.isEmpty)
         precondition(AgentQuestion.displayText(String(repeating: "a", count: 2000))?.count == 400)
 
         // Real FSEvents must publish a change in questions even when the number of turns is unchanged.

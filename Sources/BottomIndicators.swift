@@ -101,9 +101,10 @@ final class BottomIndicators {
             badge.hide(immediate:true)
         }
         badgeDisplay = screen.dockKey
-        if followsPointer {
-            if activity.questions.isEmpty { dismiss() }
-            else { card = .question(activity.questions) }
+        if case .question(let shown) = card {
+            let pending = activity.pending(shown,showText:hub.canPreviewQuestions)
+            if pending.isEmpty { dismiss(immediate:true) }
+            else { card = .question(pending) }
         }
         let destination = card.map { target($0.kind) }
         var requests = Set<String>()
@@ -143,7 +144,7 @@ final class BottomIndicators {
 
     private func activate() {
         let questions = hub.bottomActivity.questions
-        if questions.isEmpty { openAgents() }
+        if questions.isEmpty || !hub.canPreviewQuestions { openAgents() }
         else { show(.question(questions), untilExit: true) }
     }
 
@@ -153,7 +154,7 @@ final class BottomIndicators {
         guard inside, hub.options.behavior.hover, !hub.bottomActivity.questions.isEmpty, card?.kind != .question else { return }
         let work = DispatchWorkItem { [weak self] in
             guard let self, badge.frame.contains(NSEvent.mouseLocation),
-                  !hub.bottomActivity.questions.isEmpty, hub.options.behavior.hover else { return }
+                  hub.canPreviewQuestions, !hub.bottomActivity.questions.isEmpty, hub.options.behavior.hover else { return }
             activate()
         }
         hover = work
