@@ -105,6 +105,8 @@ final class WidgetDay: ObservableObject {
         for id in noted.subtracting(diary.noted ?? []) where diary.notes[id] == nil {
             guard let lost = diary.notes.keys.first(where:{ !pinned.contains($0) }) else { break }
             diary.notes[id] = diary.notes.removeValue(forKey:lost)
+            // A text that nobody should read on the Dock stays hidden.
+            if diary.concealed?.remove(lost) != nil { diary.concealed?.insert(id) }
         }
         let changed = diary.noted != noted
         diary.noted = noted

@@ -28,6 +28,7 @@ struct DockUtilitiesTests {
         let family:Character = "👨‍👩‍👧‍👦"
         precondition(EmojiList.choices("семья",recent:[],tone:4) == [family])
         precondition(EmojiList.choices("хомяк",recent:[],tone:0) == ["🐹"])
+        for word in ["smile","усмішка","улыбка","love","снег","fire"] { precondition(!EmojiList.choices(word,recent:[],tone:0).isEmpty,word) }
         for tone in 0...5 {
             let hand = EmojiList.color("👍",tone:tone)
             precondition(String(hand).count == 1 && String(hand) == "👍"+EmojiList.tones[tone])

@@ -414,6 +414,25 @@ struct DockInterfaceTests {
         let next = WidgetDay(defaults:defaults)
         precondition(next.note(note.id).wrappedValue == "Test note" && next.hideNote(note.id).wrappedValue)
         precondition(next.quiet.enabled)
+        // A note comes back with the next tile, and what was hidden stays hidden.
+        var space = DockProfile(.empty)
+        space.add(note);next.tidy([space])
+        space.items.removeAll();next.tidy([space])
+        let fresh = DockEntry.widget(.note)
+        space.add(fresh);next.tidy([space])
+        precondition(next.note(fresh.id).wrappedValue == "Test note" && next.hideNote(fresh.id).wrappedValue)
+        // A timer rings also while the display sleeps, and the Dock says it afterwards.
+        let clock = WidgetDay(defaults:defaults),timer = DockEntry.widget(.timer)
+        var rings = 0
+        clock.ring = { rings += 1 }
+        clock.start(store)
+        clock.adjust(timer) { $0.toggle(now) }
+        clock.suspended = true
+        clock.advance(at:now+301)
+        precondition(rings == 1 && store.message == nil)
+        clock.suspended = false
+        precondition(rings == 1 && store.message != nil)
+        clock.stop();store.message = nil
         try render(WidgetTimerPanel(data:data,entry:water).padding(12),"daily-water",.init(width:318,height:353))
         try render(WidgetDailyFace(day:next,entry:note,unit:56,horizontal:true).padding(8),"daily-private",.init(width:194,height:69))
         var permission = true
