@@ -270,6 +270,12 @@ struct PanelOptions: Equatable {
         var claudeActivity = false
         var showCompletion = true
         var questions = Questions.preview
+        var sessionDetails = false
+        var claudeFirst = false
+        var questionSound = false
+        var completionSound = false
+        var seconds = 3
+        var duration:Int { [2,3,5,8].contains(seconds) ? seconds:3 }
         var watchesActivity: Bool { codexActivity || claudeActivity }
     }
 
@@ -478,6 +484,12 @@ extension PanelOptions.Agents {
         if let saved = try? values.decode(Bool.self, forKey: .claudeActivity) { claudeActivity = saved }
         if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
         if let saved = try? values.decode(Questions.self, forKey: .questions) { questions = saved }
+        sessionDetails = (try? values.decode(Bool.self,forKey:.sessionDetails)) ?? false
+        claudeFirst = (try? values.decode(Bool.self,forKey:.claudeFirst)) ?? false
+        questionSound = (try? values.decode(Bool.self,forKey:.questionSound)) ?? false
+        completionSound = (try? values.decode(Bool.self,forKey:.completionSound)) ?? false
+        seconds = (try? values.decode(Int.self,forKey:.seconds)) ?? 3
+        seconds = duration
     }
 }
 

@@ -77,3 +77,5 @@ run SpaceBindingsTests Sources/Language.swift Sources/DockCatalog.swift Sources/
 run DockPresenceTests Sources/DockPresence.swift
 run TrashTests Sources/TrashWatch.swift
 run CommandTabTests Sources/CommandTab.swift
+run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
+run QuotaChoiceTests Sources/AgentUsage.swift

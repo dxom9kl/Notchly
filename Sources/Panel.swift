@@ -115,6 +115,7 @@ final class IslandController: NSObject {
     private var cardTask: DispatchWorkItem?
     private var questionExit: DispatchWorkItem?
     private var demonstration: Task<Void, Never>?
+    private var lastAgentSound = -Double.infinity
     private var completions: [Agent: Task<Void, Never>] = [:]
     private var inputListener: NSObjectProtocol?
     private var lastInput: String?
@@ -215,6 +216,10 @@ final class IslandController: NSObject {
         activity.$snapshot.sink { [weak self] in self?.refreshActivity($0) }.store(in: &observations)
         hub.previewQuestion = { [weak self] in self?.previewQuestion() }
         activity.onFinished = { [weak self] in self?.finished($0) }
+        activity.onQuestion = { [weak self] in
+            guard let self,hub.options.agents.questionSound,hub.options.agents.questions != .off else { return }
+            playAgentAlert()
+        }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.hub.open, !self.hub.pinned, self.holds == 0,
                   !self.containsMouse(), NSApp.modalWindow == nil else { return }
@@ -279,7 +284,8 @@ final class IslandController: NSObject {
         hub.agents.options = hub.options.agents
         let options = hub.options.agents
         AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity,
-                                              questions: options.questions != .off, preview: options.questions == .preview)
+                                              questions: options.questions != .off, preview: options.questions == .preview,
+                                              details:options.sessionDetails)
         changeActivity {
             if !options.codexActivity || !options.showCompletion { $0.codex.finished = false }
             if !options.claudeActivity || !options.showCompletion { $0.claude.finished = false }
@@ -380,13 +386,22 @@ final class IslandController: NSObject {
         fit(CGSize(width: max(size.width, now.width), height: max(size.height, now.height)), swinging: true)
     }
 
+    private func playAgentAlert() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now-lastAgentSound >= 1 else { return }
+        lastAgentSound = now
+        NSSound.beep()
+    }
+
     private func finished(_ agent: Agent) {
         guard hub.options.agents.showCompletion else { return }
+        if hub.options.agents.completionSound { playAgentAlert() }
+        let duration = hub.options.agents.duration
         let status = agent == .codex ? \AgentActivity.codex : \AgentActivity.claude
         changeActivity { $0[keyPath: status].finished = true }
         completions[agent]?.cancel()
         completions[agent] = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             self?.changeActivity { $0[keyPath: status].finished = false }
             self?.completions[agent] = nil
         }

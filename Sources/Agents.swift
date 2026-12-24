@@ -90,6 +90,11 @@ final class Agents: ObservableObject {
         if watched { for agent in shown where agent.needsKey && -(asked[agent]?.timeIntervalSinceNow ?? -.infinity) > 120 { ask(agent) } }
     }
 
+    func requestBalance(_ agent:Agent) {
+        guard agent.needsKey,shown.contains(agent) else { return }
+        ask(agent)
+    }
+
     private func ask(_ agent: Agent, _ key: String? = nil) {
         guard !asking.contains(agent) else { return }
         asking.insert(agent)
@@ -146,7 +151,7 @@ final class Agents: ObservableObject {
 extension AgentUsage.Window {
     func left(at now: Date) -> String {
         let text = SystemLoad.percent(remaining(at: now))
-        return tr("Лишилося \(text)", "\(text) left")
+        return tr("Лишилося \(text)","\(text) left","осталось \(text)")
     }
 
     /// The length of the limit: "5 годин", "тиждень".
@@ -158,7 +163,7 @@ extension AgentUsage.Window {
         default: break
         }
         let hours = minutes / 60
-        guard minutes % 60 == 0 else { return tr("\(minutes) хв", "\(minutes) min") }
+        guard minutes % 60 == 0 else { return tr("\(minutes) хв","\(minutes) min","\(minutes) мин") }
         // Ukrainian counts 1 година, 2–4 години, 5 годин.
         let word = (11...14).contains(hours % 100) ? "годин" : [1: "година", 2: "години", 3: "години", 4: "години"][hours % 10] ?? "годин"
         return tr("\(hours) \(word)", hours == 1 ? "1 hour" : "\(hours) hours")
@@ -187,8 +192,8 @@ extension AgentUsage {
     func age(at now: Date) -> String? {
         let minutes = Int(now.timeIntervalSince(seen) / 60)
         if minutes < 10 { return nil }
-        if minutes < 60 { return tr("\(minutes) хв тому", "\(minutes) min ago") }
-        if minutes < 24 * 60 { return tr("\(minutes / 60) год тому", "\(minutes / 60) h ago") }
+        if minutes < 60 { return tr("\(minutes) хв тому","\(minutes) min ago","\(minutes) мин назад") }
+        if minutes < 24 * 60 { return tr("\(minutes / 60) год тому","\(minutes / 60) h ago","\(minutes / 60) ч назад") }
         return seen.formatted(.dateTime.day().month(.abbreviated).locale(AppLanguage.current.locale))
     }
 }

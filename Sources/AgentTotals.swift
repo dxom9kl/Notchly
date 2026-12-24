@@ -9,6 +9,8 @@ struct AgentTotals: Equatable,Sendable {
         var claude = 0
         var codexReported = false
         var claudeReported = false
+        var models:[String:Int] = [:]
+        var unclassified:Int { max(0,total-models.values.reduce(0,+)) }
         var reported:Bool { codexReported || claudeReported }
         var id:Date { date }
         var total:Int { codex + claude }
@@ -34,11 +36,11 @@ struct AgentTotals: Equatable,Sendable {
             }
         }
         struct Payload:Decodable {
-            let type:String?
+            let type,model:String?
             struct Info:Decodable { let total_token_usage,last_token_usage:Count? }
             let info:Info?
         }
-        struct Message:Decodable { let id:String?; let usage:Count? }
+        struct Message:Decodable { let id,model:String?; let usage:Count? }
         let type,timestamp:String
         let payload:Payload?
         let message:Message?
@@ -53,17 +55,34 @@ struct AgentTotals: Equatable,Sendable {
         var unique = Set<Event>()
         var anonymous = Set<Event>()
         var previous:Int?
+        var model:String?
         var responses = Set<String>()
+    }
+
+    // Keep only a model identifier from structured metadata. No free text,
+    // paths, e-mail addresses or model names supplied by a tool result.
+    static func model(_ raw:String?,codex:Bool) -> String? {
+        guard let slug = raw?.lowercased(),(2...64).contains(slug.utf8.count),
+              slug.utf8.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || [45,46,95].contains($0) })
+        else { return nil }
+        let prefixes = codex ? ["gpt-","o1","o3","o4","codex-"]:["claude-"]
+        return prefixes.contains(where:slug.hasPrefix) ? slug:nil
     }
 
     mutating func append(_ data:Data,codex:Bool,cursor:inout Cursor,calendar:Calendar = .current) {
         let find = Data((codex ? "\"token_count\"":"\"usage\"").utf8)
+        let context = Data("\"turn_context\"".utf8)
         let decoder = JSONDecoder()
         let fractional = Date.ISO8601FormatStyle(includingFractionalSeconds:true),plain = Date.ISO8601FormatStyle()
         for row in data.split(separator:10) {
             if Task.isCancelled { return }
-            guard row.count < 1_000_000,row.range(of:find) != nil,let event = try? decoder.decode(Record.self,from:row),
+            guard row.count < 1_000_000,row.range(of:find) != nil || (codex && row.range(of:context) != nil),
+                  let event = try? decoder.decode(Record.self,from:row),
                   let time = (try? fractional.parse(event.timestamp)) ?? (try? plain.parse(event.timestamp)) else { continue }
+            if codex && event.type == "turn_context" {
+                cursor.model = Self.model(event.payload?.model,codex:true)
+                continue
+            }
             let amount:Int
             if codex {
                 guard event.type == "event_msg",event.payload?.type == "token_count",let info = event.payload?.info else { continue }
@@ -97,6 +116,10 @@ struct AgentTotals: Equatable,Sendable {
             }
             let date = calendar.startOfDay(for:time)
             guard let i = days.lastIndex(where: { $0.date == date }) else { continue }
+            let model = codex ? (Self.model(event.payload?.model,codex:true) ?? cursor.model):Self.model(event.message?.model,codex:false)
+            if let model,days[i].models[model] != nil || days[i].models.count < 50 {
+                days[i].models[model,default:0] += amount
+            }
             if codex { days[i].codex += amount; days[i].codexReported = true }
             else { days[i].claude += amount; days[i].claudeReported = true }
         }
@@ -132,6 +155,7 @@ struct AgentTotals: Equatable,Sendable {
                 if size > limit { result.partial = true; try? file.seek(toOffset:UInt64(size-limit)) }
                 guard let data = try? file.read(upToCount:limit) else { continue }
                 counters.previous = nil
+                counters.model = nil
                 counters.samples.removeAll(keepingCapacity:true)
                 result.append(data,codex:codex,cursor:&counters)
             }

@@ -327,10 +327,12 @@ struct DockInterfaceTests {
                 if codex {
                     value.days[i].codex = i == 14 ? 0:((i*73)%387)*539
                     value.days[i].codexReported = true
+                    value.days[i].models["gpt-example"] = value.days[i].codex
                 }
                 if claude {
                     value.days[i].claude = i == 14 ? 0:((i*34)%329)*432
                     value.days[i].claudeReported = true
+                    value.days[i].models["claude-example"] = value.days[i].claude
                 }
             }
             return value
@@ -357,8 +359,31 @@ struct DockInterfaceTests {
         ledger.refresh(days:1)
         complete()
         precondition(ledger.totals == totals && totals?.days[14].reported == true && totals?.days[14].total == 0)
+        let previous = hub.liveActivity
+        let old = hub.options.agents
+        hub.liveActivity = AgentActivity(codex:.init(count:2),claude:.init(questions:[.example]))
+        hub.options.agents = options
+        defer { hub.liveActivity = previous;hub.options.agents = old }
+        let rows:[AgentLiveSession] = [
+            .init(id:1,agent:.codex,thread:UUID(),updated:.now,state:.running),
+            .init(id:2,agent:.codex,thread:UUID(),parent:1,updated:.now-65,state:.running),
+            .init(id:3,agent:.claude,thread:nil,updated:.now,state:.question),
+            .init(id:4,agent:.claude,thread:nil,updated:.now-160,state:.permission)
+        ]
+        try render(AgentSessions(rows:rows,claudeFirst:true,close:{}).padding(18),"session-list",.init(width:392,height:360))
+        hub.options.agents.sessionDetails = true
+        hub.settingsPage = .agents
+        try render(SettingsView(hub:hub,tray:hub.tray),"session-options",.init(width:1180,height:870),settle:0.18)
+        try render(AgentsPage(agents:hub.agents,hub:hub).padding(14),"session-top",.init(width:496,height:SectionID.agents.contentHeight+30))
+        hub.options.agents = options
         let sample = DockAgentPanel(hub:hub,agents:hub.agents,ledger:ledger,item:.widget(.usage),close:{})
         try render(sample.padding(19),"agent-chart",.init(width:392,height:483))
+        for variant in ["line","area"] {
+            var entry = DockEntry.widget(.usage)
+            entry.options["chart"] = variant
+            let pane = DockAgentPanel(hub:hub,agents:hub.agents,ledger:ledger,item:entry,close:{})
+            try render(pane.padding(19),"agent-"+variant,.init(width:392,height:543))
+        }
         ledger.refresh(days:1)
         options.claudeActivity = false
         options.codexActivity = false

@@ -328,6 +328,11 @@ final class DockController {
         hub.$options.map(\.agents).removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] _ in
             self?.sources()
         }.store(in:&updates)
+        NotificationCenter.default.publisher(for:.NSCalendarDayChanged)
+            .receive(on:DispatchQueue.main).sink { [weak self] _ in
+                guard let self,hub.widgets.visible.contains(.usage) else { return }
+                hub.widgets.ledger.use(true,options:hub.options.agents)
+            }.store(in:&updates)
         hub.agents.$usage.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in
             guard let self, hub.widgets.visible.contains(.usage) else { return }
             hub.widgets.ledger.use(true,options:hub.options.agents)

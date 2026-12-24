@@ -26,15 +26,49 @@ struct DockWidgetConfiguration: SettingsPart {
                 }.labelsHidden().frame(width:165)
             }
         case .limit,.limits:
-            divider; row(tr("Агент","Agent")) {
-                Picker("",selection:option("agent","codex")) {
+            divider; row(tr("Агент","Agent","Агент")) {
+                Picker("",selection:option("agent")) {
+                    Text(tr("Автоматично","Automatic","Автоматически")).tag("")
                     ForEach(Agent.allCases,id:\.self) { agent in Text(agent.name).tag(agent.rawValue) }
                 }.labelsHidden().fixedSize()
             }
+            if widget == .limit {
+                divider
+                row(tr("Період","Period","Период")) {
+                    Picker("",selection:option("quota")) {
+                        Text(tr("Найменший залишок","Least remaining","Меньше всего осталось")).tag("")
+                        ForEach([300,1440,10080,43200],id:\.self) { minutes in
+                            Text(AgentUsage.Window(minutes:minutes,share:0,resets:nil).title).tag(String(minutes))
+                        }
+                    }.labelsHidden().fixedSize()
+                }
+            } else {
+                divider
+                row(tr("Порядок","Order","Порядок")) {
+                    Picker("",selection:option("order","remaining")) {
+                        Text(tr("За залишком","By remaining quota","По остатку")).tag("remaining")
+                        Text(tr("За періодом","By period","По периоду")).tag("duration")
+                        Text(tr("За часом оновлення","By reset","По времени сброса")).tag("reset")
+                    }.labelsHidden().fixedSize()
+                }
+            }
+            divider
+            route(.agents)
         case .terminal: DockTerminalOptions(store:store)
         case .windows: divider; route(.windows)
         case .track,.art,.player,.miniPlayer,.titleOnly: divider; route(.media)
-        case .agents,.sessions,.usage: divider;route(.agents)
+        case .usage:
+            divider
+            row(tr("Динаміка за 30 днів","30-day chart","График за 30 дней")) {
+                Picker("",selection:option("chart","columns")) {
+                    Text(tr("Стовпчики","Bars","Столбцы")).tag("columns")
+                    Text(tr("Лінії","Lines","Линии")).tag("line")
+                    Text(tr("Область","Area","Область")).tag("area")
+                }.pickerStyle(.segmented).labelsHidden().frame(width:244)
+            }
+            divider
+            route(.agents)
+        case .agents,.sessions: divider;route(.agents)
         case .voice,.picker,.history,.capture: divider;route(.shots)
         default: EmptyView()
         }

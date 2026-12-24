@@ -76,6 +76,53 @@ struct AgentUsage: Equatable {
     }
 }
 
+/// The widget stores preferences only. Limits are read from the same
+/// immutable snapshot as the top panel. Never synthesize an empty plan.
+struct QuotaChoice {
+    enum Order:String,CaseIterable { case remaining,duration,reset }
+    let agent:Agent
+    let windows:[AgentUsage.Window]
+    let balance:AgentUsage.Money?
+
+    init(options:[String:String],usage:[Agent:AgentUsage],now:Date,hidden:Set<String> = [],
+         multi:Bool,claudeFirst:Bool = false) {
+        let preset = options["agent"].flatMap(Agent.init(rawValue:))
+        let key = options["quota"]?.lowercased() ?? ""
+        let selected = !multi ? Int(key):nil
+        let order = options["order"].flatMap(Order.init(rawValue:)) ?? .remaining
+        func accepts(_ period:Int) -> Bool {
+            guard let selected else { return true }
+            return (selected == 43_200 && period == 44_640) || period == selected
+        }
+        func windowsFor(_ target:Agent) -> [AgentUsage.Window] {
+            guard !hidden.contains(target.rawValue) else { return [] }
+            var unique = Set<Int>()
+            return (usage[target]?.windows ?? []).filter {
+                $0.share.isFinite && $0.minutes > 0 && accepts($0.minutes) && unique.insert($0.minutes).inserted
+            }.sorted { a,b in
+                switch order {
+                case .remaining: return (a.remaining(at:now),a.minutes) < (b.remaining(at:now),b.minutes)
+                case .duration: return a.minutes < b.minutes
+                case .reset: return (a.resets ?? .distantFuture,a.minutes) < (b.resets ?? .distantFuture,b.minutes)
+                }
+            }
+        }
+        let ranking:[Agent] = (claudeFirst ? [.claude,.codex]:[.codex,.claude]) + Agent.allCases.filter(\.needsKey)
+        let best = ranking.filter { !windowsFor($0).isEmpty }.min { a,b in
+            let first = AgentUsage.limiting(windowsFor(a),at:now)
+            let second = AgentUsage.limiting(windowsFor(b),at:now)
+            return (first?.remaining(at:now) ?? 1) < (second?.remaining(at:now) ?? 1)
+        }
+        let provider = preset ?? best ?? ranking[0]
+        agent = provider
+        let candidates = windowsFor(provider)
+        windows = multi ? Array(candidates.prefix(3)):[AgentUsage.limiting(candidates,at:now)].compactMap { $0 }
+        if preset != nil,!hidden.contains(provider.rawValue),selected == nil,
+           let value = usage[provider]?.money,value.left.isFinite { balance = value }
+        else { balance = nil }
+    }
+}
+
 // MARK: - What the agents write and answer
 
 extension AgentUsage {

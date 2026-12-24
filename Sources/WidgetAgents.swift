@@ -73,9 +73,41 @@ struct DockAgentFace:View {
     let live:Bool
     private var u:CGFloat { min(size.width,size.height) }
     private var activity: AgentActivity { hub.liveActivity }
-    private var choice:Agent { entry.options["agent"].flatMap(Agent.init(rawValue:)) ?? .codex }
     private var total:Int { activity.codex.count+activity.claude.count }
-    private var windows:[AgentUsage.Window] { agents.usage[choice]?.windows ?? [] }
+    @ViewBuilder private func quota(_ now:Date) -> some View {
+        let options = hub.options.agents
+        let choice = QuotaChoice(options:entry.options,usage:agents.usage,now:now,hidden:options.hidden,
+                                 multi:entry.widget == .limits,claudeFirst:options.claudeFirst)
+        let age = agents.usage[choice.agent]?.age(at:now)
+        if choice.windows.isEmpty {
+            VStack(spacing:2) {
+                Text(choice.agent.name).font(.system(size:u*0.21,weight:.medium)).opacity(0.7)
+                Text(choice.balance?.text ?? "—").font(.system(size:u*0.32,weight:.semibold,design:.rounded))
+            }.lineLimit(1).minimumScaleFactor(0.58)
+        } else {
+            HStack(spacing:3) {
+                ForEach(choice.windows) { window in
+                    let left = window.remaining(at:now)
+                    ZStack {
+                        WidgetRing(value:left,color:left > 0.2 ? .mint:.orange,line:2.6)
+                        Text("\(Int((left*100).rounded()))%")
+                            .font(.system(size:u*0.23,weight:.semibold,design:.rounded))
+                            .minimumScaleFactor(0.46).lineLimit(1).padding(4)
+                    }.aspectRatio(1,contentMode:.fit)
+                        .accessibilityElement(children:.ignore)
+                        .accessibilityLabel(choice.agent.name+" · "+window.title)
+                        .accessibilityValue(window.left(at:now))
+                }
+            }.frame(height:u*0.9)
+                .overlay(alignment:.topTrailing) {
+                    if age != nil {
+                        Image(systemName:"clock.fill").foregroundStyle(.secondary)
+                            .font(.system(size:u*0.18)).background(.background,in:Circle())
+                    }
+                }.help(([choice.agent.name]+choice.windows.map { $0.title+" · "+$0.left(at:now) }+[age].compactMap { $0 }).joined(separator:"\n"))
+        }
+    }
+
 
     var body:some View {
         switch entry.widget {
@@ -86,21 +118,7 @@ struct DockAgentFace:View {
                     .font(.system(size:u*0.39,weight:.bold,design:.rounded))
             }.minimumScaleFactor(0.6).lineLimit(1)
         case .limit,.limits:
-            let each = entry.widget == .limit ? [AgentUsage.limiting(windows,at:.now)].compactMap { $0 }:Array(windows.prefix(3))
-            if each.isEmpty { mark(choice,.init()) }
-            else {
-                HStack(spacing:3) {
-                    ForEach(each) { window in
-                        let left = window.remaining(at:.now)
-                        ZStack {
-                            WidgetRing(value:left,color:left > 0.2 ? .mint:.orange,line:2.6)
-                            Text("\(Int((left*100).rounded()))%")
-                                .font(.system(size:u*0.23,weight:.semibold,design:.rounded)).minimumScaleFactor(0.46).lineLimit(1)
-                                .padding(4)
-                        }.aspectRatio(1,contentMode:.fit)
-                    }
-                }.frame(height:u*0.9)
-            }
+            TimelineView(.everyMinute) { tick in quota(tick.date) }
         case .sessions:
             HStack(spacing:5) {
                 mark(.codex,activity.codex)
@@ -132,18 +150,45 @@ struct DockAgentPanel:View {
     @ObservedObject var ledger:AgentLedger
     let item: DockEntry
     let close:()->Void
+    private var choice:QuotaChoice {
+        QuotaChoice(options:item.options,usage:agents.usage,now:.now,hidden:hub.options.agents.hidden,
+                    multi:item.widget == .limits,claudeFirst:hub.options.agents.claudeFirst)
+    }
+    private var providers:[Agent] {
+        let preferences = hub.options.agents
+        let local:[Agent] = preferences.claudeFirst ? [.claude,.codex]:[.codex,.claude]
+        let configured = agents.shown.filter(\.needsKey)
+        let all = local + configured
+        if [.limits,.limit].contains(item.widget) {
+            return [choice.agent] + all.filter { $0 != choice.agent }
+        }
+        return all
+    }
+    @State private var opening = false
+    @State private var waiting = false
+    private func refresh() {
+        guard !waiting else { return }
+        waiting = true
+        agents.restart()
+        AgentActivityMonitor.shared.rescan {
+            waiting = false
+        }
+    }
     @State private var failed = false
     private var activity:AgentActivity { hub.liveActivity }
     var body:some View {
         ScrollView {
             VStack(alignment:.leading,spacing:11) {
                 if item.widget == .usage { summary }
-                if !activity.questions.isEmpty {
+                if hub.options.agents.sessionDetails,item.widget == .sessions || item.widget == .agents {
+                    ActiveSessionList(claudeFirst:hub.options.agents.claudeFirst,close:close)
+                }
+                if !activity.questions.isEmpty,hub.options.agents.questions != .off {
                     ForEach(activity.questions) { question in
                         Button { open(question.agent,question) } label: {
                             HStack(spacing:12) {
                                 PixelQuestion(agent:question.agent,moves:true).frame(width:18,height:25)
-                                Text(question.text ?? tr("Відкрити запит","View request")).lineLimit(4).multilineTextAlignment(.leading)
+                                Text(hub.options.agents.questions == .preview ? question.prompt:tr("Відкрити запит","View request","Открыть запрос")).lineLimit(4).multilineTextAlignment(.leading)
                                 Spacer()
                                 Image(systemName:"arrow.up.forward")
                             }.padding(11).frame(maxWidth:.infinity)
@@ -151,14 +196,39 @@ struct DockAgentPanel:View {
                         }.buttonStyle(.plain)
                     }
                 }
-                ForEach([Agent.codex,.claude],id:\.self) { agent in
+                ForEach(providers,id:\.self) { agent in
                     let status = agent == .codex ? activity.codex:activity.claude
-                    provider(agent,status)
+                    if agent.needsKey { balance(agent) }
+                    else { provider(agent,status) }
                 }
                 if failed { Text(tr("Не вдалося відкрити програму.","Unable to open the app.")).foregroundStyle(.orange).font(.caption) }
-                Button(tr("Налаштувати джерела…","Configure agent sources…")) { close(); hub.dock.displaySettings(.agents) }.buttonStyle(.link)
+                HStack {
+                    Button(tr("Налаштувати джерела…","Configure agent sources…","Настроить источники…")) { close(); hub.dock.displaySettings(.agents) }.buttonStyle(.link)
+                    Spacer()
+                    Button(action:refresh) { Image(systemName:"arrow.clockwise") }
+                        .disabled(waiting).help(tr("Оновити","Refresh","Обновить"))
+                }
             }
         }
+    }
+
+    private func balance(_ agent:Agent) -> some View {
+        HStack {
+            AgentIcon(agent:agent,side:22)
+            Text(agent.name).font(.headline)
+            Spacer()
+            if hub.options.agents.hidden.contains(agent.rawValue) {
+                Text(tr("Вимкнено","Off","Выключено")).foregroundStyle(.secondary)
+            } else if let amount = agents.usage[agent]?.money {
+                VStack(alignment:.trailing,spacing:3) {
+                    Text(amount.text).monospacedDigit()
+                    if let shown = agents.usage[agent]?.age(at:.now) { Text(shown).font(.caption).foregroundStyle(.secondary) }
+                }
+            } else { Text("—").foregroundStyle(.secondary) }
+            Button { agents.requestBalance(agent) } label: { Image(systemName:"arrow.clockwise") }
+                .buttonStyle(.plain).disabled(!agents.shown.contains(agent) || agents.asking.contains(agent))
+                .help(tr("Оновити баланс","Refresh balance","Обновить баланс"))
+        }.padding(12).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:14))
     }
 
     private func provider(_ agent:Agent,_ status:AgentActivity.Status) -> some View {
@@ -170,12 +240,13 @@ struct DockAgentPanel:View {
                     Text(agent.name).font(.system(size:14,weight:.semibold,design:.rounded))
                     Spacer()
                     if !enabled { Text(tr("Вимкнено","Off")).foregroundStyle(.secondary) }
+                    else if status.asking { Text(tr("Чекає на відповідь","Waiting for reply","Ждёт ответа")).foregroundStyle(.orange) }
                     else if status.count > 0 { Text("\(status.count) "+tr("активні","running")).foregroundStyle(.mint) }
                     else if status.finished { Image(systemName:"checkmark.circle.fill").foregroundStyle(.mint) }
                     else { Text(tr("Очікування","Idle")).foregroundStyle(.secondary) }
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            if let usage = agents.usage[agent] {
+            if let usage = agents.usage[agent],!hub.options.agents.hidden.contains(agent.rawValue) {
                 ForEach(usage.windows) { w in
                     VStack(alignment:.leading,spacing:4) {
                         HStack { Text(w.title); Spacer(); Text(w.left(at:.now)).fontWeight(.medium).monospacedDigit() }.font(.callout)
@@ -183,6 +254,7 @@ struct DockAgentPanel:View {
                         if let reset = w.reset(from:.now) { Text(reset).font(.caption).foregroundStyle(.secondary) }
                     }
                 }
+                if let age = usage.age(at:.now) { Text(age).font(.caption).foregroundStyle(.secondary) }
             } else if enabled { Text(tr("Ще немає даних про ліміти","No limit data yet")).font(.caption).foregroundStyle(.secondary) }
         }.padding(12).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:14))
     }
@@ -190,7 +262,6 @@ struct DockAgentPanel:View {
     @State private var inspecting:Date?
     @ViewBuilder private var summary:some View {
         if let stats = ledger.totals {
-            let high = max(1,stats.days.map(\.total).max() ?? 1)
             let today = stats.days.last
             let day = stats.days.first { $0.date == inspecting } ?? today
             let missing = tr("Немає даних","No data","Нет данных")
@@ -204,33 +275,15 @@ struct DockAgentPanel:View {
                     : missing)
                     .font(.system(size:17,weight:.semibold,design:.rounded))
             }
-            HStack(alignment:.bottom,spacing:2) {
-                ForEach(stats.days) { day in
-                    VStack(spacing:0) {
-                        Spacer(minLength:0)
-                        if day.reported {
-                            Rectangle().fill(AgentPixels.color(.claude)).frame(height:58*Double(day.claude)/Double(high))
-                            Rectangle().fill(AgentPixels.color(.codex)).frame(height:58*Double(day.codex)/Double(high))
-                            if day.total == 0 { Capsule().fill(.white.opacity(0.64)).frame(height:2.5) }
-                        } else {
-                            Circle().fill(.white.opacity(0.25)).frame(width:3,height:3)
-                        }
-                    }.frame(maxWidth:.infinity).clipShape(RoundedRectangle(cornerRadius:2))
-                        .background(day.date == inspecting ? Color.white.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:3))
-                        .contentShape(Rectangle())
-                        .onHover { over in
-                            if over { inspecting = day.date } else if inspecting == day.date { inspecting = nil }
-                        }
-                        .accessibilityElement(children:.ignore)
-                        .accessibilityLabel(day.date.formatted(date:.abbreviated,time:.omitted))
-                        .accessibilityValue(day.reported ? day.total.formatted():missing)
-                }
-            }.frame(height:62,alignment:.bottom)
+            AgentTokenGraph(days:stats.days,inspecting:$inspecting,
+                            style:item.options["chart"].flatMap(AgentTokenGraph.Form.init(rawValue:)) ?? .columns,
+                            animate:hub.options.behavior.animations)
             HStack {
                 breakdown(.codex,day?.codexReported == true ? day?.codex:nil)
                 Spacer()
                 breakdown(.claude,day?.claudeReported == true ? day?.claude:nil)
             }
+            if let day { AgentModelTotals(day:day) }
             if stats.partial { Text(tr("Неповні локальні журнали. Значення приблизні.","Partial local history. Figures are approximate.","Часть локальных данных недоступна. Итоги приблизительные.")).foregroundStyle(.secondary).font(.caption) }
         }
         HStack {
@@ -249,11 +302,13 @@ struct DockAgentPanel:View {
     }
 
     private func open(_ agent:Agent,_ q:AgentQuestion?) {
-        guard q?.isExample != true else { return }
+        guard q?.isExample != true,!opening else { return }
         let workspace = NSWorkspace.shared
         let id = agent == .codex ? "com.openai.codex":"com.anthropic.claudefordesktop"
         guard let url = workspace.urlForApplication(withBundleIdentifier:id) else { failed = true; return }
+        opening = true
         Task {
+            defer { opening = false }
             do {
                 if let link = q?.threadURL { _ = try await workspace.open([link],withApplicationAt:url,configuration:.init()) }
                 else { _ = try await workspace.openApplication(at:url,configuration:.init()) }

@@ -115,6 +115,22 @@ private struct ActivityLine: Decodable {
     }
 }
 
+/// Display state only. Session names, commands and project paths never go
+/// into the list. We accept a thread URL only for a rollout with a UUID.
+struct AgentLiveSession:Identifiable,Equatable {
+    enum State:Equatable { case running,question,permission }
+    let id:Int
+    let agent:Agent
+    let thread:UUID?
+    var parent:Int?
+    var updated:Date
+    var state:State
+    var threadURL:URL? {
+        guard agent == .codex,let thread else { return nil }
+        return URL(string:"codex://threads/" + thread.uuidString.lowercased())
+    }
+}
+
 /// All disk access and state changes run on one utility queue.
 struct AgentActivityScan {
     struct Update {
@@ -122,10 +138,45 @@ struct AgentActivityScan {
         var finished: [Agent] = []
         var expires: Date?
         var questions: [AgentQuestion] = []
+        var sessions:[AgentLiveSession] = []
+        var initial = false
 
         func matches(_ other: Self) -> Bool {
-            codex == other.codex && claude == other.claude && questions == other.questions
+            codex == other.codex && claude == other.claude && questions == other.questions && sessions == other.sessions
         }
+    }
+    private struct SessionKey: Hashable {
+        let agent:Agent
+        let token:String
+        init(_ agent:Agent,_ raw:String) {
+            self.agent = agent
+            self.token = agent == .codex ? UUID(uuidString:String(raw.suffix(36)))?.uuidString ?? raw:raw
+        }
+        var thread:UUID? { agent == .codex ? UUID(uuidString:token):nil }
+    }
+    private var parentByFile:[URL:UUID] = [:]
+    private var list:[SessionKey:AgentLiveSession] = [:]
+    private var sequence = 0
+    private var lastCompletion:[SessionKey:Date] = [:]
+    private var suppressed:[SessionKey:(date:Date,file:URL)] = [:]
+    private var wantsDetails:Bool
+    private mutating func listSession(_ item:SessionKey,stamp:Date,updating result:inout Update,
+                                      parent:Int? = nil) {
+        if list[item] == nil {
+            sequence += 1
+            list[item] = AgentLiveSession(id:sequence,agent:item.agent,thread:item.thread,
+                                         parent:parent,updated:stamp,state:.running)
+        }
+        guard var row = list[item] else { return }
+        row.parent = parent
+        // Limit redraws to at most one every ten seconds for a busy stream.
+        if abs(stamp.timeIntervalSince(row.updated)) >= 10 { row.updated = stamp }
+        row.state = .running
+        if let q = result.questions.first(where:{ SessionKey($0.agent,$0.session) == item }) {
+            row.state = q.permission ? .permission:.question
+        }
+        list[item] = row
+        result.sessions.append(row)
     }
     private struct Turn {
         let agent: Agent
@@ -158,7 +209,8 @@ struct AgentActivityScan {
     }
     private var stamps: [URL: Stamp] = [:]
 
-    init(home: URL, codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true) {
+    init(home: URL, codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true, details:Bool = false) {
+        self.wantsDetails = details
         self.questions = questions
         self.preview = preview
         // Both the file enumerator and FSEvents return physical paths, even for
@@ -227,6 +279,11 @@ struct AgentActivityScan {
         guard let start = try? handle.read(upToCount: 4096), !start.isEmpty else { return false }
         let line = String(decoding: start.prefix { $0 != 10 }, as: UTF8.self)
         let helper = line.contains("\"session_meta\"") && line.range(of: #""source"\s*:\s*\{\s*"sub_?agent""#, options: .regularExpression) != nil
+        if wantsDetails,helper,
+           let marker = line.range(of:#""parent_thread_id"\s*:\s*""#,options:.regularExpression) {
+            let field = line[marker.upperBound...].prefix(while:{ $0 != "\"" })
+            parentByFile[file] = UUID(uuidString:String(field))
+        }
         helpers[file] = helper
         return helper
     }
@@ -235,6 +292,7 @@ struct AgentActivityScan {
     mutating func update(files: [URL]?, now: Date = Date()) -> Update {
         let cutoff = now - Self.timeout
         var result = Update()
+        result.initial = files == nil
         if files == nil {
             running.removeAll()
             statuses.removeAll()
@@ -244,9 +302,13 @@ struct AgentActivityScan {
             owners.removeAll()
             closed.removeAll()
             helpers.removeAll()
+            list.removeAll(); parentByFile.removeAll(); lastCompletion.removeAll(); suppressed.removeAll()
         }
         closed = closed.filter { $0.value > cutoff }
         helpers = helpers.filter { stamps[$0.key] != nil || files?.contains($0.key) == true }
+        parentByFile = parentByFile.filter { helpers[$0.key] == true }
+        lastCompletion = lastCompletion.filter { $0.value > cutoff }
+        suppressed = suppressed.filter { $0.value.date > cutoff }
         finishedAt = finishedAt.filter { $0.value > cutoff }
         running = running.filter { $0.value.time > cutoff }
         statuses = statuses.filter { $0.value.time > cutoff }
@@ -277,7 +339,8 @@ struct AgentActivityScan {
                 continue
             }
             let agent: Agent = root == codexRoot ? .codex : .claude
-            if agent == .codex, isHelper(file) { continue }
+            let helper = agent == .codex && isHelper(file)
+            if helper && (!wantsDetails || parentByFile[file] == nil) { continue }
             // Claude also keeps nested transcripts for tools and subagents of the same conversation.
             if agent == .claude && file.pathComponents.count != root.pathComponents.count + 2 { continue }
             let old = running[file]
@@ -288,28 +351,56 @@ struct AgentActivityScan {
             let (state, time, id) = (event.state, event.time, event.id)
             if let old, time < old.time { continue }
             if state == .busy {
+                let key = SessionKey(agent,Self.session(file))
+                if suppressed[key]?.file == file { suppressed[key] = nil; lastCompletion[key] = nil }
+                if agent == .claude { lastCompletion[key] = nil }
                 var turn = Turn(agent: agent, time: time, id: id ?? old?.id)
-                if questions, let bytes = info.fileSize {
+                if questions,!helper,let bytes = info.fileSize {
                     if let old, id == nil || old.id == nil || old.id == id { turn.log = old.log }
                     turn.log.read(file, agent: agent, size: bytes, cutoff: cutoff, preview: preview)
                 }
                 running[file] = turn
             } else {
-                // The last word of the file is that nothing runs in it any more.
+                // A late completion from a previous turn may arrive after
+                // the new task has started. Only its own ID can close it.
+                if let old,let previous = old.id,let id,previous != id,
+                   time > old.time,!event.sawStart { continue }
+                let key = SessionKey(agent,Self.session(file))
+                if agent == .codex { suppressed[key] = (time,file) }
                 running[file] = nil
                 finishedAt[file] = time
                 // The end of one turn and a whole following turn can share
                 // one FSEvent. Require evidence before celebrating a new ID.
                 if let old, let was = old.id, let id, was != id, !event.sawStart { continue }
                 // Reopening the app, expiring, cancellation and a repeated notification aren't finishes.
-                if state == .done && (old != nil || event.sawStart) { result.finished.append(agent) }
+                if !helper,state == .done,(old != nil || event.sawStart),lastCompletion[key] != time {
+                    if !result.finished.contains(agent) { result.finished.append(agent) }
+                    lastCompletion[key] = time
+                }
             }
         }
         var claude = Set<String>()
-        let open = running.filter { file, turn in turn.agent == .codex || closed[Self.session(file)] == nil }
-        for (file, turn) in open.sorted(by: { $0.key.path < $1.key.path }) {
+        let all = running.filter { file, turn in
+            if turn.agent == .claude { return closed[Self.session(file)] == nil }
+            let identity = SessionKey(.codex,Self.session(file))
+            // Ignore a stale mirror on a completion, but allow the current
+            // file to begin another turn even at the same timestamp.
+            return parentByFile[file] == nil && (suppressed[identity].map { turn.time > $0.date || (file == $0.file && turn.time == $0.date) } ?? true)
+        }
+        var open = [SessionKey:(URL,Turn)]()
+        for (file,turn) in all.sorted(by:{ $0.key.path < $1.key.path }) {
+            let key = SessionKey(turn.agent,Self.session(file))
+            if let current = open[key],current.1.time >= turn.time { continue }
+            open[key] = (file,turn)
+        }
+        var timesByClaude = [String:Date]()
+        for (file,turn) in open.values.sorted(by:{ $0.0.path < $1.0.path }) {
             if turn.agent == .codex { result.codex += 1 }
-            else { claude.insert(Self.session(file)) }
+            else {
+                let session = Self.session(file)
+                claude.insert(session)
+                timesByClaude[session] = turn.time
+            }
             result.questions += turn.log.pending
         }
         for (probe, stamp) in statuses.values.sorted(by: { $0.time < $1.time }) {
@@ -321,6 +412,7 @@ struct AgentActivityScan {
                 time > stamp && Self.session(path) == probe.sessionId
             }) { continue }
             let session = probe.sessionId
+            timesByClaude[session] = max(timesByClaude[session] ?? .distantPast,stamp)
             let asking = result.questions.contains { $0.agent == .claude && $0.session == session }
             switch probe.status {
             case "busy", "working", "running", "thinking", "executing": claude.insert(session)
@@ -338,7 +430,29 @@ struct AgentActivityScan {
             }
         }
         result.claude = claude.count
-        let times = open.values.map(\.time) + statuses.values.map(\.time)
+        if wantsDetails {
+            var active = Set<SessionKey>()
+            for (key,entry) in open.sorted(by:{ $0.key.token < $1.key.token }) where key.agent == .codex {
+                active.insert(key)
+                listSession(key,stamp:entry.1.time,updating:&result)
+            }
+            for label in claude.sorted() {
+                let key = SessionKey(.claude,label)
+                active.insert(key)
+                listSession(key,stamp:timesByClaude[label] ?? now,updating:&result)
+            }
+            for (file,parent) in parentByFile.sorted(by:{ $0.key.path < $1.key.path }) {
+                let parentKey = SessionKey(.codex,parent.uuidString)
+                let key = SessionKey(.codex,Self.session(file))
+                guard active.contains(parentKey),let root = list[parentKey],let child = running[file],
+                      !active.contains(key),root.parent == nil else { continue }
+                active.insert(key)
+                listSession(key,stamp:child.time,updating:&result,parent:root.id)
+            }
+            list = list.filter { active.contains($0.key) }
+            result.sessions.sort { $0.id < $1.id }
+        }
+        let times = all.values.map(\.time) + statuses.values.map(\.time) + parentByFile.keys.compactMap { running[$0]?.time }
         result.expires = times.min().map { $0 + Self.timeout }
         return result
     }
@@ -443,8 +557,9 @@ final class AgentActivityMonitor: ObservableObject {
     var codexCount: Int { snapshot.codex }
     var claudeCount: Int { snapshot.claude }
     var onFinished: ((Agent) -> Void)?
+    var onQuestion: (() -> Void)?
     private var watcher: AgentSessionWatcher?
-    private var enabled = (false, false, false, false)
+    private var enabled = (false, false, false, false, false)
     private let home: URL
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) { self.home = home }
@@ -455,23 +570,26 @@ final class AgentActivityMonitor: ObservableObject {
         watcher.rescan(completion: completion)
     }
 
-    func configure(codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true) {
-        guard enabled != (codex, claude, questions, preview) else { return }
-        enabled = (codex, claude, questions, preview)
+    func configure(codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true,details:Bool = false) {
+        guard enabled != (codex, claude, questions, preview, details) else { return }
+        enabled = (codex, claude, questions, preview, details)
         watcher?.stop()
         watcher = nil
         var retained = snapshot
         if !codex { retained.codex = 0 }
         if !claude { retained.claude = 0 }
         retained.questions.removeAll { !questions || !preview || ($0.agent == .codex ? !codex : !claude) }
+        retained.sessions.removeAll { !details || ($0.agent == .codex ? !codex:!claude) }
         if !snapshot.matches(retained) { snapshot = retained }
         guard codex || claude else { return }
         let next = AgentSessionWatcher(scan: AgentActivityScan(home: home, codex: codex, claude: claude,
-                                                               questions: questions, preview: preview))
+                                                               questions: questions, preview: preview, details:details))
         watcher = next
         next.publish = { [weak self, weak next] update in
             DispatchQueue.main.async { [weak self, weak next] in
                 guard let self, let next, self.watcher === next else { return }
+                let known = Set(self.snapshot.questions.map(\.id))
+                if !update.initial && update.questions.contains(where:{ !known.contains($0.id) }) { self.onQuestion?() }
                 if !self.snapshot.matches(update) { self.snapshot = update }
                 for agent in update.finished { self.onFinished?(agent) }
             }

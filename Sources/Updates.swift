@@ -9,6 +9,8 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
     private var subscriptions = Set<AnyCancellable>()
     private var notice: NSPanel?
+    private var hasStarted = false
+    private var offeredVersions = Set<String>()
     private var dismissal: Task<Void, Never>?
     @Published private(set) var canCheck = false
     @Published private(set) var automatic = true
@@ -23,6 +25,8 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
 
     func start() {
         guard !preview else { automatic = false; return }
+        guard !hasStarted else { return }
+        hasStarted = true
         controller.startUpdater()
         let updater = controller.updater
         updater.publisher(for: \.canCheckForUpdates).removeDuplicates()
@@ -54,6 +58,7 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
         guard !state.userInitiated else { return }
         available = update.displayVersionString
+        guard offeredVersions.insert(update.versionString).inserted else { return }
         showNotice(update.displayVersionString)
     }
 

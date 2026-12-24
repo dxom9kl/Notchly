@@ -7,6 +7,7 @@ struct AgentTotalsTests {
         let stamp = date.ISO8601Format()
         var totals = AgentTotals(at:date),cursor = AgentTotals.Cursor()
         let log = """
+        {"type":"turn_context","timestamp":"\(stamp)","payload":{"model":"gpt-5-example"}}
         {"type":"event_msg","timestamp":"\(stamp)","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":21},"total_token_usage":{"total_tokens":345}}}}
         {"type":"event_msg","timestamp":"\(stamp)","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":21},"total_token_usage":{"total_tokens":345}}}}
         {"type":"event_msg","timestamp":"\(stamp)","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":365}}}}
@@ -14,7 +15,7 @@ struct AgentTotalsTests {
         totals.append(Data(log.utf8),codex:true,cursor:&cursor)
         precondition(totals.days.count == 30 && totals.days.last?.codex == 41)
         let answer = """
-        {"type":"assistant","timestamp":"\(stamp)","message":{"id":"abc","usage":{"input_tokens":5,"output_tokens":8,"cache_read_input_tokens":12}}}
+        {"type":"assistant","timestamp":"\(stamp)","message":{"id":"abc","model":"claude-example","usage":{"input_tokens":5,"output_tokens":8,"cache_read_input_tokens":12}}}
         {"type":"assistant","timestamp":"\(stamp)","message":{"id":"abc","usage":{"input_tokens":5,"output_tokens":8}}}
         {"type":"user","timestamp":"\(stamp)","message":{"id":"def","usage":{"input_tokens":99}}}
         """
@@ -23,6 +24,11 @@ struct AgentTotalsTests {
         totals.append(Data(log.utf8),codex:true,cursor:&cursor)
         totals.append(Data(answer.utf8),codex:false,cursor:&cursor)
         precondition(totals.total == 66 && totals.days.last?.reported == true)
+        precondition(totals.days.last?.models == ["gpt-5-example":41,"claude-example":25])
+        precondition(totals.days.last?.unclassified == 0)
+        for raw in ["example@example.org","/tmp/example","message","gpt-unsafe/path","claude-other\nrow"] {
+            precondition(AgentTotals.model(raw,codex:true) == nil && AgentTotals.model(raw,codex:false) == nil)
+        }
         precondition(totals.days.filter(\.reported).count == 1)
         var timezone = Calendar(identifier:.gregorian)
         timezone.timeZone = TimeZone(identifier:"America/New_York")!
@@ -40,7 +46,7 @@ struct AgentTotalsTests {
         }
         let tail = Array(dst.days.suffix(3))
         precondition(tail[0].reported == false && tail[1].reported && tail[1].total == 0)
-        precondition(dst.total == 25 && tail[2].total == 25)
+        precondition(dst.total == 25 && tail[2].total == 25 && tail[2].unclassified == 25)
         precondition(tail[2].date.timeIntervalSince(tail[1].date) == 23*3600)
         let mgr = FileManager.default
         let home = mgr.temporaryDirectory.appendingPathComponent(UUID().uuidString)

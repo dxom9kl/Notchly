@@ -57,12 +57,54 @@ struct AgentActivitySettings: SettingsPart {
             }.disabled(!hub.options.agents.watchesActivity)
             divider
             toggle(tr("Коли завдання виконано", "Show when a task finishes"), $hub.options.agents.showCompletion,
-                   tr("Індикатор і галочка на три секунди.", "Show a green checkmark for three seconds."))
+                   tr("Зелена галочка поруч із залишком ліміту.", "Show a green check next to the remaining limit.","Зелёная галочка рядом с остатком лимита."))
                 .disabled(!hub.options.agents.watchesActivity)
+            if hub.options.agents.showCompletion {
+                divider
+                row(tr("Тривалість","Duration","Длительность")) {
+                    Picker("",selection:$hub.options.agents.seconds) {
+                        ForEach([2,3,5,8],id:\.self) { n in
+                            Text(String(n) + tr(" с"," s"," с")).tag(n)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+                }
+            }
         }
+        sessionSettings
         Text(tr("Для локальних сеансів Codex і Claude Code у програмах та терміналі. Текст запитання доступний до відповіді лише в пам’яті Mac. Відповідай у застосунку агента. Звичайні чати не відстежуються.",
                 "Tracks local Codex and Claude Code sessions in desktop apps and Terminal. Question previews stay in memory on this Mac until answered. Reply in the agent app. Regular chats are excluded."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+    }
+
+    private var sessionSettings:some View {
+        group {
+            row(tr("Перегляд сесій","Session display","Отображение сессий"),
+                tr("Деталі показують стан та час сесій і підзадач. Без імен файлів і команд.",
+                   "Details adds session states, activity times and child tasks. No filenames or commands.",
+                   "В подробном режиме видны состояние, время активности и подзадачи. Имена файлов и команды скрыты.")) {
+                Picker("",selection:$hub.options.agents.sessionDetails) {
+                    Text(tr("Коротко","Summary","Кратко")).tag(false)
+                    Text(tr("Докладно","Details","Подробно")).tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width:175)
+            }
+            divider
+            row(tr("Перший у списку","First in list","Первый в списке")) {
+                Picker("",selection:$hub.options.agents.claudeFirst) {
+                    Text("Codex").tag(false)
+                    Text("Claude Code").tag(true)
+                }.labelsHidden().fixedSize()
+            }
+            divider
+            row(tr("Звук сповіщення","Alert sound","Звуковой сигнал"),
+                tr("Системний звук macOS. Нові сповіщення з інтервалом до секунди об’єднуються.",
+                   "Uses the macOS alert. Events within one second share a sound.",
+                   "Системный звук macOS. События в пределах секунды дают один сигнал.")) {
+                Toggle(tr("Запитання","Questions","Вопросы"),isOn:$hub.options.agents.questionSound)
+                    .disabled(hub.options.agents.questions == .off)
+                Toggle(tr("Готово","Done","Готово"),isOn:$hub.options.agents.completionSound)
+                    .disabled(!hub.options.agents.showCompletion)
+            }
+        }
     }
 
     private func provider(_ agent: Agent, _ enabled: Binding<Bool>, _ status: AgentActivity.Status) -> some View {
@@ -76,9 +118,9 @@ struct AgentActivitySettings: SettingsPart {
             Text(verbatim: title).font(.system(size: 13.5, weight: .medium))
             Spacer()
             if enabled.wrappedValue {
-                Text(status.asking ? tr("Запитання · \(status.questions.count)", "Questions · \(status.questions.count)") :
+                Text(status.asking ? tr("Запитання · \(status.questions.count)","Questions · \(status.questions.count)","Вопросы · \(status.questions.count)") :
                      status.finished ? tr("Готово", "Done") : status.count == 0 ? tr("Очікування", "Idle") :
-                        tr("Активні сеанси · \(status.count)", "Active sessions · \(status.count)"))
+                        tr("Активні сеанси · \(status.count)","Active sessions · \(status.count)","Активные сессии · \(status.count)"))
                     .font(.system(size: 12)).foregroundStyle(secondaryText)
             }
             Toggle(title, isOn: enabled).labelsHidden().accessibilityLabel(title).controlSize(.small)

@@ -33,16 +33,16 @@ struct PopupContent {
         case .power(let state):
             let title = state.isFull ? tr("Заряджено", "Fully charged") : state.isCharging
                 ? tr("Заряджання", "Charging") : tr("Живлення підключено", "Power connected")
-            let watts = state.watts.map { tr("\($0) Вт", "\($0) W") }
-            let time = state.minutes.map { tr("\(PowerScene.duration($0)) до повного заряду", "\(PowerScene.duration($0)) to full") }
+            let watts = state.watts.map { tr("\($0) Вт","\($0) W","\($0) Вт") }
+            let time = state.minutes.map { tr("\(PowerScene.duration($0)) до повного заряду","\(PowerScene.duration($0)) to full","До полной зарядки \(PowerScene.duration($0))") }
             let detail = [watts, time].compactMap { $0 }.joined(separator: " · ")
             return .init(title: title, detail: detail.isEmpty ? nil : detail, symbol: "bolt.fill",
                          tint: obGreen, percent: state.level)
         case .airpods(let pair):
             let charge = pair.charge
-            let parts = [charge?.left.map { tr("Л \($0)%", "L \($0)%") },
-                         charge?.right.map { tr("П \($0)%", "R \($0)%") },
-                         charge?.box.map { tr("Кейс \($0)%", "Case \($0)%") }].compactMap { $0 }
+            let parts = [charge?.left.map { tr("Л \($0)%","L \($0)%","Л \($0)%") },
+                         charge?.right.map { tr("П \($0)%","R \($0)%","П \($0)%") },
+                         charge?.box.map { tr("Кейс \($0)%","Case \($0)%","Футляр \($0)%") }].compactMap { $0 }
             let low = charge?.isLow == true
             return .init(title: low ? tr("Низький заряд", "Low battery") : pair.model.rawValue,
                          detail: parts.isEmpty ? nil : parts.joined(separator: "   "),
@@ -62,7 +62,7 @@ struct PopupContent {
             case .back: title = tr("ліміт оновився", "Limit reset")
             }
             let now = Date()
-            let time = news.kind == .back ? nil : news.window.reset(from: now).map { tr("оновиться \($0)", "resets \($0)") }
+            let time = news.kind == .back ? nil : news.window.reset(from: now).map { tr("оновиться \($0)","resets \($0)","обновление \($0)") }
             return .init(title: news.agent.name + " · " + title, detail: [news.window.title, time].compactMap { $0 }.joined(separator: " · "),
                          symbol: "sparkles", tint: news.kind == .back ? obGreen : obCoral,
                          percent: Int((news.window.remaining(at: now) * 100).rounded()))

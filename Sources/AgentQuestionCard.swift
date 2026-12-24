@@ -10,7 +10,7 @@ extension AgentQuestion {
     var prompt: String {
         if let text { return text }
         if permission { return tr("Дозволити дію в Claude Code?", "Allow this action in Claude Code?") }
-        return tr("Відкрити запитання в \(agent.name)?", "Open the question in \(agent.name)?")
+        return tr("Відкрити запитання в \(agent.name)?","Open the question in \(agent.name)?","Открыть вопрос в \(agent.name)?")
     }
 }
 
@@ -104,7 +104,7 @@ struct AgentQuestionCard: View {
     private func actionTitle(_ question: AgentQuestion) -> String {
         if failed { return tr("Не вдалося відкрити · Повторити", "Couldn’t open · Retry") }
         if question.threadURL != nil { return tr("Відкрити сеанс", "Open session") }
-        return tr("Відкрити \(question.agent.name)", "Open \(question.agent.name)")
+        return tr("Відкрити \(question.agent.name)","Open \(question.agent.name)","Открыть \(question.agent.name)")
     }
 
     @MainActor

@@ -149,7 +149,8 @@ struct OptionsTests {
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true,
-                               showCompletion: false, questions: .badge)
+                               showCompletion: false, questions: .badge, sessionDetails:true, claudeFirst:true,
+                               questionSound:true,completionSound:true,seconds:5)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -212,6 +213,8 @@ struct OptionsTests {
         precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
         precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
         precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
+        precondition(!fresh.agents.sessionDetails && !fresh.agents.claudeFirst && !fresh.agents.questionSound && !fresh.agents.completionSound)
+        precondition(fresh.agents.duration == 3 && PanelOptions.Agents(seconds:-90).duration == 3)
         precondition(fresh.agents.questions == .preview && fresh.compact.liveHamster)
         // A look of a newer version doesn't reset the other choices.
         for (key, saved) in [("panel.popups", #"{"style":"cloud","duration":"long","display":true,"illustrations":false}"#), ("panel.media", #"{"youtube":false,"allApps":true,"exceptions":["com.spotify.client"],"wave":"tide"}"#)] {
