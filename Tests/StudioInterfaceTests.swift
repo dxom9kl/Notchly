@@ -51,13 +51,13 @@ struct StudioInterfaceTests {
     static let dest = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
     static let language = CommandLine.arguments.count > 2 ? CommandLine.arguments[2]:"ru"
     static var count = 0
-    static func render<V:View>(_ root:V,key:String,width:CGFloat,height:CGFloat) throws {
+    static func render<V:View>(_ root:V,key:String,width:CGFloat,height:CGFloat,light:Bool = false) throws {
         let frame = CGRect(x:0,y:0,width:width,height:height)
-        let host = NSHostingView(rootView:root.frame(width:width,height:height).environment(\.colorScheme,.dark))
+        let host = NSHostingView(rootView:root.frame(width:width,height:height).environment(\.colorScheme,light ? .light:.dark))
         host.sizingOptions = []
         let win = NSWindow(contentRect:frame,styleMask:.borderless,backing:.buffered,defer:false)
         win.isReleasedWhenClosed = false
-        win.appearance = NSAppearance(named:.darkAqua)
+        win.appearance = NSAppearance(named:light ? .aqua:.darkAqua)
         host.frame = frame;win.contentView = host;win.display()
         let until = Date(timeIntervalSinceNow:0.18)
         while Date() < until { _ = RunLoop.current.run(mode:.default,before:until) }
@@ -66,6 +66,14 @@ struct StudioInterfaceTests {
         host.cacheDisplay(in:host.bounds,to:rep)
         let data = rep.representation(using:.png,properties:[:])!
         precondition(data.count > 1000)
+        if key.hasPrefix("studio-") || key.hasPrefix("light") || key == "narrow" {
+            // A backdrop compositing regression once left only the icons
+            // visible in a transparent editor. Verify a whole grid of pixels.
+            let visible = (1...9).flatMap { i in (1...9).compactMap { j in
+                rep.colorAt(x:rep.pixelsWide*i/10,y:rep.pixelsHigh*j/10)?.alphaComponent
+            } }.filter { $0 > 0.95 }
+            precondition(visible.count > 73,"Incomplete editor surface: "+key)
+        }
         try data.write(to:dest.appendingPathComponent(key+".png"))
         count += 1
         win.contentView = nil;win.close()
@@ -102,8 +110,19 @@ struct StudioInterfaceTests {
         center.options.editable = true
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
         let file = root.appendingPathComponent("sample.png")
+        var saves = 0, refused = false
+        center.onSave = { _ in saves += 1 }
         center.write(scene,to:file,window:left)
+        precondition(left.doc.busy && !left.windowShouldClose(left.window))
+        center.write(scene,to:file,window:left) { success in refused = !success }
+        precondition(refused)
         settle { center.fileJobs.isEmpty }
+        precondition(saves == 1 && !left.doc.busy)
+        let cancelled = root.appendingPathComponent("cancelled.png")
+        center.write(scene,to:cancelled,window:left)
+        center.fileJobs[left.doc.id]?.cancel()
+        settle { center.fileJobs.isEmpty }
+        precondition(saves == 1 && !left.doc.busy && !FileManager.default.fileExists(atPath:cancelled.path))
         center.reload()
         settle { center.records.count == 1 }
         precondition(center.records[0].editable)
@@ -161,6 +180,14 @@ struct StudioInterfaceTests {
         }
         doc.choose(.text)
         try render(StudioEditor(doc:doc),key:"narrow",width:710,height:520)
+        let prior = doc.skin, title = doc.name, page = doc.page
+        doc.skin = StudioSkin(accent:0xffd13b,panel:0xf9fbff,canvas:0xdde6f3)
+        doc.name = String(repeating:"Тестовое изображение с очень длинным названием ✦ ",count:6)
+        let large = StudioEditor(doc:doc).environment(\.dynamicTypeSize,.accessibility3)
+        try render(large,key:"light",width:812,height:561,light:true)
+        try render(large,key:"light-small",width:710,height:476,light:true)
+        doc.name = title;doc.skin = prior
+        precondition(doc.page == page)
         let panels = HStack(alignment:.top,spacing:16) {
             StudioFrames(doc:doc).background(.white.opacity(0.07),in:.rect(cornerRadius:14))
             VStack(spacing:12) {

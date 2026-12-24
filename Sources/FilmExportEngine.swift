@@ -64,7 +64,7 @@ struct FilmJob {
                   try destination.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink != true else { throw FilmError.output }
             _ = try fm.replaceItemAt(destination,withItemAt:temp)
         } else {
-            try fm.moveItem(at:temp,to:destination)
+            try StudioCommit.publish(temp,at:destination)
         }
         progress(1)
     }

@@ -2,6 +2,8 @@ import SwiftUI
 import AppKit
 
 enum StudioInk {
+    static func on(_ rgb:UInt32) -> Color { StudioSkin.darkInk(on:rgb) ? .black:.white }
+    static func scheme(_ rgb:UInt32) -> ColorScheme { StudioSkin.darkInk(on:rgb) ? .light:.dark }
     static let panel = Color(white:0.134)
     static let stroke = Color.white.opacity(0.075)
     static let blue = Color(red:0.025,green:0.53,blue:0.98)
@@ -25,10 +27,22 @@ extension EnvironmentValues {
 
 struct StudioPlate:ViewModifier {
     @Environment(\.studioSkin) private var skin
+    @Environment(\.accessibilityReduceTransparency) private var opaque
     var margin:CGFloat = 4
     func body(content:Content) -> some View {
-        content.padding(margin).background(StudioInk.rgb(skin.panel),in:.rect(cornerRadius:8))
-            .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(StudioInk.stroke))
+        let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
+        content.padding(margin)
+            .background {
+                let tint = StudioInk.rgb(skin.panel)
+                if opaque {
+                    shape.fill(tint)
+                } else {
+                    shape.fill(.regularMaterial)
+                        .overlay(shape.fill(tint.opacity(0.90)))
+                        .overlay(shape.fill(LinearGradient(colors:[.white.opacity(0.055),.clear],startPoint:.top,endPoint:.bottom)))
+                }
+            }
+            .overlay(shape.strokeBorder(StudioInk.on(skin.panel).opacity(0.09)))
     }
 }
 
@@ -36,7 +50,7 @@ struct StudioButton:View {
     let symbol:String
     let title:String
     var chosen = false
-    var tint:Color = .white
+    var tint:Color = .primary
     var edge:CGFloat = 31
     var size:CGFloat = 14
     let action:()->Void
@@ -46,9 +60,9 @@ struct StudioButton:View {
     var body:some View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:size,weight:.medium))
-                .foregroundStyle(chosen ? .white:tint)
+                .foregroundStyle(chosen ? StudioInk.on(skin.accent):tint)
                 .frame(width:edge,height:edge)
-                .background(chosen ? StudioInk.rgb(skin.accent):Color.white.opacity(hot && enabled ? 0.12:0),in:.rect(cornerRadius:6))
+                .background(chosen ? StudioInk.rgb(skin.accent):StudioInk.on(skin.panel).opacity(hot && enabled ? 0.12:0),in:.rect(cornerRadius:6))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(title).accessibilityLabel(title).opacity(enabled ? 1:0.32)
             .onHover { hot = $0 }.accessibilityAddTraits(chosen ? .isSelected:[])
@@ -83,7 +97,12 @@ struct StudioEditor:View {
                                     }.padding(9).background(.ultraThinMaterial,in:Capsule()).padding(8)
                                 }
                             }
-                        actions(edge:geo.size.height >= 532 ? 32:26).padding(.top,10).padding(.trailing,8)
+                        let keySize:CGFloat = geo.size.height >= 532 ? 32:26
+                        ViewThatFits(in:.vertical) {
+                            actions(edge:keySize).fixedSize()
+                            ScrollView(.vertical,showsIndicators:false) { actions(edge:keySize) }
+                                .frame(width:keySize+10)
+                        }.padding(.top,10).padding(.trailing,8)
                     }
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     fitting { drawing(edge:edge) }
@@ -94,9 +113,10 @@ struct StudioEditor:View {
             }
         }
         .background(StudioInk.rgb(doc.skin.canvas))
-        .preferredColorScheme(.dark).environment(\.colorScheme,.dark)
+        .preferredColorScheme(StudioInk.scheme(doc.skin.panel))
+        .environment(\.colorScheme,StudioInk.scheme(doc.skin.panel))
         .environment(\.studioSkin,doc.skin)
-        .tint(StudioInk.rgb(doc.skin.accent))
+        .tint(StudioInk.rgb(doc.skin.tint))
         .animation(reduce ? nil:.easeOut(duration:0.13),value:doc.current)
     }
 
@@ -109,14 +129,14 @@ struct StudioEditor:View {
 
     private func hint(_ message:String) -> some View {
         Text(message).font(.system(size:12,weight:.medium))
-            .multilineTextAlignment(.center).padding(.horizontal,15).padding(.vertical,8)
+            .foregroundStyle(.white).multilineTextAlignment(.center).padding(.horizontal,15).padding(.vertical,8)
             .background(.black.opacity(0.76),in:Capsule()).padding(.top,6).allowsHitTesting(false)
     }
     private var top:some View {
         let size = doc.page.map.size
         return HStack(spacing:6) {
             Text(doc.name).lineLimit(1).truncationMode(.middle)
-                .font(.system(size:12,weight:.semibold)).foregroundStyle(.white.opacity(0.75))
+                .font(.system(size:12,weight:.semibold)).foregroundStyle(StudioInk.on(doc.skin.panel).opacity(0.82))
             if doc.dirty { Circle().fill(.secondary).frame(width:5,height:5).accessibilityLabel(tr("Не збережено","Unsaved","Не сохранено")) }
             Spacer()
             Text("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
@@ -147,7 +167,7 @@ struct StudioEditor:View {
     private func zoom(_ factor:CGFloat) {
         doc.zoomBy?(factor)
     }
-    private var thinLine:some View { Color.white.opacity(0.15).frame(width:1,height:16).padding(.horizontal,3) }
+    private var thinLine:some View { Color.primary.opacity(0.15).frame(width:1,height:16).padding(.horizontal,3) }
     private func execute(_ action:StudioAction) { doc.finishText();doc.command(action) }
     private func actions(edge:CGFloat) -> some View {
         let enabled = doc.actions.filter { ![.backdrop,.addImage,.paste].contains($0) }
@@ -187,10 +207,10 @@ struct StudioEditor:View {
             StudioButton(symbol:"circle.righthalf.filled",title:tr("Інверсія","Invert","Инверсия"),
                          chosen:doc.page.correction.invert,edge:edge) { doc.mutate { $0.correction.invert.toggle() } }
             StudioButton(symbol:"slider.horizontal.3",title:tr("Корекція","Adjust","Коррекция"),
-                         chosen:adjustmentOpen,tint:doc.page.correction != StudioCorrection() ? .yellow:.white,edge:edge) { adjustmentOpen.toggle() }
+                         chosen:adjustmentOpen,tint:doc.page.correction != StudioCorrection() ? .orange:.primary,edge:edge) { adjustmentOpen.toggle() }
                 .popover(isPresented:$adjustmentOpen) { StudioAdjust(doc:doc) }
             StudioButton(symbol:"sparkles",title:tr("Оформлення","Frame","Оформление"),
-                         chosen:frameOpen,tint:doc.page.frame.kind == .plain ? .white:.yellow,edge:edge) { frameOpen.toggle() }
+                         chosen:frameOpen,tint:doc.page.frame.kind == .plain ? .primary:.orange,edge:edge) { frameOpen.toggle() }
                 .popover(isPresented:$frameOpen) { StudioFrames(doc:doc) }
             StudioButton(symbol:"person.crop.circle.dashed",title:tr("Видалити фон","Remove background","Убрать фон"),
                          chosen:doc.page.correction.cutout,edge:edge) { doc.mutate { $0.correction.cutout.toggle() } }

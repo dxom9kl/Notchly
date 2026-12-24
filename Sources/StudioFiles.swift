@@ -162,6 +162,7 @@ enum StudioNaming {
         return safe.isEmpty ? "Notchly "+day+" "+time:safe
     }
     static func write(_ bytes:Data,folder:URL,stem:String,ext:String) throws -> URL {
+        try Task.checkCancellation()
         guard !bytes.isEmpty,folder.isFileURL,!ext.isEmpty,!stem.isEmpty,
               !stem.contains("/"),!ext.contains("/"),stem != ".",stem != ".." else { throw StudioFailure.folder }
         let fm = FileManager.default
@@ -170,9 +171,10 @@ enum StudioNaming {
         defer { try? fm.removeItem(at:pending) }
         try bytes.write(to:pending,options:.withoutOverwriting)
         for n in 1...4096 {
+            try Task.checkCancellation()
             let name = n == 1 ? stem:"\(stem) \(n)"
             let result = folder.appendingPathComponent(name+"."+ext)
-            do { try fm.moveItem(at:pending,to:result);return result }
+            do { try StudioCommit.publish(pending,at:result);return result }
             catch let error as CocoaError where error.code == .fileWriteFileExists { continue }
         }
         throw StudioFailure.write

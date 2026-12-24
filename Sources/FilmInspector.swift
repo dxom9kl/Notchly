@@ -193,7 +193,8 @@ struct FilmInspector:View {
                     Text(String(format:"%g",v)+(item.effect == .hold ? tr(" с"," s"," с"):"×"))
                         .font(.system(size:11,weight:.semibold))
                         .frame(maxWidth:.infinity,minHeight:23)
-                        .background(item.value == v ? StudioInk.rgb(skin.accent):.white.opacity(0.09),in:RoundedRectangle(cornerRadius:5))
+                        .foregroundStyle(item.value == v ? StudioInk.on(skin.accent):Color.primary)
+                        .background(item.value == v ? StudioInk.rgb(skin.accent):Color.primary.opacity(0.09),in:RoundedRectangle(cornerRadius:5))
                 }.buttonStyle(.plain)
             }
         }

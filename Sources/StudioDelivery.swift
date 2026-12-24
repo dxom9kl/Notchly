@@ -39,6 +39,17 @@ private struct StudioSaveOptions:View {
     }
 }
 
+/// Cancellation can stop preparation, but never turn an already committed
+/// save into a reported failure.
+private func prepareStudioFile<T>(_ work:@escaping @Sendable () throws -> T) async throws -> T {
+    try Task.checkCancellation()
+    let job = Task.detached(priority:.userInitiated) {
+        try Task.checkCancellation()
+        return try work()
+    }
+    return try await withTaskCancellationHandler { try await job.value } onCancel:{ job.cancel() }
+}
+
 extension StudioCenter {
     private func stem(_ scene:StudioSnapshot) -> String {
         let name = scene.name.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -67,6 +78,7 @@ extension StudioCenter {
         }
     }
     func saveProject(_ editor:StudioEditorWindow) {
+        guard !editor.doc.busy else { return }
         let doc = editor.doc,scene = StudioSnapshot(doc)
         let panel = NSSavePanel()
         if let type = UTType(filenameExtension:StudioSnapshot.ext) { panel.allowedContentTypes = [type] }
@@ -75,15 +87,16 @@ extension StudioCenter {
                            "A project includes the original and every layer. Save a flat image for sharing.",
                            "Проект содержит исходник и все слои. Для отправки сохрани обычное изображение.")
         panel.beginSheetModal(for:editor.window) { [weak self] response in
-            guard let self,response == .OK,let file = panel.url else { return }
+            guard let self,response == .OK,let file = panel.url,!doc.busy else { return }
             doc.busy = true
             self.fileJobs[doc.id] = Task { @MainActor [weak self] in
                 defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
                 do {
-                    try await Task.detached(priority:.userInitiated) {
+                    try await prepareStudioFile {
                         let bytes = try scene.archive()
+                        try Task.checkCancellation()
                         try bytes.write(to:file,options:.atomic)
-                    }.value
+                    }
                     doc.originalURL = file;doc.saved(scene.page)
                     doc.note(file.lastPathComponent)
                 } catch { self?.report(error,to:doc) }
@@ -92,17 +105,19 @@ extension StudioCenter {
     }
     func write(_ scene:StudioSnapshot,to url:URL,window:StudioEditorWindow,close:Bool = false,completion:@escaping (Bool)->Void = { _ in }) {
         let doc = window.doc,settings = options
+        guard !doc.busy,fileJobs[doc.id] == nil else { completion(false);return }
         doc.busy = true
         fileJobs[doc.id] = Task { @MainActor [weak self] in
             var saved = false
             defer { doc.busy = false;self?.fileJobs[doc.id] = nil;completion(saved) }
             do {
-                let result = try await Task.detached(priority:.userInitiated) {
+                let result = try await prepareStudioFile {
                     let output = try scene.render(standard:settings.standard)
                     let bytes = try output.encode(settings.format,quality:settings.quality)
+                    try Task.checkCancellation()
                     try bytes.write(to:url,options:.atomic)
                     return output
-                }.value
+                }
                 guard let self else { return }
                 doc.saved(scene.page);doc.note(url.lastPathComponent)
                 self.onSave(url)
@@ -124,12 +139,13 @@ extension StudioCenter {
         fileJobs[doc.id] = Task { @MainActor [weak self] in
             defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
             do {
-                let (output,clip) = try await Task.detached(priority:.userInitiated) {
+                let (output,clip) = try await prepareStudioFile {
                     let result = try scene.render(standard:settings.standard)
                     let value = action == .copy ? try result.clipboard(settings.format,quality:settings.quality,compatibility:settings.compatible):nil
                     return (result,value)
-                }.value
+                }
                 guard let self else { return }
+                try Task.checkCancellation()
                 if let clip,order == self.deliveryCounter {
                     guard clip.place(on:self.pasteboard) else { throw StudioFailure.write }
                     self.onCopy(clip.png)
@@ -168,26 +184,33 @@ extension StudioCenter {
         fileJobs[id] = Task { @MainActor [weak self] in
             defer { self?.fileJobs[id] = nil }
             do {
-                let (result,clip) = try await Task.detached(priority:.userInitiated) {
+                let (result,clip) = try await prepareStudioFile {
                     let result = try scene.render(standard:settings.standard)
                     let clip = copy ? try result.clipboard(settings.format,quality:settings.quality,compatibility:settings.compatible):nil
                     return (result,clip)
-                }.value
+                }
                 guard let self else { return }
-                if let clip,order == self.deliveryCounter,clip.place(on:self.pasteboard) { self.onCopy(clip.png) }
+                try Task.checkCancellation()
+                var copied = false
+                if let clip,order == self.deliveryCounter {
+                    copied = clip.place(on:self.pasteboard)
+                    if copied { self.onCopy(clip.png) }
+                    else if !save { throw StudioFailure.write }
+                }
+                guard save || copied else { return }
                 var file:URL?
                 if save {
-                    file = try await Task.detached(priority:.userInitiated) {
+                    file = try await prepareStudioFile {
                         let data = try result.encode(settings.format,quality:settings.quality)
                         return try StudioNaming.write(data,folder:dir,stem:base,ext:settings.format.ext)
-                    }.value
+                    }
                     if let file {
                         self.onSave(file)
                         if (settings.copyPath || path) && !copy { self.copyText(file.path) }
                     }
                 }
                 self.showPreview(scene,result,file)
-                if save || settings.flag("history.copies") { await self.remember(scene,result) }
+                if file != nil || (copied && settings.flag("history.copies")) { await self.remember(scene,result) }
             } catch { self?.report(error) }
         }
     }

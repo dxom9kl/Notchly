@@ -48,6 +48,24 @@ struct StudioSkin:Equatable {
     var accent:UInt32
     var panel:UInt32
     var canvas:UInt32
+    /// Choose artwork-independent controls even for a custom white toolbar
+    /// or a dark canvas with a bright accent.
+    static func luminance(_ rgb:UInt32) -> Double {
+        func linear(_ shift:Int) -> Double {
+            let c = Double((rgb >> shift) & 255)/255
+            return c <= 0.04045 ? c/12.92:pow((c+0.055)/1.055,2.4)
+        }
+        return linear(16)*0.2126+linear(8)*0.7152+linear(0)*0.0722
+    }
+    static func darkInk(on rgb:UInt32) -> Bool {
+        let light = luminance(rgb)+0.05
+        return light/0.05 >= 1.05/light
+    }
+    var tint:UInt32 {
+        let a = Self.luminance(accent)+0.05,b = Self.luminance(panel)+0.05
+        if max(a,b)/min(a,b) >= 3 { return accent }
+        return Self.darkInk(on:panel) ? 0x12131a:0xf5f6ff
+    }
     static let standard = StudioSkin(accent:0x0687fa,panel:0x252526,canvas:0x1b1b1c)
     static let names = ["Graphite","Lagoon","Plum","Sage","Terracotta","Midnight"]
     static let presets:[Self] = [.standard,

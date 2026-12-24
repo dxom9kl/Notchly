@@ -37,7 +37,12 @@ actor StudioVault {
     nonisolated let paths:StudioLibraryPaths
     private let fm = FileManager.default
     private var prepared = false
-    init(_ paths:StudioLibraryPaths = .current) { self.paths = paths }
+    private let commit:@Sendable (Data,URL) throws -> Void
+    init(_ paths:StudioLibraryPaths = .current,
+         commit:@escaping @Sendable (Data,URL) throws -> Void = { try $0.write(to:$1,options:.atomic) }) {
+        self.paths = paths
+        self.commit = commit
+    }
     private func folders() throws {
         guard !prepared else { return }
         for name in ["Items","Photos","Projects"] {
@@ -105,7 +110,10 @@ actor StudioVault {
             if let project { try project.write(to:paths.project(row.generation),options:.atomic) }
             try Task.checkCancellation()
             let bytes = try JSONEncoder().encode(row)
-            try bytes.write(to:paths.record(row.id),options:.atomic)
+            guard bytes.count < 65536 else { throw StudioFailure.write }
+            // The record is the commit point. Until it succeeds the previous
+            // generation remains the only item visible to the library.
+            try commit(bytes,paths.record(row.id))
         } catch {
             clean(row)
             throw error

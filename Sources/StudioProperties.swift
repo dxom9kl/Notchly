@@ -9,7 +9,7 @@ struct StudioProperties:View {
     private func edit<T>(_ key:WritableKeyPath<StudioStyle,T>) -> Binding<T> {
         Binding(get:{doc.style[keyPath:key]},set:{doc.updateStyle(key,$0)})
     }
-    private var line:some View { Color.white.opacity(0.15).frame(width:1,height:15).padding(.horizontal,2) }
+    private var line:some View { Color.primary.opacity(0.15).frame(width:1,height:15).padding(.horizontal,2) }
     private func option(_ key:WritableKeyPath<StudioStyle,Bool>,_ symbol:String,_ title:String) -> some View {
         let flag = doc.style[keyPath:key]
         return StudioButton(symbol:symbol,title:title,chosen:flag,edge:27,size:13) { doc.updateStyle(key,!flag) }

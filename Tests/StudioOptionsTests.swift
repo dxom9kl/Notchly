@@ -21,6 +21,17 @@ struct StudioOptionsTests {
             options.options["skin"] = name
             precondition(options.skin == StudioSkin.presets[i])
         }
+        for channel in 0...255 {
+            let shade = UInt32(channel)*0x010101
+            let light = StudioSkin.luminance(shade)+0.05
+            let ratio = StudioSkin.darkInk(on:shade) ? light/0.05:1.05/light
+            precondition(ratio >= 4.5)
+        }
+        var custom = StudioOptions()
+        custom.options = ["skin":"custom","skin.panel":"ffffff","skin.canvas":"e6ecfe","skin.accent":"fcdb49"]
+        let palette = custom.skin
+        precondition(StudioSkin.darkInk(on:palette.panel) && StudioSkin.darkInk(on:palette.accent))
+        precondition(!StudioSkin.darkInk(on:StudioSkin.standard.panel))
         precondition(StudioCommand.allCases.count == 13 && Set(StudioCommand.allCases.map(\.binding)).count == 13)
         precondition(options.commands.count == 6 && options.bindings.count == 3)
         options.assign(KeyCombo(1,2048),to:.history)

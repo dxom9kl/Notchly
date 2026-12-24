@@ -5,7 +5,7 @@ build="${BUILD_DIR:-$PWD/.build}/PhotoTest"
 dest="${1:-$build/Views}"
 mkdir -p "$build" "$dest"
 cp Resources/Russian.json "$build/"
-files=(Language StudioModel StudioRaster StudioDrawing StudioGesture StudioDocument StudioViewport StudioBoard StudioPointing StudioInput StudioEditor StudioPanels StudioProperties StudioFiles StudioVault StudioRecognition StudioTranslate StudioReadingPanel KeyCombo StudioOptions StudioCenter StudioWindows StudioDelivery StudioReader StudioLibrary StudioLibraryActions CloudModel CloudHTTP CloudS3 CloudDrive CloudTransfer CloudLogin CloudVault CloudDesk CloudCards)
+files=(Language StudioModel StudioRaster StudioDrawing StudioGesture StudioDocument StudioViewport StudioBoard StudioPointing StudioInput StudioEditor StudioPanels StudioProperties StudioCommit StudioFiles StudioVault StudioRecognition StudioTranslate StudioReadingPanel KeyCombo StudioOptions StudioCenter StudioWindows StudioDelivery StudioReader StudioLibrary StudioLibraryActions CloudModel CloudHTTP CloudS3 CloudDrive CloudTransfer CloudLogin CloudVault CloudDesk CloudCards)
 sources=()
 for name in "${files[@]}"; do sources+=("Sources/$name.swift"); done
 swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" -module-cache-path "$build/../Modules" \

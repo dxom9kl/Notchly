@@ -33,6 +33,12 @@ struct StudioFilesTests {
         let url = try StudioNaming.write(archive,folder:root,stem:stem,ext:StudioSnapshot.ext)
         let second = try StudioNaming.write(archive,folder:root,stem:stem,ext:StudioSnapshot.ext)
         precondition(url != second && url.deletingLastPathComponent().standardizedFileURL == root.standardizedFileURL)
+        let target = root.appendingPathComponent("missing.png")
+        let soft = root.appendingPathComponent("Taken.png")
+        try fm.createSymbolicLink(at:soft,withDestinationURL:target)
+        let collision = try StudioNaming.write(Data([42]),folder:root,stem:"Taken",ext:"png")
+        let link = try fm.destinationOfSymbolicLink(atPath:soft.path)
+        precondition(collision.lastPathComponent == "Taken 2.png" && link == target.path && !fm.fileExists(atPath:target.path))
         let local = try StudioSnapshot.open(second)
         precondition(local.page == doc.page)
         let zero = try await vault.store(scene,output:output,limit:0,editable:true)
@@ -42,6 +48,52 @@ struct StudioFilesTests {
         precondition(opened.page == doc.page && initial.editable)
         let older = paths.project(initial.generation)
         precondition(fm.fileExists(atPath:older.path))
+        // Simulate a volume filling between writing both assets and
+        // committing a replacement record. The previous row must survive.
+        let bytesBefore = try Data(contentsOf:paths.record(initial.id))
+        let noRoom = StudioVault(paths,commit:{ bytes,url in
+            let next = try JSONDecoder().decode(StudioRecord.self,from:bytes)
+            precondition(FileManager.default.fileExists(atPath:paths.preview(next).path))
+            precondition(FileManager.default.fileExists(atPath:paths.project(next.generation).path))
+            precondition(url.lastPathComponent == initial.id.uuidString+".json")
+            throw CocoaError(.fileWriteOutOfSpace)
+        })
+        do {
+            _ = try await noRoom.store(scene,output:output,limit:1,editable:true,replacing:initial.id)
+            preconditionFailure("Reported success for failed metadata")
+        } catch let error as CocoaError { precondition(error.code == .fileWriteOutOfSpace) }
+        let afterFailure = try Data(contentsOf:paths.record(initial.id))
+        let kept = await vault.items()
+        precondition(kept == [initial] && bytesBefore == afterFailure)
+        for sub in ["Photos","Projects","Items"] {
+            let results = try fm.contentsOfDirectory(atPath:paths.root.appendingPathComponent(sub).path)
+            precondition(results.count == 1)
+        }
+        let cancelled = Task { @MainActor in
+            try await vault.store(scene,output:output,limit:1,editable:true,replacing:initial.id)
+        }
+        cancelled.cancel()
+        do { _ = try await cancelled.value;preconditionFailure() } catch is CancellationError {}
+        let surviving = await vault.items()
+        precondition(surviving == kept)
+        let batch = root.appendingPathComponent("concurrent")
+        try await withThrowingTaskGroup(of:(Int,URL).self) { group in
+            for index in 0..<16 {
+                group.addTask {
+                    let file = try StudioNaming.write(Data([UInt8(index)]),folder:batch,stem:"Shot",ext:"png")
+                    return (index,file)
+                }
+            }
+            var seen = Set<URL>()
+            for try await (index,file) in group {
+                let bytes = try Data(contentsOf:file)
+                precondition(seen.insert(file).inserted && bytes == Data([UInt8(index)]))
+            }
+            precondition(seen.count == 16)
+        }
+        let leftovers = try fm.contentsOfDirectory(atPath:batch.path)
+        precondition(leftovers.count == 16 && !leftovers.contains(where:{ $0.hasPrefix(".notchly-") }))
+        print("PASS — interrupted revision, cancelled write and 16 competing destinations")
         let cover = StudioLayer(.redact,.init(x:10,y:10,width:152,height:140))
         doc.mutate { $0.layers.append(cover) }
         let censored = StudioSnapshot(doc)
