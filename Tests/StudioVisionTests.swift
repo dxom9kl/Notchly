@@ -23,7 +23,12 @@ struct StudioVisionTests {
         return ctx.makeImage()!
     }
     static func main() async throws {
-        if CommandLine.arguments.dropFirst().first == StudioVision.flag { StudioVision.run() }
+        if CommandLine.arguments.dropFirst().first == StudioVision.flag {
+            // Simulate a framework flushing a diagnostic to stdout on exit,
+            // after the worker has sent its JSON, as seen on a virtual Mac.
+            atexit { FileHandle.standardOutput.write(Data("Example diagnostic on exit\n".utf8)) }
+            StudioVision.run()
+        }
         let frame = image()
         if let path = ProcessInfo.processInfo.environment["NOTCHLY_TEST_MEDIA"] {
             try StudioFormat.png.encode(frame)!.write(to:URL(fileURLWithPath:path).appendingPathComponent("VisionFixture.png"))

@@ -167,10 +167,11 @@ enum TextReader {
 
     /// What the program does: a picture comes in, its words go out.
     static func run() -> Never {
+        let reply = VisionReply.open()
         let data = FileHandle.standardInput.readDataToEndOfFile()
         guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { exit(1) }
         Task.detached {
-            FileHandle.standardOutput.write(Data(await ScreenShooter.words(image).utf8))
+            reply.write(Data(await ScreenShooter.words(image).utf8))
             exit(0)
         }
         dispatchMain()

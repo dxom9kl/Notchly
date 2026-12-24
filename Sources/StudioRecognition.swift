@@ -201,12 +201,13 @@ enum StudioVision {
         return try await withTaskCancellationHandler { try await job.value } onCancel:{ job.cancel() }
     }
     static func run() -> Never {
+        let reply = VisionReply.open()
         guard let image = StudioRaster.image(FileHandle.standardInput.readDataToEndOfFile()) else { exit(1) }
         let args = CommandLine.arguments
         Task.detached(priority:.userInitiated) {
             let reading = analyze(image,privateAreas:args.contains("areas"),fast:args.contains("fast"))
             do {
-                try FileHandle.standardOutput.write(contentsOf:JSONEncoder().encode(reading))
+                try reply.write(contentsOf:JSONEncoder().encode(reading))
                 exit(0)
             } catch { exit(1) }
         }

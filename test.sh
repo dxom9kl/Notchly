@@ -42,7 +42,7 @@ run InstallationTests Sources/Installation.swift
 run AccessibilityTests Sources/AccessibilityApp.swift
 run LyricsTests Sources/Lyrics.swift
 run VolumeTests Sources/InputSafety.swift Sources/Volume.swift Sources/Brightness.swift
-run ShotsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/ScreenShooter.swift Sources/Shots.swift
+run ShotsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/ScreenShooter.swift Sources/Shots.swift Sources/VisionReply.swift
 run KeysTests Sources/Keys.swift
 run OutputsTests Sources/InputSafety.swift Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/MenuDevices.swift Sources/AirPods.swift Sources/Power.swift
 run SwipeTests Sources/Swipe.swift
@@ -66,7 +66,7 @@ run WidgetRuntimeTests Sources/LocalWidgetKit.swift Sources/WidgetJob.swift Sour
 run StudioGestureTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioGesture.swift
 run StudioBoardTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioDocument.swift Sources/StudioViewport.swift Sources/StudioBoard.swift Sources/StudioPointing.swift Sources/StudioInput.swift
 run StudioFilesTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/StudioCommit.swift Sources/StudioFiles.swift Sources/StudioVault.swift
-run StudioVisionTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/StudioCommit.swift Sources/StudioFiles.swift Sources/StudioVault.swift Sources/StudioRecognition.swift
+run StudioVisionTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/StudioCommit.swift Sources/StudioFiles.swift Sources/StudioVault.swift Sources/StudioRecognition.swift Sources/VisionReply.swift
 run StudioOptionsTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioGesture.swift Sources/StudioDrawing.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/KeyCombo.swift Sources/StudioOptions.swift
 run StudioBoundsTests Sources/StudioBounds.swift
 run StudioScrollTests Sources/StudioScroll.swift
