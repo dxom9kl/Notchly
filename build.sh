@@ -68,7 +68,17 @@ for arch in $ARCHS; do
     if [[ "${GITHUB_ACTIONS:-}" == true && "$arch" == x86_64 ]]; then
         # The hosted Intel Mac has four cores and a 20 minute job budget.
         # Split the frontend work across them and keep -O for every source.
-        optimization=(-enable-batch-mode -driver-batch-count 4 -j 4)
+        # Use the same explicit object paths for the compiler batches and linker.
+        # Some Swift drivers otherwise produce -2.o files but try to link -1.o.
+        objects=$(mktemp -d "$BUILD/Notchly-objects.XXXXXXXX")
+        trap 'rm -rf "$objects"' EXIT
+        python3 - "$objects" Sources/*.swift <<'PY'
+import json, pathlib, sys
+folder = pathlib.Path(sys.argv[1])
+outputs = {source: {"object": str(folder / (pathlib.Path(source).stem + ".o"))} for source in sys.argv[2:]}
+(folder / "outputs.json").write_text(json.dumps(outputs))
+PY
+        optimization=(-enable-batch-mode -driver-batch-count 4 -j 4 -output-file-map "$objects/outputs.json")
     fi
     swiftc -D "$channel" -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
         -I Sources/Realtime -I "$term/$arch" -L "$term/$arch" -lSwiftTerm \
