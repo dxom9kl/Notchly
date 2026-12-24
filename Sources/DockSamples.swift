@@ -128,6 +128,10 @@ struct DockPets: SettingsPart {
             divider
             toggle(tr("Догляд","Pet care","Уход"),store.flagBinding("pet.care",true),
                    tr("Вимикай без втрати прогресу.","Taking a break keeps your progress.","Можно выключить, прогресс сохранится."))
+            if pet.keepsJournal && store.options.flag("pet.care",true) {
+                divider
+                toggle(tr("Підказки при наведенні","Show needs on hover","Показывать просьбы при наведении"),store.flagBinding("pet.needs",true))
+            }
             divider
             toggle(tr("Кнопка просторів","Workspace button","Кнопка разделов"),store.flagBinding("workspaceButton",true))
         }

@@ -111,9 +111,65 @@ enum DockWidget: String, CaseIterable, Codable, Identifiable, Sendable {
     var symbol: String { details.3 }
     var span: CGFloat { details.4 }
     var label: String { let record = details; return tr(record.1, record.2,self == .time ? "Только время":nil) }
-    func matches(_ query: String) -> Bool {
-        let row = details, text = [id, row.1, row.2, label, group.title, row.0.rawValue].joined(separator: " ")
-        return query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedCaseInsensitiveContains(String($0)) }
+    /// Search in all supported languages even when the interface is in another one.
+    func matches(_ query:String, extra:String = "") -> Bool {
+        let words = query.split(whereSeparator:\.isWhitespace)
+        guard !words.isEmpty else { return true }
+        let row = details
+        let text = [id,row.1,row.2,label,group.title,row.0.rawValue,group.terms,terms,extra].joined(separator:" ")
+        return words.allSatisfy { text.localizedStandardContains(String($0)) }
+    }
+
+    private var terms:String {
+        switch self {
+        case .world:"timezone time zone zone city город зона пояс місто"
+        case .seconds:"секунды seconds"
+        case .watch,.dial:"analog hands стрелки аналогові циферблат"
+        case .flip:"flip перелистування перекидные"
+        case .dayRing,.dayNumber,.monthDots,.yearDots:"progress прогрес прогресс дни год рік месяц місяць"
+        case .timer:"countdown обратный отсчёт відлік"
+        case .stopwatch:"секундомер секундомір lap круг"
+        case .focus:"pomodoro помодоро помідор помидор работа праця focus фокус"
+        case .nextEvent,.meeting,.twoEvents,.agenda:"zoom meet call meeting встреча зустріч созвон"
+        case .tasks:"reminder todo list список задачи завдання напоминания нагадування"
+        case .note:"notes заметки нотатки memo"
+        case .water,.waterMini,.waterTimer,.glass:"вода пить пити glass стакан drink hydrate hydration"
+        case .contact,.favorites:"контакты контакти избранное обрані address contacts phone звонок"
+        case .mail:"почта пошта email"
+        case .art:"art album обложка обкладинка"
+        case .track,.titleOnly,.miniPlayer,.player:"track play lyrics субтитры текст слова трек песня пісня"
+        case .volume:"громкость гучність mixer volume sound"
+        case .muteMic:"mic mute микрофон мікрофон без звука"
+        case .switches:"wifi bluetooth control center switches центр управления"
+        case .output:"audio output наушники навушники airpods звук"
+        case .voice:"audio record диктофон запись голос запис"
+        case .capture,.history:"macshot screenshot screen видео скриншот знімок снимок запись"
+        case .picker:"color colour hex rgb пипетка колір цвет"
+        case .emoji:"emoji эмодзи смайлы смайли"
+        case .units:"converter конвертер единицы одиниці"
+        case .web,.find:"search поиск пошук"
+        case .windows:"switcher option tab окна вікна переключатель"
+        case .wind:"скорость ветер вітер mph"
+        case .degrees:"temp градусы температура"
+        case .sun:"sunrise sunset восход закат схід захід"
+        case .cpu:"цп процессор процесор проц cpu нагрузка"
+        case .memory:"ram память пам’ять озу"
+        case .rings:"cpu ram activity monitor мониторинг нагрузка"
+        case .network:"traffic speed upload download трафик трафік скорость швидкість сеть мережа"
+        case .battery:"аккумулятор батарея заряд"
+        case .terminal:"shell command line консоль терминал термінал команда"
+        case .disk:"ssd storage диск место сховище"
+        case .shelf:"полка полиця drag drop"
+        case .recent:"недавние нещодавні загрузки downloads"
+        case .airdrop:"share отправить поділитися"
+        case .links:"url ссылки посилання"
+        case .shortcut:"shortcuts команды команди"
+        case .agents,.sessions:"ai codex claude chatgpt кодекс клод агенты агенти сессии сеанси"
+        case .limit,.limits,.usage:"ai codex claude кодекс клод токены tokens токени лимиты ліміти quota остаток осталось залишок"
+        case .github:"git contributions repository коммиты внески гитхаб"
+        case .snippets:"templates шаблоны шаблони snippets сниппеты"
+        default:""
+        }
     }
 
     private var details: (DockGroup, String, String, String, CGFloat) {
@@ -198,6 +254,27 @@ enum DockWidget: String, CaseIterable, Codable, Identifiable, Sendable {
         case .snippets: (.paste, "Шаблони", "Snippets", "text.quote", 1)
         case .lastCopy: (.paste, "Остання копія", "Last copy", "doc.on.doc", 2.3)
         case .github: (.developer, "Активність GitHub", "GitHub activity", "chevron.left.forwardslash.chevron.right", 3.55)
+        }
+    }
+}
+
+extension DockGroup {
+    fileprivate var terms:String {
+        switch self {
+        case .time:"time clock часы время годинник час"
+        case .timers:"timer таймеры таймери"
+        case .calendar:"календарь календар події события calendar event"
+        case .daily:"daily каждый день ежедневно щодня"
+        case .people:"people люди"
+        case .media:"player music spotify apple music музыка музика плеер програвач"
+        case .controls:"controls управление керування"
+        case .capture:"studio захват захоплення"
+        case .tools:"tools инструменты інструменти"
+        case .weather:"forecast прогноз погода weather"
+        case .system:"system performance система мониторинг моніторинг"
+        case .actions:"files файлы файли действия дії"
+        case .paste:"copy paste clipboard история історія буфер обмена обміну копия"
+        case .developer:"dev разработка розробка"
         }
     }
 }

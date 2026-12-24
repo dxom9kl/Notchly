@@ -82,6 +82,7 @@ struct DockExtrusion:AnimatableModifier {
                 LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
                     .opacity(theme.translucent && !solid ? max(0.26,theme.density):1)
                 if theme.scenic && !theme.bright { Color.black.opacity(0.40) }
+                if opening.shaded { Color.black.opacity(0.64) }
             }
             .clipShape(shape)
             .overlay {

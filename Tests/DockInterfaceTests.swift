@@ -320,6 +320,143 @@ struct DockInterfaceTests {
         precondition(!reveal.closing && !reveal.open)
     }
 
+    static func ledgerTests(_ hub:Hub) throws {
+        let ledger = AgentLedger { now,days,codex,claude in
+            var value = AgentTotals(at:now)
+            for i in value.days.indices.suffix(days) where i%6 != 1 {
+                if codex {
+                    value.days[i].codex = i == 14 ? 0:((i*73)%387)*539
+                    value.days[i].codexReported = true
+                }
+                if claude {
+                    value.days[i].claude = i == 14 ? 0:((i*34)%329)*432
+                    value.days[i].claudeReported = true
+                }
+            }
+            return value
+        }
+        func complete() {
+            let limit = Date().addingTimeInterval(5)
+            while ledger.updating && Date() < limit { turn(0.014) }
+            precondition(!ledger.updating && ledger.totals != nil)
+        }
+        var options = PanelOptions.Agents()
+        options.codexActivity = true
+        ledger.use(true,options:options)
+        options.codexActivity = false
+        options.claudeActivity = true
+        ledger.use(true,options:options)
+        complete()
+        precondition(ledger.totals?.days.last?.codexReported == false && ledger.totals?.days.last?.claudeReported == true)
+        options.codexActivity = true
+        ledger.use(true,options:options)
+        complete()
+        ledger.refresh(days:30)
+        complete()
+        let totals = ledger.totals
+        ledger.refresh(days:1)
+        complete()
+        precondition(ledger.totals == totals && totals?.days[14].reported == true && totals?.days[14].total == 0)
+        let sample = DockAgentPanel(hub:hub,agents:hub.agents,ledger:ledger,item:.widget(.usage),close:{})
+        try render(sample.padding(19),"agent-chart",.init(width:392,height:483))
+        ledger.refresh(days:1)
+        options.claudeActivity = false
+        options.codexActivity = false
+        ledger.use(false,options:options)
+        turn(0.29)
+        precondition(ledger.totals == nil && !ledger.updating)
+        print("✓ Agent statistics cancel stale sources, preserve 30 days and distinguish missing from zero")
+    }
+
+    static func galleryTests(_ hub:Hub,_ store:DockStore) throws {
+        let active = store.options.active
+        let profile = active.id
+        defer { store.options.active = active }
+        var first = DockEntry.widget(.forecast)
+        first.options = ["city":"Одесса","lat":"46.48","lon":"30.72","fahrenheit":"1"]
+        let other = DockEntry.widget(.forecast)
+        store.options.active.items = [first, .widget(.miniPlayer), .widget(.focus), .widget(.art), other]
+        store.edit(other.id,profile:profile) {
+            $0.options = ["city":"Лондон","lat":"51.51","lon":"-0.13"]
+        }
+        let second = store.options.active.items.last!
+        precondition(second.publicSource != nil && first.publicSource != second.publicSource)
+        func waitForCount(_ count:Int,at id:UUID? = nil) {
+            let deadline = Date().addingTimeInterval(2)
+            while Date() < deadline {
+                let markers = store.options.active.items
+                if markers.count == count && (id == nil || markers.first?.id == id) { return }
+                turn(0.008)
+            }
+            fatalError("local widget transfer timed out")
+        }
+        let moved = DockTransfer.provider(second,profile:profile)
+        precondition(DockTransfer.receive([moved],store:store,profile:profile,before:first.id))
+        waitForCount(5,at:other.id)
+        let template = DockTransfer.template(.world,profile:profile)
+        precondition(DockTransfer.receive([template],store:store,profile:profile,before:first.id))
+        waitForCount(6,at:other.id)
+        precondition(store.options.active.items[1].widget == .world)
+        let world = store.options.active.items[1].id
+        store.edit(world,profile:profile) { $0.options["zone"] = "Asia/Tokyo" }
+        try render(DockGallery(hub:hub,store:store,tab:0).padding(24),"pinned-widgets",.init(width:870,height:568))
+        let remove = DockTransfer.provider(first,profile:profile)
+        precondition(DockTransfer.remove([remove],store:store,profile:profile))
+        waitForCount(5,at:other.id)
+        precondition(store.options.active.items.first == second && !store.options.active.items.contains(first))
+        print("✓ Two different cities, drag from catalog, reorder and remove without affecting the second instance")
+    }
+
+    static func indicatorChecks(_ hub:Hub,owner:DockController) throws {
+        let store = hub.dock
+        let original = store.options
+        let lang = hub.language
+        let saved = hub.options.popups
+        defer {
+            store.options = original
+            hub.options.popups = saved
+            hub.language = lang
+        }
+        hub.language = .ru
+        var prefs = PanelOptions.Popups(volumeEdge:.bottom,brightnessEdge:.bottom,agentEdge:.bottom)
+        prefs.style = .smooth
+        hub.options.popups = prefs
+        store.options.popover = .liquid
+        store.options.active.theme = .midnight
+        hub.settingsPage = .popups
+        try render(SettingsView(hub:hub,tray:hub.tray),"hud-settings",.init(width:1180,height:800),settle:0.23)
+        let active = AgentActivity(codex:.init(count:2,windows:[.init(minutes:300,share:0.24,resets:nil)]))
+        let asking = AgentActivity(claude:.init(questions:[.example]))
+        let done = AgentActivity(claude:.init(finished:true,windows:[.init(minutes:300,share:0.29,resets:nil)]))
+        let samples:[(String,NotchCard.Kind,AgentActivity?)] = [
+            ("sound",.volume,nil),("light",.display,nil),("active",.agent,active),("ask",.agent,asking),
+            ("question",.question,nil),("finished",.agent,done)
+        ]
+        for (key,kind,activity) in samples {
+            let steps = ["light","finished"].contains(key) ? Array(0...20):[14]
+            for step in steps {
+                let fraction:CGFloat = step > 14 ? CGFloat(20-step)/6:CGFloat(step)/14
+                let s = IndicatorSample(hub:hub,store:store,card:kind.example,options:prefs,activity:activity,
+                                        progress:fraction,closing:step > 14)
+                let stage = ZStack(alignment:.bottom) {
+                    DockHorizon()
+                    s.padding(.bottom,14).padding(.horizontal,38)
+                }
+                try render(stage,"hud-"+key+"-"+String(format:"%02d",step),.init(width:710,height:270),settle:0.038)
+            }
+        }
+        for (index,pop) in DockPopupStyle.allCases.enumerated() {
+            store.options.popover = pop
+            store.options.active.theme = [DockTheme.stereo,.glass,.meadow][index]
+            prefs.bottomAlignment = PanelOptions.Popups.Alignment.allCases[index]
+            prefs.narrowIndicators = index != 0
+            prefs.style = PanelOptions.Popups.Style.allCases[index]
+            let HUD = IndicatorSample(hub:hub,store:store,card:NotchCard.Kind.keyboard.example,options:prefs)
+            try render(HUD.background(DockHorizon()),"hud-style-"+pop.rawValue,.init(width:537,height:161))
+        }
+        print("✓ Bottom HUD layout, activity, question, finish, all three placements and effects rendered with fixtures")
+    }
+
     static func revealSamples(_ hub:Hub,owner:DockController) throws {
         let area = CGRect(x:0,y:0,width:920,height:510)
         var space = DockProfile(.empty)
@@ -508,6 +645,8 @@ struct DockInterfaceTests {
         try iconChecks(hub,userStore)
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
+        try galleryTests(hub,userStore)
+        try ledgerTests(hub)
         try userStore.local.registerInbox("preview-build")
         userStore.local.customize("preview-build",name:"Build",seconds:nil,width:2)
         let feed = userStore.local.find("preview-build")!
@@ -516,7 +655,20 @@ struct DockInterfaceTests {
         try render(DockGallery(hub:hub,store:userStore,tab:2).padding(24),"my-widgets",.init(width:864,height:642))
         userStore.local.unregister(feed.id)
         store.options.pet = .cat
-        try render(DockPlayroom(kind:.cat,care:store.care,move:false).padding(19),"playroom",.init(width:870,height:520))
+        let care = userStore.care
+        care.change { album in
+            album.credit(.hamster,minutes:1400,at:.now)
+            album.credit(.hamster,minutes:1020,at:.now)
+            album.name(.hamster,"Nova")
+            for item in [FriendItem.coat,.scarf,.apple,.comet] {
+                if item == .comet { album.coins += 150 }
+                precondition(album.buy(.hamster,item))
+                album.wear(.hamster,item)
+            }
+        }
+        precondition(DockCare(preferences).album == care.album)
+        try render(DockPlayroom(kind:.hamster,care:care,move:false).padding(19),"playroom",.init(width:870,height:520))
+        try render(DockPlayroom(kind:.hamster,care:care,move:false,shopping:true).padding(19),"playroom-shop",.init(width:870,height:795))
         let pets = [DockPet.cat,.dog,.hamster,.drone,.winter]
         let poses = VStack(spacing:15) {
             ForEach(pets,id:\.self) { pet in
@@ -544,7 +696,9 @@ struct DockInterfaceTests {
             let list = Array(DockWidget.allCases.dropFirst(part*20).prefix(20))
             try render(SampleTiles(hub:hub,widgets:list),"gallery-\(part)",.init(width:948,height:655))
         }
+        hub.language = .ru
         try windowChecks()
+        hub.language = lang
         let names = ["Safari","Messages","Calendar","Music","System Settings","Safari","Messages"]
         let rows = names.enumerated().map { i,s in
             DesktopWindow(pid:Int32(i+20),number:UInt32(i+1),title:s,application:s,frame:screen)
@@ -609,6 +763,7 @@ struct DockInterfaceTests {
         }
         try checkClocks()
         try studioChecks(hub)
+        try indicatorChecks(hub,owner:owner)
         try revealSamples(hub,owner:owner)
         for w in [DockWidget.dial,.track,.timer,.focus,.stopwatch,.calendar,.note,.water,.web,.units,.emoji,.agents,.clipboard,.links,.shelf,.windows,.github,.cpu,.weather] {
             let item = DockEntry.widget(w)

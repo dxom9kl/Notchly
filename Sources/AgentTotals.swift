@@ -7,6 +7,9 @@ struct AgentTotals: Equatable,Sendable {
         let date:Date
         var codex = 0
         var claude = 0
+        var codexReported = false
+        var claudeReported = false
+        var reported:Bool { codexReported || claudeReported }
         var id:Date { date }
         var total:Int { codex + claude }
     }
@@ -23,7 +26,8 @@ struct AgentTotals: Equatable,Sendable {
         struct Count: Decodable {
             let input_tokens, output_tokens, total_tokens: Int?
             let cache_creation_input_tokens, cache_read_input_tokens: Int?
-            var tokens:Int {
+            var tokens:Int? {
+                guard [input_tokens,output_tokens,total_tokens,cache_creation_input_tokens,cache_read_input_tokens].contains(where:{ ($0 ?? -1) >= 0 }) else { return nil }
                 func count(_ value:Int?) -> Int { max(0,min(1_000_000_000,value ?? 0)) }
                 guard total_tokens == nil else { return count(total_tokens) }
                 return count(input_tokens)+count(output_tokens)+count(cache_creation_input_tokens)+count(cache_read_input_tokens)
@@ -40,6 +44,14 @@ struct AgentTotals: Equatable,Sendable {
         let message:Message?
     }
     struct Cursor {
+        struct Event:Hashable {
+            let time:Date
+            let total:Int?
+            let last:Int?
+        }
+        var samples = Set<Event>()
+        var unique = Set<Event>()
+        var anonymous = Set<Event>()
         var previous:Int?
         var responses = Set<String>()
     }
@@ -54,21 +66,39 @@ struct AgentTotals: Equatable,Sendable {
                   let time = (try? fractional.parse(event.timestamp)) ?? (try? plain.parse(event.timestamp)) else { continue }
             let amount:Int
             if codex {
-                guard event.payload?.type == "token_count",let info = event.payload?.info else { continue }
-                if let cumulative = info.total_token_usage?.total_tokens,cumulative >= 0 {
-                    let old = cursor.previous; cursor.previous = cumulative
+                guard event.type == "event_msg",event.payload?.type == "token_count",let info = event.payload?.info else { continue }
+                let last = info.last_token_usage?.tokens
+                let cumulative = info.total_token_usage?.total_tokens.flatMap { $0 >= 0 ? $0:nil }
+                guard cumulative != nil || last != nil else { continue }
+                // Paths may overlap (e.g. a fork). Do not replay a reset or
+                // a previous month of history when a chunk arrives twice.
+                let key = Cursor.Event(time:time,total:cumulative,last:last)
+                guard cursor.samples.insert(key).inserted else { continue }
+                if let cumulative {
+                    let old = cursor.previous
+                    cursor.previous = cumulative
                     if let old,cumulative == old { continue }
-                    let delta = old.flatMap { cumulative >= $0 ? min(1_000_000_000,cumulative-$0):nil }
-                    amount = delta ?? info.last_token_usage?.tokens ?? 0
-                } else { amount = info.last_token_usage?.tokens ?? 0 }
+                    if let old,cumulative > old { amount = min(1_000_000_000,cumulative-old) }
+                    else if let last { amount = last }
+                    else if cumulative == 0 { amount = 0 }
+                    else { partial = true; continue }
+                } else if let last { amount = last }
+                else { continue }
+                guard cursor.unique.insert(key).inserted else { continue }
             } else {
-                guard event.type == "assistant",let usage = event.message?.usage else { continue }
-                if let id = event.message?.id, !cursor.responses.insert(id).inserted { continue }
-                amount = usage.tokens
+                guard event.type == "assistant",let count = event.message?.usage?.tokens else { continue }
+                if let id = event.message?.id,!id.isEmpty,id.utf8.count <= 512 {
+                    if !cursor.responses.insert(id).inserted { continue }
+                } else {
+                    let key = Cursor.Event(time:time,total:nil,last:count)
+                    guard cursor.anonymous.insert(key).inserted else { continue }
+                }
+                amount = count
             }
             let date = calendar.startOfDay(for:time)
             guard let i = days.lastIndex(where: { $0.date == date }) else { continue }
-            if codex { days[i].codex += amount } else { days[i].claude += amount }
+            if codex { days[i].codex += amount; days[i].codexReported = true }
+            else { days[i].claude += amount; days[i].claudeReported = true }
         }
     }
 
@@ -88,10 +118,10 @@ struct AgentTotals: Equatable,Sendable {
                 if Task.isCancelled { return result }
                 guard path.pathExtension == "jsonl",let props = try? path.resourceValues(forKeys:Set(keys)),
                       props.isRegularFile == true,props.isSymbolicLink != true,
-                      let stamp = props.contentModificationDate,stamp >= start,let size = props.fileSize else { continue }
+                      let stamp = props.contentModificationDate,stamp >= start,let size = props.fileSize,size > 0 else { continue }
                 candidates.append((path,stamp,size))
             }
-            var responses = Set<String>()
+            var counters = Cursor()
             for (path,_,size) in candidates.sorted(by:{ $0.1 > $1.1 }) {
                 if Task.isCancelled { return result }
                 guard budget > 0 else { result.partial = true; break }
@@ -101,10 +131,9 @@ struct AgentTotals: Equatable,Sendable {
                 budget -= limit
                 if size > limit { result.partial = true; try? file.seek(toOffset:UInt64(size-limit)) }
                 guard let data = try? file.read(upToCount:limit) else { continue }
-                var cursor = Cursor()
-                if !codex { swap(&cursor.responses,&responses) }
-                result.append(data,codex:codex,cursor:&cursor)
-                if !codex { swap(&cursor.responses,&responses) }
+                counters.previous = nil
+                counters.samples.removeAll(keepingCapacity:true)
+                result.append(data,codex:codex,cursor:&counters)
             }
         }
         return result

@@ -3,33 +3,65 @@ import SwiftUI
 
 @MainActor
 final class AgentLedger:ObservableObject {
+    typealias Load = @Sendable (Date,Int,Bool,Bool) -> AgentTotals
+    private let load:Load
     @Published private(set) var totals:AgentTotals?
     @Published private(set) var updating = false
     private var read:Task<Void,Never>?
     private var last = Date.distantPast
     private var enabled = false
     private var providers = [Bool]()
+    private var sequence = 0
+
+    init(load:@escaping Load = { date,days,codex,claude in
+        AgentTotals.read(home:FileManager.default.homeDirectoryForCurrentUser,at:date,days:days,
+                         includeCodex:codex,includeClaude:claude)
+    }) { self.load = load }
+
     func use(_ active:Bool,options:PanelOptions.Agents) {
-        enabled = active
         let choices = [options.codexActivity,options.claudeActivity]
-        if choices != providers { totals = nil; providers = choices; last = .distantPast }
-        if !active { read?.cancel(); read = nil; updating = false; return }
-        if -last.timeIntervalSinceNow > 180 { refresh(days:1) }
+        enabled = active && choices.contains(true)
+        if !enabled || choices != providers {
+            sequence &+= 1
+            read?.cancel()
+            read = nil
+            updating = false
+        }
+        if choices != providers {
+            totals = nil
+            providers = choices
+            last = .distantPast
+        }
+        guard enabled else { return }
+        if -last.timeIntervalSinceNow > 180 || !Calendar.current.isDateInToday(last) { refresh(days:1) }
     }
+
     func refresh(days:Int) {
         guard enabled,providers.count == 2,!updating else { return }
         let sources = providers
+        sequence &+= 1
+        let version = sequence
         updating = true
-        read = Task { [weak self] in
+        read = Task { [weak self,load] in
             do { try await Task.sleep(for:.milliseconds(240)) } catch { return }
             let result = Task.detached(priority:.background) {
-                AgentTotals.read(home:FileManager.default.homeDirectoryForCurrentUser,at:Date(),days:days,includeCodex:sources[0],includeClaude:sources[1])
+                load(Date(),days,sources[0],sources[1])
             }
-            let value = await withTaskCancellationHandler { await result.value } onCancel:{ result.cancel() }
-            guard let self,!Task.isCancelled else { return }
-            last = Date(); totals = value; updating = false
+            var value = await withTaskCancellationHandler { await result.value } onCancel:{ result.cancel() }
+            guard let self,!Task.isCancelled,version == sequence,enabled,sources == providers else { return }
+            // A refresh of today's widget must not erase a manually calculated month.
+            if days == 1,let previous = totals {
+                let older = Dictionary(uniqueKeysWithValues:previous.days.map { ($0.date,$0) })
+                for i in value.days.indices.dropLast() {
+                    if let day = older[value.days[i].date] { value.days[i] = day }
+                }
+                value.partial = value.partial || previous.partial
+            }
+            last = Date(); totals = value; updating = false; read = nil
         }
     }
+
+    deinit { read?.cancel() }
 }
 
 struct DockAgentFace:View {
@@ -50,7 +82,7 @@ struct DockAgentFace:View {
         case .usage:
             VStack(spacing:1) {
                 Text(tr("СЬОГОДНІ","TODAY")).font(.system(size:u*0.18,weight:.semibold)).opacity(0.66)
-                Text(ledger.totals?.days.last.map { $0.total.formatted(.number.notation(.compactName)) } ?? "—")
+                Text(ledger.totals?.days.last.flatMap { $0.reported ? $0.total.formatted(.number.notation(.compactName)):nil } ?? "—")
                     .font(.system(size:u*0.39,weight:.bold,design:.rounded))
             }.minimumScaleFactor(0.6).lineLimit(1)
         case .limit,.limits:
@@ -155,26 +187,51 @@ struct DockAgentPanel:View {
         }.padding(12).background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:14))
     }
 
+    @State private var inspecting:Date?
     @ViewBuilder private var summary:some View {
         if let stats = ledger.totals {
             let high = max(1,stats.days.map(\.total).max() ?? 1)
+            let today = stats.days.last
+            let day = stats.days.first { $0.date == inspecting } ?? today
+            let missing = tr("Немає даних","No data","Нет данных")
+            let dayTitle = (day == today) ? tr("Сьогодні","Today") :
+                day?.date.formatted(.dateTime.locale(AppLanguage.current.locale).day().month()) ?? ""
             HStack {
-                Text(tr("Сьогодні","Today")).font(.headline)
+                Text(dayTitle).font(.headline)
                 Spacer()
-                Text((stats.partial ? "≈ ":"")+(stats.days.last?.total ?? 0).formatted()+" "+tr("токенів","tokens"))
+                Text(day?.reported == true
+                    ? (stats.partial ? "≈ ":"") + (day?.total ?? 0).formatted() + " " + tr("токенів","tokens","токенов")
+                    : missing)
                     .font(.system(size:17,weight:.semibold,design:.rounded))
             }
-            HStack(alignment:.bottom,spacing:3) {
+            HStack(alignment:.bottom,spacing:2) {
                 ForEach(stats.days) { day in
                     VStack(spacing:0) {
-                        Rectangle().fill(AgentPixels.color(.claude)).frame(height:58*Double(day.claude)/Double(high))
-                        Rectangle().fill(AgentPixels.color(.codex)).frame(height:58*Double(day.codex)/Double(high))
-                        if day.total == 0 { Capsule().fill(.white.opacity(0.22)).frame(height:2) }
-                    }.clipShape(RoundedRectangle(cornerRadius:3))
-                        .help(day.date.formatted(date:.abbreviated,time:.omitted)+"   "+day.total.formatted())
+                        Spacer(minLength:0)
+                        if day.reported {
+                            Rectangle().fill(AgentPixels.color(.claude)).frame(height:58*Double(day.claude)/Double(high))
+                            Rectangle().fill(AgentPixels.color(.codex)).frame(height:58*Double(day.codex)/Double(high))
+                            if day.total == 0 { Capsule().fill(.white.opacity(0.64)).frame(height:2.5) }
+                        } else {
+                            Circle().fill(.white.opacity(0.25)).frame(width:3,height:3)
+                        }
+                    }.frame(maxWidth:.infinity).clipShape(RoundedRectangle(cornerRadius:2))
+                        .background(day.date == inspecting ? Color.white.opacity(0.12):.clear,in:RoundedRectangle(cornerRadius:3))
+                        .contentShape(Rectangle())
+                        .onHover { over in
+                            if over { inspecting = day.date } else if inspecting == day.date { inspecting = nil }
+                        }
+                        .accessibilityElement(children:.ignore)
+                        .accessibilityLabel(day.date.formatted(date:.abbreviated,time:.omitted))
+                        .accessibilityValue(day.reported ? day.total.formatted():missing)
                 }
             }.frame(height:62,alignment:.bottom)
-            if stats.partial { Text(tr("Неповні локальні журнали. Значення приблизні.","Partial local history. Figures are approximate.")).foregroundStyle(.secondary).font(.caption) }
+            HStack {
+                breakdown(.codex,day?.codexReported == true ? day?.codex:nil)
+                Spacer()
+                breakdown(.claude,day?.claudeReported == true ? day?.claude:nil)
+            }
+            if stats.partial { Text(tr("Неповні локальні журнали. Значення приблизні.","Partial local history. Figures are approximate.","Часть локальных данных недоступна. Итоги приблизительные.")).foregroundStyle(.secondary).font(.caption) }
         }
         HStack {
             Button(tr("Обчислити за 30 днів","Calculate 30 days")) { ledger.refresh(days:30) }.disabled(ledger.updating)
@@ -183,6 +240,14 @@ struct DockAgentPanel:View {
         Text(tr("Враховано лише лічильники у локальних сесіях, включно з кешованими токенами.",
                 "Uses counters from local sessions, including cached tokens.")).font(.caption).foregroundStyle(.secondary)
     }
+    private func breakdown(_ agent:Agent,_ count:Int?) -> some View {
+        HStack(spacing:5) {
+            Circle().fill(AgentPixels.color(agent)).frame(width:7,height:7)
+            Text(agent.name)
+            Text(count?.formatted() ?? "—").monospacedDigit().foregroundStyle(.secondary)
+        }.font(.caption).lineLimit(1)
+    }
+
     private func open(_ agent:Agent,_ q:AgentQuestion?) {
         guard q?.isExample != true else { return }
         let workspace = NSWorkspace.shared

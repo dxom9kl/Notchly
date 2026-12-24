@@ -67,6 +67,32 @@ struct DockTests {
         precondition(DockEntry.from(URL(string:"javascript:example")!) == nil)
         precondition(DockEntry.from(URL(string:"https://example.org")!)?.kind == .link)
         precondition(DockEntry.from(URL(fileURLWithPath:"/tmp/Kit.app"))?.kind == .application)
+        var cities = o.active
+        cities.items = []
+        var oslo = DockEntry.widget(.forecast)
+        oslo.options["city"] = "Oslo"
+        oslo.options["fahrenheit"] = "1"
+        var kyiv = DockEntry.widget(.forecast)
+        kyiv.alias = "Вдома"
+        kyiv.options["city"] = "Київ"
+        cities.add(oslo); cities.add(.widget(.dayTime)); cities.add(kyiv)
+        let selected = DockGalleryTile.inDock(cities,query:"прогноз")
+        precondition(selected.count == 2 && selected[1].title == kyiv.alias)
+        precondition(Set(selected.map(\.id)).count == 2)
+        precondition(selected[1].detail == "Київ · № 2")
+        precondition(DockGalleryTile.inDock(cities,query:"Вдо Київ W53").first?.pinned == kyiv)
+        precondition(DockGalleryTile.inDock(cities,query:"oslo weather").first?.pinned == oslo)
+        let catalog = DockGalleryTile.available(cities,group:.weather,query:"W53")
+        precondition(catalog.count == 1 && catalog[0].count == 2)
+        precondition(DockGalleryTile.available(cities,group:nil,query:"  ").count == 80)
+        cities.move(kyiv.id,before:oslo.id)
+        precondition(DockGalleryTile.inDock(cities,query:"").first?.pinned == kyiv)
+        cities.items.removeAll { $0.id == kyiv.id }
+        precondition(cities.items.first == oslo && DockGalleryTile.inDock(cities,query:"weather").count == 1)
+        let synonyms:[DockWidget:String] = [.focus:"помодоро",.network:"traffic сеть",.limits:"кодекс tokens",
+            .miniPlayer:"spotify play",.memory:"ОЗУ",.contact:"контакты",.muteMic:"мікрофон",.lastCopy:"буфер",
+            .forecast:"прогноз",.clipboard:"paste",.windows:"option tab",.github:"git внески"]
+        for (w,q) in synonyms { precondition(w.matches(q),q) }
         precondition(DockWidget.art.matches("cover") && DockWidget.art.matches("Обкладинка"))
         o.create(.work)
         o.locations["A"] = .init(edge: .left, profile: original.id)

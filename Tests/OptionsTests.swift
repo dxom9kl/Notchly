@@ -160,6 +160,34 @@ struct OptionsTests {
         let mixed = Data(#"{"brightnessEdge":"bottom","agentEdge":"left","duration":"long"}"#.utf8)
         let decoded = try! JSONDecoder().decode(PanelOptions.Popups.self, from: mixed)
         precondition(decoded == .init(duration: .long, brightnessEdge: .bottom))
+        let dockHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:Data(#"{"bottomAlignment":"left","narrowIndicators":false,"revealDock":true}"#.utf8))
+        precondition(dockHUD.bottomAlignment == .left && !dockHUD.narrowIndicators && dockHUD.revealDock)
+        let encodedHUD = try! JSONEncoder().encode(dockHUD)
+        let restoredHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:encodedHUD)
+        precondition(dockHUD == restoredHUD)
+        let damagedHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:Data(#"{"bottomAlignment":"other","narrowIndicators":"bad","brightnessEdge":"bottom"}"#.utf8))
+        precondition(damagedHUD.bottomAlignment == .center && damagedHUD.narrowIndicators && !damagedHUD.revealDock && damagedHUD.brightnessEdge == .bottom)
+        for x:CGFloat in [-2200,0,1512] {
+            for width:CGFloat in [320,1024,1728] {
+                let area = CGRect(x:x,y:-64,width:width,height:700)
+                for fraction:CGFloat in [0.22,0.94] {
+                    let rail = CGRect(x:area.midX-width*fraction*0.5,y:area.minY+4,width:width*fraction,height:58)
+                    for factor:CGFloat in [0.8,1,1.4] {
+                        for size in [CGSize(width:238,height:34),CGSize(width:410,height:146)] {
+                            var previous = -CGFloat.infinity
+                            for alignment in PanelOptions.Popups.Alignment.allCases {
+                                let p = PanelOptions.Popups.Placement(area:area,tray:rail,size:size,scale:factor,side:alignment,joined:true)
+                                precondition(area.contains(p.frame) && p.frame.minY == rail.maxY-1 && p.factor <= factor)
+                                precondition(p.frame.minX >= previous && p.source.midX == p.frame.midX)
+                                previous = p.frame.minX
+                                let alone = PanelOptions.Popups.Placement(area:area,tray:nil,size:size,scale:factor,side:alignment,joined:false)
+                                precondition(area.contains(alone.frame) && alone.frame.minY == area.minY+14)
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // Each of the eight layouts has a single destination for every card,
         // and the settings survive a relaunch independently of feature switches.
         for mask in 0..<8 {

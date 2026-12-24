@@ -9,19 +9,11 @@ struct DockGallery: SettingsPart {
         self.store = store
         self.local = store.local
         self._mode = State(initialValue:tab)
-        self._onlyPinned = State(initialValue:tab == 0)
     }
     @State private var groupFilter: DockGroup?
     @State private var search = ""
-    @State private var onlyPinned = false
-    @State private var hover: DockWidget?
+    @State private var hover: String?
     private var profile: DockProfile { store.options.active }
-    private func item(_ w: DockWidget) -> DockEntry? { profile.items.first { $0.widget == w } }
-    private var visible: [DockWidget] {
-        DockWidget.allCases.filter { w in
-            (groupFilter == nil || w.group == groupFilter) && (!onlyPinned || item(w) != nil) && w.matches(search)
-        }
-    }
     @State private var mode = 1
     @Namespace private var tabs
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -76,7 +68,9 @@ struct DockGallery: SettingsPart {
     }
 
     @ViewBuilder private var builtIns:some View {
-        let items = visible
+        let items = mode == 0
+            ? DockGalleryTile.inDock(profile,query:search)
+            : DockGalleryTile.available(profile,group:groupFilter,query:search)
         if items.isEmpty && (mode == 1 || !profile.items.contains(where:{ $0.localID != nil })) {
             if !search.isEmpty { ContentUnavailableView.search(text:search) }
             else {
@@ -84,14 +78,40 @@ struct DockGallery: SettingsPart {
                     .frame(maxWidth:.infinity).padding(.vertical,26)
             }
         }
-        ForEach(DockGroup.allCases) { group in
-            let list = items.filter { $0.group == group }
-            if !list.isEmpty {
+        if mode == 0 {
+            if !items.isEmpty {
                 VStack(alignment:.leading,spacing:12) {
-                    caption(group.title)
-                    LazyVGrid(columns:[GridItem(.adaptive(minimum:180,maximum:260),spacing:12)],alignment:.leading,spacing:12) {
-                        ForEach(list) { w in card(w) }
+                    caption(tr("Перетягни плитку на нове місце або натисни повзунки для налаштування.",
+                               "Drag to reorder or click the sliders to configure a widget.",
+                               "Перетащи плитку на новое место или нажми на ползунки для настройки."))
+                    grid(items)
+                }
+            }
+        } else {
+            ForEach(DockGroup.allCases) { group in
+                let list = items.filter { $0.widget.group == group }
+                if !list.isEmpty {
+                    VStack(alignment:.leading,spacing:12) {
+                        caption(group.title)
+                        grid(list)
                     }
+                }
+            }
+        }
+    }
+
+    private func grid(_ items:[DockGalleryTile]) -> some View {
+        LazyVGrid(columns:[GridItem(.adaptive(minimum:180,maximum:260),spacing:12)],alignment:.leading,spacing:12) {
+            ForEach(items) { tile in
+                if mode == 0,let entry = tile.pinned {
+                    card(tile)
+                        .onDrag { DockTransfer.provider(entry,profile:profile.id) }
+                        .onDrop(of:[DockTransfer.local],isTargeted:nil) { providers in
+                            DockTransfer.receive(providers,store:store,profile:profile.id,before:entry.id)
+                        }
+                } else {
+                    card(tile)
+                        .onDrag { DockTransfer.template(tile.widget,profile:profile.id) }
                 }
             }
         }
@@ -102,7 +122,7 @@ struct DockGallery: SettingsPart {
             .padding(.horizontal,4).accessibilityAddTraits(.isHeader)
     }
     private func show(_ value:Int) {
-        groupFilter = nil; mode = value; onlyPinned = value == 0
+        groupFilter = nil; mode = value
     }
     private func tab(_ index:Int,_ glyph:String,_ name:String,_ count:Int) -> some View {
         let selected = index == mode
@@ -191,34 +211,66 @@ struct DockGallery: SettingsPart {
         }.buttonStyle(.plain)
     }
 
-    private func card(_ w:DockWidget) -> some View {
-        let saved = item(w), active = hover == w
+    private func configure(_ saved:DockEntry) {
+        store.editing = saved.id
+        hub.settingsPage = .dockSpaces
+    }
+    private func select(_ tile:DockGalleryTile) {
+        if mode == 1,tile.count > 1 {
+            search = tile.widget.id
+            show(0)
+        } else if let saved = tile.pinned {
+            store.changeProfile(profile.id) { p in p.items.removeAll { $0.id == saved.id } }
+            if store.editing == saved.id { store.editing = nil }
+        } else { store.add(.widget(tile.widget)) }
+    }
+
+    private func card(_ listing:DockGalleryTile) -> some View {
+        let w = listing.widget, saved = listing.pinned, active = hover == listing.id
         let tile = saved ?? DockEntry.widget(w)
         let size = CGSize(width:min(184,w.span*46),height:46)
-        return Button {
-            if let saved {
-                store.changeProfile(profile.id) { p in p.items.removeAll { $0.id == saved.id } }
-            } else { store.add(tile) }
-        } label: {
-            DockChoice(label:w.label,selected:saved != nil,hovered:active,height:69,space:7) {
+        let several = listing.count > 1 && mode == 1
+        let hint = several ? tr("Показати всі у Dock","Show all in Dock","Показать все в Dock") :
+                  saved == nil ? tr("Додати до Dock","Add to Dock"):tr("Прибрати з Dock","Remove from Dock")
+        let detail = mode == 0 ? listing.detail ?? tr("Типові параметри","Default settings","По умолчанию"):nil
+        return Button { select(listing) } label: {
+            DockChoice(label:listing.title,selected:saved != nil,hovered:active,subtitle:detail,height:69,space:7) {
                 GeometryReader { geo in
                     DockWidgetTile(hub:hub,entry:tile,widget:w,theme:.glass,size:size,live:active,sample:true)
                         .frame(width:size.width,height:size.height).foregroundStyle(.white)
                         .environment(\.colorScheme,.dark)
                         .scaleEffect(min(1,geo.size.width/size.width))
                         .position(x:geo.size.width/2,y:geo.size.height/2)
-                }
+                }.allowsHitTesting(false)
             }
         }.buttonStyle(DockPressStyle())
-            .help(saved == nil ? tr("Додати до Dock","Add to Dock"):tr("Прибрати з Dock","Remove from Dock"))
+            .help(hint)
             .onHover { over in
-                if over { hover = w }
-                else if hover == w { hover = nil }
+                if over { hover = listing.id }
+                else if hover == listing.id { hover = nil }
             }
-            .accessibilityLabel(w.label).accessibilityAddTraits(saved == nil ? []:.isSelected)
+            .accessibilityLabel([listing.title,detail].compactMap { $0 }.joined(separator:", "))
+            .accessibilityHint(hint).accessibilityAddTraits(saved == nil ? []:.isSelected)
+            .overlay(alignment:.topLeading) {
+                if let saved,mode == 0 {
+                    Button { configure(saved) } label: {
+                        Image(systemName:"slider.horizontal.3")
+                            .font(.system(size:11,weight:.semibold)).frame(width:24,height:24)
+                            .background(.regularMaterial,in:Circle())
+                    }.buttonStyle(.plain).padding(5)
+                        .help(tr("Налаштувати","Configure")).accessibilityLabel(tr("Налаштувати","Configure"))
+                } else if several {
+                    Text("×\(listing.count)").font(.caption.bold()).padding(.horizontal,7).padding(.vertical,3)
+                        .background(.regularMaterial,in:Capsule()).padding(6).allowsHitTesting(false)
+                }
+            }
             .contextMenu {
                 if let saved {
-                    Button(tr("Налаштувати","Configure")) { store.editing = saved.id; hub.settingsPage = .dockSpaces }
+                    if several {
+                        Button(hint) { select(listing) }
+                    } else {
+                        Button(tr("Налаштувати","Configure")) { configure(saved) }
+                    }
                 }
                 Button(saved == nil ? tr("Додати до Dock","Add to Dock"):tr("Додати ще один","Add another")) {
                     store.add(.widget(w))

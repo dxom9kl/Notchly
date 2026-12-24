@@ -53,7 +53,7 @@ fi
 run StudioTests -I "${webp:-.}" -L "${webp:-.}" -lwebp Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift
 run OpticsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockOptics.swift
 run RiseTests Sources/DockRise.swift
-run CareTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockCare.swift
+run CareTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockCare.swift Sources/FriendPath.swift
 run DockLeaseTests Sources/DockLease.swift
 run ClearanceTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/WindowClearance.swift
 run LocalWidgetTests Sources/LocalWidgetKit.swift Sources/WidgetJob.swift

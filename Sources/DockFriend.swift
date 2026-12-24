@@ -17,6 +17,23 @@ struct DockFriend: View {
         Group {
             if kind == .hamster {
                 Hamster(side:side,headphones:action == .play,asleep:asleep)
+                    .overlay(alignment:.bottom) {
+                        if let suit = journal.equipped(.clothing) {
+                            Capsule().fill(suit == .hoodie ? Color(dock:0x7467ef):Color(dock:0xffb31c))
+                                .frame(width:side*0.56,height:side*0.18)
+                                .overlay { Image(systemName:"pawprint.fill").font(.system(size:side*0.12)).foregroundStyle(.white) }
+                        }
+                        if let collar = journal.equipped(.collar) {
+                            Capsule().fill(collar == .gold ? Color.yellow:collar == .scarf ? .red:.cyan)
+                                .frame(width:side*0.54,height:side*0.08).offset(y:-side*0.16)
+                        }
+                    }
+                    .overlay(alignment:.top) {
+                        if let hat = journal.equipped(.hat) {
+                            Image(systemName:hat.symbol).font(.system(size:side*0.34,weight:.bold))
+                                .foregroundStyle(hat == .crown ? Color.yellow:hat == .cap ? .blue:.pink).offset(y:-side*0.12)
+                        }
+                    }
                     .rotationEffect(.degrees(asleep ? -6:step ? 5*sin(phase*2):0))
                     .offset(y:step && !asleep ? -side*0.085*abs(sin(phase*2)):0)
             } else if kind == .winter || kind == .drone {
@@ -35,10 +52,18 @@ struct DockFriend: View {
         .overlay(alignment:.topTrailing) {
             if asleep { Text("z").font(.system(size:side*0.37,weight:.bold,design:.rounded)).offset(x:2,y:0) }
             else if let action {
-                Image(systemName:action.symbol).font(.system(size:side*0.49,weight:.bold))
+                Image(systemName:emote(action)).font(.system(size:side*0.49,weight:.bold))
                     .foregroundStyle(action == .pet ? .pink:.yellow).offset(y:-side*0.31)
             }
         }.shadow(color:.black.opacity(0.21),radius:0.8,y:0.6)
+    }
+
+    private func emote(_ action:FriendAction) -> String {
+        switch action {
+        case .play: return journal.equipped(.toy)?.symbol ?? action.symbol
+        case .treat: return journal.equipped(.food)?.symbol ?? action.symbol
+        default: return action.symbol
+        }
     }
 
     private func draw(_ c:inout GraphicsContext,_ size:CGSize) {
@@ -62,6 +87,10 @@ struct DockFriend: View {
             rect(x,y,w,h,stroke)
             rect(x+1,y,w-2,h,rgb)
             rect(x,y+1,w,h-2,rgb)
+        }
+        if asleep && journal.wearing(.pillow) {
+            patch(5,18,34,4,0xf9acc3)
+            rect(7,18,30,1,0xfff4da)
         }
         if asleep && journal.wearing(.blanket) { patch(7,19,32,4,0x7d82c7) }
         if !asleep {
@@ -96,6 +125,12 @@ struct DockFriend: View {
         rect(15,y+6,13,2,cream)
         for k in 0..<3 where cat { rect(15+Double(k*5),y,2,3,shade) }
         if asleep { patch(10,16,13,5,fur);rect(12,18,10,2,cream) }
+        if let clothing = journal.equipped(.clothing) {
+            let fabric:UInt32 = clothing == .hoodie ? 0x7063da:0xffc839
+            patch(12,y,17,7,fabric)
+            rect(13,y+2,15,1,clothing == .hoodie ? 0x9f87ef:0xff8941)
+            rect(16,y+5,3,1,0xffedcb)
+        }
         let hx = asleep ? 25.0:29.0
         let hy = asleep ? 12.0:y-4+bow
         if cat {
@@ -120,6 +155,10 @@ struct DockFriend: View {
             rect(hx-1,hy+7,2,5,ink)
             rect(hx-1,hy+12,item == .scarf ? 6:2,2,ink)
         }
+        if journal.wearing(.cap) {
+            rect(hx,hy-2,11,4,stroke);rect(hx+1,hy-2,9,3,0x5948b4)
+            rect(hx+7,hy,7,2,0x7383ec)
+        }
         if journal.wearing(.crown) || journal.wearing(.ribbon) {
             let color:UInt32 = journal.wearing(.crown) ? 0xffdc56:0xef6282
             rect(hx+2,hy-2,6,2,color)
@@ -140,19 +179,30 @@ struct DockWalk: View {
     @State private var idle = false
     @State private var stepping = false
     @State private var stretch = false
+    @State private var obstructed = false
+    private var enabled:Bool { kind.keepsJournal && store.options.flag("pet.care",true) }
+    private var hint:FriendAction? {
+        guard enabled,state.friendHover,store.options.flag("pet.needs",true),
+              !state.fullScreen,!resting,care.action == nil else { return nil }
+        return journal.request(at:.now)
+    }
     private var awake:Bool { state.pointer != nil || state.friendHover || care.action != nil }
-    private var journal:FriendJournal { care.album.record(kind) }
+    private var journal:FriendJournal { enabled ? care.album.record(kind):FriendJournal() }
     private var resting:Bool { journal.sleeping(at:.now) || idle }
     private var active:Bool { motion && store.options.flag("pet.motion",true) }
     private var g:DockGeometry { state.layout.geometry }
     private var side:CGFloat { min(30,max(18,g.unit*0.46)) }
     private var input:Key {
-        .init(pet:kind,awake:awake,motion:active,napping:journal.sleeping(at:.now),span:g.box.width)
+        .init(pet:kind,awake:awake,motion:active,until:journal.asleepUntil,box:g.box,
+              obstacles:state.obstacles,reaction:kind == .winter ? state.reaction:0,lights:state.cityLights)
     }
-    private struct Key:Equatable { let pet:DockPet,awake:Bool,motion:Bool,napping:Bool,span:CGFloat }
+    private struct Key:Equatable {
+        let pet:DockPet,awake:Bool,motion:Bool,until:Date?,box:CGRect
+        let obstacles:[CGRect],reaction:TimeInterval,lights:Bool
+    }
     private var reaction:FriendAction? {
         if kind == .winter && state.reaction > 0 { return .walk }
-        return care.played == kind ? care.action:nil
+        return enabled && care.played == kind ? care.action:nil
     }
 
     var body:some View {
@@ -165,15 +215,50 @@ struct DockWalk: View {
                 .frame(width:kind == .cat || kind == .dog ? side*2:side,height:side,alignment:.bottom)
                 .scaleEffect(x:direction*(stretch ? 1.07:1),y:stretch ? 0.88:1,anchor:.bottom)
                 .contentShape(Rectangle())
+                .overlay(alignment:.top) {
+                    if let hint {
+                        Image(systemName:hint.symbol).font(.system(size:9,weight:.semibold))
+                            .foregroundStyle(.black).frame(width:19,height:16)
+                            .background(.white,in:Capsule()).offset(y:-16).help(hint.title)
+                            .allowsHitTesting(false)
+                    } else if kind == .drone && state.cityLights {
+                        Circle().fill(Color.cyan).frame(width:3,height:3).shadow(color:.cyan,radius:3)
+                            .offset(y:side*0.52).allowsHitTesting(false)
+                    }
+                }
         }.buttonStyle(.plain).accessibilityLabel(journal.name.isEmpty ? kind.title:journal.name)
+            .contextMenu {
+                if enabled {
+                    if journal.sleeping(at:.now) {
+                        Button(tr("Розбудити","Wake up","Разбудить")) { care.change { $0.wake(kind) } }
+                    } else {
+                        ForEach(FriendAction.allCases,id:\.self) { action in
+                            Button { care.perform(action,for:kind) } label: { Label(action.title,systemImage:action.symbol) }
+                                .disabled(care.action != nil)
+                        }
+                    }
+                    Divider()
+                }
+                Button(SettingsPage.dockPets.title) { state.owner?.openSettings(.dockPets) }
+            }
+            .opacity(obstructed ? 0:1)
+            .allowsHitTesting(!obstructed)
             .position(x:x,y:48-side*0.5)
             .task(id:input) { await stroll() }
             .onDisappear { state.friendBox = .null }
     }
     @MainActor private func stroll() async {
-        let lo = min(side+6,g.span*0.5)
-        let hi = max(lo,g.span-lo)
-        var center = min(hi,max(lo,x > 0 ? x:g.span*0.37))
+        let width = kind == .cat || kind == .dog ? side*2:side
+        let preferred = x > 0 ? x:g.span*0.37
+        guard let run = FriendPath.lane(rail:g.box,center:preferred,halfWidth:width/2,
+                                        height:side+11,obstacles:state.obstacles) else {
+            obstructed = true
+            state.friendBox = .null;state.friendHover = false
+            return
+        }
+        let lo = run.lowerBound,hi = run.upperBound
+        var center = min(hi,max(lo,preferred))
+        x = center;obstructed = false
         var ticks = 0
         if idle && awake && active {
             withAnimation(.easeInOut(duration:0.23)) { stretch = true }
@@ -186,11 +271,13 @@ struct DockWalk: View {
             let sleeping = restingUntil.map { $0 > Date.now } ?? false
             let fly = kind == .drone
             let nearby = state.pointer.map { abs($0-center) < 62 } ?? false
-            let retreat = kind == .cat && nearby && !state.friendHover
+            let sweeping = kind == .winter && state.reaction > 0
+            let retreat = (kind == .cat && nearby || sweeping) && !state.friendHover
             let wandering = (ticks/70)%4 != 2 || retreat || fly
-            stepping = active && wandering && !sleeping && !state.friendHover
+            stepping = active && wandering && !sleeping && !state.friendHover && hi-lo > 2
             if stepping {
-                if let cursor = state.pointer,retreat {
+                if sweeping { direction = state.impact*g.span > center ? -1:1 }
+                else if let cursor = state.pointer,retreat {
                     direction = cursor > center ? -1:1
                 }
                 if center <= lo { direction = 1 }
@@ -198,10 +285,15 @@ struct DockWalk: View {
                 let pace:CGFloat = retreat ? 5.1:fly ? 3.9:kind == .dog ? 2.65:1.8
                 center = min(hi,max(lo,center+direction*pace))
             }
-            x = center
-            let width = kind == .cat || kind == .dog ? side*2:side
+            if stepping { withAnimation(.linear(duration:0.083)) { x = center } }
+            else { x = center }
             state.friendBox = CGRect(x:g.box.minX+x-width/2,y:g.box.maxY,width:width,height:side)
-            if !active || sleeping { return }
+            if sleeping,let end = restingUntil {
+                do { try await Task.sleep(for:.seconds(min(86400,max(0,end.timeIntervalSinceNow)))) } catch { return }
+                if Date() >= end && journal.asleepUntil == end { care.change { $0.wake(kind) } }
+                return
+            }
+            if !active { return }
             if !awake && ticks >= 480 {
                 idle = true;stepping = false
                 return

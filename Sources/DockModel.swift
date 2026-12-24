@@ -247,6 +247,47 @@ struct DockEntry: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+/// A catalogue tile represents a widget type. A pinned tile always addresses
+/// one specific instance, even with an active search or a changed order.
+struct DockGalleryTile:Identifiable {
+    let widget:DockWidget
+    let pinned:DockEntry?
+    let count:Int
+    let detail:String?
+    var id:String { pinned?.id.uuidString ?? widget.id }
+    var title:String {
+        if detail != nil,let name = pinned?.alias,!name.isEmpty { return name }
+        return widget.label
+    }
+
+    static func inDock(_ profile:DockProfile,query:String) -> [Self] {
+        let counts = Dictionary(grouping:profile.items.compactMap(\.widget),by:{ $0 }).mapValues(\.count)
+        var seen:[DockWidget:Int] = [:]
+        return profile.items.compactMap { item -> Self? in
+            guard let w = item.widget else { return nil }
+            let count = counts[w] ?? 1
+            seen[w,default:0] += 1
+            let number = seen[w] ?? 1
+            let note = ["city","zone","login","agent"].compactMap { item.options[$0] }
+                .first(where:{ !$0.isEmpty })?.replacingOccurrences(of:"_",with:" ")
+            let name = note ?? (item.alias.isEmpty ? nil:w.label)
+            let rank = count > 1 ? "№ \(number)":nil
+            let description = [name,rank].compactMap { $0 }.joined(separator:" · ")
+            guard w.matches(query,extra:item.alias + " " + description) else { return nil }
+            return .init(widget:w,pinned:item,count:count,detail:description.isEmpty ? nil:description)
+        }
+    }
+
+    static func available(_ profile:DockProfile,group:DockGroup?,query:String) -> [Self] {
+        let attached = Dictionary(grouping:profile.items.filter { $0.widget != nil },by:\.value)
+        return DockWidget.allCases.compactMap { w in
+            guard (group == nil || w.group == group),w.matches(query) else { return nil }
+            let items = attached[w.rawValue] ?? []
+            return Self(widget:w,pinned:items.first,count:items.count,detail:nil)
+        }
+    }
+}
+
 struct DockProfile: Codable, Identifiable, Equatable, Sendable {
     var id = UUID()
     var name: String

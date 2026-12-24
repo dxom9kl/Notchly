@@ -261,7 +261,11 @@ final class IslandController: NSObject {
         bubble.restore()
         hub.apps.prepare(hub.options.home.apps)
         hub.dock.openPage = { [weak self] page in self?.expand(page) }
-        hub.dock.$options.map(\.agentDisplay).removeDuplicates().dropFirst().receive(on:DispatchQueue.main)
+        bottom.hold = { [weak self] in self?.dock.holdIndicators($0) }
+        bottom.occupied = { [weak self] in self?.dock.indicatorsMoved($0) }
+        hub.dock.$options.removeDuplicates { prior,next in
+            prior.agentDisplay == next.agentDisplay && prior.popover == next.popover
+        }.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.bottom.refresh() }.store(in:&observations)
         dock.onLayout = { [weak self] in self?.bottom.refresh() }
         dock.start()

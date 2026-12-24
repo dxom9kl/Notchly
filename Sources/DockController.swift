@@ -57,6 +57,7 @@ final class DockBarState: ObservableObject {
     @Published var impact: CGFloat = 0.5
     @Published var mascot:DockPet = .off
     var friendBox = CGRect.null
+    @Published var obstacles:[CGRect] = []
     @Published var friendHover = false
     @Published var cityLights = true
     @Published var snowCleared: TimeInterval = 0
@@ -69,7 +70,7 @@ final class DockBarState: ObservableObject {
     private var mayConceal:Bool {
         guard let owner,shown else { return false }
         return presence.canConceal(automatic:owner.store.options.autoHide || fullScreen,inside:insideBar,
-                                   edge:isAtEdge,popup:owner.popup.display == layout.screen,keyboard:keyboardApp != nil)
+                                   edge:isAtEdge,popup:owner.popup.display == layout.screen || owner.holdingIndicator(on:layout.screen),keyboard:keyboardApp != nil)
     }
     weak var owner: DockController?
     private var conceal: Task<Void,Never>?
@@ -239,6 +240,31 @@ final class DockController {
     var resting = false { didSet { if oldValue != resting { update() } } }
     var capturing = false { didSet { if oldValue != capturing { update() } } }
     var onLayout: () -> Void = {}
+    private var indicatorAreas = [CGRect]()
+    func indicatorsMoved(_ rectangles:[CGRect]) {
+        guard indicatorAreas != rectangles else { return }
+        indicatorAreas = rectangles
+        updateObstacles()
+    }
+    private func updateObstacles() {
+        for bar in bars.values {
+            var occupied = indicatorAreas
+            if popup.display == bar.layout.screen { occupied.append(popup.box) }
+            if bar.obstacles != occupied { bar.obstacles = occupied }
+        }
+    }
+    private var indicatorScreens = Set<String>()
+    func holdingIndicator(on screen:String) -> Bool {
+        guard let bar = bars[screen] else { return false }
+        return indicatorScreens.contains(screen) && !bar.fullScreen && bar.layout.geometry.edge == .bottom
+    }
+    func holdIndicators(_ screens:Set<String>) {
+        guard screens != indicatorScreens else { return }
+        indicatorScreens = screens
+        guard serving else { return }
+        for bar in bars.values where holdingIndicator(on:bar.layout.screen) && !bar.shown { bar.show() }
+        track()
+    }
     private var expandedWidget: DockEntry?
     var applicationWindows: (DockBarState,Int,NSRunningApplication,Bool) -> Void = { _,_,_,_ in }
 
@@ -289,9 +315,10 @@ final class DockController {
         }.store(in:&updates)
         store.$activePID.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.switcher.refreshBadges() }.store(in:&updates)
-        popup.didOpen = { [weak self] in self?.track() }
+        popup.didOpen = { [weak self] in self?.updateObstacles(); self?.track() }
         popup.didClose = { [weak self] in
             guard let self else { return }
+            updateObstacles()
             switcher.clearPreview()
             hub.widgets.dismiss()
             expandedWidget = nil
@@ -410,7 +437,7 @@ final class DockController {
                 if popup.display == key { popup.hide(immediate:true) }
                 bar.hide(immediate:true)
             }
-            else if (!options.autoHide && !full) || bar.shown { bar.show() }
+            else if (!options.autoHide && !full) || bar.shown || holdingIndicator(on:key) { bar.show() }
             if !options.autoHide && !full && options.flag("dock.reserve") {
                 let amount = layout.geometry.cross+10
                 reserved[key] = WindowClearance(bounds:DockClearance.coords(screen.visibleFrame),edge:edge,amount:amount)
@@ -460,8 +487,14 @@ final class DockController {
             }
             if pet != .off { resident = pet }
         }
+        updateObstacles()
         store.care.visible(store.options.flag("pet.care",true) ? resident:nil)
-        if store.reservedFrames != areas { store.reservedFrames = areas; onLayout() }
+        let themes = bars.filter { areas[$0.key] != nil }.mapValues { $0.layout.profile.theme }
+        if store.reservedFrames != areas || store.reservedThemes != themes {
+            store.reservedFrames = areas
+            store.reservedThemes = themes
+            onLayout()
+        }
     }
     private func listen() {
         let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDragged,.rightMouseDragged,.leftMouseUp]

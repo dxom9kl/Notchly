@@ -65,6 +65,33 @@ struct PopupSettings: SettingsPart {
             placement(tr("Агенти", "Agents"), .question, $hub.options.popups.agentEdge,
                       tr("Активність, запитання, завершення й ліміти.", "Activity, questions, completions and limits."))
         }
+        if options.volumeEdge == .bottom || options.brightnessEdge == .bottom || options.agentEdge == .bottom {
+            heading(tr("Нижня панель","Lower edge","Нижняя панель"))
+            group {
+                row(tr("Положення","Alignment","Расположение")) {
+                    Picker("",selection:$hub.options.popups.bottomAlignment) {
+                        ForEach(PanelOptions.Popups.Alignment.allCases,id:\.self) { side in
+                            switch side {
+                            case .left: Text(tr("Ліворуч","Left")).tag(side)
+                            case .center: Text(tr("У центрі","Center","По центру")).tag(side)
+                            case .right: Text(tr("Праворуч","Right")).tag(side)
+                            }
+                        }
+                    }.pickerStyle(.segmented).labelsHidden().frame(width:234)
+                }
+                if options.volumeEdge == .bottom || options.brightnessEdge == .bottom {
+                    divider
+                    toggle(tr("Вузька смужка гучності та яскравості","Slim volume and brightness bar","Узкая полоска громкости и яркости"),
+                           $hub.options.popups.narrowIndicators)
+                }
+                divider
+                toggle(tr("Показувати прихований Dock","Reveal hidden Dock","Показывать скрытый Dock"),
+                       $hub.options.popups.revealDock,
+                       tr("Поки видно індикатор. У повноекранному режимі Dock залишається прихованим.",
+                          "Keep it visible during an activity. Full-screen apps stay undisturbed.",
+                          "На время события. В полноэкранном режиме Dock останется скрытым."))
+            }
+        }
         heading(tr("Вигляд карток", "Card style"))
         HStack(spacing: 9) {
             ForEach(PanelOptions.Popups.Style.allCases, id: \.self) { style in
@@ -131,7 +158,10 @@ struct PopupSettings: SettingsPart {
     private func placement(_ title: String, _ kind: NotchCard.Kind, _ edge: Binding<PanelOptions.Popups.Edge>,
                            _ detail: String? = nil) -> some View {
         row(title, detail) {
-            Picker(title, selection: edge) {
+            Picker(title, selection: Binding(get:{ edge.wrappedValue },set:{ value in
+                selected = kind
+                edge.wrappedValue = value
+            })) {
                 Text(tr("Угорі", "Top")).tag(PanelOptions.Popups.Edge.top)
                 Text(tr("Унизу", "Bottom")).tag(PanelOptions.Popups.Edge.bottom)
             }.labelsHidden().pickerStyle(.segmented).frame(width: 152)
@@ -151,9 +181,7 @@ struct PopupSettings: SettingsPart {
         return VStack(spacing: 14) {
             Group {
                 if bottom {
-                    NotchCardView(card: card, still: true, options: options)
-                        .background(.black, in: .rect(cornerRadius: 23))
-                        .padding(.top, 14)
+                    IndicatorSample(hub:hub,store:hub.dock,card:card,options:options)
                 } else if case .volume(let level) = card, options.illustrations {
                     VolumeStrip(level: level, camera: 70).frame(height: 30)
                 } else {

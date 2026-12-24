@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 @main
 struct CareTests {
@@ -41,6 +42,56 @@ struct CareTests {
         let safe = DockCare(settings)
         precondition(safe.recovered && settings.data(forKey:DockCare.key+".backup") == bad)
         precondition(safe.album == FriendAlbum())
+        var companion = FriendAlbum()
+        companion.credit(.hamster,minutes:12,at:time)
+        precondition(companion.record(.hamster).request(at:time) == nil)
+        precondition(companion.record(.hamster).request(at:time+8*3600) == .treat)
+        _ = companion.interact(.hamster,.nap,at:time+8*3600)
+        precondition(companion.record(.hamster).request(at:time+8*3600+90) == nil)
+        companion.coins = 1000
+        precondition(!companion.buy(.cat,.coat))
+        companion.owners[DockPet.cat.rawValue] = FriendJournal(points:220)
+        for item in FriendItem.allCases {
+            let old = companion.coins
+            if !companion.unlocked.contains(item) {
+                precondition(companion.buy(.cat,item) && companion.coins == old-item.cost)
+            }
+            precondition(!companion.buy(.cat,item))
+            companion.wear(.cat,item)
+            precondition(companion.record(.cat).equipped(item.kind) == item)
+        }
+        let saved = try JSONEncoder().encode(companion)
+        precondition(FriendAlbum.decode(saved) == companion)
+        restored.visible(.dog,at:0,now:time)
+        restored.reset(.dog,at:59)
+        restored.visible(nil,at:65,now:time+65)
+        precondition(restored.album.record(.dog).minutes == 0)
+        for origin in [CGFloat(-1920),0,1512] {
+            let rail = CGRect(x:origin,y:128,width:660,height:60)
+            let card = CGRect(x:origin+160,y:187,width:288,height:72)
+            let second = CGRect(x:origin+500,y:188,width:160,height:90)
+            let high = CGRect(x:origin,y:242,width:660,height:90)
+            for c in stride(from:CGFloat(0),through:660,by:5) {
+                let lane = FriendPath.lane(rail:rail,center:c,halfWidth:21,height:26,obstacles:[card,second,high])!
+                for x in [lane.lowerBound,lane.upperBound] {
+                    let body = CGRect(x:origin+x-21,y:188,width:42,height:26)
+                    precondition(!body.intersects(card) && !body.intersects(second))
+                }
+            }
+            precondition(FriendPath.lane(rail:rail,center:440,halfWidth:21,height:26,obstacles:[high]) == 26...634)
+            precondition(FriendPath.lane(rail:rail,center:125,halfWidth:21,height:26,obstacles:[rail]) == nil)
+        }
+        for x in stride(from:CGFloat(-240),through:42,by:14) {
+            for y in stride(from:CGFloat(-148),through:42,by:13) {
+                var flight = FriendThrow(start:CGSize(width:x,height:y),predicted:CGSize(width:x*4,height:y*3))
+                for i in 0..<160 {
+                    flight.step(i%10 == 0 ? 0.12:1/60)
+                    precondition(FriendThrow.clamp(flight.offset) == flight.offset && flight.offset.width.isFinite && flight.offset.height.isFinite)
+                }
+                precondition(flight.settled)
+            }
+        }
+        print("PASS — 315 throws, three display origins, obstructed paths, rarity and time reset")
         print("PASS — time across displays, gifts, store, naps, wake, local recovery and reset")
     }
 }

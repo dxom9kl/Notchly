@@ -110,6 +110,7 @@ final class DockStore: ObservableObject {
     var displaySettings: (SettingsPage) -> Void = { _ in }
     var openPage: (SectionID) -> Void = { _ in }
     var reservedFrames: [String:CGRect] = [:]
+    var reservedThemes: [String:DockTheme] = [:]
     var toggleWindows: () -> Void = {}
     var showStudio: () -> Void = {}
     var refreshWindows: () -> Void = {}

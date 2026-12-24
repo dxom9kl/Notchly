@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Content is shared between the live surface and the settings preview.
-private struct PopupContent {
+struct PopupContent {
     var title: String
     var detail: String?
     var symbol: String

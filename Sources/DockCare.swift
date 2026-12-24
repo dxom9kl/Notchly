@@ -25,14 +25,35 @@ enum FriendAction: String, CaseIterable, Codable {
 
 enum FriendItem: String, CaseIterable, Codable {
     case biscuit, ball, blanket, collar, gold, crown, toy, scarf, mint, ribbon
-    enum Kind: String, Codable { case food, toy, bed, collar, hat }
+    case fish, apple, yarn, comet, pillow, hoodie, coat, cap
+    enum Kind: String, Codable { case food, toy, bed, collar, hat, clothing }
+    enum Rarity:CaseIterable {
+        case common,rare,epic,legendary
+        var title:String {
+            switch self {
+            case .common: tr("Звичайний","Common","Обычный")
+            case .rare: tr("Рідкісний","Rare","Редкий")
+            case .epic: tr("Епічний","Epic","Эпический")
+            case .legendary: tr("Легендарний","Legendary","Легендарный")
+            }
+        }
+    }
+    var rarity:Rarity {
+        switch level {
+        case 1: .common
+        case 2,3: .rare
+        case 4: .epic
+        default: .legendary
+        }
+    }
     var kind:Kind {
         switch self {
-        case .biscuit,.mint: .food
-        case .ball,.toy: .toy
-        case .blanket: .bed
+        case .biscuit,.mint,.fish,.apple: .food
+        case .ball,.toy,.yarn,.comet: .toy
+        case .blanket,.pillow: .bed
         case .collar,.gold,.scarf: .collar
-        case .crown,.ribbon: .hat
+        case .crown,.ribbon,.cap: .hat
+        case .hoodie,.coat: .clothing
         }
     }
     var title:String {
@@ -46,26 +67,34 @@ enum FriendItem: String, CaseIterable, Codable {
         case .collar:tr("Нашийник","Collar","Ошейник")
         case .gold:tr("Золотий нашийник","Gold collar","Золотой ошейник")
         case .crown:tr("Корона","Crown","Корона")
+        case .fish:tr("Рибка","Fish","Рыбка")
+        case .apple:tr("Яблуко","Apple","Яблоко")
+        case .yarn:tr("Клубок","Yarn","Клубок")
+        case .comet:tr("Комета","Comet","Комета")
+        case .pillow:tr("Подушка","Pillow","Подушка")
+        case .hoodie:tr("Худі","Hoodie","Худи")
+        case .coat:tr("Дощовик","Raincoat","Дождевик")
+        case .cap:tr("Кепка","Cap","Кепка")
         case .ribbon:tr("Бант","Ribbon","Бант")
         }
     }
     var cost:Int {
         switch self {
         case .biscuit,.ball:0
-        case .blanket,.collar:12
-        case .toy,.scarf:26
-        case .mint,.ribbon:40
-        case .gold:75
-        case .crown:150
+        case .blanket,.collar,.apple:12
+        case .toy,.scarf,.fish,.yarn:26
+        case .mint,.ribbon,.cap,.pillow:40
+        case .gold,.hoodie:75
+        case .crown,.comet,.coat:150
         }
     }
     var level:Int {
         switch self {
-        case .biscuit,.ball,.collar,.blanket:1
-        case .toy,.scarf,.mint:2
-        case .ribbon:3
-        case .gold:4
-        case .crown:5
+        case .biscuit,.ball,.collar,.blanket,.apple:1
+        case .toy,.scarf,.mint,.fish,.yarn:2
+        case .ribbon,.cap,.pillow:3
+        case .gold,.hoodie:4
+        case .crown,.comet,.coat:5
         }
     }
     var symbol:String {
@@ -78,6 +107,14 @@ enum FriendItem: String, CaseIterable, Codable {
         case .scarf:"wind"
         case .collar,.gold:"circle.dotted"
         case .crown:"crown.fill"
+        case .fish:"fish.fill"
+        case .apple:"leaf.circle.fill"
+        case .yarn:"circle.hexagongrid.fill"
+        case .comet:"sparkles"
+        case .pillow:"bed.double.circle.fill"
+        case .hoodie:"tshirt.fill"
+        case .coat:"cloud.rain.fill"
+        case .cap:"graduationcap.fill"
         case .ribbon:"gift.fill"
         }
     }
@@ -98,6 +135,16 @@ struct FriendJournal: Codable, Equatable {
     }
     func available(_ action: FriendAction,at date:Date) -> Bool {
         !sleeping(at:date) && date.timeIntervalSince(care[action.rawValue] ?? .distantPast) >= 3
+    }
+    func equipped(_ kind:FriendItem.Kind) -> FriendItem? {
+        toys[kind.rawValue].flatMap(FriendItem.init(rawValue:))
+    }
+    /// A hint appears only while interacting with the pet. Use a stable
+    /// order for equally low needs, and never interrupt a nap.
+    func request(at date:Date) -> FriendAction? {
+        guard !sleeping(at:date) else { return nil }
+        let actions:[FriendAction] = [.treat,.walk,.play,.pet]
+        return actions.filter { mood($0,at:date) <= 0.23 }.min { mood($0,at:date) < mood($1,at:date) }
     }
     func wearing(_ item:FriendItem) -> Bool { toys[item.kind.rawValue] == item.rawValue }
 }
@@ -229,6 +276,7 @@ final class DockCare:ObservableObject {
         }
     }
     func perform(_ action:FriendAction,for pet:DockPet) {
+        guard self.action == nil else { return }
         var applied = false
         change { applied = $0.interact(pet,action,at:.now) }
         guard applied else { return }
@@ -239,7 +287,12 @@ final class DockCare:ObservableObject {
             self?.action = nil;self?.played = nil
         }
     }
-    func reset(_ pet:DockPet?) {
+    func reset(_ pet:DockPet?,at time:TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        if pet == nil || active == pet { last = active == nil ? nil:time }
+        if pet == nil || played == pet {
+            actionReset?.cancel();actionReset = nil
+            played = nil;action = nil
+        }
         if let pet {
             elapsed[pet] = nil
             change { $0.owners[pet.rawValue] = nil }

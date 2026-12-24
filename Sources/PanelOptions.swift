@@ -134,6 +134,34 @@ struct PanelOptions: Equatable {
     struct Popups: Codable, Equatable {
         /// One destination per source. The two edges never subscribe separately.
         enum Edge: String, CaseIterable, Codable { case top, bottom }
+        enum Alignment:String,CaseIterable,Codable { case left,center,right }
+        struct Placement:Equatable {
+            let frame:CGRect
+            let source:CGRect
+            let factor:CGFloat
+
+            init(area:CGRect,tray:CGRect?,size:CGSize,scale:CGFloat,side:Alignment,joined:Bool) {
+                let rail = tray ?? area
+                let margin:CGFloat = 12
+                let baseline = tray?.maxY ?? area.minY
+                let y = baseline + (joined && tray != nil ? -1:14)
+                let limit = min(max(1,area.width-2*margin)/max(1,size.width),max(1,area.maxY-y-6)/max(1,size.height))
+                factor = min(scale.isFinite ? max(0.1,scale):1,limit)
+                let w = max(1,ceil(size.width*factor)),h = max(1,ceil(size.height*factor))
+                let room = max(0,rail.width-w)
+                let pad = min(room/2,joined ? 28:16)
+                let offset:CGFloat = switch side {
+                case .left: pad
+                case .center: room/2
+                case .right: room-pad
+                }
+                let origin = w > rail.width ? rail.midX-w/2:rail.minX+offset
+                let low = area.minX+min(margin,max(0,(area.width-w)/2))
+                let x = max(low,min(origin,area.maxX-w-margin))
+                frame = CGRect(x:x.rounded(),y:min(y,area.maxY-h).rounded(),width:w,height:h)
+                source = CGRect(x:frame.midX-6,y:baseline-9,width:12,height:9)
+            }
+        }
         enum Kind: CaseIterable {
             case volume, display, keyboard, media, input, airpods, power, download, shot, agent, question
 
@@ -172,6 +200,9 @@ struct PanelOptions: Equatable {
         var volumeEdge = Edge.top
         var brightnessEdge = Edge.top
         var agentEdge = Edge.top
+        var bottomAlignment = Alignment.center
+        var narrowIndicators = true
+        var revealDock = false
     }
 
     struct MenuBar: Codable, Equatable {
@@ -367,6 +398,9 @@ extension PanelOptions.Popups {
         if let saved = try? values.decode(Edge.self, forKey: .volumeEdge) { volumeEdge = saved }
         if let saved = try? values.decode(Edge.self, forKey: .brightnessEdge) { brightnessEdge = saved }
         if let saved = try? values.decode(Edge.self, forKey: .agentEdge) { agentEdge = saved }
+        if let saved = try? values.decode(Alignment.self,forKey:.bottomAlignment) { bottomAlignment = saved }
+        if let saved = try? values.decode(Bool.self,forKey:.narrowIndicators) { narrowIndicators = saved }
+        if let saved = try? values.decode(Bool.self,forKey:.revealDock) { revealDock = saved }
     }
 }
 

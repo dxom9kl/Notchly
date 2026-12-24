@@ -8,10 +8,13 @@ import UniformTypeIdentifiers
 enum DockTransfer {
     nonisolated static let local = UTType(exportedAs:"ua.obriy.notch.dock-item")
     nonisolated static var accepted: [UTType] { [local,.fileURL,.url] }
-    private struct Mark: Codable { var id: UUID; var profile: UUID }
-    static func provider(_ item: DockEntry, profile: UUID) -> NSItemProvider {
+    private struct Mark: Codable { var id: UUID; var profile: UUID; var template:DockWidget? }
+    static func template(_ widget:DockWidget,profile:UUID) -> NSItemProvider {
+        provider(.widget(widget),profile:profile,template:widget)
+    }
+    static func provider(_ item: DockEntry, profile: UUID,template:DockWidget? = nil) -> NSItemProvider {
         let src = item.url.map { NSItemProvider(object:$0 as NSURL) } ?? NSItemProvider()
-        let data = try? JSONEncoder().encode(Mark(id:item.id,profile:profile))
+        let data = try? JSONEncoder().encode(Mark(id:item.id,profile:profile,template:template))
         src.registerDataRepresentation(forTypeIdentifier:local.identifier, visibility:.ownProcess) { copy in
             copy(data,nil)
             return nil
@@ -26,7 +29,9 @@ enum DockTransfer {
             src.loadDataRepresentation(forTypeIdentifier:local.identifier) { data,_ in
                 guard let data, let local = try? JSONDecoder().decode(Mark.self,from:data) else { return }
                 Task { @MainActor in
-                    if profile == local.profile { store.changeProfile(profile) { $0.move(local.id,before:before) } }
+                    if let widget = local.template {
+                        store.changeProfile(profile) { _ = $0.add(.widget(widget),before:before) }
+                    } else if profile == local.profile { store.changeProfile(profile) { $0.move(local.id,before:before) } }
                     else if var item = store.options.profiles.first(where:{ $0.id == local.profile })?.items.first(where:{ $0.id == local.id }) {
                         item.id = UUID()
                         store.changeProfile(profile) { $0.add(item,before:before) }
@@ -45,7 +50,7 @@ enum DockTransfer {
     static func remove(_ providers:[NSItemProvider],store:DockStore,profile:UUID) -> Bool {
         guard let provider = providers.first(where:{ $0.hasItemConformingToTypeIdentifier(local.identifier) }) else { return false }
         provider.loadDataRepresentation(forTypeIdentifier:local.identifier) { data,_ in
-            guard let data,let item = try? JSONDecoder().decode(Mark.self,from:data),item.profile == profile else { return }
+            guard let data,let item = try? JSONDecoder().decode(Mark.self,from:data),item.profile == profile,item.template == nil else { return }
             Task { @MainActor in
                 store.changeProfile(profile) { $0.items.removeAll(where:{ $0.id == item.id }) }
                 if store.editing == item.id { store.editing = nil }

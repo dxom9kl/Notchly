@@ -53,6 +53,7 @@ struct DockOpening {
     let lift: CGFloat
     let frame: CGRect
     let tray: CGRect?
+    var shaded = false
 
     init(style: DockPopupStyle, edge: DockEdge, source: CGRect, frame: CGRect, tray: CGRect? = nil) {
         self.tray = tray
@@ -83,7 +84,12 @@ struct DockFlyout<Content:View>: View {
                                             progress:reveal.open ? 1:0))
             } else {
                 content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                    .background { DockCardFinish(theme:theme,corner:corner) }
+                    .background {
+                        DockCardFinish(theme:theme,corner:corner)
+                        if opening.shaded {
+                            RoundedRectangle(cornerRadius:corner,style:.continuous).fill(.black.opacity(0.64))
+                        }
+                    }
                     .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
                     .padding(14)
             }
