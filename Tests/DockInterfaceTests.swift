@@ -716,7 +716,20 @@ struct DockInterfaceTests {
         }
         let sampleIcon = slots.first!.image!
         let pixels = DockIconPixels.shared.image(sampleIcon,pixel:true)
-        precondition(pixels.size.width == 20 && pixels === DockIconPixels.shared.image(sampleIcon,pixel:true))
+        precondition(pixels.size.width == 20,"pixel conversion")
+        precondition(pixels === DockIconPixels.shared.image(sampleIcon,pixel:true),"reuse pixel conversion")
+        let tiny = DockIconPixels(capacity:2)
+        let raster = pixels.cgImage(forProposedRect:nil,context:nil,hints:nil)!
+        let second = NSImage(cgImage:raster,size:pixels.size)
+        let third = NSImage(cgImage:raster,size:pixels.size)
+        let hot = tiny.image(sampleIcon,pixel:true)
+        let old = tiny.image(second,pixel:true)
+        let same = tiny.image(sampleIcon,pixel:true)
+        precondition(same === hot)
+        _ = tiny.image(third,pixel:false)
+        precondition(tiny.count == 2 && hot === tiny.image(sampleIcon,pixel:true))
+        precondition(old !== tiny.image(second,pixel:true) && tiny.count == 2)
+        print("✓ Bounded icon cache, reuse hot entries, evict the oldest")
         let outline = DockIconPixels.shared.image(sampleIcon,pixel:false)
         precondition(outline.size.width == 92 && outline.isTemplate)
         for (n,themes) in [Array(DockTheme.allCases.prefix(7)),Array(DockTheme.allCases.dropFirst(7).prefix(6)),Array(DockTheme.allCases.suffix(8))].enumerated() {

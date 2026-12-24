@@ -9,15 +9,35 @@ final class DockIconPixels {
         weak var source:NSImage?
         var outline:NSImage?
         var pixel:NSImage?
+        var last:UInt64 = 0
     }
-    private let cache = NSCache<NSString,Pair>()
-    init() { cache.countLimit = 224; cache.totalCostLimit = 10*1024*1024 }
+    // Keep the small active set predictable even when NSCache would
+    // immediately evict and rebuild every visible icon under memory
+    // pressure. 80 complete pairs cost under 3 MiB in pixel buffers.
+    private var cache:[ObjectIdentifier:Pair] = [:]
+    private var generation:UInt64 = 0
+    private let capacity:Int
+    var count:Int { cache.count }
+
+    init(capacity:Int = 80) { self.capacity = min(80,max(1,capacity)) }
 
     func image(_ source:NSImage, pixel:Bool) -> NSImage {
-        let key = String(describing:ObjectIdentifier(source)) as NSString
+        let key = ObjectIdentifier(source)
+        generation &+= 1
         let pair:Pair
-        if let existing = cache.object(forKey:key),existing.source === source { pair = existing }
-        else { pair = Pair(); pair.source = source; cache.setObject(pair,forKey:key,cost:40960) }
+        if let existing = cache[key],existing.source === source { pair = existing }
+        else {
+            if cache.count >= capacity {
+                cache = cache.filter { $0.value.source != nil }
+                if cache.count >= capacity,let oldest = cache.min(by:{ $0.value.last < $1.value.last })?.key {
+                    cache.removeValue(forKey:oldest)
+                }
+            }
+            pair = Pair()
+            pair.source = source
+            cache[key] = pair
+        }
+        pair.last = generation
         if let ready = pixel ? pair.pixel:pair.outline { return ready }
         guard let made = make(source,pixel:pixel) else { return source }
         if pixel { pair.pixel = made } else { pair.outline = made }
