@@ -7,6 +7,50 @@ struct WindowTests {
         precondition(DockStatusBadge.display("99+") == "99+" && DockStatusBadge.display("103") == "99+")
         precondition(DockStatusBadge.display("sensitive") == nil && DockStatusBadge.display("•") == "•")
         let display = CGRect(x:0,y:0,width:1440,height:900)
+        let left = CGRect(x:-1366,y:0,width:1366,height:768)
+        precondition(WindowFlightPlan.screen(for:CGRect(x:-650,y:44,width:705,height:300),in:[display,left]) == 1)
+        precondition(WindowFlightPlan.screen(for:CGRect(x:4500,y:0,width:200,height:230),in:[display,left]) == nil)
+        for area in [display,left] {
+            let source = area.insetBy(dx:110,dy:69)
+            for edge in DockEdge.allCases {
+                let anchor = edge.vertical ? CGRect(x:edge == .left ? area.minX+7:area.maxX-68,y:area.midY,width:62,height:316):
+                    CGRect(x:area.minX+16,y:area.minY+8,width:area.width-32,height:52)
+                let target = WindowFlightPlan.target(anchor,edge:edge)
+                precondition(target.width <= 64 && target.height <= 64 && anchor.contains(target))
+                for mode in WindowMinimize.allCases {
+                    for frame in 0...100 {
+                        let value = CGFloat(frame)/100
+                        let layout = WindowFlightPlan(from:source,to:target,area:area,mode:mode,edge:edge,progress:value)
+                        if mode == .system { precondition(layout == nil);continue }
+                        guard let plan = layout else { fatalError("missing frame") }
+                        precondition(plan.count >= 1 && plan.count <= 96 && (0...1).contains(plan.opacity))
+                        let start = plan.section(0).first, end = plan.section(plan.count).second
+                        if frame == 0 || frame == 100 {
+                            let rect = frame == 0 ? plan.source:plan.destination
+                            precondition(start == rect.origin && end == CGPoint(x:rect.maxX,y:rect.maxY))
+                            precondition(frame == 0 || plan.opacity == 0)
+                        }
+                        for i in 0..<plan.count {
+                            let pieces = plan.triangles(i)
+                            let a = CGFloat(i)/CGFloat(plan.count),b = CGFloat(i+1)/CGFloat(plan.count)
+                            func matches(_ uv:CGPoint,_ pt:CGPoint,_ map:CGAffineTransform) {
+                                let dest = (edge.vertical ? CGPoint(x:uv.y,y:uv.x):uv).applying(map)
+                                precondition(abs(dest.x-pt.x)<0.00001 && abs(dest.y-pt.y)<0.00001)
+                            }
+                            matches(.init(x:0,y:a),pieces.0.a,pieces.0.transform)
+                            matches(.init(x:1,y:a),pieces.0.b,pieces.0.transform)
+                            matches(.init(x:0,y:b),pieces.0.c,pieces.0.transform)
+                            matches(.init(x:1,y:b),pieces.1.a,pieces.1.transform)
+                            matches(.init(x:0,y:b),pieces.1.b,pieces.1.transform)
+                            matches(.init(x:1,y:a),pieces.1.c,pieces.1.transform)
+                            precondition(pieces.0.c == pieces.1.b && pieces.0.b == pieces.1.c)
+                            if i+1<plan.count { precondition(pieces.1.a == plan.triangles(i+1).0.b) }
+                        }
+                    }
+                }
+            }
+        }
+        print("PASS — 2,424 custom window animation frames, native fallback and multi-display targeting")
         let w = DesktopWindow(pid:912,number:25,title:"Page 10",application:"Browser",frame:display)
         let w2 = DesktopWindow(pid:741,number:99,title:"Project",application:"Notes",frame:display)
         var w3 = w

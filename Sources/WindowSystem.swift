@@ -67,7 +67,7 @@ enum WindowSystem {
     }
 
     enum Operation { case raise, close, minimize, quit }
-    @MainActor static func perform(_ command:Operation,_ item:DesktopWindow) async -> Bool {
+    @MainActor static func perform(_ command:Operation,_ item:DesktopWindow,changed:((DesktopWindow) -> Void)? = nil) async -> Bool {
         guard let app = NSRunningApplication(processIdentifier:item.pid),app != NSRunningApplication.current,!app.isTerminated else { return false }
         if command == .quit { return app.bundleIdentifier != "com.apple.finder" && app.terminate() }
         if item.number == nil {
@@ -88,28 +88,32 @@ enum WindowSystem {
             return app.activate(options:[])
         }
         let target = live
-        let success = await Task.detached(priority:.userInitiated) {
+        let outcome = await Task.detached(priority:.userInitiated) { () -> (success:Bool,changed:Bool) in
             let pairs = entries(target.pid)
             guard let i = target.match(pairs.map(\.1),allowSingle:false),
-                  !app.isTerminated,!Task.isCancelled else { return false }
+                  !app.isTerminated,!Task.isCancelled else { return (false,false) }
             let (window,meta) = pairs[i]
             switch command {
             case .raise:
                 if meta.minimized {
-                    guard AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) == .success else { return false }
+                    guard AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) == .success else { return (false,false) }
                 }
                 let main = AXUIElementSetAttributeValue(window,kAXMainAttribute as CFString,kCFBooleanTrue)
-                return AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success || main == .success
+                let raised = AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success || main == .success
+                return (raised,raised && meta.minimized && target.minimized)
             case .minimize:
                 // If an external action won the race, don't undo it.
-                guard meta.minimized == target.minimized else { return true }
-                return AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,meta.minimized ? kCFBooleanFalse:kCFBooleanTrue) == .success
+                guard meta.minimized == target.minimized else { return (true,false) }
+                let applied = AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,meta.minimized ? kCFBooleanFalse:kCFBooleanTrue) == .success
+                return (applied,applied)
             case .close:
-                guard let b:AXUIElement = value(kAXCloseButtonAttribute,window) else { return false }
-                return AXUIElementPerformAction(b,kAXPressAction as CFString) == .success
-            case .quit: return false
+                guard let b:AXUIElement = value(kAXCloseButtonAttribute,window) else { return (false,false) }
+                return (AXUIElementPerformAction(b,kAXPressAction as CFString) == .success,false)
+            case .quit: return (false,false)
             }
         }.value
+        let success = outcome.success
+        if outcome.changed && !Task.isCancelled { changed?(target) }
         if command == .raise && success {
             if app.isHidden { app.unhide() }
             return app.activate(options:[])

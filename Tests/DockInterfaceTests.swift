@@ -55,6 +55,29 @@ struct DockInterfaceTests {
                                  frame:.init(x:0,y:0,width:1180,height:800))
         }
         let mark = Bundle.main.url(forResource:"NotchlyMark",withExtension:"png").flatMap(NSImage.init(contentsOf:))
+        let columns = WindowMinimize.allCases.filter { $0 != .system }
+        let edges:[DockEdge] = [.bottom,.left,.right]
+        if let image = images[501] {
+            let flights = VStack(spacing:10) {
+                ForEach(edges,id:\.self) { edge in
+                    HStack(spacing:10) {
+                        ForEach(columns,id:\.self) { mode in
+                            let dest = CGRect(x:edge == .left ? 3:234,y:edge.vertical ? 21:2,width:20,height:20)
+                            WindowFlight(image:image,from:CGRect(x:31,y:59,width:193,height:131),to:dest,
+                                         area:CGRect(x:0,y:0,width:258,height:200),mode:mode,edge:edge,progress:0.35)
+                                .frame(width:258,height:200).background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:14))
+                        }
+                    }
+                }
+            }
+            try render(flights,"flight-layouts",.init(width:1090,height:654))
+        }
+        let choices = VStack(spacing:16) {
+            ForEach(edges,id:\.self) { edge in
+                WindowFlightChoices(selection:.constant(edge == .bottom ? "genie":"scale"),edge:edge)
+            }
+        }.padding()
+        try render(choices,"flight-settings",.init(width:710,height:444),settle:0.22)
         for mode in WindowPresentation.allCases {
             var prefs = WindowPreferences(["windows.style":mode.rawValue,"windows.motion":"instant"])
             let state = WindowSelection(rows,preferences:prefs,icons:mark.map { [84:$0] } ?? [:],preview:images)

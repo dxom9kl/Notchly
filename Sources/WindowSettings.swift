@@ -137,18 +137,108 @@ struct WindowSettings: SettingsPart {
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }
             divider; toggle(tr("Виліт до панелі","Fly to Dock on selection"),store.flagBinding("windows.fly",true))
-            divider
-            row(tr("Згортання","Minimize"),
-                tr("Застосовується до мініатюр у Notchly. Якщо мініатюра недоступна, діє системний ефект.",
-                   "For windows minimized from a Notchly preview. macOS handles the transition when no preview is available.")) {
-                Picker("",selection:store.textBinding("windows.minimize","system")) {
-                    Text("macOS").tag("system")
-                    Text(tr("Джин","Genie")).tag("genie")
-                    Text(tr("М’який джин","Soft genie")).tag("softGenie")
-                    Text(tr("Лійка","Funnel")).tag("funnel")
-                    Text(tr("Масштаб","Scale")).tag("scale")
-                }.labelsHidden().fixedSize()
+        }
+        heading(tr("Згортання","Minimize"))
+        WindowFlightChoices(selection:store.textBinding("windows.minimize","system"),edge:store.options.edge)
+        Text(tr("Застосовується до мініатюр у Notchly. Якщо мініатюра недоступна, діє системний ефект.",
+                "For windows minimized from a Notchly preview. macOS handles the transition when no preview is available."))
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+    }
+}
+
+struct WindowFlightChoices:View {
+    @Binding var selection:String
+    let edge:DockEdge
+    @State private var hover:WindowMinimize?
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    private func title(_ mode:WindowMinimize) -> String {
+        switch mode {
+        case .system: return "macOS"
+        case .genie: return tr("Джин","Genie")
+        case .softGenie: return tr("М’який джин","Soft genie")
+        case .funnel: return tr("Лійка","Funnel")
+        case .scale: return tr("Масштаб","Scale")
+        }
+    }
+
+    var body:some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:7),count:5),spacing:7) {
+            ForEach(WindowMinimize.allCases,id:\.self) { mode in
+                let selected = mode.rawValue == selection
+                Button { selection = mode.rawValue } label: {
+                    DockChoice(label:title(mode),selected:selected,hovered:hover == mode,height:83,inset:6) {
+                        WindowFlightSample(mode:mode,edge:edge,inside:hover == mode && !still)
+                    }
+                }.buttonStyle(DockPressStyle())
+                 .accessibilityAddTraits(selected ? .isSelected:[])
+                 .onHover { over in
+                     if over { hover = mode } else if hover == mode { hover = nil }
+                 }
             }
+        }
+    }
+}
+
+/// No capture in Settings. All five cards share a single drawing and exercise
+/// the same geometry as a real minimize or restore.
+private struct WindowFlightSample:View {
+    let mode:WindowMinimize
+    let edge:DockEdge
+    let inside:Bool
+    @State private var phase:CGFloat?
+    @MainActor private static let sample:NSImage? = {
+        let shape = RoundedRectangle(cornerRadius:12,style:.continuous)
+        let content = VStack(spacing:0) {
+            HStack(spacing:5) {
+                ForEach([Color.red,.yellow,.green],id:\.self) { $0.frame(width:7,height:7).clipShape(Circle()) }
+                Spacer()
+            }.padding(.horizontal,9).frame(height:21).background(Color(dock:0x393944))
+            LinearGradient(colors:[Color(dock:0x8887ff),Color(dock:0x5141ae),Color(dock:0xfb8a78)],
+                           startPoint:.topLeading,endPoint:.bottomTrailing)
+                .overlay(Image(systemName:"mountain.2.fill").font(.system(size:44)).foregroundStyle(.white.opacity(0.87)))
+        }.frame(width:184,height:124).clipShape(shape).overlay(shape.strokeBorder(.white.opacity(0.28),lineWidth:2))
+        let renderer = ImageRenderer(content:content)
+        renderer.scale = 2
+        return renderer.nsImage
+    }()
+    var body:some View {
+        GeometryReader { proxy in
+            let box = CGRect(origin:.zero,size:proxy.size)
+            let vertical = edge.vertical, left = edge == .left
+            let size = max(18,min(vertical ? box.width-25:box.width-12,vertical ? 87:81))
+            let rect = CGRect(x:(box.width-size)/2+(vertical ? (left ? 9:-9):0),
+                              y:(box.height-size*0.674)/2+(vertical ? 0:9),width:size,height:size*0.674)
+            let rail = CGRect(x:vertical ? (left ? 4:box.width-17):box.midX-33,
+                              y:vertical ? box.midY-33:4,width:vertical ? 13:66,height:vertical ? 66:13)
+            let dest = CGRect(x:vertical ? rail.midX-5:rail.maxX-14,y:vertical ? rail.minY+4:rail.midY-5,width:10,height:10)
+            ZStack {
+                Color(dock:0x1b1b23)
+                Capsule().fill(.white.opacity(0.12)).frame(width:rail.width,height:rail.height)
+                    .position(x:rail.midX,y:box.height-rail.midY)
+                ForEach(0..<5,id:\.self) { index in
+                    RoundedRectangle(cornerRadius:2.5,style:.continuous)
+                        .fill(index == 4 ? Color(dock:0xaf99ff):.white.opacity(0.34))
+                        .frame(width:8.5,height:8.5).position(
+                            x:vertical ? rail.midX:rail.minX+9+CGFloat(index)*12,
+                            y:vertical ? box.height-rail.maxY+9+CGFloat(index)*12:box.height-rail.midY)
+                }
+                if mode == .system {
+                    Image(systemName:"macwindow").font(.system(size:32,weight:.light)).foregroundStyle(.white.opacity(0.92))
+                        .position(x:rect.midX,y:box.height-rect.midY)
+                } else if let image = Self.sample {
+                    WindowFlight(image:image,from:rect,to:dest,area:box,mode:mode,edge:edge,progress:phase ?? 0.32)
+                }
+            }
+        }
+        .task(id:inside) {
+            guard mode != .system else { return }
+            guard inside else { phase = nil;return }
+            phase = 0
+            do { try await Task.sleep(for:.milliseconds(95)) } catch { return }
+            withAnimation(.timingCurve(0.3,0.08,0.31,1,duration:0.44)) { phase = 1 }
+            do { try await Task.sleep(for:.milliseconds(564)) } catch { return }
+            withAnimation(.easeOut(duration:0.38)) { phase = 0 }
         }
     }
 }

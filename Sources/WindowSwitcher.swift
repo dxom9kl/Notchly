@@ -60,9 +60,14 @@ final class WindowSelection: ObservableObject {
         }
         processing = true
         hint = nil
-        let snapshot = item.number.flatMap { images.images[$0] }
-        Task {
-            let ok = await WindowSystem.perform(command,item)
+        let snapshot = command == .minimize && preferences.minimize != .system && preferences.thumbnails
+            ? item.number.flatMap { images.images[$0] }:nil
+        let started = ProcessInfo.processInfo.systemUptime
+        Task { [self] in
+            let ok = await WindowSystem.perform(command,item) { [self] target in
+                guard !ended,snapshot != nil,ProcessInfo.processInfo.systemUptime-started < 0.7 else { return }
+                minimize(target,snapshot)
+            }
             processing = false
             guard !ended else { return }
             guard ok else {
@@ -75,7 +80,6 @@ final class WindowSelection: ObservableObject {
                 hint = tr("Не вдалося визначити доступне вікно.","Couldn't identify an available window.")
                 return
             }
-            if command == .minimize && !item.minimized { minimize(item,snapshot) }
             if command == .minimize,preferences.filter.minimized,
                let index = nav.windows.firstIndex(where:{ $0.id == item.id }) {
                 nav.windows[index].minimized.toggle()
@@ -174,9 +178,10 @@ final class WindowSwitcher {
         let state = items([app],screen:s,filter:app.processIdentifier)
         if automatic && state.nav.windows.allSatisfy({ $0.number == nil }) { state.clear(); return }
         state.dismiss = { [weak dock] in dock?.popup.hide() }
-        state.choose = { [weak self,weak dock] window in
+        state.choose = { [weak self,weak dock,weak state] window in
+            let frame = window.minimized ? window.number.flatMap { state?.images.images[$0] }:nil
             dock?.popup.hide()
-            self?.activate(window)
+            self?.activate(window,image:frame)
         }
         let count = CGFloat(state.nav.windows.count)
         let h = state.images.enabled ? 194:58
@@ -298,6 +303,10 @@ final class WindowSwitcher {
     private func key(_ event:NSEvent) -> Bool {
         guard let state = current else { return false }
         let style = state.preferences.presentation
+        if event.modifierFlags.contains(.command),KeyCombo.letter(event.keyCode) == "M" {
+            if !event.isARepeat { state.perform(.minimize) }
+            return true
+        }
         let action = WindowKeystroke.resolve(code:event.keyCode,key:KeyCombo.letter(event.keyCode) ?? "",
                 characters:event.charactersIgnoringModifiers,list:style == .list,
                 shift:event.modifierFlags.contains(.shift),repeating:event.isARepeat,count:state.nav.matches.count)
@@ -336,9 +345,15 @@ final class WindowSwitcher {
         }
         return (CGRect(x:screen.visibleFrame.midX-20,y:screen.visibleFrame.minY,width:40,height:44),.bottom)
     }
-    private func activate(_ w:DesktopWindow) {
+    private func activate(_ w:DesktopWindow,image:NSImage?) {
+        let started = ProcessInfo.processInfo.systemUptime, token = flightEpoch
         Task { [weak self] in
-            if !(await WindowSystem.perform(.raise,w)) {
+            let ok = await WindowSystem.perform(.raise,w) { target in
+                guard let self, self.flightEpoch == token, target.minimized, let image,
+                      ProcessInfo.processInfo.systemUptime-started < 0.7 else { return }
+                self.animateMinimize(target,image:image)
+            }
+            if !ok {
                 self?.store.notify(tr("Не вдалося підняти це вікно. Перевір Універсальний доступ.","Couldn't raise that window. Check Accessibility."))
             }
         }
@@ -351,13 +366,15 @@ final class WindowSwitcher {
     }
     func stop() {
         end(immediate:true); clearPreview(); refreshTask?.cancel()
-        shrinkTask?.cancel();shrinking?.clear();shrinking = nil
+        clearFlight()
     }
     func end(activate window: DesktopWindow? = nil,immediate:Bool = false) {
+        if immediate { clearFlight() }
         tokens.forEach(NSEvent.removeMonitor); tokens.removeAll()
         opening?.cancel(); pressing?.cancel(); clearing?.cancel()
         enabledHold = nil
         let state = current
+        let frame = window?.minimized == true ? window?.number.flatMap { state?.images.images[$0] }:nil
         current = nil
         state?.moved = {}
         if let screen = sourceScreen,let bar = dock?.bars[screen.dockKey] {
@@ -375,28 +392,40 @@ final class WindowSwitcher {
                 state?.clear()
             }
         } else { panel.clear(); state?.clear() }
-        if let window { activate(window) }
+        if let window { activate(window,image:frame) }
     }
 
     private var shrinking: DockPanel?
     private var shrinkTask: Task<Void,Never>?
+    private var flightEpoch = 0
+    private func clearFlight() {
+        flightEpoch &+= 1
+        shrinkTask?.cancel();shrinkTask = nil
+        shrinking?.clear();shrinking = nil
+    }
     private func animateMinimize(_ item:DesktopWindow,image:NSImage?) {
-        guard let image,prefs.minimize != .system,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
-              let screen = NSScreen.screens.first(where:{ WindowSystem.display($0).intersects(item.frame) }) else { return }
-        let (target,edge) = source(for:item,screen:screen)
-        let top = NSScreen.screens.first?.frame.maxY ?? screen.frame.maxY
+        let screens = NSScreen.screens
+        guard let image,prefs.minimize != .system,prefs.thumbnails,
+              dock?.hub.options.behavior.animations == true,AXIsProcessTrusted(),CGPreflightScreenCaptureAccess(),
+              !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let i = WindowFlightPlan.screen(for:item.frame,in:screens.map(WindowSystem.display)) else { return }
+        let screen = screens[i]
+        let (anchor,edge) = source(for:item,screen:screen)
+        let target = WindowFlightPlan.target(anchor,edge:edge)
+        let top = screens.first?.frame.maxY ?? screen.frame.maxY
         var from = item.frame; from.origin.y = top-item.frame.maxY
-        let area = screen.frame
-        shrinkTask?.cancel()
-        shrinking?.clear()
+        let area = from.union(target).insetBy(dx:-12,dy:-12).intersection(screen.frame).integral
+        guard WindowFlightPlan(from:from,to:target,area:area,mode:prefs.minimize,edge:edge,progress:0) != nil else { return }
+        clearFlight()
         let win = DockPanel()
         win.ignoresMouseEvents = true
-        let view = ShrinkingWindow(image:image,from:from,to:target,area:area,mode:prefs.minimize,edge:edge)
+        win.collectionBehavior = [.moveToActiveSpace,.fullScreenAuxiliary,.ignoresCycle]
+        let view = ShrinkingWindow(image:image,from:from,to:target,area:area,mode:prefs.minimize,edge:edge,reverse:item.minimized)
         win.present(view,at:area)
         shrinking = win
         shrinkTask = Task { [weak self] in
             do { try await Task.sleep(for:.milliseconds(485)) } catch { return }
-            self?.shrinking?.clear(); self?.shrinking = nil
+            self?.clearFlight()
         }
     }
 }
@@ -406,49 +435,10 @@ private struct ShrinkingWindow: View {
     let from,to,area:CGRect
     let mode:WindowMinimize
     let edge:DockEdge
+    let reverse:Bool
     @State private var done = false
     var body:some View {
-        WindowFlight(image:image,from:from,to:to,area:area,mode:mode,edge:edge,progress:done ? 1:0)
+        WindowFlight(image:image,from:from,to:to,area:area,mode:mode,edge:edge,progress:done != reverse ? 1:0)
             .onAppear { withAnimation(.timingCurve(0.3,0.08,0.31,1,duration:mode == .softGenie ? 0.445:0.355)) { done = true } }
-    }
-}
-
-/// The preview image bends into the destination a strip at a time. Its original
-/// window is never covered or resized by the animation if the AX request fails.
-struct WindowFlight:View,Animatable {
-    let image:NSImage
-    let from,to,area:CGRect
-    let mode:WindowMinimize
-    let edge:DockEdge
-    var progress:CGFloat
-    var animatableData:CGFloat { get { progress } set { progress = newValue } }
-    var body:some View {
-        Canvas { graphics,_ in
-            let p = min(1,max(0,progress)),v = edge.vertical
-            let src = CGRect(x:from.minX-area.minX,y:area.maxY-from.maxY,width:from.width,height:from.height)
-            let end = CGRect(x:to.minX-area.minX,y:area.maxY-to.maxY,width:to.width,height:to.height)
-            let img = graphics.resolve(Image(nsImage:image))
-            let n = mode == .scale || mode == .system ? 1:64
-            let length = (v ? src.width:src.height)*(1-p)+(v ? end.width:end.height)*p
-            let start = (v ? src.minX:src.minY)*(1-p)+(v ? end.minX:end.minY)*p
-            let step = length/CGFloat(n)
-            graphics.opacity = min(1,(1-p)*4)
-            for i in 0..<n {
-                let along = (CGFloat(i)+0.5)/CGFloat(n)
-                let leading = edge == .left ? 1-along:along
-                let bias:CGFloat = mode == .funnel ? leading*1.3:mode == .genie ? (leading-0.19)*1.07:mode == .softGenie ? (leading-0.45)*0.62:0
-                let t = max(0,min(1,p+bias*sin(p * .pi)*0.63))
-                let narrowed = mode == .funnel ? t:t*t*(3-2*t)
-                let w = max(1,(v ? src.height:src.width)*(1-narrowed)+(v ? end.height:end.width)*narrowed)
-                let center = (v ? src.midY:src.midX)*(1-t)+(v ? end.midY:end.midX)*t
-                let extent = center-w/2
-                let f = v ? CGRect(x:start,y:extent,width:length,height:w):CGRect(x:extent,y:start,width:w,height:length)
-                let d = start+step*CGFloat(i)
-                let clip = v ? CGRect(x:d,y:extent,width:step+0.75,height:w):CGRect(x:extent,y:d,width:w,height:step+0.75)
-                var strip = graphics
-                strip.clip(to:Path(clip))
-                strip.draw(img,in:f)
-            }
-        }.allowsHitTesting(false)
     }
 }

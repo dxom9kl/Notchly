@@ -46,7 +46,7 @@ run ShotsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptio
 run KeysTests Sources/Keys.swift
 run OutputsTests Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/MenuDevices.swift Sources/AirPods.swift Sources/Power.swift
 run SwipeTests Sources/Swipe.swift
-run WindowTests Sources/Language.swift Sources/WindowModel.swift
+run WindowTests Sources/Language.swift Sources/WindowModel.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/WindowFlightPlan.swift
 run WidgetTimeTests Sources/Language.swift Sources/WidgetTime.swift
 run PublicDataTests Sources/WidgetPublicData.swift
 run AgentTotalsTests Sources/AgentTotals.swift
