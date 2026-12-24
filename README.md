@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Music, files, screenshots, agent activity, system stats and hidden menu bar icons, one hover away.
+  A notch for quick actions, a Dock for your workspace and Studio for screenshots and recordings.
 </p>
 
 <p align="center">
@@ -11,25 +11,31 @@
 </p>
 
 <p align="center">
-  macOS 14 or newer · Apple silicon and Intel · English and Ukrainian
+  macOS 14 or newer · Apple silicon and Intel · English, Ukrainian and Russian
 </p>
 
 <p align="center">
   <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0 Preview
+## Notchly 2.0.0
 
-The download button points to the latest **stable** version. This branch adds a separate, locally built Preview with English, Ukrainian and Russian interfaces.
+[Download 2.0.0](https://github.com/dxom9kl/Notchly/releases/download/v2.0.0/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.0) · [Setup guide](docs/customization.md#dock-and-studio)
 
-- Place the Dock on three edges, assign layouts to displays, browse 21 themes and 80 widget variants, or switch windows with ⌥Tab. Choose one location for each volume, brightness and agent indicator.
-- Open Studio to annotate images, recognize text, stitch scrolling screenshots, edit recordings and export MP4 or GIF.
-- Keep Preview on a test Mac for now. In an earlier build, clicks and keystrokes stopped working after Accessibility was revoked. Preview now starts with system key interception and Dock replacement off. The recovery logic has automated coverage. The original failure still needs a hardware test.
+Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
+
+- **Dock** can sit at the bottom or on either side. Pick a layout per display, choose from 21 themes and 80 widget variants, and add a pet. Enable **Window switcher** to use ⌥Tab in one of six layouts.
+- **Live Activities → Placement** gives volume, brightness and coding agents one location each. Keep questions at the camera and send volume to the bottom, or choose the reverse.
+- **Studio** opens local images and movies. Annotate a screenshot, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF.
+
+> [!IMPORTANT]
+> System key handling and hiding the macOS Dock start **off** each time. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
+>
+> An earlier Preview lost clicks and keystrokes after Accessibility was revoked on macOS 27.2.1. The cause is still unconfirmed. Quit Notchly before changing its Accessibility permission. Avoid testing revocation on a Mac you rely on.
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-<details>
-<summary>Watch the 2.0 Preview demos</summary>
+### Watch the four new demos
 
 These silent clips use sample data. The first three show the Dock. The fourth is a short export from Studio.
 
@@ -56,7 +62,7 @@ These silent clips use sample data. The first three show the Dock. The fourth is
   </tr>
 </table>
 
-</details>
+[More videos](docs/customization.md#video-index)
 
 ## Features
 
@@ -89,7 +95,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   <tr>
     <td width="50%" valign="top">
       <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.gif" alt="Volume, brightness and other cards appear below the camera while both agent indicators stay in view."></a>
-      <p><b>Popups</b><br>Brightness, keyboard light, playback keys and the input source can appear in the notch too. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
+      <p><b>Popups</b><br>Choose one location each for volume, brightness and agent activity. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
       <a href="docs/customization.md#popups">Preview cards</a> · <a href="docs/demos/popups.mp4">MP4</a>
     </td>
     <td width="50%" valign="top">

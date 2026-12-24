@@ -6,10 +6,10 @@
 
 ## Строки и JSON
 
-Включи «Принимать обновления через CLI», добавь канал с именем `build-status` и скопируй готовую команду из его строки. В ней указан путь к запущенной копии программы. Например, если Preview лежит в «Программах»,
+Включи «Принимать обновления через CLI», добавь канал с именем `build-status` и скопируй готовую команду из его строки. В ней указан путь к запущенной копии программы. Для обычной установки в «Программах» используй такой путь.
 
 ```sh
-notchly="/Applications/Notchly Preview.app/Contents/MacOS/Notchly"
+notchly="/Applications/Notchly.app/Contents/MacOS/Notchly"
 "$notchly" --widget push build-status 'Ready'
 printf '%s' '{"title":"Build 93","status":"running","progress":0.8}' | "$notchly" --widget push build-status
 ```

@@ -2,9 +2,32 @@
 
 Open the panel with **⌃⌥O** and press **⌘,**. In Advanced Settings, **⌘F** focuses search. Try a feature name such as **brightness**, **YouTube** or **вкладки**. Press **Return** to open the first match or **Esc** to clear the query.
 
-[Search demo](demos/settings.mp4) · [Screenshots](#screenshots) · [Agent activity](#agent-activity) · [Questions](#agent-questions) · [Hamster](#live-hamster) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
+[Dock and Studio](#dock-and-studio) · [All videos](#video-index) · [Screenshots](#screenshots) · [Agent activity](#agent-activity) · [Questions](#agent-questions) · [Hamster](#live-hamster) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
 
 The videos use Notchly’s views with sample data. Some show selected controls next to the result to make changes easier to follow.
+
+## Dock and Studio
+
+1. In **Advanced Settings → Dock**, turn on the bar and choose an edge. Leave **Hide the macOS Dock** off to keep both bars. If you explicitly enable it, Notchly temporarily changes the system Dock’s auto-hide settings. Quitting Notchly or turning off the bar restores them.
+2. In **Workspaces**, create a layout for a project. Drag in an app or folder, add a timer in **Widgets** and choose a look under **Themes**. **Displays** lets you assign a different layout to a second screen. **Pets** places a companion on the bar.
+3. In **Window switcher**, enable ⌥Tab. Hold Option, press Tab to move forward or Shift-Tab to move back, then release Option. Escape cancels. Try the six layouts with an ordinary app open.
+4. In **Live Activities → Placement**, choose a location separately for volume, brightness and agents. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
+5. In **Screenshots**, open Studio and choose an existing image or movie. Try annotating a copy or trimming a short clip. Check the exported file before sharing. Editable projects can preserve content hidden by a mask. Capturing a new screen or recording requires Screen Recording permission.
+
+**System keys** and **Hide the macOS Dock** are off at every launch. Only enable **Permissions → System keys** if you want Notchly to handle supported media keys or replace ⌘Tab. Opening System Settings, losing Accessibility or a system interruption turns interception off. Quit System Settings before turning it back on.
+
+> [!WARNING]
+> An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
+
+## Video index
+
+These are silent recordings and exports with sample data. Select a video to replay it.
+
+| Feature | Videos |
+| --- | --- |
+| Dock and Studio | [Timer](demos/v2/dock.mp4) · [Nova](demos/v2/nova.mp4) · [Bottom indicators](demos/v2/indicators.mp4) · [Studio export](demos/v2/studio.mp4) |
+| Coding agents | [Activity](demos/activity.mp4) · [Question and completion](demos/agent-questions.mp4) · [Hamster](demos/live-hamster.mp4) |
+| Notch and menu bar | [Hidden icons](demos/drawer.mp4) · [Popups](demos/popups.mp4) · [Music](demos/media.mp4) · [Tabs](demos/tabs.mp4) · [Settings](demos/settings.mp4) |
 
 ## Screenshots
 
@@ -99,13 +122,13 @@ Switch off **Compact notch → Live hamster** for the static illustrations. Moti
 
 Open **Menu bar** and turn on **Hide menu bar icons**. Allow Accessibility for the running copy so Notchly can find icons and open their menus.
 
-Click **Allow…** in **Menu bar**, **Popups** or **Monitor**. A small guide opens beside **System Settings → Privacy & Security → Accessibility**.
+For first-time setup, click **Allow…** in **Menu bar**. A small guide opens beside **System Settings → Privacy & Security → Accessibility**.
 
 <p align="center">
   <img src="accessibility-guide.png" width="336" alt="The Accessibility guide shows an old Notchly Beta entry and a draggable tile for the running Notchly app in Applications.">
 </p>
 
-If an old Notchly entry is still there after a rebuild, select that row and click **−**. Leave the app in Finder. Drag the highlighted tile into the list and turn on its switch. The tile always points to the running app, even if you renamed it. The guide closes when macOS confirms access.
+The tile points to the running app, even after a rename. For a first grant, drag the tile into the list. If you need to remove an obsolete entry or change an existing grant, quit Notchly first. Only remove the outdated entry. Reopen the installed copy from Applications after closing System Settings.
 
 - **macOS 27.** Run Notchly from `/Applications`. For each running third-party status app, choose **Menu bar** or **Hidden**. To leave just two apps beside Notchly, choose **Hide all** and put those two back on the menu bar. A brief second scan picks up items emerging from overflow. Apps you restored stay visible. New apps start visible. Helpers such as the ones in ChatGPT and Little Snitch follow their parent app.
 - **macOS 26 and earlier.** Click **Show** to reveal icons for 30 seconds. Hold **⌘** and drag a movable icon left of the divider to hide it or right to keep it visible. **Left** and **Right** add a shortcut beside Notchly. Choose **Popup** to remove the shortcut. [See hidden icons in an earlier release](menubar.gif).
@@ -136,6 +159,8 @@ A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/9
 
 ## Popups
 
+Open **Advanced Settings → Live Activities**. Placement is independent for volume, brightness and agent activity.
+
 [Watch the nine popup types](demos/popups.mp4)
 
 <p align="center">
@@ -149,7 +174,7 @@ Pick a duration, select an example and click **Preview in notch**. This uses the
 - **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. Each has its own switch, and only the volume is on at first.
 - **Notchly cards** cover AirPods, charging, downloads and agent limits.
 
-Accessibility allows Notchly to handle supported volume and brightness keys. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.
+Handling supported volume and brightness keys requires Accessibility and the **System keys** switch for the current session. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.
 
 ### Downloads and iCloud Drive
 
