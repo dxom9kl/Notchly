@@ -37,6 +37,14 @@ for locale in uk en; do
     cp "Resources/$locale.lproj/InfoPlist.strings" "$DEST/Resources/$locale.lproj/"
 done
 cp Info.plist "$DEST/"
+# Preview builds use their own defaults and never contact the public update feed.
+if [[ "${NOTCHLY_PREVIEW:-0}" == 1 ]]; then
+    plutil -replace CFBundleDisplayName -string "Notchly Preview" "$DEST/Info.plist"
+    plutil -replace CFBundleName -string "Notchly Preview" "$DEST/Info.plist"
+    plutil -replace CFBundleIdentifier -string "ua.obriy.notch.preview2" "$DEST/Info.plist"
+    plutil -replace SUEnableAutomaticChecks -bool NO "$DEST/Info.plist"
+    plutil -insert NotchlyPreview -bool YES "$DEST/Info.plist"
+fi
 ARCHS="${ARCHS:-$(uname -m)}"
 parts=()
 for arch in $ARCHS; do
@@ -51,7 +59,10 @@ lipo -create "${parts[@]}" -output "$DEST/MacOS/Notchly"
 chmod +x "$DEST/MacOS/Notchly"
 # Builds with the same certificate are one app to macOS, so an update keeps the permissions that people gave.
 # Only the maintainer has the certificate. Every other build is signed ad hoc.
-identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Notchly Signing"/ { hash = $2 } END { print hash }')
+identity=""
+if [[ "${NOTCHLY_PREVIEW:-0}" != 1 ]]; then
+    identity=$(security find-identity -p codesigning 2>/dev/null | awk '/"Notchly Signing"/ { hash = $2 } END { print hash }')
+fi
 # Clear metadata last. File Provider can tag nested Sparkle apps and XPC services too.
 chflags -R nohidden "$APP"
 xattr -rd com.apple.FinderInfo "$APP" 2>/dev/null || true

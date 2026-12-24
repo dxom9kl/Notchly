@@ -19,7 +19,10 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
         return tr("Перевірити оновлення…", "Check for Updates…")
     }
 
+    private var preview: Bool { Bundle.main.object(forInfoDictionaryKey: "NotchlyPreview") as? Bool == true }
+
     func start() {
+        guard !preview else { automatic = false; return }
         controller.startUpdater()
         let updater = controller.updater
         updater.publisher(for: \.canCheckForUpdates).removeDuplicates()
@@ -31,10 +34,12 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     }
 
     func setAutomatic(_ enabled: Bool) {
+        guard !preview else { return }
         controller.updater.automaticallyChecksForUpdates = enabled
     }
 
     func check() {
+        guard !preview else { return }
         hideNotice()
         // Sparkle would only say that it can't update a copy in this place.
         if Installation.current.isNeeded { return InstallerWindow.show() }
