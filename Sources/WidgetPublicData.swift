@@ -77,6 +77,18 @@ struct ContributionGrid: Equatable, Sendable {
     }
     let days:[Cell]
     var total: Int? { days.allSatisfy({ $0.count != nil }) ? days.compactMap(\.count).reduce(0,+):nil }
+    struct Recent:Equatable,Sendable {
+        let today:Int?, week:Int?, streak:Int
+    }
+    /// A missing count is different from a day with no contributions. Align
+    /// counters with the last date that GitHub actually returned.
+    var recent:Recent {
+        let last = days.last
+        let week = days.suffix(7)
+        let total = week.count == 7 && week.allSatisfy { $0.count != nil } ? week.compactMap(\.count).reduce(0,+):nil
+        let reversed = days.reversed().dropFirst(last?.level == 0 ? 1:0)
+        return Recent(today:last?.count,week:total,streak:reversed.prefix { $0.level > 0 }.count)
+    }
     // Public profile markup is not an API contract. Treat unknown layouts as
     // unavailable, never as a year of zero contributions.
     static func parse(_ data:Data) -> Self? {

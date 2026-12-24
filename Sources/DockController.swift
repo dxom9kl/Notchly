@@ -46,6 +46,11 @@ final class DockBarState: ObservableObject {
     let panel = DockPanel()
     @Published var layout: DockLayout
     @Published var pointer: CGFloat?
+    @Published var keyboardApp:pid_t?
+    var keyboardPoint: CGFloat? {
+        guard let keyboardApp,let i = layout.slots.firstIndex(where:{ $0.app?.processIdentifier == keyboardApp }) else { return nil }
+        return layout.geometry.center(i)
+    }
     @Published var shown = false
     @Published var reaction: TimeInterval = 0
     @Published var impact: CGFloat = 0.5
@@ -104,7 +109,7 @@ final class DockBarState: ObservableObject {
         guard let owner else { return }
         let options = owner.store.options
         let edge = layout.atEdge(point)
-        let kept = owner.popup.display == layout.screen || menuOpen
+        let kept = owner.popup.display == layout.screen || menuOpen || keyboardApp != nil
         if !shown && options.autoHide {
             if edge && !isAtEdge {
                 if options.immediate { show() }
@@ -146,7 +151,7 @@ final class DockBarState: ObservableObject {
         if index != hoverIndex {
             hover?.cancel()
             hoverIndex = index
-            if let index, layout.slots.indices.contains(index),let app = layout.slots[index].app, options.flag("windows.hover",true) {
+            if keyboardApp == nil,let index, layout.slots.indices.contains(index),let app = layout.slots[index].app, options.flag("windows.hover",true) {
                 let delay = options.hoverDelay
                 hover = Task { [weak self] in
                     do { try await Task.sleep(for:.seconds(delay)) } catch { return }

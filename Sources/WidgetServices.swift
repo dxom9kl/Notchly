@@ -72,7 +72,7 @@ extension DockWidget {
         case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather:
             return .init(width:393,height:521)
         case .clipboard,.lastCopy: return .init(width:800,height:327)
-        case .github: return .init(width:520,height:308)
+        case .github: return .init(width:520,height:376)
         case .cpu,.memory,.disk,.network,.battery,.rings: return .init(width:372,height:415)
         case .agents,.sessions,.usage,.limits,.limit: return .init(width:392,height:463)
         default: return .init(width:390,height:390)

@@ -98,7 +98,7 @@ struct DockInterfaceTests {
             let list = Array(DockWidget.allCases.dropFirst(part*20).prefix(20))
             try render(SampleTiles(hub:hub,widgets:list),"gallery-\(part)",.init(width:948,height:655))
         }
-        let names = ["Canvas","Terminal","Notes","Mail","Weather","Files","Music"]
+        let names = ["Safari","Messages","Calendar","Music","System Settings","Safari","Messages"]
         let rows = names.enumerated().map { i,s in
             DesktopWindow(pid:Int32(i+20),number:UInt32(i+1),title:s,application:s,frame:screen)
         }
@@ -109,9 +109,27 @@ struct DockInterfaceTests {
         for mode in WindowPresentation.allCases {
             let selection = WindowSelection(rows,preferences:WindowPreferences(["windows.style":mode.rawValue,"windows.motion":"instant"]),icons:icons)
             selection.nav.select(2)
+            if mode == .dock { selection.tip = 0.37 }
             try render(WindowSwitcherView(state:selection,origin:.bottom),"windows-"+mode.rawValue,mode.size,settle:0.15)
             selection.clear()
         }
+        for edge in DockEdge.allCases {
+            let box = CGRect(x:110,y:84,width:431,height:412)
+            for style in DockPopupStyle.allCases {
+                let opening = DockOpening(style:style,edge:edge,source:CGRect(x:167,y:18,width:50,height:63),frame:box)
+                for j in -5...115 {
+                    let p = CGFloat(j)/100
+                    let sample = DockMotionSample(p,opening,reduce:false)
+                    let quiet = DockMotionSample(p,opening,reduce:true)
+                    precondition(sample.x > 0 && sample.y > 0 && sample.opacity <= 1 && sample.opacity >= 0)
+                    precondition(quiet.x == 1 && quiet.y == 1 && quiet.dx == 0 && quiet.dy == 0)
+                }
+            }
+        }
+        let grid = ContributionGrid(days:(0..<365).map { i in
+            .init(date:String(i),level:i%11 < 4 ? 0:1+i%4,count:1+i%22)
+        })
+        try render(DockContributionSummary(grid:grid,size:.init(width:167,height:47)),"github-strip",.init(width:194,height:63))
         for w in [DockWidget.dial,.timer,.note,.water,.web,.units,.emoji,.agents,.clipboard,.links,.shelf,.windows,.github,.cpu,.weather] {
             let item = DockEntry.widget(w)
             let content = DockWidgetPanel(hub:hub,store:store,entry:item,widget:w,profile:profile.id,configure:{},close:{})

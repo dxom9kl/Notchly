@@ -100,6 +100,9 @@ extension DockController {
                     store.open(entry,app:slot.app,fresh:NSEvent.modifierFlags.contains(.shift))
                 }
             case .group,.folder:
+                if entry.kind == .folder && !store.options.flag("folderPopup",true) {
+                    close();store.open(entry);return
+                }
                 present(from:bar,at:i,size:.init(width:380,height:415)) {
                     DockFolderView(entry:entry,configure:configure,close:close)
                 }

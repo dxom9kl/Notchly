@@ -15,6 +15,10 @@ struct PublicDataTests {
         """
         let result = ContributionGrid.parse(Data(page.utf8))
         precondition(result?.days.map(\.level) == [0,4] && result?.total == 12)
+        let full = ContributionGrid(days:(1...7).map { .init(date:String($0),level:$0 == 7 ? 0:1,count:$0 == 7 ? 0:$0) })
+        precondition(full.recent == .init(today:0,week:21,streak:6))
+        precondition(result?.recent.week == nil && result?.recent.streak == 1)
+        precondition(ContributionGrid(days:[]).recent == .init(today:nil,week:nil,streak:0))
         precondition(ContributionGrid.parse(Data("no graph".utf8)) == nil)
         precondition(WidgetForecast.url(.infinity,45) == nil && WidgetForecast.url(10,-200) == nil)
         precondition(WidgetForecast.url(50.45,30.523)?.host == "api.open-meteo.com")

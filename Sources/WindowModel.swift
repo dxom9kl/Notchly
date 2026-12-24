@@ -138,7 +138,7 @@ struct WindowNavigator: Equatable {
 
 enum WindowEntryMotion: String, CaseIterable { case fade, rise, focus, instant }
 enum WindowEmphasis: String, CaseIterable { case border, scale, glow }
-enum WindowMinimize: String, CaseIterable { case system, genie, dissolve, funnel, scale }
+enum WindowMinimize: String, CaseIterable { case system, genie, softGenie, funnel, scale }
 
 struct WindowPreferences: Equatable {
     var enabled: Bool, command: Bool, same: Bool, workspaces: Bool

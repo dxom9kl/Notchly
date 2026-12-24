@@ -197,7 +197,7 @@ enum DockWidget: String, CaseIterable, Codable, Identifiable, Sendable {
         case .clipboard: (.paste, "Буфер обміну", "Clipboard", "doc.on.clipboard", 1.15)
         case .snippets: (.paste, "Шаблони", "Snippets", "text.quote", 1)
         case .lastCopy: (.paste, "Остання копія", "Last copy", "doc.on.doc", 2.3)
-        case .github: (.developer, "Активність GitHub", "GitHub activity", "chevron.left.forwardslash.chevron.right", 2.2)
+        case .github: (.developer, "Активність GitHub", "GitHub activity", "chevron.left.forwardslash.chevron.right", 3.55)
         }
     }
 }

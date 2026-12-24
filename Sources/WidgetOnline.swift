@@ -59,8 +59,11 @@ struct DockOnlineFace: View {
         if let url = entry.publicSource,let result = data.data[url] {
             switch result {
             case .weather(let w): forecast(w)
-            case .contributions(let g): ContributionCells(grid:g,columns:max(6,min(53,Int(size.width/3.5))))
-                    .frame(width:size.width*0.92,height:size.height*0.86)
+            case .contributions(let g):
+                if entry.options["year"] == "1" {
+                    ContributionCells(grid:g,columns:max(6,min(53,Int(size.width/3.5))))
+                        .frame(width:size.width*0.92,height:size.height*0.86)
+                } else { DockContributionSummary(grid:g,size:size) }
             case .cities: EmptyView()
             }
         } else {
@@ -116,6 +119,49 @@ struct DockOnlineFace: View {
                 }
             }
         }.lineLimit(1).minimumScaleFactor(0.51).font(.system(size:u*0.24,weight:.medium,design:.rounded)).monospacedDigit()
+    }
+}
+
+struct DockContributionSummary:View {
+    let grid:ContributionGrid
+    let size:CGSize
+    var body:some View {
+        let side = min(size.width,size.height),v = size.height > size.width
+        let stats = grid.recent
+        let layout = v ? AnyLayout(VStackLayout(alignment:.leading,spacing:2)):AnyLayout(HStackLayout(spacing:7))
+        VStack(spacing:side*0.065) {
+            if max(size.width,size.height) > side*1.75 {
+                layout {
+                    detail(stats.today,tr("день","today"))
+                    detail(stats.week,tr("тиждень","week"))
+                    detail(stats.streak,tr("серія","streak"))
+                }
+                .font(.system(size:min(11,side*0.221),weight:.semibold,design:.rounded)).monospacedDigit()
+                .minimumScaleFactor(0.6).lineLimit(1)
+            }
+            Canvas { c,s in
+                let step = max(4.5,side*0.147)
+                let rows = max(1,Int((s.height+0.7)/step)),cols = max(1,Int((s.width+0.7)/step))
+                let colors:[Color] = [Color.primary.opacity(0.12),Color(dock:0x78b37d),Color(dock:0x61c17b),
+                                      Color(dock:0x4ed677),Color(dock:0x27ef69)]
+                let start = grid.days.suffix(rows*cols)
+                let offset = rows*cols-start.count
+                let left = (s.width-step*CGFloat(cols))*0.5,top = (s.height-step*CGFloat(rows))*0.5
+                for (n,day) in start.enumerated() {
+                    let i = n+offset
+                    let r = CGRect(x:left+CGFloat(i%cols)*step,y:top+CGFloat(i/cols)*step,width:step,height:step)
+                    c.fill(Path(ellipseIn:r.insetBy(dx:step*0.105,dy:step*0.105)),with:.color(colors[max(0,min(4,day.level))]))
+                }
+            }
+        }.padding(.horizontal,side*0.135).padding(.vertical,side*0.035)
+            .frame(width:size.width,height:size.height)
+            .background(Color.white.opacity(0.065),in:RoundedRectangle(cornerRadius:side*0.37))
+    }
+    private func detail(_ n:Int?,_ name:String) -> some View {
+        HStack(spacing:3) {
+            Text(n.map(String.init) ?? "–").fontWeight(.heavy)
+            Text(name).foregroundStyle(.secondary)
+        }
     }
 }
 
@@ -236,7 +282,9 @@ struct DockOnlinePanel:View {
             Spacer()
             if let n = g.total { Text("\(n)").font(.system(size:24,weight:.bold,design:.rounded)) }
         }
-        ContributionCells(grid:g,columns:53).frame(height:90)
+        DockContributionSummary(grid:g,size:.init(width:260,height:44))
+        ContributionCells(grid:g,columns:53).frame(height:66)
+        Toggle(tr("Показувати в Dock увесь рік","Show the full year in the Dock"),isOn:flag("year")).controlSize(.small)
         HStack {
             Text(g.days.first?.date ?? "")
             Spacer()

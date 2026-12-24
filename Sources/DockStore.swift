@@ -114,7 +114,12 @@ final class DockStore: ObservableObject {
         self.defaults = defaults
         var initial = DockOptions(applications: Self.apps.filter { FileManager.default.fileExists(atPath:$0) })
         initial.enabled = Self.preview
-        if Self.preview { initial.setFlag("windows.switcher",true) }
+        if Self.preview {
+            initial.setFlag("windows.switcher",true)
+            initial.preferences["windows.style"] = WindowPresentation.dock.rawValue
+            initial.showAdd = false
+            initial.setFlag("groupRunning",true)
+        }
         if let data = defaults.data(forKey:DockOptions.key) {
             if let saved = DockOptions.decode(data,defaults:initial) { initial = saved }
             else {
@@ -193,7 +198,10 @@ final class DockStore: ObservableObject {
 
     func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true) -> [DockSlot] {
         let byPath = Dictionary(running.compactMap { app in app.bundleURL.map { ($0.path,app) } },uniquingKeysWith:{ a,_ in a })
-        var slots: [DockSlot] = [.init(id:"space",role:.workspace,name:profile.name,glyph:profile.symbol)]
+        var slots: [DockSlot] = []
+        if options.flag("workspaceButton",true) || (profile.theme.scenic && options.pet != .off) {
+            slots.append(.init(id:"space",role:.workspace,name:profile.name,glyph:profile.symbol))
+        }
         var pinned = Set(profile.items.filter { $0.kind == .application }.map(\.value))
         if options.showFinder && !pinned.contains(Self.finderPath) {
             let path = Self.finderPath
@@ -215,8 +223,13 @@ final class DockStore: ObservableObject {
             slots.append(.init(id:item.id.uuidString,role:.item,name:item.alias.isEmpty ? app?.localizedName ?? item.label : item.alias,
                                glyph:item.glyph,entry:item,app:app,image:image))
         }
+        // Optionally insert unpinned running apps before the first tool group.
+        // Pinned items retain their relative order, even with manual separators.
+        let split = options.flag("groupRunning") ? slots.firstIndex { $0.divider || $0.entry?.widget != nil }:nil
+        let tools = split.map { Array(slots[$0...]) } ?? []
+        if let split { slots.removeSubrange(split...) }
         if options.showRunning {
-            var divider = true
+            var divider = !options.flag("groupRunning") && !slots.isEmpty
             for app in running {
                 guard let path = app.bundleURL?.path, pinned.insert(path).inserted else { continue }
                 if divider {
@@ -227,9 +240,17 @@ final class DockStore: ObservableObject {
                                    glyph:"app",entry:.app(path),app:app,image:custom ?? app.icon))
             }
         }
+        if !tools.isEmpty {
+            if !tools[0].divider && !slots.isEmpty { slots.append(.init(id:"tools",role:.separator,name:"",glyph:"line.vertical")) }
+            slots.append(contentsOf:tools)
+        }
         if options.showAdd { slots.append(.init(id:"add",role:.add,name:tr("Додати до Dock", "Add to Dock"),glyph:"plus")) }
         if options.showTrash {
-            slots.append(.init(id:"trash",role:.trash,name:tr("Смітник", "Trash"),glyph:trashFull ? "trash.fill" : "trash"))
+            if !slots.isEmpty && slots.last?.divider == false {
+                slots.append(.init(id:"beforeTrash",role:.separator,name:"",glyph:"line.vertical"))
+            }
+            slots.append(.init(id:"trash",role:.trash,name:tr("Смітник", "Trash"),glyph:trashFull ? "trash.fill" : "trash",
+                               image:NSImage(named:trashFull ? NSImage.trashFullName:NSImage.trashEmptyName)))
         }
         return slots
     }

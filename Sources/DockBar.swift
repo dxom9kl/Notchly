@@ -10,11 +10,12 @@ struct DockBarView: View {
     private var g: DockGeometry { spec.geometry }
     private var theme: DockTheme { spec.profile.theme }
     private var motion: Bool { !reduce && !store.batterySaver && hub.options.behavior.animations }
-    private var hovered: Int? { state.pointer.flatMap(g.hit) }
+    private var focusPoint:CGFloat? { state.keyboardPoint ?? state.pointer }
+    private var hovered: Int? { focusPoint.flatMap(g.hit) }
     private var animating: Bool { motion && state.shown && (state.pointer != nil || state.reaction > 0 || store.options.flag("liveScenes")) }
 
     var body: some View {
-        let tiles = g.tiles(pointer:reduce ? nil:state.pointer)
+        let tiles = g.tiles(pointer:reduce ? nil:focusPoint)
         let box = g.box, o = spec.origin
         ZStack(alignment:.topLeading) {
             DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact)
@@ -32,7 +33,7 @@ struct DockBarView: View {
                     tile(slot,index,tiles[index])
                 }
             }
-            if let i = hovered, spec.slots.indices.contains(i), !spec.slots[i].divider,
+            if state.keyboardApp == nil,let i = hovered, spec.slots.indices.contains(i), !spec.slots[i].divider,
                store.options.showLabels, state.owner?.popup.showing != true {
                 label(spec.slots[i].name,tiles[i])
             }
@@ -42,7 +43,7 @@ struct DockBarView: View {
         }
         .frame(width:spec.frame.width,height:spec.frame.height,alignment:.topLeading)
         .foregroundStyle(theme.foreground)
-        .animation(motion ? .spring(response:0.19,dampingFraction:0.82):nil,value:state.pointer)
+        .animation(motion ? .spring(response:0.19,dampingFraction:0.82):nil,value:focusPoint)
         .animation(motion ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
         .animation(motion ? .easeInOut(duration:0.25):nil,value:theme)
         .offset(x:state.shown || reduce || !g.edge.vertical ? 0:g.edge == .left ? -g.cross:g.cross,
@@ -121,6 +122,11 @@ private struct DockTileButton: View {
             state.owner?.activate(slot,at:index,in:state)
         } label: {
             artwork.frame(width:size.width,height:size.height)
+                .background {
+                    if !slot.divider {
+                        DockCellSurface(theme:theme,active:selected,hot:hot,side:u,animated:live)
+                    }
+                }
                 .overlay { if target { RoundedRectangle(cornerRadius:u*0.24).strokeBorder(theme.accent,lineWidth:2) } }
                 .overlay(alignment:.topTrailing) {
                     if let app = slot.app, store.options.showBadges, let text = store.appBadges[app.processIdentifier], !text.isEmpty {
@@ -136,7 +142,7 @@ private struct DockTileButton: View {
                         DockRunningMark(marker:store.options.marker,theme:theme,color:color,
                                         windows:store.windowCounts[app.processIdentifier] ?? 1,
                                         selected:selected,vertical:g.edge.vertical)
-                            .offset(x:g.edge.vertical ? (u*0.5+3)*sign:0,y:g.edge.vertical ? 0:u*0.5+3)
+                            .offset(x:g.edge.vertical ? (u*0.5+2.5)*sign:0,y:g.edge.vertical ? 0:u*0.5+2.5)
                     }
                 }
                 .contentShape(Rectangle())
@@ -151,6 +157,8 @@ private struct DockTileButton: View {
             DockCompanion(pet:store.options.pet.resolved(for:theme),symbol:slot.glyph,side:u,moving:live,hovered:hot)
         } else if let entry = slot.entry, let widget = entry.widget {
             DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:size,live:live)
+        } else if slot.role == .trash,let icon = slot.image {
+            Image(nsImage:icon).resizable().interpolation(.high).scaledToFit()
         } else if slot.role == .add || slot.role == .more || slot.role == .trash {
             Image(systemName:slot.glyph).symbolRenderingMode(.hierarchical)
                 .font(.system(size:u*0.43,weight:.medium))
@@ -158,6 +166,7 @@ private struct DockTileButton: View {
                 .background(theme.foreground.opacity(hot ? 0.17:0.09),in:RoundedRectangle(cornerRadius:u*0.26))
         } else {
             DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.icons,side:u,foreground:theme.foreground)
+                .saturation(theme == .graphite ? 0.43:theme == .coffee ? 0.68:1)
                 .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
         }
     }
@@ -174,10 +183,42 @@ struct DockPressStyle: ButtonStyle {
 }
 
 struct DockBaseMenu: View {
-    let store: DockStore
+    @ObservedObject var store: DockStore
     let profile: UUID
     let screen: String
     var body: some View {
+        Toggle(tr("Ховати автоматично","Automatically hide"),isOn:$store.options.autoHide)
+        Toggle(tr("Збільшення","Magnification"),isOn:Binding(get:{ store.options.magnification > 0 },set:{ value in
+            if value { store.options.magnification = store.options.preferences["lastZoom"].flatMap(Double.init) ?? 0.12 }
+            else { store.options.preferences["lastZoom"] = String(store.options.magnification); store.options.magnification = 0 }
+        }))
+        Menu(tr("Край екрана","Screen edge")) {
+            ForEach(DockEdge.allCases,id:\.self) { side in
+                Button {
+                    if store.options.locations[screen]?.edge != nil { store.options.locations[screen]?.edge = side }
+                    else { store.options.edge = side }
+                } label: {
+                    if side == (store.options.locations[screen]?.edge ?? store.options.edge) {
+                        Label(side.title,systemImage:"checkmark")
+                    } else { Text(side.title) }
+                }
+            }
+        }
+        Menu(tr("Ефект згортання","Minimize effect")) {
+            Picker("",selection:store.textBinding("windows.minimize","system")) {
+                Text("macOS").tag("system")
+                Text(tr("Джин","Genie")).tag("genie")
+                Text(tr("М’який джин","Soft genie")).tag("softGenie")
+                Text(tr("Лійка","Funnel")).tag("funnel")
+                Text(tr("Масштаб","Scale")).tag("scale")
+            }.pickerStyle(.inline).labelsHidden()
+        }
+        Menu(tr("Дисплеї","Displays")) {
+            Picker("",selection:$store.options.displays) {
+                ForEach(DockScreens.allCases,id:\.self) { d in Text(d.title).tag(d) }
+            }.pickerStyle(.inline).labelsHidden()
+        }
+        Divider()
         Menu(tr("Робочий простір", "Workspace")) {
             ForEach(store.options.profiles) { p in
                 Button { store.switchTo(p.id,on:screen) } label: {

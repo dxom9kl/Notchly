@@ -27,7 +27,7 @@ extension DockTheme {
     var colors: [Color] {
         let set: [UInt32]
         switch self {
-        case .glass: set = [0x41465d,0x171d30]
+        case .glass: set = [0x515258,0x303034]
         case .midnight: set = [0x101017,0x07070b]
         case .tiles: set = [0x272431,0x1f1a25]
         case .stereo: set = [0xf9f7f1,0xbab9ba,0xe1dcd9]
@@ -55,7 +55,7 @@ extension DockTheme {
     func radius(_ short: CGFloat) -> CGFloat {
         if pixel { return 5 }
         if [.stereo, .rain, .tiles, .railway].contains(self) { return min(14, short * 0.24) }
-        return min(30,short * 0.34)
+        return min(30,short * 0.30)
     }
     var frameColor: Color {
         switch self {
@@ -103,9 +103,9 @@ struct DockSurface: View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
             let shape = RoundedRectangle(cornerRadius: theme.radius(min(w,h)), style: .continuous)
-            let alpha = theme == .clear ? 0.20 : (theme == .glass ? 0.47 : 0.76)
+            let alpha = theme == .clear ? 0.085 : (theme == .glass ? 0.19 : 0.76)
             ZStack {
-                if theme.translucent && backdrop && !solid { DockBlur() }
+                if theme.translucent && backdrop && !solid { DockMaterial(theme:theme,radius:theme.radius(min(w,h))) }
                 LinearGradient(colors: theme.colors, startPoint: theme == .aurora || theme == .spectrum ? .leading : .top, endPoint: theme == .aurora || theme == .spectrum ? .trailing : .bottom)
                     .opacity(theme.translucent && !solid && backdrop ? alpha : 1)
                 if theme.scenic {
@@ -131,11 +131,16 @@ struct DockSurface: View {
             }
             .clipShape(shape)
             .overlay {
+                if theme == .glass || theme == .prism || theme == .clear {
+                    shape.inset(by:0.6).strokeBorder(Color.white.opacity(theme == .prism ? 0.31:0.12),lineWidth:1)
+                    shape.stroke(.black.opacity(0.16),lineWidth:0.6)
+                }
+            }
+            .overlay {
                 shape.strokeBorder(LinearGradient(colors:[theme.frameColor.opacity(0.9),theme.frameColor.opacity(0.26),theme.frameColor.opacity(0.72)], startPoint:.topLeading,endPoint:.bottomTrailing), lineWidth:theme.line)
             }
             .shadow(color: theme == .rain || theme == .sunset ? theme.frameColor.opacity(0.3) : .black.opacity(0.28), radius: 6, y: 3)
         }
-        .allowsHitTesting(false)
     }
 
     private func scene(_ t: Double) -> some View {

@@ -29,19 +29,19 @@ struct WindowSwitcherView: View {
             footer
         }
         .padding(17)
-        .background {
-            ZStack {
-                DockBlur()
-                LinearGradient(colors:[Color(dock:0x232534).opacity(0.9),Color(dock:0x101117).opacity(0.89)],startPoint:.topLeading,endPoint:.bottomTrailing)
+        .background { DockCardFinish(theme:state.theme,corner:state.theme.pixel ? 9:24) }
+        .overlay {
+            if mode == .dock,let tip = state.tip {
+                let arrow = DockCallout(fraction:tip,edge:state.tipEdge)
+                arrow.fill(state.theme.bright ? Color(dock:0xd8dfeb):Color(dock:0x35353c))
+                    .overlay(arrow.stroke(Color.white.opacity(0.24),lineWidth:0.65))
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius:26,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:26).strokeBorder(LinearGradient(colors:[Color.white.opacity(0.28),.white.opacity(0.075)],startPoint:.topLeading,endPoint:.bottomTrailing)))
-        .environment(\.colorScheme,.dark).tint(Color(dock:0xadc9ff))
-        .padding(3)
-        .scaleEffect(animated && !shown ? (mode == .dock ? 0.45:prefs.motion == .focus ? 0.88:1):1,anchor:origin)
+        .environment(\.colorScheme,state.theme.bright ? .light:.dark).tint(state.theme.accent)
+        .padding(mode == .dock ? 10:3)
+        .scaleEffect(animated && !shown ? (mode == .dock ? 0.45:prefs.motion == .focus ? 0.88:1):state.leaving && prefs.fly ? 0.78:1,anchor:origin)
         .offset(y:animated && !shown && prefs.motion == .rise ? 38:0)
-        .opacity(shown ? 1:0)
+        .opacity(shown && !state.leaving ? 1:0)
         .onAppear { withAnimation(animated ? .spring(response:0.31,dampingFraction:0.83):nil) { shown = true } }
         .animation(animated ? .spring(response:0.23,dampingFraction:0.84):nil,value:index)
     }

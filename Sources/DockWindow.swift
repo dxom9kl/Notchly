@@ -69,41 +69,17 @@ struct DockFlyout<Content:View>: View {
     let opening: DockOpening
     let theme: DockTheme
     let content: Content
-    @State private var visible = false
-    @Environment(\.accessibilityReduceMotion) private var reduce
-    @Environment(\.accessibilityReduceTransparency) private var solid
-    private var motion: Animation {
-        if reduce { return .easeOut(duration:0.1) }
-        switch opening.style {
-        case .spring: return .spring(response:0.33,dampingFraction:0.78)
-        case .liquid: return .spring(response:0.42,dampingFraction:0.81)
-        case .floating: return .easeOut(duration:0.22)
-        }
-    }
+    @ObservedObject var reveal:DockReveal
     var body: some View {
-        let flat = opening.style == .floating
-        let short = visible || reduce ? 1.0 : flat ? 0.965 : opening.style == .liquid ? 0.2:0.67
-        let long = visible || reduce ? 1.0 : opening.style == .liquid ? 0.44:short
-        let offset = visible || reduce ? 0 : (flat ? 9 : min(78,opening.lift))
-        let shape = RoundedRectangle(cornerRadius:theme.pixel ? 10:23,style:.continuous)
+        let corner:CGFloat = theme.pixel ? 10:21
         content
             .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .background {
-                ZStack {
-                    if !solid { DockBlur() }
-                    Color(dock:0x10111a).opacity(solid ? 1:0.86)
-                    LinearGradient(colors:[theme.colors.first!.opacity(0.50),.clear,.clear],startPoint:.topLeading,endPoint:.bottomTrailing)
-                }
-            }.clipShape(shape)
-            .overlay(shape.strokeBorder(LinearGradient(colors:[Color.white.opacity(0.32),.white.opacity(0.08),theme.frameColor.opacity(0.35)],startPoint:.topLeading,endPoint:.bottomTrailing)))
-            .shadow(color:.black.opacity(0.29),radius:11,y:4)
-            .preferredColorScheme(.dark).environment(\.colorScheme,.dark)
-            .tint(theme.bright ? Color(dock:0xb2bfff):theme.accent)
+            .environment(\.colorScheme,theme.bright ? .light:.dark)
+            .background { DockCardFinish(theme:theme,corner:corner) }
+            .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
+            .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
             .padding(14)
-            .scaleEffect(x:opening.edge.vertical ? short:long,y:opening.edge.vertical ? long:short,anchor:opening.origin)
-            .offset(x:opening.edge == .left ? -offset:opening.edge == .right ? offset:0,y:opening.edge.vertical ? 0:offset)
-            .opacity(visible ? 1:0)
-            .onAppear { withAnimation(motion) { visible = true } }
+            .onAppear { reveal.set(true) }
     }
 }
 
@@ -115,6 +91,7 @@ final class DockPopupHost {
     private(set) var hover = false
     private var handlers: [Any] = []
     private var closeJob: Task<Void,Never>?
+    private var reveal:DockReveal?
     var didClose: () -> Void = {}
     var showing: Bool { key != nil }
     var box: CGRect { panel.frame.insetBy(dx:12,dy:12) }
@@ -136,7 +113,10 @@ final class DockPopupHost {
         let opening = DockOpening(style:style,edge:edge,source:source,frame:frame)
         panel.alphaValue = 1
         panel.escape = { [weak self] in self?.hide() }
-        panel.present(DockFlyout(opening:opening,theme:theme,content:content()).id(key),
+        panel.ignoresMouseEvents = false
+        let reveal = DockReveal(style,reduced:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        self.reveal = reveal
+        panel.present(DockFlyout(opening:opening,theme:theme,content:content(),reveal:reveal).id(key),
                       at:frame.insetBy(dx:-14,dy:-14))
         if !hover { panel.makeKey() }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
@@ -158,19 +138,21 @@ final class DockPopupHost {
 
     func hide(immediate: Bool = false) {
         let wasOpen = showing
+        if !wasOpen && !immediate { return }
         closeJob?.cancel()
+        let phase = reveal
+        reveal = nil
+        panel.ignoresMouseEvents = true
         key = nil; display = nil; hover = false; pinned = false
         for token in handlers { NSEvent.removeMonitor(token) }
         handlers.removeAll()
         if immediate || !panel.isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.clear()
         } else {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.12
-                panel.animator().alphaValue = 0
-            }
+            phase?.set(false)
+            let ms = phase?.style == .liquid ? 208:157
             closeJob = Task { [weak self] in
-                do { try await Task.sleep(for:.milliseconds(145)) } catch { return }
+                do { try await Task.sleep(for:.milliseconds(ms)) } catch { return }
                 guard let self, !showing else { return }
                 panel.clear()
             }

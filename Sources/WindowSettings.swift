@@ -129,7 +129,7 @@ struct WindowSettings: SettingsPart {
                 Picker("",selection:store.textBinding("windows.minimize","system")) {
                     Text("macOS").tag("system")
                     Text(tr("Джин","Genie")).tag("genie")
-                    Text(tr("Розчинення","Dissolve")).tag("dissolve")
+                    Text(tr("М’який джин","Soft genie")).tag("softGenie")
                     Text(tr("Лійка","Funnel")).tag("funnel")
                     Text(tr("Масштаб","Scale")).tag("scale")
                 }.labelsHidden().fixedSize()

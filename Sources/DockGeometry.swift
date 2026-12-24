@@ -18,7 +18,7 @@ struct DockGeometry: Equatable {
     init(area: CGRect, edge: DockEdge, size: CGFloat, length: CGFloat, zoom: CGFloat, spans: [CGFloat]) {
         self.edge = edge
         let limit = max(1, (edge.vertical ? area.height : area.width) * length - 12)
-        let pad: CGFloat = 9, gap: CGFloat = 6
+        let pad: CGFloat = 8, gap: CGFloat = 4
         let gain = max(0, min(1,zoom))
         let reserve = min(limit * 0.18, size * gain * 2.8)
         let available = max(1, limit - 2 * pad - reserve)
@@ -85,7 +85,8 @@ struct DockGeometry: Equatable {
         return widths.indices.map { i in
             let growth = increases[i]
             defer { advance += growth }
-            return Tile(center: center(i) + advance + growth/2, scale: 1 + growth/widths[i], lift: growth * 0.62)
+            let nudge:CGFloat = amplification == 0 && pointer.flatMap(hit) == i && widths[i] >= unit * 0.55 ? min(4,unit*0.065):0
+            return Tile(center: center(i) + advance + growth/2, scale: 1 + growth/widths[i], lift: growth * 0.62+nudge)
         }
     }
     static func popover(size: CGSize, from anchor: CGRect, edge: DockEdge, area: CGRect, gap: CGFloat = 10) -> CGRect {

@@ -182,10 +182,15 @@ struct DockSettings: SettingsPart {
         heading(tr("Вміст та поведінка","Contents and behavior"))
         group {
             toggle(tr("Запущені програми","Running apps"),$store.options.showRunning)
+            divider; toggle(tr("Ставити запущені програми перед віджетами","Group running apps before widgets"),
+                             Binding(get:{ store.options.flag("groupRunning") },set:{ store.options.setFlag("groupRunning",$0) }))
+            divider; toggle(tr("Кнопка простору та улюбленця","Workspace and pet button"),
+                             Binding(get:{ store.options.flag("workspaceButton",true) },set:{ store.options.setFlag("workspaceButton",$0) }))
             divider; toggle("Finder",$store.options.showFinder)
             divider; toggle(tr("Смітник","Trash"),$store.options.showTrash)
             divider; toggle(tr("Кнопка додавання","Add button"),$store.options.showAdd)
             divider; toggle(tr("Ховати активну програму повторним кліком","Click the active app to hide it"),$store.options.hideActive)
+            divider; toggle(tr("Показувати вміст папок у Dock","Show folder contents in the Dock"),store.flagBinding("folderPopup",true))
             divider; toggle(tr("Підписи при наведенні","Labels on hover"),$store.options.showLabels)
             divider; toggle(tr("Значки сповіщень","Notification badges"),$store.options.showBadges)
             divider; toggle(tr("Берегти заряд","Save battery"),$store.options.energy,

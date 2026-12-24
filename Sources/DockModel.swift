@@ -105,7 +105,7 @@ enum DockPopupStyle: String, CaseIterable, Codable, Sendable {
     var title: String {
         switch self {
         case .spring: tr("Пружна", "Spring")
-        case .liquid: tr("Плавна", "Flow")
+        case .liquid: tr("Рідина", "Liquid")
         case .floating: tr("Вікно", "Popover")
         }
     }
@@ -300,7 +300,7 @@ struct DockOptions: Codable, Equatable, Sendable {
     var hideActive = false, showLabels = true, showBadges = true
     var autoHide = false, hideInFullScreen = true, immediate = false
     var energy = true
-    var size: Double = 52, magnification: Double = 0.38, length: Double = 0.92
+    var size: Double = 47, magnification: Double = 0.12, length: Double = 0.92
     var hoverDelay: Double = 0.35
     var edge = DockEdge.bottom
     var displays = DockScreens.main
@@ -308,7 +308,7 @@ struct DockOptions: Codable, Equatable, Sendable {
     var marker = DockMarker.theme
     var tint: String?
     var pet = DockPet.automatic
-    var popover = DockPopupStyle.spring
+    var popover = DockPopupStyle.liquid
     var agentDisplay: String?
     var customIcons: [String:String] = [:]
     var preferences: [String:String] = [:]
