@@ -10,7 +10,8 @@ struct DownloadsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         namesFiles()
         try followsDownloads()
-        print("PASS — names of unfinished files, progress, finished and cancelled downloads, one message for a file")
+        try separatesCloudTransfers()
+        print("PASS — browser progress, iCloud hydration, rename, cancellation and one message for a file")
     }
 
     static func wait(_ seconds: Double = 10, until done: () -> Bool = { false }) -> Bool {
@@ -90,5 +91,52 @@ struct DownloadsTests {
         downloads.enabled = false
         downloads.arrived(folder.appendingPathComponent("song.mp3"))
         precondition(downloads.items.isEmpty && files.count == 1)
+    }
+
+    /// A browser can write into the very same synced folder that Finder is hydrating.
+    static func separatesCloudTransfers() throws {
+        let downloads = Downloads(folders: [], pace: 0.04) { url in
+            switch url.lastPathComponent {
+            case "remote.pdf", "old.part": return .fetching
+            case "web.pdf": return .browser
+            default: return .synced
+            }
+        }
+        var files: [String] = []
+        downloads.finished = { if $0.url.deletingLastPathComponent() == folder { files.append($0.url.lastPathComponent) } }
+        downloads.enabled = true
+        defer { downloads.enabled = false }
+        for name in ["local.zip", "photo.jpeg", "remote.pdf", "older.md", ".x.icloud", "web.pdf", "old"] {
+            try Data(count: 1000).write(to: folder.appendingPathComponent(name))
+        }
+        let cloud = progress("remote.pdf"), chrome = progress("local.zip.crdownload"), safari = progress("photo.jpeg.download")
+        let synced = progress("older.md"), partial = progress("old.part"), web = progress("web.pdf")
+        let cloudID = downloads.follow(cloud), chromeID = downloads.follow(chrome), safariID = downloads.follow(safari)
+        let syncedID = downloads.follow(synced), partialID = downloads.follow(partial)
+        cloud.completedUnitCount = 999
+        chrome.completedUnitCount = 100
+        safari.completedUnitCount = 500
+        precondition(wait { downloads.items.map(\.name) == ["local.zip", "photo.jpeg"] })
+        precondition(downloads.share == 0.3)
+        chrome.fileURL = folder.appendingPathComponent("local.zip")
+        precondition(wait { downloads.items.first?.url.lastPathComponent == "local.zip" })
+        for name in ["remote.pdf", "older.md", ".x.icloud", "local.zip", "web.pdf"] {
+            downloads.arrived(folder.appendingPathComponent(name))
+        }
+        let webID = downloads.follow(web)
+        precondition(wait { downloads.items.count == 3 })
+        for (value, id) in [(cloud, cloudID), (chrome, chromeID), (safari, safariID), (synced, syncedID),
+                            (partial, partialID), (web, webID)] {
+            value.completedUnitCount = 1000
+            downloads.end(id)
+        }
+        _ = wait(0.2)
+        precondition(downloads.items.isEmpty && files.sorted() == ["local.zip", "photo.jpeg", "web.pdf"])
+        precondition(!cloud.isCancelled && !synced.isCancelled)
+        // An unfinished iCloud placeholder must never pass, even on a local volume.
+        precondition(!DownloadOrigin.local.allows(folder.appendingPathComponent(".x.icloud"), fromBrowser: true))
+        precondition(!DownloadOrigin.fetching.allows(folder.appendingPathComponent("old.part"), fromBrowser: true))
+        precondition(DownloadOrigin.inspect(folder.appendingPathComponent("older.md")) == .local)
+        precondition(DownloadOrigin.inspect(folder.appendingPathComponent("absent.txt")) == .missing)
     }
 }
