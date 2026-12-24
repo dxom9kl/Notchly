@@ -15,6 +15,14 @@ first=0
 next=0
 trap 'wait || true' EXIT
 
+# The full Intel CI job builds the app immediately after the tests. Prepare
+# its terminal library on the fourth core while the test programs compile.
+terminal_pid=""
+if [[ "${GITHUB_ACTIONS:-}" == true && "$#" == 0 && "$(uname -m)" == x86_64 ]]; then
+    bash scripts/terminal.sh "$BUILD" x86_64 &
+    terminal_pid=$!
+fi
+
 finish_test() {
     local name="${names[$first]}"
     wait "${compilers[$first]}"
@@ -115,3 +123,4 @@ run ClockPulseTests Sources/Language.swift Sources/DockCatalog.swift Sources/Doc
 run DockSceneTests Sources/DockSceneMotion.swift
 run AgentBalanceTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/AgentUsage.swift Sources/AgentSources.swift Sources/Agents.swift Sources/UpdateOffers.swift
 while (( first < next )); do finish_test; done
+if [[ -n "$terminal_pid" ]]; then wait "$terminal_pid"; fi

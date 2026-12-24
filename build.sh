@@ -64,11 +64,17 @@ for arch in $ARCHS; do
     term="$BUILD/SwiftTerm-1.21.0"
     cp "$term/LICENSE" "$DEST/Resources/SwiftTerm-LICENSE.txt"
     part="$BUILD/Notchly-$arch"
+    optimization=(-whole-module-optimization)
+    if [[ "${GITHUB_ACTIONS:-}" == true && "$arch" == x86_64 ]]; then
+        # The hosted Intel Mac has four cores and a 20 minute job budget.
+        # Split the frontend work across them and keep -O for every source.
+        optimization=(-enable-batch-mode -driver-batch-count 4 -j 4)
+    fi
     swiftc -D "$channel" -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
         -I Sources/Realtime -I "$term/$arch" -L "$term/$arch" -lSwiftTerm \
         -I "$webp/$arch" -L "$webp/$arch" -lwebp \
         -F "$DEST/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-        -O -whole-module-optimization -module-name Notchly Sources/*.swift -o "$part"
+        -O "${optimization[@]}" -module-name Notchly Sources/*.swift -o "$part"
     parts+=("$part")
 done
 lipo -create "${parts[@]}" -output "$DEST/MacOS/Notchly"
