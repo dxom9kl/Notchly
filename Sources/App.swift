@@ -125,6 +125,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for url in urls {
             if !url.isFileURL {
                 if let route = StudioRoute(url,enabled:center.options.urls) { controller.acceptStudio(route) }
+            } else if url.pathExtension.lowercased() == IconPack.suffix {
+                let store = controller.hub.dock
+                store.displaySettings(.dockWorkshop)
+                store.icons.install(url,store:store,confirm:true)
             } else if let type = UTType(filenameExtension:url.pathExtension),type.conforms(to:.audio) {
                 audio.append(url)
             } else { center.open(url) }

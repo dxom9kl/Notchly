@@ -301,7 +301,12 @@ private struct DockSettingsTile: View {
         Button { store.editing = store.editing == item.id ? nil:item.id } label: {
             VStack(spacing:3) {
                 Group {
-                    if let image { Image(nsImage:image).resizable().scaledToFit() }
+                    if item.kind == .application {
+                        let p = store.options.profiles.first { $0.id == profile } ?? store.options.active
+                        let stamp = store.icons.stamp(item.value,profile:p)
+                        DockAppArt(name:item.label,image:store.icons.photo(stamp) ?? image,glyph:item.glyph,
+                                   style:p.style(for:p.theme),side:33,stamp:stamp)
+                    } else if let image { Image(nsImage:image).resizable().scaledToFit() }
                     else { Image(systemName:item.glyph).font(.system(size:20,weight:.medium)).symbolRenderingMode(.hierarchical) }
                 }.frame(width:33,height:33)
                 Text(item.label).font(.system(size:10,weight:.medium)).lineLimit(1).truncationMode(.middle)
@@ -356,9 +361,9 @@ struct DockEntryEditor: SettingsPart {
             if entry.kind == .application {
                 divider
                 row(tr("Значок","Icon"),entry.value) {
-                    Button(tr("Змінити…","Change…")) { store.pickIcon(entry.value) }
-                    if store.options.customIcons[entry.value] != nil {
-                        Button(tr("Скинути","Reset")) { store.options.customIcons[entry.value] = nil }
+                    Button(tr("Змінити…","Change…")) { store.pickIcon(entry.value,profile:profile) }
+                    if store.options.customIcons[entry.value] != nil || store.icons.stamp(entry.value,profile:store.options.active) != nil {
+                        Button(tr("Скинути","Reset")) { store.icons.reset(entry.value,store:store,profile:profile) }
                     }
                 }
                 if ["Google Chrome","Brave Browser","Chromium","Microsoft Edge"].contains(entry.url?.deletingPathExtension().lastPathComponent) {

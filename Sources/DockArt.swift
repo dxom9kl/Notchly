@@ -8,6 +8,7 @@ struct DockAppArt: View {
     let style: DockIcons
     let side: CGFloat
     var foreground: Color = .white
+    var stamp: IconStamp?
 
     private var tint: Color {
         switch style {
@@ -75,7 +76,7 @@ struct DockAppArt: View {
         }.frame(width:side*0.89,height:side*0.89).shadow(color:.black.opacity(0.20),radius:0.8,y:1)
     }
 
-    @ViewBuilder var body: some View {
+    @ViewBuilder private var standard: some View {
         let shape = RoundedRectangle(cornerRadius:side*0.22,style:.continuous)
         Group {
             switch style {
@@ -101,6 +102,16 @@ struct DockAppArt: View {
                 art.saturation(0.62).colorMultiply(tint)
                     .padding(side*0.035).background(tint.opacity(0.23),in:shape)
                     .overlay(shape.strokeBorder(tint.opacity(0.5),lineWidth:0.85))
+            }
+        }
+    }
+
+    @ViewBuilder var body: some View {
+        Group {
+            if let stamp {
+                IconMonogram(stamp:stamp,name:name,image:image,glyph:glyph,side:side)
+            } else {
+                standard
             }
         }.frame(width:side,height:side).foregroundStyle(foreground).accessibilityHidden(true)
     }

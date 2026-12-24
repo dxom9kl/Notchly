@@ -254,6 +254,7 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
     var theme: DockTheme
     var icons: DockIcons = .original
     var synchronizeIcons: Bool?
+    var iconPack: UUID?
     func style(for theme:DockTheme) -> DockIcons {
         guard synchronizeIcons ?? (icons == .original) else { return icons }
         switch theme {

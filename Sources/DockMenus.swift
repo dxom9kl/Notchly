@@ -57,7 +57,7 @@ extension DockStore {
         case .dockPets:
             options.pet = .automatic
         case .dockWorkshop:
-            options.active.icons = .original
+            icons.edit(self) { _,space in space.icons = .original;space.synchronizeIcons = nil;space.iconPack = nil }
         case .dockMotion:
             options.popover = .liquid
             options.hoverDelay = DockOptions().hoverDelay
@@ -224,7 +224,7 @@ struct DockOverflowMenu: View {
                     ForEach(slots.filter { !$0.divider }) { slot in
                         Button { action(slot) } label: {
                             VStack(spacing:3) {
-                                DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.icons,side:45)
+                                DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:profile.theme),side:45,stamp:slot.stamp)
                                 Text(slot.name).font(.caption).lineLimit(1).frame(maxWidth:.infinity)
                             }.padding(.vertical,5).background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:11))
                         }.buttonStyle(DockPressStyle()).help(slot.name)

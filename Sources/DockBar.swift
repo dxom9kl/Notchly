@@ -196,7 +196,7 @@ private struct DockTileButton: View {
                 .frame(width:u*0.84,height:u*0.84)
                 .background(theme.foreground.opacity(hot ? 0.17:0.09),in:RoundedRectangle(cornerRadius:u*0.26))
         } else {
-            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground)
+            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground,stamp:slot.stamp)
                 .saturation(theme == .graphite && !selected && !hot ? 0.15:theme == .coffee ? 0.68:1)
                 .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
         }
@@ -287,9 +287,9 @@ private struct DockSlotMenu: View {
                 Button(tr("Нове вікно","New window")) { store.open(browser,fresh:true) }
                 Button(tr("Приватне вікно","Private window")) { store.open(browser,incognito:true) }
             }
-            Button(tr("Вибрати значок…","Choose icon…")) { store.pickIcon(path) }
-            if store.options.customIcons[path] != nil {
-                Button(tr("Стандартний значок","Default icon")) { store.options.customIcons.removeValue(forKey:path) }
+            Button(tr("Вибрати значок…","Choose icon…")) { store.pickIcon(path,profile:profile) }
+            if slot.stamp != nil || store.options.customIcons[path] != nil {
+                Button(tr("Стандартний значок","Default icon")) { store.icons.reset(path,store:store,profile:profile) }
             }
         }
         if let url = slot.entry?.url, url.isFileURL {

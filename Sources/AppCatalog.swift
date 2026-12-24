@@ -47,6 +47,16 @@ final class AppCatalog: ObservableObject {
         }
     }
 
+    /// Re-read the mounted app when the user changes its image in Finder.
+    func reloadArtwork(_ paths:[String]) async {
+        let read = picture
+        let changed = await Task.detached(priority:.utility) {
+            paths.prefix(256).map { ($0,read($0)) }
+        }.value
+        guard !Task.isCancelled else { return }
+        icons.merge(changed) { _,new in new }
+    }
+
     /// Draws an icon once in the background. A page full of icon files would open with a hitch.
     nonisolated static func picture(_ path: String) -> NSImage {
         // Safari is a link into the system. The icon of a link itself has an arrow.

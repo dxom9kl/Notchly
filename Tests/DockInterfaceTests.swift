@@ -38,6 +38,47 @@ struct DockInterfaceTests {
         win.close()
         turn(0.015)
     }
+    static func iconChecks(_ hub:Hub,_ store:DockStore) throws {
+        let apps = DockStore.apps
+        let path = apps[0]
+        let desk = store.icons
+        let before = store.options
+        store.options = DockOptions(applications:apps)
+        store.options.active.theme = .spectrum
+        let profile = store.options.selected
+        let glyph = IconStamp(mark:.symbol,symbol:"safari.fill",paper:0x2278df,border:true)
+        desk.change(glyph,path:path,store:store)
+        let copy = store.options.active.iconPack!
+        let clone = desk.shelf.pack(copy)!
+        precondition(clone.base == .original && desk.canUndo)
+        desk.change(IconStamp(mark:.letter,text:"M",paper:0x338b75),path:apps[1],store:store)
+        desk.change(IconStamp(mark:.outline,paper:0x95499e),path:apps[2],store:store)
+        let painted = store.slots(store.options.active,catalog:hub.apps)
+        let reference = store.slots(store.options.active,catalog:hub.apps,originals:true)
+        precondition(painted.filter { $0.stamp != nil }.count == 3)
+        precondition(reference.allSatisfy { $0.stamp == nil })
+        precondition(painted.first { $0.appPath == path }?.stamp == glyph)
+        let picture = DockWorkshop(hub:hub,store:store,page:1,appPath:path)
+        try render(ScrollView { VStack(spacing:15) { picture }.padding(22) },"icon-workshop",.init(width:892,height:690),settle:0.36)
+        try render(ScrollView { VStack(spacing:15) { picture }.padding(18) },"icon-small",.init(width:520,height:695),dark:false)
+        try render(ScrollView { VStack(spacing:15) { DockWorkshop(hub:hub,store:store) }.padding(22) },
+                   "icon-sets",.init(width:892,height:774))
+        store.add(.widget(.agents))
+        let order = store.options.active.items
+        desk.undo(store)
+        precondition(store.options.active.items == order && desk.stamp(apps[2],profile:store.options.active) == nil)
+        desk.reset(path,store:store,profile:profile)
+        precondition(desk.stamp(path,profile:store.options.active) == nil)
+        desk.undo(store)
+        precondition(desk.stamp(path,profile:store.options.active) == glyph)
+        desk.remove(copy,store:store)
+        precondition(desk.shelf.packs.isEmpty && store.options.active.iconPack == nil)
+        desk.undo(store)
+        precondition(desk.stamp(path,profile:store.options.active) == glyph)
+        store.options = before
+        desk.finish()
+        print("Icon selection, custom copy, comparison, undo without reverting order, one-icon reset and delete recovery passed")
+    }
     static func studioChecks(_ hub:Hub) throws {
         let name = "StudioTest."+UUID().uuidString
         let defaults = UserDefaults(suiteName:name)!
@@ -322,6 +363,7 @@ struct DockInterfaceTests {
         defer { preferences.removePersistentDomain(forName:suite) }
         let userStore = DockStore(defaults:preferences)
         userStore.options.enabled = true
+        try iconChecks(hub,userStore)
         try userStore.local.registerInbox("preview-build")
         userStore.local.customize("preview-build",name:"Build",seconds:nil,width:2)
         let feed = userStore.local.find("preview-build")!

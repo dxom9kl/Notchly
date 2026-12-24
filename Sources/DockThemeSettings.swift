@@ -40,7 +40,7 @@ struct DockHero: View {
     }
     private var samples: some View {
         GeometryReader { proxy in
-            let s = store.slots(p,catalog:hub.apps).filter { !$0.divider }
+            let s = store.slots(p,catalog:hub.apps,originals:originals).filter { !$0.divider }
             let count = max(1,Int((proxy.size.width-50)/50))
             let sample = Array(s.prefix(count))
             HStack(spacing:6) {
@@ -52,7 +52,7 @@ struct DockHero: View {
                             .frame(width:44,height:44)
                     } else {
                         DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,
-                                   style:originals ? .original:p.style(for:theme),side:44,foreground:theme.foreground)
+                                   style:originals ? .original:p.style(for:theme),side:44,foreground:theme.foreground,stamp:slot.stamp)
                     }
                 }
             }.padding(10).foregroundStyle(theme.foreground)
@@ -67,9 +67,15 @@ struct DockWorkshop: SettingsPart {
     let hub: Hub
     @ObservedObject var store: DockStore
     @State private var originals = false
-    @State private var history = [DockProfile]()
     @State private var hovered: DockIcons?
+    @State var page = 0
+    @State var appPath:String?
+    @State private var editingName = false
+    @State private var rename = ""
+    @State private var deleting:IconPack?
+    @FocusState private var focus:Bool
     private var profile: DockProfile { store.options.active }
+    private var current:IconPack? { store.icons.shelf.pack(profile.iconPack) }
     var body: some View {
         HStack {
             WorkspacePicker(store:store)
@@ -79,48 +85,127 @@ struct DockWorkshop: SettingsPart {
                 .padding(.horizontal,10).padding(.vertical,6)
                 .background(.primary.opacity(0.065),in:Capsule())
                 .gesture(DragGesture(minimumDistance:0).onChanged { _ in originals = true }.onEnded { _ in originals = false })
-            Button { if let p = history.popLast(),p.id == profile.id {
-                store.options.active.icons = p.icons
-                store.options.active.synchronizeIcons = p.synchronizeIcons
-            } } label: { Image(systemName:"arrow.uturn.backward") }.disabled(history.isEmpty).help(tr("Скасувати зміну","Undo style"))
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { originals.toggle() }
+            Button { store.icons.undo(store) } label: { Image(systemName:"arrow.uturn.backward") }
+                .disabled(!store.icons.canUndo).help(tr("Скасувати зміну","Undo style"))
         }
         DockHero(hub:hub,store:store,originals:originals)
+        HStack(spacing:10) {
+            Picker("",selection:$page) {
+                Text(tr("Набори","Sets","Наборы")).tag(0)
+                Text(tr("Програми","Apps","Приложения")).tag(1)
+            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:242)
+            Spacer(minLength:8)
+            if editingName,let pack = current {
+                TextField("",text:$rename).focused($focus).frame(maxWidth:200).textFieldStyle(.roundedBorder)
+                    .onSubmit { finish(pack) }.onExitCommand { editingName = false }
+                Button(tr("Готово","Done")) { finish(pack) }
+            } else {
+                if let current {
+                    Text(current.name).font(.system(size:12,weight:.medium)).lineLimit(1)
+                        .onTapGesture(count:2) { start(current) }
+                }
+                options
+            }
+        }
+        .onChange(of:profile.id) { _,_ in editingName = false;appPath = nil }
+        .onChange(of:profile.iconPack) { _,_ in editingName = false }
+        .onDisappear { originals = false }
+        .alert(tr("Видалити набір?","Delete this icon pack?","Удалить набор значков?"),isPresented:.init(get:{deleting != nil},set:{if !$0 { deleting = nil }}),presenting:deleting) { item in
+            Button(tr("Скасувати","Cancel"),role:.cancel) {}
+            Button(tr("Видалити","Delete"),role:.destructive) { store.icons.remove(item.id,store:store) }
+        } message: { item in
+            Text(item.name+" · "+tr("Усі простори повернуться до базового стилю.","Workspaces using this set will return to its base style.","Все разделы с этим набором вернутся к базовому стилю."))
+        }
+        if let fault = store.icons.fault { Text(fault).font(.callout).foregroundStyle(.orange) }
+        if page == 0 { sets }
+        else { IconGrid(store:store,apps:hub.apps,selected:$appPath,originals:originals) }
+    }
+    private func start(_ pack:IconPack) {
+        rename = pack.name;editingName = true
+        DispatchQueue.main.async { focus = true }
+    }
+    private func finish(_ pack:IconPack) {
+        editingName = false
+        let title = IconPack.title(rename)
+        guard !title.isEmpty,title != pack.name else { return }
+        store.icons.edit(store) { shelf,_ in
+            guard let i = shelf.packs.firstIndex(where:{ $0.id == pack.id }) else { return }
+            let result = shelf.unique(title)
+            shelf.packs[i].name = result
+        }
+    }
+    private var options: some View {
+        Menu {
+            Button(tr("Новий набір","New icon pack","Новый набор")) {
+                store.icons.edit(store) { shelf,p in try shelf.duplicate(&p,empty:true) }
+                if let current { start(current) }
+            }
+            Button(tr("Дублювати","Duplicate","Создать копию")) {
+                store.icons.edit(store) { shelf,p in try shelf.duplicate(&p) }
+            }
+            if let current {
+                Button(tr("Перейменувати","Rename","Переименовать")) { start(current) }
+                Button(tr("Видалити","Delete"),role:.destructive) { deleting = current }
+            }
+            Divider()
+            Button(tr("Імпорт набору…","Import icon pack…","Импорт набора…")) { store.icons.importSet(store) }
+            if let current {
+                Button(tr("Експорт набору…","Export icon pack…","Экспорт набора…")) { store.icons.exportSet(current,store:store) }
+            }
+        } label: {
+            Image(systemName:"ellipsis.circle").font(.system(size:17))
+        }.menuStyle(.borderlessButton).frame(width:34)
+            .help(tr("Керувати наборами","Manage sets","Управление наборами"))
+    }
+
+    @ViewBuilder private var sets:some View {
+        let sample = Array(store.slots(profile,catalog:hub.apps,originals:true).filter { $0.appPath != nil }.prefix(3))
+        if !store.icons.shelf.packs.isEmpty {
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:126,maximum:192),spacing:10)],spacing:11) {
+                ForEach(store.icons.shelf.packs) { set in iconCell(set.base,sample,set) }
+            }
+        }
         HStack {
             heading(tr("Стиль значків","Icon style","Стиль значков"))
             Spacer()
             Toggle(tr("За темою","Match theme","Вместе с темой"),isOn:Binding(
                 get:{ profile.synchronizeIcons ?? (profile.icons == .original) },
-                set:{ value in remember(); store.options.active.synchronizeIcons = value }
+                set:{ value in store.icons.edit(store) { _,p in p.synchronizeIcons = value } }
             )).toggleStyle(.switch).controlSize(.small)
         }
         LazyVGrid(columns:[GridItem(.adaptive(minimum:126,maximum:192),spacing:10)],spacing:11) {
-            ForEach(DockIcons.allCases,id:\.self) { style in iconCell(style) }
+            ForEach(DockIcons.allCases,id:\.self) { style in iconCell(style,sample) }
+            Button { store.icons.edit(store) { shelf,p in try shelf.duplicate(&p,empty:true) };page = 1 } label: {
+                VStack(spacing:6) {
+                    Image(systemName:"plus").font(.system(size:19,weight:.medium)).frame(height:52)
+                    Text(tr("Новий набір","New icon pack","Новый набор")).font(.system(size:12))
+                }.frame(maxWidth:.infinity).padding(5)
+                    .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.secondary.opacity(0.38),style:StrokeStyle(lineWidth:1,dash:[4,3])))
+            }.buttonStyle(DockPressStyle()).foregroundStyle(.secondary)
         }
-        .onChange(of:store.options.selected) { _,_ in history.removeAll() }
-        .onDisappear { originals = false }
     }
-
-    private func remember() {
-        history.append(profile)
-        if history.count > 16 { history.removeFirst() }
-    }
-
-    private func iconCell(_ style: DockIcons) -> some View {
-        let selected = profile.style(for:profile.theme) == style && profile.synchronizeIcons == false
-        let sample = store.slots(profile,catalog:hub.apps).filter { $0.appPath != nil }.prefix(3)
-        return Button { if !selected { remember(); store.options.active.icons = style; store.options.active.synchronizeIcons = false } } label: {
+    private func iconCell(_ style:DockIcons,_ sample:[DockSlot],_ pack:IconPack? = nil) -> some View {
+        let selected = pack.map { $0.id == profile.iconPack } ?? (current == nil && profile.style(for:profile.theme) == style && profile.synchronizeIcons == false)
+        return Button {
+            if !selected { store.icons.edit(store) { shelf,p in shelf.choose(pack,profile:&p,base:style) } }
+        } label: {
             VStack(spacing:6) {
                 HStack(spacing:-1) {
-                    ForEach(Array(sample)) { item in
-                        DockAppArt(name:item.name,image:item.image,glyph:item.glyph,style:style,side:36)
+                    ForEach(sample) { item in
+                        let stamp = item.appPath.flatMap { pack?.stamps[store.icons.key($0)] }
+                        DockAppArt(name:item.name,image:store.icons.photo(stamp) ?? item.image,glyph:item.glyph,style:style,side:36,stamp:stamp)
                     }
                     if sample.isEmpty { DockAppArt(name:"N",image:nil,glyph:"music.note",style:style,side:36) }
                 }.frame(maxWidth:.infinity).padding(.vertical,8)
                     .background(Color(dock:0x252433),in:RoundedRectangle(cornerRadius:12))
-                Text(style.title).font(.system(size:12,weight:selected ? .semibold:.regular))
-            }.padding(5).background(.primary.opacity(hovered == style ? 0.085:0.035),in:RoundedRectangle(cornerRadius:15))
+                Text(pack?.name ?? style.title).font(.system(size:12,weight:selected ? .semibold:.regular)).lineLimit(1)
+            }.padding(5).background(.primary.opacity(hovered == style && pack == nil ? 0.085:0.035),in:RoundedRectangle(cornerRadius:15))
                 .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.tint.opacity(selected ? 0.8:0),lineWidth:1.5))
         }.buttonStyle(DockPressStyle()).onHover { hovered = $0 ? style:nil }
+            .simultaneousGesture(TapGesture(count:2).onEnded { if let pack { start(pack) } })
+            .accessibilityAddTraits(selected ? .isSelected:[])
     }
 }
 

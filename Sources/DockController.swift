@@ -258,6 +258,7 @@ final class DockController {
         updates.removeAll()
         systemDock.exit()
         store.flush()
+        store.icons.finish()
         stop()
         hub.widgets.shutdown(hub)
     }

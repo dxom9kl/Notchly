@@ -24,6 +24,11 @@
         <key>CFBundleTypeRole</key><string>Editor</string>
         <key>LSHandlerRank</key><string>Owner</string>
         <key>LSItemContentTypes</key><array><string>ua.obriy.notch.picture</string><string>ua.obriy.notch.film</string></array>
+    </dict><dict>
+        <key>CFBundleTypeName</key><string>Notchly icon pack</string>
+        <key>CFBundleTypeRole</key><string>Editor</string>
+        <key>LSHandlerRank</key><string>Alternate</string>
+        <key>LSItemContentTypes</key><array><string>ua.obriy.notch.icons</string></array>
     </dict></array>
     <key>UTExportedTypeDeclarations</key>
     <array><dict>
@@ -36,6 +41,11 @@
         <key>UTTypeDescription</key><string>Notchly movie project</string>
         <key>UTTypeConformsTo</key><array><string>public.data</string><string>public.content</string></array>
         <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>notchlyfilm</string></array></dict>
+    </dict><dict>
+        <key>UTTypeIdentifier</key><string>ua.obriy.notch.icons</string>
+        <key>UTTypeDescription</key><string>Notchly icon pack</string>
+        <key>UTTypeConformsTo</key><array><string>public.json</string></array>
+        <key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>notchlyicons</string></array></dict>
     </dict></array>
     <key>CFBundleURLTypes</key><array><dict>
         <key>CFBundleURLName</key><string>Notchly Studio</string>

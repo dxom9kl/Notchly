@@ -68,7 +68,7 @@ struct DockMiniature:View {
         return ZStack {
             DockCellSurface(theme:theme,active:selected,hot:false,side:22,animated:animated)
                 .frame(width:22,height:22).offset(y:theme == .stereo ? 0:y)
-            DockAppArt(name:item?.name ?? "",image:image,glyph:item?.glyph ?? "app",style:style,side:side)
+            DockAppArt(name:item?.name ?? "",image:image,glyph:item?.glyph ?? "app",style:style,side:side,stamp:item?.stamp)
                 .saturation(theme == .graphite && !selected ? 0.12:theme == .coffee ? 0.52:1)
                 .offset(y:y-(theme == .dew && selected ? 3.5:0))
             DockRunningMark(marker:.theme,theme:theme,color:theme.accent,windows:1,selected:selected,vertical:false)

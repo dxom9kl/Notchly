@@ -59,6 +59,7 @@ struct DockSlot: Identifiable {
     var entry: DockEntry?
     var app: NSRunningApplication?
     var image: NSImage?
+    var stamp: IconStamp?
     var width: CGFloat { role == .separator ? 0.24 : entry?.units ?? 1 }
     var divider: Bool { role == .separator || entry?.kind == .divider }
     var appPath: String? { entry?.kind == .application ? entry?.value : app?.bundleURL?.path }
@@ -107,6 +108,7 @@ final class DockStore: ObservableObject {
     var restoreSystem: () -> Void = {}
     let local:LocalWidgets
     let care:DockCare
+    let icons:IconDesk
 
     static let finderPath = "/System/Library/CoreServices/Finder.app"
     static let apps = ["/Applications/Safari.app", "/System/Applications/Messages.app", "/System/Applications/Calendar.app",
@@ -117,6 +119,7 @@ final class DockStore: ObservableObject {
         self.defaults = defaults
         self.local = LocalWidgets(defaults)
         self.care = DockCare(defaults)
+        self.icons = IconDesk(disk:defaults === UserDefaults.standard ? IconDesk.support:nil)
         var initial = DockOptions(applications: Self.apps.filter { FileManager.default.fileExists(atPath:$0) })
         initial.enabled = Self.preview
         if Self.preview {
@@ -203,7 +206,7 @@ final class DockStore: ObservableObject {
         return stack.compactMap { index[$0] }
     }
 
-    func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true) -> [DockSlot] {
+    func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true, originals:Bool = false) -> [DockSlot] {
         let byPath = Dictionary(running.compactMap { app in app.bundleURL.map { ($0.path,app) } },uniquingKeysWith:{ a,_ in a })
         var slots: [DockSlot] = []
         if options.flag("workspaceButton",true) {
@@ -214,15 +217,15 @@ final class DockStore: ObservableObject {
             let path = Self.finderPath
             pinned.insert(path)
             slots.append(.init(id:"finder",role:.finder,name:"Finder",glyph:"face.smiling",entry:.app(path),
-                               app:byPath[path],image:byPath[path]?.icon ?? catalog.icons[path] ?? icon(path,load:allowLoading)))
+                               app:byPath[path],image:catalog.icons[path] ?? byPath[path]?.icon ?? icon(path,load:allowLoading)))
         }
         for item in profile.items {
             let app = item.kind == .application ? byPath[item.value] : nil
             var image: NSImage?
-            if let custom = options.customIcons[item.value] { image = icon(custom,load:allowLoading,custom:true) }
+            if !originals,let custom = options.customIcons[item.value] { image = icon(custom,load:allowLoading,custom:true) }
             if image == nil {
                 switch item.kind {
-                case .application: image = app?.icon ?? catalog.icons[item.value] ?? icon(item.value,load:allowLoading)
+                case .application: image = catalog.icons[item.value] ?? app?.icon ?? icon(item.value,load:allowLoading)
                 case .file,.folder: image = icon(item.value,load:allowLoading)
                 default: break
                 }
@@ -242,9 +245,9 @@ final class DockStore: ObservableObject {
                 if divider {
                     slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical")); divider=false
                 }
-                let custom = options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
+                let custom = originals ? nil : options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
                 slots.append(.init(id:"run."+path,role:.running,name:app.localizedName ?? URL(fileURLWithPath:path).lastPathComponent,
-                                   glyph:"app",entry:.app(path),app:app,image:custom ?? app.icon))
+                                   glyph:"app",entry:.app(path),app:app,image:custom ?? catalog.icons[path] ?? app.icon))
             }
         }
         if !tools.isEmpty {
@@ -258,6 +261,14 @@ final class DockStore: ObservableObject {
             }
             slots.append(.init(id:"trash",role:.trash,name:tr("Смітник", "Trash"),glyph:trashFull ? "trash.fill" : "trash",
                                image:NSImage(named:trashFull ? NSImage.trashFullName:NSImage.trashEmptyName)))
+        }
+        if !originals,profile.iconPack != nil {
+            for i in slots.indices {
+                let slot = slots[i]
+                guard let path = slot.appPath,let stamp = icons.stamp(path,profile:profile,app:slot.app) else { continue }
+                slots[i].stamp = stamp
+                slots[i].image = icons.photo(stamp) ?? catalog.icons[path] ?? slot.app?.icon ?? icon(path,load:allowLoading)
+            }
         }
         return slots
     }
@@ -319,15 +330,9 @@ final class DockStore: ObservableObject {
         if picker.runModal() == .OK { drop(picker.urls, profile:profile) }
     }
 
-    func pickIcon(_ path: String) {
-        let picker = NSOpenPanel()
-        picker.allowedContentTypes = [.png,.icns,.svg,.jpeg,.heic]
-        picker.prompt = tr("Застосувати", "Apply")
-        NSApp.activate(ignoringOtherApps:true)
-        guard picker.runModal() == .OK, let url = picker.url, NSImage(contentsOf:url) != nil else { return }
-        images.removeValue(forKey:"custom:"+url.path)
-        options.customIcons[path] = url.path
-        revision &+= 1
+    func appearanceChanged() { revision &+= 1 }
+    func pickIcon(_ path:String,profile:UUID? = nil) {
+        icons.pick(path,profile:profile ?? options.selected,store:self)
     }
 
     func importDock() {
