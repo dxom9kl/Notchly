@@ -7,6 +7,7 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 arch="$(uname -m)"
 term="$BUILD/SwiftTerm-1.21.0/$arch"
 sparkle="$BUILD/Sparkle-2.11.0"
+webp="$BUILD/libwebp-1.6.0/$arch"
 dest="$BUILD/UI-Test"
 out="${1:-$dest/Views}"
 mkdir -p "$dest" "$out"
@@ -20,7 +21,7 @@ for source in Sources/*.swift; do
 done
 cp Resources/{NotchlyMark,NotchlyMusic,NotchlyFiles}.png "$dest/"
 swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
-    -I "$term" -L "$term" -lSwiftTerm -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle" \
+    -I "$term" -L "$term" -lSwiftTerm -I "$webp" -L "$webp" -lwebp -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle" \
     -whole-module-optimization -Onone -module-name DockInterfaceTests "${sources[@]}" \
     Tests/DockInterfaceTests.swift -o "$dest/DockInterfaceTests"
 "$dest/DockInterfaceTests" "$out"

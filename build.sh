@@ -50,11 +50,15 @@ parts=()
 for arch in $ARCHS; do
     case "$arch" in arm64|x86_64) ;; *) echo "Unsupported CPU: $arch" >&2; exit 1 ;; esac
     bash scripts/terminal.sh "$BUILD" "$arch"
+    bash scripts/webp.sh "$BUILD" "$arch"
+    webp="$BUILD/libwebp-1.6.0"
+    cat "$webp/COPYING" "$webp/PATENTS" > "$DEST/Resources/WebP-LICENSE.txt"
     term="$BUILD/SwiftTerm-1.21.0"
     cp "$term/LICENSE" "$DEST/Resources/SwiftTerm-LICENSE.txt"
     part="$BUILD/Notchly-$arch"
     swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
         -I "$term/$arch" -L "$term/$arch" -lSwiftTerm \
+        -I "$webp/$arch" -L "$webp/$arch" -lwebp \
         -F "$DEST/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
         -O -whole-module-optimization -module-name Notchly Sources/*.swift -o "$part"
     parts+=("$part")

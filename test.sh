@@ -46,3 +46,8 @@ run WindowTests Sources/Language.swift Sources/WindowModel.swift
 run WidgetTimeTests Sources/Language.swift Sources/WidgetTime.swift
 run PublicDataTests Sources/WidgetPublicData.swift
 run AgentTotalsTests Sources/AgentTotals.swift
+if [[ "$only" == "  " || "$only" == *" StudioTests "* ]]; then
+    bash scripts/webp.sh "$BUILD" "$(uname -m)"
+    webp="$BUILD/libwebp-1.6.0/$(uname -m)"
+fi
+run StudioTests -I "${webp:-.}" -L "${webp:-.}" -lwebp Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift
