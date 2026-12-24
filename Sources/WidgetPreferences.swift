@@ -105,6 +105,10 @@ struct WidgetPreferences: SettingsPart {
             if page == .dockPaste {
                 divider
                 toggle(tr("Буфер обміну за ⌃ ⌥ V","Clipboard with ⌃ ⌥ V","Буфер обмена по ⌃ ⌥ V"),store.flagBinding("paste.keys"))
+                divider
+                row(tr("Копіювання","Clipboard history","История копирования")) { ClipHistoryControl(board:hub.clipboard) }
+                divider
+                ClipHistoryRules(board:hub.clipboard).frame(height:276).padding(12)
             }
         }
     }

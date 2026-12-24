@@ -330,6 +330,41 @@ struct DockInterfaceTests {
         func running() -> Bool { active }
         func stop() { active = false }
     }
+    static func clipboardChecks() throws {
+        let domain = "Notchly.UI.Clipboard."+UUID().uuidString
+        let board = NSPasteboard.withUniqueName()
+        let defaults = UserDefaults(suiteName:domain)!
+        let clips = Clipboard(board:board,defaults:defaults,frontApp:{ nil })
+        let diary = WidgetDay(defaults:defaults)
+        defer {
+            clips.setRecording(false)
+            diary.stop()
+            board.releaseGlobally()
+            defaults.removePersistentDomain(forName:domain)
+        }
+        clips.setRecording(true)
+        let tag = clips.group("Проекты")!
+        let tag2 = clips.group("Палитра")!
+        _ = clips.group("Ссылки")
+        let a = Clip(text:"Notchly 2.0\n\nЭкран выбора виджетов\nи нижняя панель",pinned:true,category:tag)
+        let b = Clip(text:"#84A9FA",pinned:true,category:tag2)
+        diary.addSnippet("Сборка готова к проверке")
+        clips.preview([a,b,Clip(text:"https://github.com/dxom9kl/Notchly"),Clip(text:"Макет окна.png",files:[URL(fileURLWithPath:"/tmp/Missing-\(UUID())")])],recording:true)
+        precondition(clips.search("пане",group:tag).count == 1 && clips.search("notchly",kind:.link).count == 1)
+        let catalog = DockClipboardPanel(board:clips,close:{}).padding(17).defaultAppStorage(defaults)
+        try render(catalog,"paste-history",.init(width:798,height:287))
+        clips.pause(true)
+        clips.privatePreview = true
+        try render(ClipHistoryRules(board:clips).padding(18),"paste-rules",.init(width:732,height:367))
+        try render(DockSnippetsPanel(data:diary,clipboard:clips,close:{}).padding(19),"paste-text",.init(width:352,height:325))
+        try render(HStack(spacing:18) {
+            ForEach([DockWidget.clipboard,.snippets,.lastCopy]) { w in
+                DockClipboardFace(board:clips,day:diary,widget:w,unit:47)
+            }
+        },"paste-private",.init(width:194,height:64))
+        precondition(clips.paused && !clips.collecting && clips.group("проекты") == nil)
+        print("✓ Clipboard categories, private faces, pinned and editable snippets, dedicated pasteboard")
+    }
     static func mixerChecks() throws {
         let stereo = MixerPlan.Device(object:1,uid:"Stereo",rate:48000,channels:2,
                                       transport:kAudioDeviceTransportTypeBuiltIn,inputStreams:0)
@@ -752,6 +787,7 @@ struct DockInterfaceTests {
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
+        try clipboardChecks()
         try mixerChecks()
         try ledgerTests(hub)
         try userStore.local.registerInbox("preview-build")

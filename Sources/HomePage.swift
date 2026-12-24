@@ -176,10 +176,10 @@ private struct HomeClip: View {
     @State private var copied = false
 
     var body: some View {
-        let clip = clipboard.clips.first
+        let clip = clipboard.latest
         let use = {
             guard let clip else { return open() }
-            clipboard.copy(clip)
+            guard clipboard.copy(clip) else { return open() }
             copied = true
         }
         Button(action: use) {
@@ -188,7 +188,9 @@ private struct HomeClip: View {
                     Image(systemName: copied ? "checkmark" : SectionID.clipboard.glyph).foregroundStyle(obLilac)
                     Text(copied ? tr("Скопійовано", "Copied") : tr("Буфер", "Clipboard")).foregroundStyle(.white.opacity(0.78))
                 }.font(.system(size: 10.5, weight: .semibold))
-                if let clip, clip.picture != nil {
+                if let clip,clipboard.privatePreview {
+                    Label(clip.kind.label,systemImage:clip.kind.glyph).foregroundStyle(.secondary).font(.caption)
+                } else if let clip, clip.picture != nil {
                     ClipPicture(clip: clip).clipShape(.rect(cornerRadius: 7))
                 } else {
                     Text(clip.map { String($0.text.prefix(160)).trimmingCharacters(in: .whitespacesAndNewlines) }

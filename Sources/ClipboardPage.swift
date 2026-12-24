@@ -15,7 +15,12 @@ struct ClipboardPage: View {
                         .help(tr("Очистити історію. Закріплене залишиться.", "Clear the history. Pinned cards stay."))
                         .accessibilityLabel(tr("Очистити історію", "Clear history")).keySpot("clip.clear", round: 6, act: clipboard.clear).padding(.trailing, 4)
                 }
-                Text(tr("Запам’ятовувати", "Keep history")).foregroundStyle(.white.opacity(0.6))
+                if clipboard.recording {
+                    Button { clipboard.pause(!clipboard.paused) } label: {
+                        Image(systemName:clipboard.paused ? "play.fill":"pause.fill").foregroundStyle(clipboard.paused ? Color.orange:Color.white)
+                    }.buttonStyle(.plain).help(clipboard.paused ? tr("Продовжити","Resume","Продолжить"):tr("Пауза","Pause"))
+                }
+                Text(clipboard.paused ? tr("Пауза","Paused","Пауза"):tr("Запам’ятовувати", "Keep history")).foregroundStyle(.white.opacity(0.6))
                     .contentShape(Rectangle()).onTapGesture { clipboard.setRecording(!clipboard.recording) }.accessibilityHidden(true)
                 Toggle(tr("Запам’ятовувати скопійоване", "Keep clipboard history"),
                        isOn: Binding(get: { clipboard.recording }, set: clipboard.setRecording))
@@ -27,8 +32,7 @@ struct ClipboardPage: View {
                         ForEach(clipboard.clips) { clip in
                             ClipCard(clipboard: clipboard, clip: clip, copied: $copied)
                                 .keySpot("clip:\(clip.id)", round: 13, mark: clip.picture == nil ? { clipboard.togglePin(clip) } : nil, drop: { clipboard.remove(clip) }) {
-                                    clipboard.copy(clip)
-                                    copied = clip.id
+                                    if clipboard.copy(clip) { copied = clip.id }
                                 }.id("clip:\(clip.id)")
                         }
                     }
@@ -63,7 +67,7 @@ struct ClipboardPage: View {
 struct ClipPicture: View {
     let clip: Clip
     @State private var image: CGImage?
-    private static let ready = NSCache<NSUUID, CGImage>()
+    private static var ready:NSCache<NSUUID,CGImage> { Clipboard.previews }
 
     var body: some View {
         Color.clear
@@ -90,8 +94,7 @@ private struct ClipCard: View {
     var body: some View {
         let done = copied == clip.id
         Button {
-            clipboard.copy(clip)
-            copied = clip.id
+            if clipboard.copy(clip) { copied = clip.id }
         } label: {
             VStack(alignment: .leading, spacing: 0) {
                 content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -109,7 +112,10 @@ private struct ClipCard: View {
             .frame(width: 128, height: 138)
             .background(.white.opacity(hovered ? 0.05 : 0), in: .rect(cornerRadius: 13)).tile(in: .rect(cornerRadius: 13))
             .overlay {
-                if done {
+                if clipboard.missing == clip.id {
+                    Label(tr("Недоступно","Unavailable","Недоступно"),systemImage:"exclamationmark.circle")
+                        .font(.caption).foregroundStyle(.orange).frame(maxWidth:.infinity,maxHeight:.infinity).background(.black.opacity(0.85))
+                } else if done {
                     VStack(spacing: 5) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 22))
                         Text(tr("Скопійовано", "Copied")).font(.system(size: 11.5, weight: .semibold))
