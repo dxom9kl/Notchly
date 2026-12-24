@@ -196,6 +196,14 @@ struct DockEntry: Codable, Identifiable, Equatable, Sendable {
     var members: [String] = []
     var width: Double = 1
     var widget: DockWidget? { kind == .widget ? DockWidget(rawValue: value) : nil }
+    var localID:String? {
+        guard kind == .widget,value.hasPrefix("user.") else { return nil }
+        let id = value.dropFirst(5)
+        guard !id.isEmpty,id.utf8.count <= 72,!id.hasPrefix("."),id.utf8.allSatisfy({
+            (48...57).contains($0) || (97...122).contains($0) || (65...90).contains($0) || [45,46,95].contains($0)
+        }) else { return nil }
+        return String(id)
+    }
     static func widget(_ w: DockWidget) -> Self { .init(kind: .widget, value: w.rawValue) }
     static func app(_ path: String) -> Self { .init(kind: .application, value: path) }
     static func from(_ url: URL, folder: Bool = false) -> Self? {
@@ -208,7 +216,7 @@ struct DockEntry: Codable, Identifiable, Equatable, Sendable {
     }
     var valid: Bool {
         switch kind {
-        case .widget: return widget != nil
+        case .widget: return widget != nil || localID != nil
         case .application, .file, .folder: return value.hasPrefix("/") && !value.utf8.contains(0)
         case .link: return URL(string: value).flatMap { Self.from($0) }?.kind == .link
         case .divider, .group: return true
@@ -217,7 +225,7 @@ struct DockEntry: Codable, Identifiable, Equatable, Sendable {
     var label: String {
         if !alias.isEmpty { return alias }
         switch kind {
-        case .widget: return widget?.label ?? "—"
+        case .widget: return widget?.label ?? options["localName"] ?? localID ?? "—"
         case .application: return URL(fileURLWithPath: value).deletingPathExtension().lastPathComponent
         case .file, .folder: return URL(fileURLWithPath: value).lastPathComponent
         case .link: return URL(string: value)?.host ?? value
@@ -228,7 +236,8 @@ struct DockEntry: Codable, Identifiable, Equatable, Sendable {
 
     var units: CGFloat {
         if kind == .divider { return 0.24 }
-        return min(4, max(0.75, (widget?.span ?? 1) * width))
+        let span = widget?.span ?? (localID != nil ? CGFloat(Double(options["localWidth"] ?? "") ?? 2):1)
+        return min(4, max(0.75, (span.isFinite ? span:1) * width))
     }
     var pinKey: String? {
         switch kind {

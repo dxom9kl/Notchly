@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "github-actions",
+  "name": "Workflow pulse",
+  "view": "web",
+  "icon": "hammer.fill",
+  "entry": "index.html",
+  "panel": "panel.html",
+  "panelWidth": 346,
+  "panelHeight": 316,
+  "command": "./runs.sh",
+  "interval": 180,
+  "timeout": 20,
+  "network": [],
+  "size": 2.4
+}

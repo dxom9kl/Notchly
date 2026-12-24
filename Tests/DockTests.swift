@@ -12,6 +12,12 @@ struct DockTests {
         var o = DockOptions(applications: apps)
         precondition(!o.enabled && o.shows(screen: "1", main: true, builtIn: false))
         o.enabled = true
+        var custom = o
+        let imported = DockEntry(kind:.widget,value:"user.build.1",options:["localName":"Build","localWidth":"2.5"])
+        precondition(custom.active.add(imported) && imported.label == "Build" && imported.units == 2.5)
+        let restored = try JSONEncoder().encode(custom)
+        precondition(DockOptions.decode(restored)?.active.items.last?.localID == "build.1")
+        precondition(!custom.active.add(DockEntry(kind:.widget,value:"user.../etc")))
         let original = o.active
         precondition(!o.active.add(.app(apps[0])))
         let new = DockEntry.widget(.world)

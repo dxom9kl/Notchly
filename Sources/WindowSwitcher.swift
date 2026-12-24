@@ -88,6 +88,13 @@ final class WindowSwitcher {
     private var opening: Task<Void,Never>?
     private var clearing: Task<Void,Never>?
     private var refreshTask: Task<Void,Never>?
+    private var barShowing = false
+    func visible(_ value: Bool) {
+        if barShowing != value {
+            barShowing = value
+            refreshBadges()
+        }
+    }
     private var enabledHold: NSEvent.ModifierFlags?
     private var sourceScreen: NSScreen?
     private var startPoint = CGPoint.zero
@@ -105,13 +112,15 @@ final class WindowSwitcher {
     }
     func refreshBadges() {
         refreshTask?.cancel()
-        guard store.options.enabled,store.options.showBadges || store.options.marker == .windows else { return }
+        guard barShowing,store.options.enabled,
+              store.options.showBadges && AXIsProcessTrusted() || store.options.marker == .windows else { return }
         let apps = store.running
         let paths = Dictionary(apps.compactMap { app in app.bundleURL.map { ($0.path,app.processIdentifier) } },uniquingKeysWith:{ a,_ in a })
         let count = store.options.marker == .windows
         let badges = store.options.showBadges
+        let saving = store.batterySaver
         refreshTask = Task { [weak self] in
-            do { try await Task.sleep(for:.milliseconds(250)) } catch { return }
+            do { try await Task.sleep(for:.milliseconds(saving ? 930:300)) } catch { return }
             let values = await Task.detached(priority:.utility) {
                 let labels = badges ? WindowSystem.badges(paths):[:]
                 let counts = count ? Dictionary(grouping:WindowSystem.read(apps).filter { $0.number != nil },by:\.pid).mapValues(\.count):[:]
@@ -120,6 +129,13 @@ final class WindowSwitcher {
             guard let self, !Task.isCancelled else { return }
             if store.appBadges != values.0 { store.appBadges = values.0 }
             if store.windowCounts != values.1 { store.windowCounts = values.1 }
+            // Update badges when messages arrive without an activation.
+            // Do not keep the entire switcher alive across the interval.
+            self.refreshTask = Task { [weak self] in
+                do { try await Task.sleep(for:.seconds(saving ? 48:12),tolerance:.seconds(saving ? 4:1)) }
+                catch { return }
+                self?.refreshBadges()
+            }
         }
     }
     private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil) -> WindowSelection {

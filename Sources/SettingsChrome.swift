@@ -135,8 +135,9 @@ struct SettingsSidebarButton:View {
 }
 
 struct SettingsChromeControl:ViewModifier {
+    @Environment(\.colorScheme) private var scheme
     func body(content:Content) -> some View {
-        if #available(macOS 26,*) { content.background(.primary.opacity(0.105),in:Capsule()).glassEffect(.regular.interactive(),in:Capsule()) }
+        if #available(macOS 26,*),scheme == .dark { content.background(.primary.opacity(0.105),in:Capsule()).glassEffect(.regular.interactive(),in:Capsule()) }
         else {
             content.background(.primary.opacity(0.115),in:Capsule())
                 .overlay(Capsule().strokeBorder(SettingsPaint.line))

@@ -120,6 +120,15 @@ extension DockController {
                     DockFolderView(entry:entry,configure:configure,close:close)
                 }
             case .widget:
+                if let id = entry.localID {
+                    let size = store.local.find(id)?.recipe.dimensions ?? CGSize(width:320,height:214)
+                    present(from:bar,at:i,size:size) {
+                        LocalWidgetPanel(manager:store.local,id:id,theme:profile.theme,
+                                         configure:{ [weak self] in self?.store.viewLocalWidgets = true; self?.openSettings(.dockWidgets) },close:close)
+                    }
+                    if popup.showing { useWidget(entry) }
+                    return
+                }
                 guard let w = entry.widget else { return }
                 if w == .windows { popup.hide(immediate:true); store.toggleWindows(); return }
                 if w == .picker { popup.hide(immediate:true); DockColorPicker.pick(hub.shots); return }

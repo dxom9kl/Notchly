@@ -218,6 +218,18 @@ struct DockInterfaceTests {
             let size = CGSize(width:1180,height:800)
             try render(SettingsView(hub:hub,tray:hub.tray),"reference-"+String(describing:page),size,settle:page == .dockThemes ? 0.7:0.16)
         }
+        let suite = "notchly.custom."+UUID().uuidString
+        let preferences = UserDefaults(suiteName:suite)!
+        defer { preferences.removePersistentDomain(forName:suite) }
+        let userStore = DockStore(defaults:preferences)
+        userStore.options.enabled = true
+        try userStore.local.registerInbox("preview-build")
+        userStore.local.customize("preview-build",name:"Build",seconds:nil,width:2)
+        let feed = userStore.local.find("preview-build")!
+        userStore.add(feed.entry)
+        precondition(userStore.options.active.items.last?.localID == feed.id)
+        try render(DockGallery(hub:hub,store:userStore,tab:2).padding(24),"my-widgets",.init(width:864,height:642))
+        userStore.local.unregister(feed.id)
         store.options.pet = .cat
         try render(DockPlayroom(kind:.cat,care:store.care,move:false).padding(19),"playroom",.init(width:870,height:520))
         let pets = [DockPet.cat,.dog,.hamster,.drone,.winter]

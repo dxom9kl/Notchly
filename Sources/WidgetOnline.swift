@@ -15,6 +15,7 @@ final class DockOnline: ObservableObject {
     @Published private(set) var data:[URL:DockPublicData.Value] = [:]
     @Published private(set) var error = Set<URL>()
     @Published private(set) var loading = Set<URL>()
+    var savingEnergy = false
     private var jobs:[URL:Task<Void,Never>] = [:]
 
     func use(_ entries:[DockEntry]) {
@@ -42,7 +43,9 @@ final class DockOnline: ObservableObject {
                 }
                 manual = false
                 self?.loading.remove(url)
-                do { try await Task.sleep(for:.seconds(url.host == "github.com" ? 3600:1200),tolerance:.seconds(60)) } catch { return }
+                let period:Double = url.host == "github.com" ? 3600:1200
+                let slow = self?.savingEnergy == true
+                do { try await Task.sleep(for:.seconds(period*(slow ? 2:1)),tolerance:.seconds(slow ? 180:60)) } catch { return }
             }
         }
     }

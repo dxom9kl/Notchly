@@ -3,6 +3,14 @@ import SwiftUI
 struct DockGallery: SettingsPart {
     let hub: Hub
     @ObservedObject var store: DockStore
+    @ObservedObject private var local:LocalWidgets
+    init(hub:Hub,store:DockStore,tab:Int = 1) {
+        self.hub = hub
+        self.store = store
+        self.local = store.local
+        self._mode = State(initialValue:tab)
+        self._onlyPinned = State(initialValue:tab == 0)
+    }
     @State private var groupFilter: DockGroup?
     @State private var search = ""
     @State private var onlyPinned = false
@@ -27,8 +35,9 @@ struct DockGallery: SettingsPart {
             }
             HStack {
                 HStack(spacing:2) {
-                    tab(0,"star.fill",tr("У Dock","In Dock","В Dock"),profile.items.filter { $0.widget != nil }.count)
+                    tab(0,"star.fill",tr("У Dock","In Dock","В Dock"),profile.items.filter { $0.kind == .widget }.count)
                     tab(1,"square.grid.2x2.fill",tr("Вбудовані","Built-in"),DockWidget.allCases.count)
+                    tab(2,"hammer.fill",tr("Власні","Custom","Свои"),local.list.count)
                 }
                 .padding(3).background(SettingsPaint.group,in:RoundedRectangle(cornerRadius:10))
                 .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(SettingsPaint.line))
@@ -51,22 +60,37 @@ struct DockGallery: SettingsPart {
                 }
                 if groupFilter == nil && search.isEmpty { folders }
             }
-            let items = visible
-            if items.isEmpty {
-                if !search.isEmpty { ContentUnavailableView.search(text:search) }
-                else {
-                    Button(tr("Додати віджети…","Add widgets…","Добавить виджеты…")) { show(1) }
-                        .frame(maxWidth:.infinity).padding(.vertical,26)
-                }
+            if mode != 2 {
+                builtIns
             }
-            ForEach(DockGroup.allCases) { group in
-                let list = items.filter { $0.group == group }
-                if !list.isEmpty {
-                    VStack(alignment:.leading,spacing:12) {
-                        caption(group.title)
-                        LazyVGrid(columns:[GridItem(.adaptive(minimum:180,maximum:260),spacing:12)],alignment:.leading,spacing:12) {
-                            ForEach(list) { w in card(w) }
-                        }
+            if mode != 1 {
+                LocalWidgetsGallery(store:store,manager:local,query:search,pinned:mode == 0)
+            }
+        }
+        .onAppear {
+            if store.viewLocalWidgets { show(2); store.viewLocalWidgets = false }
+        }
+        .onChange(of:store.viewLocalWidgets) { _,requested in
+            if requested { show(2);store.viewLocalWidgets = false }
+        }
+    }
+
+    @ViewBuilder private var builtIns:some View {
+        let items = visible
+        if items.isEmpty && (mode == 1 || !profile.items.contains(where:{ $0.localID != nil })) {
+            if !search.isEmpty { ContentUnavailableView.search(text:search) }
+            else {
+                Button(tr("Додати віджети…","Add widgets…","Добавить виджеты…")) { show(1) }
+                    .frame(maxWidth:.infinity).padding(.vertical,26)
+            }
+        }
+        ForEach(DockGroup.allCases) { group in
+            let list = items.filter { $0.group == group }
+            if !list.isEmpty {
+                VStack(alignment:.leading,spacing:12) {
+                    caption(group.title)
+                    LazyVGrid(columns:[GridItem(.adaptive(minimum:180,maximum:260),spacing:12)],alignment:.leading,spacing:12) {
+                        ForEach(list) { w in card(w) }
                     }
                 }
             }

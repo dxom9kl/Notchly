@@ -69,13 +69,13 @@ struct SettingsSidebar: View {
                 SettingsSidebarButton(expanded:$expanded,motion:animated)
             }.frame(height:52).padding(.trailing,8)
             searchField.padding(.horizontal,10).padding(.top,9)
+            if search.isEmpty {
+                identity.padding(.horizontal,10).padding(.bottom,20).padding(.top,18)
+            }
             ScrollViewReader { reader in
                 ScrollView {
                     let pages = results
                     VStack(alignment:.leading,spacing:0) {
-                        if search.isEmpty {
-                            identity.padding(.bottom,20).padding(.top,18)
-                        }
                         if pages.isEmpty {
                             Text(tr("Нічого не знайдено", "No matching settings"))
                                 .foregroundStyle(secondaryText).padding(10)

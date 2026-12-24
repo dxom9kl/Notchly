@@ -183,6 +183,9 @@ private struct DockTileButton: View {
                 .frame(width:g.edge.vertical ? u*0.72:1.2,height:g.edge.vertical ? 1.2:u*0.72)
         } else if slot.role == .workspace {
             Image(systemName:slot.glyph).font(.system(size:u*0.52,weight:.medium))
+        } else if let id = slot.entry?.localID {
+            LocalWidgetTile(manager:store.local,id:id,theme:theme,vertical:g.edge.vertical)
+                .allowsHitTesting(false)
         } else if let entry = slot.entry, let widget = entry.widget {
             DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:size,live:live)
         } else if slot.role == .trash,let icon = slot.image {

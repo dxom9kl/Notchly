@@ -263,6 +263,9 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 @main
 struct NotchlyApp {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == "--widget" {
+            exit(WidgetInbox.run(Array(CommandLine.arguments.dropFirst(2))))
+        }
         if CommandLine.arguments.dropFirst().first == SystemDock.flag { SystemDock.restoreOnly(); return }
         // Only words of a picture are wanted, no app.
         if CommandLine.arguments.dropFirst().first == TextReader.flag { TextReader.run() }

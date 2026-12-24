@@ -189,7 +189,18 @@ struct DockSettings: SettingsPart {
                 divider; toggle(tr("Миттєва поява біля краю","Reveal immediately at the edge"),$store.options.immediate)
             }
             divider
-            toggle(tr("Ховати поверх повноекранних програм","Hide in full screen"),$store.options.hideInFullScreen)
+            toggle(tr("Ховати поверх повноекранних програм","Hide in full screen","Скрывать в полноэкранном режиме"),$store.options.hideInFullScreen,
+                   tr("Підведи курсор до краю екрана, щоб повернути панель.","Move the pointer to the screen edge to reveal it.","Подведи курсор к краю экрана, чтобы показать панель."))
+            divider
+            toggle(tr("Залишити місце для Dock","Reserve screen space","Оставлять место под Dock"),store.flagBinding("dock.reserve"),
+                   tr("Підганяти розгорнуті вікна та плитки. Потрібен Універсальний доступ. Не працює з автоматичним приховуванням.",
+                      "Fit maximized and tiled windows. Requires Accessibility and a visible Dock.",
+                      "Подгонять развёрнутые и плиточные окна. Нужен Универсальный доступ. При автоскрытии место не резервируется."))
+                .disabled(store.options.autoHide)
+            if store.options.flag("dock.reserve") && !AXIsProcessTrusted() {
+                Button(tr("Налаштувати доступ","Set up access","Настроить доступ")) { store.displaySettings(.access) }
+                    .padding(.bottom,9)
+            }
         }
     }
 

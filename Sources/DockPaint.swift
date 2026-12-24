@@ -25,7 +25,8 @@ extension DockTheme {
         default:foreground.opacity(0.095)
         }
     }
-    var accent: Color {
+    var accent: Color { Color(dock:accentRGB) }
+    var accentRGB:UInt32 {
         let rgb: UInt32
         switch self {
         case .tiles: rgb = 0xfb6947
@@ -38,7 +39,7 @@ extension DockTheme {
         case .railway: rgb = 0x419850
         default: rgb = 0xffffff
         }
-        return Color(dock:rgb)
+        return rgb
     }
     var colors: [Color] {
         let set: [UInt32]

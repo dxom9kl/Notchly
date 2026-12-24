@@ -61,6 +61,7 @@ final class DockBarState: ObservableObject {
     @Published var cityLights = true
     @Published var snowCleared: TimeInterval = 0
     var hoverIndex: Int?
+    var fullScreen = false
     var menuOpen = false
     weak var owner: DockController?
     private var conceal: Task<Void,Never>?
@@ -120,7 +121,7 @@ final class DockBarState: ObservableObject {
         let options = owner.store.options
         let edge = layout.atEdge(point)
         let kept = owner.popup.display == layout.screen || menuOpen || keyboardApp != nil
-        if !shown && options.autoHide {
+        if !shown && (options.autoHide || fullScreen) {
             if edge && !isAtEdge {
                 if options.immediate { show() }
                 else {
@@ -148,7 +149,7 @@ final class DockBarState: ObservableObject {
             inside = expanded.contains(point) && layout.frame.contains(point)
         }
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
-        if options.autoHide && !inside && !edge && !kept {
+        if (options.autoHide || fullScreen) && !inside && !edge && !kept {
             if conceal == nil {
                 conceal = Task { [weak self] in
                     do { try await Task.sleep(for:.milliseconds(485)) } catch { return }
@@ -182,6 +183,7 @@ final class DockController {
     var store: DockStore { hub.dock }
     let popup = DockPopupHost()
     private let systemDock = SystemDock()
+    private let clearance = DockClearance()
     lazy var switcher = WindowSwitcher(store)
     private(set) var bars = [String:DockBarState]()
     private var updates = Set<AnyCancellable>()
@@ -207,6 +209,11 @@ final class DockController {
             update()
         }.store(in:&updates)
         let center = NotificationCenter.default
+        NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didActivateApplicationNotification)
+            .receive(on:DispatchQueue.main).sink { [weak self] _ in
+                self?.clearance.connect()
+                self?.queue()
+            }.store(in:&updates)
         center.publisher(for:NSApplication.didChangeScreenParametersNotification)
             .merge(with:NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.activeSpaceDidChangeNotification))
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
@@ -219,7 +226,9 @@ final class DockController {
         store.$previewing.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         hub.power.$state.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in
             guard let self, serving else { return }
+            let previous = store.batterySaver
             store.updateEnergy()
+            if previous != store.batterySaver { sources();switcher.refreshBadges() }
         }.store(in:&updates)
         store.$activePID.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.switcher.refreshBadges() }.store(in:&updates)
@@ -254,6 +263,8 @@ final class DockController {
     }
     private func stop() {
         serving = false
+        switcher.visible(false)
+        clearance.release()
         switcher.stop()
         pendingLayout?.cancel()
         leave?.cancel()
@@ -288,11 +299,12 @@ final class DockController {
         }
         let targets = allowed.isEmpty ? Array(screens.prefix(1)) : allowed
         var rendered = Set<String>()
+        var reserved:[String:WindowClearance] = [:]
         for screen in targets {
             // In a full-screen space macOS removes the menu inset. Respect
             // autohiding menu bars in a regular space.
-            if options.hideInFullScreen, NSApp.currentSystemPresentationOptions.contains(.fullScreen),
-               screen.visibleFrame.maxY >= screen.frame.maxY-1 { continue }
+            let full = options.hideInFullScreen && NSApp.currentSystemPresentationOptions.contains(.fullScreen)
+                && screen.visibleFrame.maxY >= screen.frame.maxY-1
             let key = screen.dockKey
             rendered.insert(key)
             var profile = options.profile(on:key)
@@ -312,8 +324,16 @@ final class DockController {
                 bar = DockBarState(layout,owner:self)
                 bars[key] = bar
             }
-            if !options.autoHide || bar.shown { bar.show() }
+            let entered = full && !bar.fullScreen
+            bar.fullScreen = full
+            if entered { bar.hide(immediate:true) }
+            else if (!options.autoHide && !full) || bar.shown { bar.show() }
+            if !options.autoHide && !full && options.flag("dock.reserve") {
+                let amount = layout.geometry.cross+10
+                reserved[key] = WindowClearance(bounds:DockClearance.coords(screen.visibleFrame),edge:edge,amount:amount)
+            }
         }
+        clearance.update(reserved)
         for key in Set(bars.keys).subtracting(rendered) {
             if popup.display == key { popup.hide(immediate:true) }
             bars.removeValue(forKey:key)?.hide(immediate:true)
@@ -325,14 +345,16 @@ final class DockController {
         var entries:[DockEntry] = []
         if serving {
             for bar in bars.values where bar.shown {
-                entries.append(contentsOf:bar.layout.slots.compactMap(\.entry).filter { $0.widget != nil })
+                entries.append(contentsOf:bar.layout.slots.compactMap(\.entry).filter { $0.kind == .widget })
             }
             if let entry = expandedWidget, !entries.contains(where:{ $0.id == entry.id }) { entries.append(entry) }
         }
-        hub.widgets.update(entries,hub:hub,expanded:expandedWidget?.widget?.monitor == true)
+        store.local.use(Set(entries.compactMap(\.localID)),saving:store.batterySaver)
+        hub.widgets.update(entries.filter { $0.widget != nil },hub:hub,expanded:expandedWidget?.widget?.monitor == true)
     }
     func reserve() {
         sources()
+        switcher.visible(serving && bars.values.contains(where:{ $0.shown }))
         var areas = [String:CGRect]()
         for (key,bar) in bars where bar.shown && bar.layout.geometry.edge == .bottom {
             areas[key] = bar.layout.geometry.box

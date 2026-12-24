@@ -32,7 +32,7 @@ extension DockEntry {
         case .file: "doc.fill"
         case .folder: "folder.fill"
         case .link: "globe"
-        case .widget: widget?.symbol ?? "square.dashed"
+        case .widget: widget?.symbol ?? options["localIcon"] ?? "square.dashed"
         case .group: "square.grid.2x2.fill"
         case .divider: "line.vertical"
         }
@@ -83,6 +83,7 @@ final class DockStore: ObservableObject {
     @Published var message: String?
     @Published var shortcutsFailed = Set<String>()
     @Published var utilityConflicts = Set<String>()
+    @Published var viewLocalWidgets = false
     @Published var editing: UUID?
     @Published var previewing: DockTheme?
     @Published private(set) var batterySaver = false
@@ -104,6 +105,7 @@ final class DockStore: ObservableObject {
     var showStudio: () -> Void = {}
     var refreshWindows: () -> Void = {}
     var restoreSystem: () -> Void = {}
+    let local:LocalWidgets
     let care:DockCare
 
     static let finderPath = "/System/Library/CoreServices/Finder.app"
@@ -113,6 +115,7 @@ final class DockStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.local = LocalWidgets(defaults)
         self.care = DockCare(defaults)
         var initial = DockOptions(applications: Self.apps.filter { FileManager.default.fileExists(atPath:$0) })
         initial.enabled = Self.preview
@@ -229,7 +232,7 @@ final class DockStore: ObservableObject {
         }
         // Optionally insert unpinned running apps before the first tool group.
         // Pinned items retain their relative order, even with manual separators.
-        let split = options.flag("groupRunning") ? slots.firstIndex { $0.divider || $0.entry?.widget != nil }:nil
+        let split = options.flag("groupRunning") ? slots.firstIndex { $0.divider || $0.entry?.kind == .widget }:nil
         let tools = split.map { Array(slots[$0...]) } ?? []
         if let split { slots.removeSubrange(split...) }
         if options.showRunning {

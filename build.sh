@@ -34,6 +34,7 @@ cp Resources/{Notchly.icns,NotchlyMark.png,NotchlyMusic.png,NotchlyFiles.png} "$
 # The plugin that passes the limits of Claude on.
 ditto --noextattr --norsrc Resources/claude-plugin "$DEST/Resources/claude-plugin"
 ditto --noextattr --norsrc Resources/Phosphor "$DEST/Resources/Phosphor"
+ditto --noextattr --norsrc Resources/Widgets "$DEST/Resources/Widgets"
 cp Resources/Russian.json "$DEST/Resources/"
 for locale in uk en ru; do
     mkdir -p "$DEST/Resources/$locale.lproj"

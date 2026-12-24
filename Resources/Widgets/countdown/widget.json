@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "countdown",
+  "name": "Milestones",
+  "view": "web",
+  "icon": "calendar",
+  "entry": "index.html",
+  "panel": "panel.html",
+  "panelWidth": 318,
+  "panelHeight": 272,
+  "interval": 3600,
+  "network": [],
+  "size": 1.45
+}

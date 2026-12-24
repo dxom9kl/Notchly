@@ -20,10 +20,11 @@ final class WidgetServices {
 
     func update(_ entries:[DockEntry],hub:Hub,expanded:Bool = false) {
         let options = hub.dock.options
-        let pace = max(1,min(10,Double(options.preferences["metrics.pace"] ?? "") ?? 2))
+        let saver = hub.dock.batterySaver
+        let pace = max(saver && !expanded ? 8:1,min(10,Double(options.preferences["metrics.pace"] ?? "") ?? 2))
         let sources = [hub.options.agents.codexActivity,hub.options.agents.claudeActivity]
-        if current == entries,detailed == expanded,lastPace == pace, choices == sources { return }
-        current = entries; lastPace = pace; detailed = expanded; choices = sources
+        if current == entries,detailed == expanded,lastPace == pace, choices == sources+[saver] { return }
+        current = entries; lastPace = pace; detailed = expanded; choices = sources+[saver]
         let set = Set(entries.compactMap(\.widget))
         visible = set
         var demand = set
@@ -35,6 +36,7 @@ final class WidgetServices {
         else { ledger.use(false,options:hub.options.agents) }
         metrics.use(demand,pace:pace)
         audio.use(set,volume:hub.volume)
+        online.savingEnergy = saver
         online.use(entries)
         people.use(entries)
         calendar.use(set)

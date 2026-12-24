@@ -55,3 +55,7 @@ run OpticsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockMod
 run RiseTests Sources/DockRise.swift
 run CareTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockCare.swift
 run DockLeaseTests Sources/DockLease.swift
+run ClearanceTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/WindowClearance.swift
+run LocalWidgetTests Sources/LocalWidgetKit.swift Sources/WidgetJob.swift
+run LocalWebTests Sources/LocalWidgetKit.swift Sources/LocalWebWidget.swift
+run WidgetRuntimeTests Sources/LocalWidgetKit.swift Sources/WidgetJob.swift Sources/LocalWidgets.swift
