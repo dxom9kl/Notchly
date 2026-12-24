@@ -21,12 +21,14 @@ final class WindowSelection: ObservableObject {
     var dismiss: () -> Void = {}
     var settings: () -> Void = {}
     var minimize: (DesktopWindow,NSImage?) -> Void = { _,_ in }
-    private var processing = false
+    private(set) var processing = false
+    private var ended = false
+    var acceptsRelease = true
     private var details: Task<Void,Never>?
-    init(_ items:[DesktopWindow],preferences:WindowPreferences,icons:[pid_t:NSImage]) {
+    init(_ items:[DesktopWindow],preferences:WindowPreferences,icons:[pid_t:NSImage],preview:[CGWindowID:NSImage] = [:]) {
         self.preferences = preferences
         self.icons = icons
-        images = WindowImages(preferences.thumbnails)
+        images = WindowImages(preferences.thumbnails,preview:preview)
         nav = WindowNavigator(windows:items)
     }
     func refreshDetails(_ rows:[DesktopWindow],in screen:CGRect,pid:pid_t?) {
@@ -36,32 +38,40 @@ final class WindowSelection: ObservableObject {
         details = Task { [weak self] in
             let next = await withTaskCancellationHandler { await priority.value } onCancel:{ priority.cancel() }
             guard let self,!Task.isCancelled,!processing else { return }
-            let selected = nav.selection?.id
             let currentIDs = Set(nav.windows.map(\.id))
             let initially = Set(preferences.filter.apply(rows,screen:screen,pid:pid).map(\.id))
             let dismissed = initially.subtracting(currentIDs)
-            nav.windows = preferences.filter.apply(next,screen:screen,pid:pid).filter { !dismissed.contains($0.id) }
-            let kept = nav.matches
-            nav.select(kept.firstIndex { $0.id == selected } ?? max(0,min(nav.position,kept.count-1)))
+            nav.replaceWindows(preferences.filter.apply(next,screen:screen,pid:pid).filter { !dismissed.contains($0.id) })
         }
     }
     func clear() {
+        ended = true
         details?.cancel(); details = nil
         images.clear()
     }
     func perform(_ command:WindowSystem.Operation, _ window:DesktopWindow? = nil) {
-        guard !processing, let item = window ?? nav.selection else { return }
+        guard !processing,!ended,let item = window ?? nav.selection,
+              nav.windows.contains(where:{ $0.id == item.id }) else { return }
+        acceptsRelease = false
         if command == .raise { choose(item); return }
         if command != .quit && !AXIsProcessTrusted() {
             hint = tr("Ця дія потребує Універсального доступу.","This action needs Accessibility access.")
             return
         }
         processing = true
+        hint = nil
         let snapshot = item.number.flatMap { images.images[$0] }
         Task {
             let ok = await WindowSystem.perform(command,item)
             processing = false
+            guard !ended else { return }
             guard ok else {
+                if let app = NSRunningApplication(processIdentifier:item.pid),!app.isTerminated {
+                    let active = await Task.detached(priority:.userInitiated) { WindowSystem.read([app]) }.value
+                    if !active.contains(where:{ $0.id == item.id }) { nav.remove(item.id) }
+                } else { nav.remove(item.id,quitting:item.pid) }
+                guard !ended else { return }
+                if nav.windows.isEmpty { dismiss(); return }
                 hint = tr("Не вдалося визначити доступне вікно.","Couldn't identify an available window.")
                 return
             }
@@ -97,8 +107,6 @@ final class WindowSwitcher {
     }
     private var enabledHold: NSEvent.ModifierFlags?
     private var sourceScreen: NSScreen?
-    private var startPoint = CGPoint.zero
-    private var trusted = false
     let store: DockStore
 
     init(_ store:DockStore) { self.store = store }
@@ -171,9 +179,9 @@ final class WindowSwitcher {
             self?.activate(window)
         }
         let count = CGFloat(state.nav.windows.count)
-        let h = prefs.thumbnails ? 194:58
-        let size = CGSize(width:prefs.thumbnails ? min(662,max(300,count*204+38)):354,
-                          height:count == 0 ? 161:CGFloat(94)+min(340,prefs.thumbnails ? CGFloat(h):count*CGFloat(h)))
+        let h = state.images.enabled ? 194:58
+        let size = CGSize(width:state.images.enabled ? min(662,max(300,count*204+38)):354,
+                          height:count == 0 ? 161:CGFloat(94)+min(340,state.images.enabled ? CGFloat(h):count*CGFloat(h)))
         dock.present(from:bar,at:index,size:size,hover:automatic) {
             WindowPeek(state:state,app:app)
         }
@@ -189,7 +197,7 @@ final class WindowSwitcher {
     func hotkey(direction:Int,same:Bool) {
         guard prefs.enabled else { return }
         let modifier: NSEvent.ModifierFlags = same || !prefs.command ? .option:.command
-        if let current { current.nav.step(direction); return }
+        if let current { current.acceptsRelease = true; current.nav.step(direction); return }
         begin(direction:direction,same:same,modifier:modifier)
     }
 
@@ -207,10 +215,7 @@ final class WindowSwitcher {
             store.notify(tr("За цими фільтрами немає вікон.","No windows match these filters."))
             state.clear(); return
         }
-        if let index = state.nav.windows.firstIndex(where:{ $0.pid == pid }) {
-            state.nav.select(index)
-            state.nav.step(direction)
-        }
+        state.nav.start(from:pid,direction:direction)
         state.dismiss = { [weak self] in self?.end() }
         state.choose = { [weak self] window in self?.end(activate:window) }
         current = state
@@ -220,7 +225,7 @@ final class WindowSwitcher {
             // A quick tap uses the exact same selection without flashing a panel.
             pressing = Task { [weak self] in
                 while !Task.isCancelled {
-                    if !NSEvent.modifierFlags.contains(modifier) { self?.commit(); return }
+                    if !NSEvent.modifierFlags.contains(modifier) { self?.releaseModifier(); return }
                     do { try await Task.sleep(for:.milliseconds(18)) } catch { return }
                 }
             }
@@ -271,8 +276,6 @@ final class WindowSwitcher {
             (frame,origin) = dockFrame(state,screen,size)
             state.moved = { [weak self,weak state] in if let state { self?.follow(state) } }
         }
-        startPoint = NSEvent.mouseLocation
-        trusted = AXIsProcessTrusted()
         panel.escape = { [weak self] in self?.end() }
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
@@ -284,7 +287,7 @@ final class WindowSwitcher {
         if let token = NSEvent.addLocalMonitorForEvents(matching:click.union([.keyDown,.flagsChanged]),handler:{ [weak self] event in
             guard let self, current != nil else { return event }
             if event.type == .flagsChanged {
-                if let enabledHold, !event.modifierFlags.contains(enabledHold) { commit() }
+                if let enabledHold, !event.modifierFlags.contains(enabledHold) { releaseModifier() }
                 return event
             }
             if event.type == .keyDown { return key(event) ? nil:event }
@@ -294,29 +297,36 @@ final class WindowSwitcher {
     }
     private func key(_ event:NSEvent) -> Bool {
         guard let state = current else { return false }
-        let style = prefs.presentation
-        switch event.keyCode {
-        case 53: end()
-        case 36,76: commit()
-        case 123: state.nav.step(-1)
-        case 124: state.nav.step(1)
-        case 125: state.nav.step(style.columns)
-        case 126: state.nav.step(-style.columns)
-        case 48: state.nav.step(event.modifierFlags.contains(.shift) ? -1:1)
-        case 51 where style == .list: if !state.nav.search.isEmpty { state.nav.search.removeLast() }
-        default:
-            let key = KeyCombo.letter(event.keyCode) ?? ""
-            let shift = event.modifierFlags.contains(.shift)
-            if style == .list, let number = Int(key), number > 0, state.nav.matches.indices.contains(number-1) {
-                state.nav.select(number-1); commit()
-            } else if ["W","Q","M"].contains(key) && (style != .list || shift) {
-                if !event.isARepeat { state.perform(key == "W" ? .close:key == "Q" ? .quit:.minimize) }
-            } else if style == .list,let chars = event.charactersIgnoringModifiers,!chars.isEmpty,
-                      !chars.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || $0.value >= 0xf700 }) {
-                state.nav.search += chars
-            } else { return false }
+        let style = state.preferences.presentation
+        let action = WindowKeystroke.resolve(code:event.keyCode,key:KeyCombo.letter(event.keyCode) ?? "",
+                characters:event.charactersIgnoringModifiers,list:style == .list,
+                shift:event.modifierFlags.contains(.shift),repeating:event.isARepeat,count:state.nav.matches.count)
+        switch action {
+        case .dismiss: end()
+        case .accept: commit()
+        case .step(let amount): state.acceptsRelease = true; state.nav.step(amount)
+        case .vertical(let direction):
+            state.acceptsRelease = true
+            state.nav.vertical(direction,columns:style.columns)
+        case .select(let index): state.nav.select(index);commit()
+        case .erase:
+            if !state.nav.search.isEmpty { state.nav.search.removeLast() }
+            state.acceptsRelease = true
+        case .insert(let input):
+            state.nav.search += input.prefix(max(0,128-state.nav.search.count))
+            state.acceptsRelease = true
+        case .close: state.perform(.close)
+        case .quit: state.perform(.quit)
+        case .minimize: state.perform(.minimize)
+        case .ignore: break
+        case .pass: return false
         }
         return true
+    }
+    private func releaseModifier() {
+        guard let current else { return }
+        if current.acceptsRelease && !current.processing { commit() }
+        else { end() }
     }
     private func source(for item:DesktopWindow?,screen:NSScreen) -> (CGRect,DockEdge) {
         if let bar = dock?.bars[screen.dockKey] {
@@ -335,6 +345,10 @@ final class WindowSwitcher {
     }
     private func commit() { end(activate:current?.nav.selection) }
 
+    func settingsChanged() {
+        if samples != nil { dock?.popup.hide(immediate:true); clearPreview() }
+        end(immediate:true)
+    }
     func stop() {
         end(immediate:true); clearPreview(); refreshTask?.cancel()
         shrinkTask?.cancel();shrinking?.clear();shrinking = nil

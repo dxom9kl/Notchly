@@ -40,6 +40,63 @@ struct WindowTests {
         precondition(WindowPresentation.allCases.count == 6 && WindowMinimize.allCases.count == 5)
         precondition(!WindowPreferences([:]).enabled && !WindowPreferences([:]).thumbnails)
         precondition(WindowPreferences(["windows.switcher":"1","windows.style":"list"]).presentation == .list)
-        print("Window navigation, safe matching and filters passed")
+        for n in 1...75 {
+            let entries = (0..<n).map { i in
+                DesktopWindow(pid:Int32(i + 100),number:UInt32(i + 100),title:"Page \(i)",application:"Editor",frame:display)
+            }
+            var nav = WindowNavigator(windows:entries)
+            let target = n/2
+            nav.start(from:entries[target].pid,direction:1)
+            precondition(nav.position == (target+1)%n)
+            nav.start(from:entries[target].pid,direction:-1)
+            precondition(nav.position == (target+n-1)%n)
+            for i in entries.indices {
+                nav.select(i)
+                nav.vertical(1,columns:3)
+                precondition(nav.position == (i+3 < n ? i+3:i%3))
+                nav.vertical(-1,columns:3)
+                precondition(nav.position == i && nav.selection == entries[i] && nav.neighbors.contains(i))
+                nav.step(1);nav.step(-1)
+                precondition(nav.position == i)
+                if i != 0 {
+                    nav.replaceWindows(Array(entries.dropFirst()))
+                    precondition(nav.position == i-1 && nav.selection == entries[i])
+                    nav.replaceWindows(entries)
+                }
+            }
+        }
+        func command(_ key:String,_ shift:Bool = false,_ repeatKey:Bool = false,code:UInt16 = 3,list:Bool = true,chars:String? = nil) -> WindowKeystroke {
+            .resolve(code:code,key:key,characters:chars ?? key.lowercased(),list:list,shift:shift,repeating:repeatKey,count:9)
+        }
+        for (key,action) in [("W",WindowKeystroke.close),("M",.minimize),("Q",.quit)] {
+            precondition(command(key) == .insert(key.lowercased()) && command(key,true) == action)
+            precondition(command(key,false,false,list:false) == action && command(key,true,true) == .ignore)
+        }
+        precondition(command("W",chars:"ц") == .insert("ц"))
+        precondition(command("Q",chars:"й") == .insert("й"))
+        precondition(command("1") == .select(0) && command("9") == .select(8) && command("0") == .insert("0"))
+        precondition(command("",code:53) == .dismiss && command("",code:36) == .accept)
+        precondition(command("",code:51) == .erase && command("",true,code:48) == .step(-1))
+        precondition(command("",chars:"🎯") == .insert("🎯") && command("",chars:"\u{F701}") == .pass)
+        var queue = PreviewDemand()
+        for i in UInt32(1)...300 { queue.show(i) }
+        precondition(queue.next() == 1 && queue.next() == 2 && queue.next() == nil)
+        for id in UInt32(1)...298 { queue.hide(id) }
+        precondition(queue.finish(1,received:true) == nil && queue.recent.isEmpty)
+        precondition(queue.finish(2,received:false) == nil && queue.next() == 299 && queue.next() == 300)
+        queue.show(299);queue.hide(299)
+        _ = queue.finish(299,received:true)
+        _ = queue.finish(300,received:true)
+        precondition(queue.recent == [299,300] && queue.loading.isEmpty)
+        for id in UInt32(301)...750 {
+            queue.show(id)
+            precondition(queue.next() == id)
+            _ = queue.finish(id,received:true)
+            queue.hide(id)
+            precondition(queue.recent.count <= 18 && queue.recent.contains(299))
+        }
+        queue.reset()
+        precondition(queue.loading.isEmpty && queue.waiting.isEmpty && queue.recent.isEmpty && !queue.wanted(299))
+        print("Window matching, filters, all grid positions in 1–75 windows, command parsing and 750 synthetic preview requests passed")
     }
 }

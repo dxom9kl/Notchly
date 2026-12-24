@@ -70,22 +70,39 @@ enum WindowSystem {
     @MainActor static func perform(_ command:Operation,_ item:DesktopWindow) async -> Bool {
         guard let app = NSRunningApplication(processIdentifier:item.pid),app != NSRunningApplication.current,!app.isTerminated else { return false }
         if command == .quit { return app.bundleIdentifier != "com.apple.finder" && app.terminate() }
-        if command == .raise {
+        if item.number == nil {
+            guard command == .raise else { return false }
             if app.isHidden { app.unhide() }
-            app.activate(options:[])
-            guard item.number != nil && AXIsProcessTrusted() else { return true }
+            return app.activate(options:[])
         }
-        guard AXIsProcessTrusted(), item.number != nil else { return false }
-        return await Task.detached(priority:.userInitiated) {
-            let pairs = entries(item.pid)
-            guard let i = item.match(pairs.map(\.1),allowSingle:command == .raise) else { return false }
+        // A delayed AX result or a closed preview must never make a
+        // neighboring window the target. Resolve the window server identity
+        // again before activation as well as close and minimize.
+        let rows = await Task.detached(priority:.userInitiated) { read([app]) }.value
+        guard var live = rows.first(where:{ $0.id == item.id }),!app.isTerminated,!Task.isCancelled else { return false }
+        if live.title.isEmpty { live.title = item.title }
+        live.minimized = item.minimized
+        guard AXIsProcessTrusted() else {
+            guard command == .raise,rows.first?.id == live.id,rows.count == 1 || live.current else { return false }
+            if app.isHidden { app.unhide() }
+            return app.activate(options:[])
+        }
+        let target = live
+        let success = await Task.detached(priority:.userInitiated) {
+            let pairs = entries(target.pid)
+            guard let i = target.match(pairs.map(\.1),allowSingle:false),
+                  !app.isTerminated,!Task.isCancelled else { return false }
             let (window,meta) = pairs[i]
             switch command {
             case .raise:
-                if meta.minimized { AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) }
-                AXUIElementSetAttributeValue(window,kAXMainAttribute as CFString,kCFBooleanTrue)
-                return AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success
+                if meta.minimized {
+                    guard AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) == .success else { return false }
+                }
+                let main = AXUIElementSetAttributeValue(window,kAXMainAttribute as CFString,kCFBooleanTrue)
+                return AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success || main == .success
             case .minimize:
+                // If an external action won the race, don't undo it.
+                guard meta.minimized == target.minimized else { return true }
                 return AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,meta.minimized ? kCFBooleanFalse:kCFBooleanTrue) == .success
             case .close:
                 guard let b:AXUIElement = value(kAXCloseButtonAttribute,window) else { return false }
@@ -93,6 +110,11 @@ enum WindowSystem {
             case .quit: return false
             }
         }.value
+        if command == .raise && success {
+            if app.isHidden { app.unhide() }
+            return app.activate(options:[])
+        }
+        return success
     }
 
     static func badges(_ paths:[String:pid_t]) -> [pid_t:String] {
@@ -117,39 +139,69 @@ enum WindowSystem {
 final class WindowImages: ObservableObject {
     private var content: Task<[CGWindowID:SCWindow],Never>?
     private var tasks = [CGWindowID:Task<Void,Never>]()
+    private var demand = PreviewDemand()
+    private var owners = [CGWindowID:pid_t]()
     @Published private(set) var images: [CGWindowID:NSImage] = [:]
-    let enabled: Bool
-    init(_ enabled:Bool) { self.enabled = enabled && CGPreflightScreenCaptureAccess() }
+    private(set) var enabled: Bool
+    init(_ enabled:Bool,preview:[CGWindowID:NSImage] = [:]) {
+        self.enabled = preview.isEmpty && enabled && CGPreflightScreenCaptureAccess()
+        images = preview
+    }
     func load(_ item: DesktopWindow) {
-        guard enabled,item.current,let id = item.number,images[id] == nil,tasks[id] == nil else { return }
-        if content == nil {
-            content = Task {
-                guard let source = try? await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true) else { return [:] }
-                return Dictionary(source.windows.map { ($0.windowID,$0) },uniquingKeysWith:{ a,_ in a })
+        guard enabled,item.current,let id = item.number,owners[id] == nil || owners[id] == item.pid else { return }
+        owners[id] = item.pid
+        demand.show(id)
+        pump()
+    }
+    func release(_ item:DesktopWindow) {
+        guard enabled,item.current,let id = item.number else { return }
+        demand.hide(id)
+        if !demand.wanted(id),!demand.loading.contains(id),images[id] == nil { owners[id] = nil }
+    }
+    private func pump() {
+        while enabled,let id = demand.next() {
+            tasks[id] = Task { [weak self] in
+                // A fast pass across a strip should not capture every window.
+                do { try await Task.sleep(for:.milliseconds(42)) } catch { return }
+                guard let self,!Task.isCancelled else { return }
+                guard demand.wanted(id),let pid = owners[id] else { finish(id,nil);return }
+                guard CGPreflightScreenCaptureAccess() else { clear();return }
+                if content == nil {
+                    content = Task {
+                        guard let source = try? await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true) else { return [:] }
+                        return Dictionary(source.windows.map { ($0.windowID,$0) },uniquingKeysWith:{ a,_ in a })
+                    }
+                }
+                guard let window = await content?.value[id],!Task.isCancelled,demand.wanted(id),
+                      window.owningApplication?.processID == pid else { finish(id,nil);return }
+                let filter = SCContentFilter(desktopIndependentWindow:window)
+                let setup = SCStreamConfiguration()
+                let scale = min(1,620/max(1,max(window.frame.width,window.frame.height)))
+                setup.width = max(2,Int(window.frame.width*scale))
+                setup.height = max(2,Int(window.frame.height*scale))
+                setup.ignoreShadowsSingleWindow = true
+                setup.showsCursor = false
+                setup.shouldBeOpaque = false
+                let result = try? await SCScreenshotManager.captureImage(contentFilter:filter,configuration:setup)
+                guard !Task.isCancelled else { return }
+                finish(id,result)
             }
         }
-        let source = content
-        tasks[id] = Task { [weak self] in
-            guard let window = await source?.value[id],!Task.isCancelled,
-                  window.owningApplication?.processID == item.pid else { return }
-            let filter = SCContentFilter(desktopIndependentWindow:window)
-            let setup = SCStreamConfiguration()
-            let scale = min(1,550/max(1,max(window.frame.width,window.frame.height)))
-            setup.width = max(2,Int(window.frame.width*scale))
-            setup.height = max(2,Int(window.frame.height*scale))
-            setup.ignoreShadowsSingleWindow = true
-            setup.showsCursor = false
-            setup.shouldBeOpaque = false
-            guard let image = try? await SCScreenshotManager.captureImage(contentFilter:filter,configuration:setup),
-                  let self,!Task.isCancelled else { return }
-            if images.count >= 36,let key = images.keys.first { images[key] = nil; tasks[key] = nil }
-            images[id] = NSImage(cgImage:image,size:.zero)
-            tasks[id] = nil
-        }
+    }
+    private func finish(_ id:CGWindowID,_ image:CGImage?) {
+        tasks[id] = nil
+        guard enabled else { return }
+        let expired = demand.finish(id,received:image != nil)
+        if let expired { images[expired] = nil;owners[expired] = nil }
+        if let image,demand.wanted(id) { images[id] = NSImage(cgImage:image,size:.zero) }
+        else { owners[id] = nil }
+        pump()
     }
     func clear() {
+        enabled = false
         content?.cancel(); content = nil
         tasks.values.forEach { $0.cancel() }
-        tasks.removeAll(); images.removeAll()
+        demand.reset()
+        owners.removeAll();tasks.removeAll();images.removeAll()
     }
 }

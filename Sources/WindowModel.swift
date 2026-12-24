@@ -53,6 +53,15 @@ struct DesktopWindow: Identifiable, Equatable, Sendable {
         if !current { return tr("Інший простір","Other space") }
         return number == nil ? tr("Програма","Application"):application
     }
+    var detail:String {
+        guard !hidden,!minimized,current,number != nil else { return status }
+        if name != application { return application }
+        if frame.width > 0,frame.height > 0,frame.width.isFinite,frame.height.isFinite,
+           frame.width < 1_000_000,frame.height < 1_000_000 {
+            return "\(Int(frame.width.rounded())) × \(Int(frame.height.rounded()))"
+        }
+        return tr("Вікно","Window","Окно")
+    }
     struct Candidate { var title: String; var frame: CGRect; var minimized: Bool }
     // Public AX elements lack a window number. Never guess between ambiguous
     // windows for destructive actions, even if they belong to the same app.
@@ -144,10 +153,114 @@ struct WindowNavigator: Equatable {
         let flat = matches
         position = flat.firstIndex { $0.id == keep } ?? max(0,min(position,flat.count-1))
     }
+    /// Wrap within each column. In a partial last row, skipping from
+    /// index 2 to index 5 modulo 4 would unexpectedly jump to column 2.
+    mutating func vertical(_ delta:Int,columns:Int) {
+        let n = matches.count
+        guard columns > 1,n > 0 else { step(delta);return }
+        let column = position % columns
+        let rows = (n-1-column)/columns + 1
+        guard rows > 0 else { return }
+        position = column + columns*((position/columns + delta % rows + rows) % rows)
+    }
+    mutating func replaceWindows(_ next:[DesktopWindow]) {
+        let id = selection?.id
+        windows = next
+        let filtered = matches
+        position = filtered.firstIndex { $0.id == id } ?? max(0,min(position,filtered.count-1))
+    }
+    /// A quick tap begins at the first surviving window for the current
+    /// app. If it was excluded by the filter, the first match is next.
+    mutating func start(from pid:Int32?,direction:Int) {
+        if let pid,let i = matches.firstIndex(where:{ $0.pid == pid }) {
+            select(i)
+            step(direction)
+        } else if direction < 0 { step(-1) }
+    }
+
     var neighbors: [Int] {
         let count = matches.count
         let left = max(0,min(position-2,count-5))
         return Array(left..<min(count,left+5))
+    }
+}
+
+/// Decode commands only while the switcher panel is key. In the list,
+/// bare letters belong to search, including W, M and Q.
+enum WindowKeystroke:Equatable {
+    case step(Int),vertical(Int),select(Int),accept,dismiss,insert(String),erase,close,minimize,quit,ignore,pass
+    static func resolve(code:UInt16,key:String,characters:String?,list:Bool,shift:Bool,
+                        repeating:Bool,count:Int) -> Self {
+        switch code {
+        case 53: return .dismiss
+        case 36,76: return .accept
+        case 123: return .step(-1)
+        case 124: return .step(1)
+        case 125: return .vertical(1)
+        case 126: return .vertical(-1)
+        case 48: return .step(shift ? -1:1)
+        case 51 where list: return .erase
+        default: break
+        }
+        if list,!shift,let number = Int(key),number > 0,number <= 9,number <= count {
+            return repeating ? .ignore:.select(number-1)
+        }
+        if !list || shift {
+            switch key {
+            case "W": return repeating ? .ignore:.close
+            case "Q": return repeating ? .ignore:.quit
+            case "M": return repeating ? .ignore:.minimize
+            default: break
+            }
+        }
+        if list,let chars = characters,!chars.isEmpty,
+           !chars.unicodeScalars.contains(where:{ CharacterSet.controlCharacters.contains($0) || (0xf700...0xf8ff).contains($0.value) }) {
+            return .insert(chars)
+        }
+        return .pass
+    }
+}
+
+/// One request may be in several SwiftUI cards. Queue visible cards, evict
+/// the least recently displayed image, and bound concurrent screenshots.
+struct PreviewDemand {
+    private let concurrency:Int
+    private let limit:Int
+    private(set) var waiting = [UInt32]()
+    private(set) var loading = Set<UInt32>()
+    private(set) var recent = [UInt32]()
+    private var visible = [UInt32:Int]()
+    init(concurrency:Int = 2,limit:Int = 18) {
+        self.concurrency = max(1,concurrency)
+        self.limit = max(1,limit)
+    }
+    mutating func show(_ id:UInt32) {
+        visible[id,default:0] += 1
+        if let i = recent.firstIndex(of:id) {
+            recent.remove(at:i);recent.append(id)
+        } else if !loading.contains(id) && !waiting.contains(id) { waiting.append(id) }
+    }
+    mutating func hide(_ id:UInt32) {
+        if let n = visible[id],n > 1 { visible[id] = n-1;return }
+        visible[id] = nil
+        waiting.removeAll { $0 == id }
+    }
+    mutating func next() -> UInt32? {
+        guard loading.count < concurrency,!waiting.isEmpty else { return nil }
+        let id = waiting.removeFirst()
+        loading.insert(id)
+        return id
+    }
+    func wanted(_ id:UInt32) -> Bool { visible[id] != nil }
+    mutating func finish(_ id:UInt32,received:Bool) -> UInt32? {
+        guard loading.remove(id) != nil,received,wanted(id) else { return nil }
+        recent.append(id)
+        if recent.count <= limit { return nil }
+        if let expired = recent.firstIndex(where:{ !wanted($0) }) { return recent.remove(at:expired) }
+        return recent.removeFirst()
+    }
+    mutating func reset() {
+        waiting = [];loading = [];recent = [];visible = [:]
     }
 }
 

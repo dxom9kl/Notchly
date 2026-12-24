@@ -76,3 +76,4 @@ run DirectoryTests Sources/DockDirectory.swift
 run SpaceBindingsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/KeyCombo.swift Sources/SpaceBindings.swift
 run DockPresenceTests Sources/DockPresence.swift
 run TrashTests Sources/TrashWatch.swift
+run CommandTabTests Sources/CommandTab.swift

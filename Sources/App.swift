@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var controller: IslandController!
     private lazy var hotKeys = HotKeys()
+    private let commandTab = CommandTab()
     private var menuBar: MenuBar!
     private var pendingFiles: [URL] = []
     private let quickMenu = NSMenu()
@@ -56,18 +57,27 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             prefs.workspaces = value.enabled && prefs.workspaces
             return prefs
         }.removeDuplicates()
-            .combineLatest(resting).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests in
+            .combineLatest(resting,hub.tray.$allowed.removeDuplicates()).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests, allowed in
                 guard let self else { return }
-                controller.dock.switcher.end(immediate:true)
+                controller.dock.switcher.settingsChanged()
+                commandTab.stop()
                 var conflicts = Set<String>()
                 @MainActor func bind(_ name:HotKeys.Name,_ combo:KeyCombo,_ active:Bool,_ perform:@escaping (IslandController)->Void) {
                     if !hotKeys.set(name,rests || !active ? .none:combo,act:{ [weak self] in
                         if let controller = self?.controller { perform(controller) }
                     }) { conflicts.insert(combo.label) }
                 }
-                let held = prefs.command ? 256:2048
-                bind(.nextWindow,.init(48,held),prefs.enabled) { $0.dock.switcher.hotkey(direction:1,same:false) }
-                bind(.backWindow,.init(48,held+512),prefs.enabled) { $0.dock.switcher.hotkey(direction:-1,same:false) }
+                bind(.nextWindow,.init(48,2048),prefs.enabled && !prefs.command) { $0.dock.switcher.hotkey(direction:1,same:false) }
+                bind(.backWindow,.init(48,2560),prefs.enabled && !prefs.command) { $0.dock.switcher.hotkey(direction:-1,same:false) }
+                if prefs.enabled,prefs.command,!rests {
+                    let using = allowed && commandTab.start(available:{ [weak self] in
+                        guard let dock = self?.controller?.dock,!dock.capturing,!dock.resting,NSApp.modalWindow == nil else { return false }
+                        return true
+                    },advance:{ [weak self] direction in
+                        self?.controller?.dock.switcher.hotkey(direction:direction,same:false)
+                    })
+                    if !using { conflicts.insert("⌘ Tab") }
+                }
                 bind(.sameWindow,.init(50,2048),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:1,same:true) }
                 bind(.priorWindow,.init(50,2560),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:-1,same:true) }
                 bind(.nextSpace,.init(124,6144),prefs.workspaces) { $0.hub.dock.cycle(1) }
@@ -185,6 +195,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller?.hub.studio.shutdown()
         controller?.dock.shutdown()
         controller?.hub.tray.stop()
+        commandTab.stop()
         hotKeys.stop()
     }
 

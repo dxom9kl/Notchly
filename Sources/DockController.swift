@@ -209,7 +209,8 @@ final class DockBarState: ObservableObject {
                 let delay = options.hoverDelay
                 hover = Task { [weak self] in
                     do { try await Task.sleep(for:.seconds(delay)) } catch { return }
-                    guard let self, let owner = self.owner, !interacting, !owner.popup.showing || owner.popup.hover,
+                    guard let self, let owner = self.owner, !interacting, owner.store.options.flag("windows.hover",true),
+                          !owner.popup.showing || owner.popup.hover,
                           layout.slots.indices.contains(index),layout.slots[index].app == app else { return }
                     owner.applicationWindows(self, index, app, true)
                 }
@@ -272,6 +273,7 @@ final class DockController {
             .merge(with:NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.activeSpaceDidChangeNotification))
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 self?.popup.hide(immediate:true)
+                self?.switcher.end(immediate:true)
                 self?.update()
                 self?.checkDisplays()
             }.store(in:&updates)

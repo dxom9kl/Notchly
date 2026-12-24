@@ -38,6 +38,53 @@ struct DockInterfaceTests {
         win.close()
         turn(0.015)
     }
+    /// Feed only our own rendered fixtures to preview cards. This never
+    /// turns on screen recording, takes a system screenshot or asks for AX.
+    static func windowChecks() throws {
+        let pages = ["dockSpaces","dockThemes","dockPets","dockWidgets","dockWorkshop","dockMotion","dock"]
+        let titles = ["Разделы","Темы","Питомцы","Виджеты","Мастерская","Анимации","Панель"]
+        var images:[CGWindowID:NSImage] = [:]
+        let rows = pages.enumerated().map { i,page in
+            let id = CGWindowID(i+501)
+            let file = output.appendingPathComponent("reference-"+page+".png")
+            if FileManager.default.fileExists(atPath:file.path),let icon = NSImage(contentsOf:file) {
+                images[id] = icon
+            }
+            return DesktopWindow(pid:84,number:id,title:titles[i],application:"Notchly",
+                                 frame:.init(x:0,y:0,width:1180,height:800))
+        }
+        let mark = Bundle.main.url(forResource:"NotchlyMark",withExtension:"png").flatMap(NSImage.init(contentsOf:))
+        for mode in WindowPresentation.allCases {
+            var prefs = WindowPreferences(["windows.style":mode.rawValue,"windows.motion":"instant"])
+            let state = WindowSelection(rows,preferences:prefs,icons:mark.map { [84:$0] } ?? [:],preview:images)
+            state.nav.select(2)
+            precondition(!state.images.enabled)
+            if images.count == pages.count {
+                try render(WindowSwitcherView(state:state,origin:.center),"examples-"+mode.rawValue,mode.size,settle:0.065)
+                if mode == .fan || mode == .list {
+                    state.theme = .stereo
+                    state.nav.select(0)
+                    try render(WindowSwitcherView(state:state,origin:.center),"pale-"+mode.rawValue,mode.size,settle:0.065,dark:false)
+                }
+            }
+            state.clear()
+            precondition(state.images.images.isEmpty)
+            for motion in WindowEntryMotion.allCases {
+                for emphasis in WindowEmphasis.allCases {
+                    for fly in [true,false] {
+                        prefs.motion = motion;prefs.emphasis = emphasis;prefs.fly = fly
+                        let test = WindowSelection(rows,preferences:prefs,icons:[:])
+                        precondition(!test.images.enabled && test.preferences == prefs)
+                        test.nav.start(from:84,direction:1)
+                        test.nav.step(-1)
+                        precondition(test.nav.selection == rows[0])
+                        test.clear()
+                    }
+                }
+            }
+        }
+        print("✓ 144 presentation preferences and selection paths, preview teardown and disabled sources")
+    }
     static func browsingChecks(_ hub:Hub,_ store:DockStore) throws {
         let directory = output.appendingPathComponent("Sample folder",isDirectory:true)
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
@@ -497,6 +544,7 @@ struct DockInterfaceTests {
             let list = Array(DockWidget.allCases.dropFirst(part*20).prefix(20))
             try render(SampleTiles(hub:hub,widgets:list),"gallery-\(part)",.init(width:948,height:655))
         }
+        try windowChecks()
         let names = ["Safari","Messages","Calendar","Music","System Settings","Safari","Messages"]
         let rows = names.enumerated().map { i,s in
             DesktopWindow(pid:Int32(i+20),number:UInt32(i+1),title:s,application:s,frame:screen)

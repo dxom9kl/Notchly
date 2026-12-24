@@ -31,6 +31,15 @@ struct WindowSettings: SettingsPart {
                         Text("⌘ Tab").tag(true)
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
+                if preferences.command {
+                    Text(tr("Для заміни ⌘Tab потрібен Універсальний доступ. Щоб повернути системне сполучення, вибери ⌥Tab.",
+                            "Replacing ⌘Tab needs Accessibility. Select ⌥Tab to return ⌘Tab to macOS.",
+                            "Для замены ⌘Tab нужен универсальный доступ. Выбери ⌥Tab, чтобы вернуть ⌘Tab системе."))
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true).padding(.bottom,7)
+                    if !ax {
+                        Button(tr("Налаштувати доступ","Set up access","Настроить доступ")) { store.displaySettings(.access) }
+                    }
+                }
                 divider
                 toggle(tr("Вікна активної програми","Current app windows"),store.flagBinding("windows.same",true),
                        tr("⌥ та клавіша над Tab","Option and the key above Tab"))
@@ -89,7 +98,7 @@ struct WindowSettings: SettingsPart {
                 row(tr("Універсальний доступ","Accessibility"),
                     tr("Без дозволу можна перейти до програми. Для окремих вікон та їх кнопок надай доступ.",
                        "Without access you can switch apps. Grant access to raise, close or minimize individual windows.")) {
-                    Button(tr("Як надати доступ","Set up access")) { store.displaySettings(.menuBar) }
+                    Button(tr("Як надати доступ","Set up access")) { store.displaySettings(.access) }
                 }
             }
         }.onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in

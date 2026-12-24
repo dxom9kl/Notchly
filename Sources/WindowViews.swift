@@ -66,7 +66,7 @@ struct WindowSwitcherView: View {
     private var header: some View {
         HStack(spacing:10) {
             Image(systemName:mode == .list ? "magnifyingglass":mode.glyph)
-                .foregroundStyle(Color(dock:0xbcd3ff)).font(.system(size:15))
+                .foregroundStyle(state.theme.bright ? Color(dock:0x365287):Color(dock:0xbcd3ff)).font(.system(size:15))
             if mode == .list {
                 Text(state.nav.search.isEmpty ? tr("Введи назву програми чи вікна","Type an app or window name"):state.nav.search)
                     .foregroundStyle(state.nav.search.isEmpty ? Color.secondary:Color.primary)
@@ -111,15 +111,17 @@ struct WindowSwitcherView: View {
         GeometryReader { g in
             let fan = mode == .fan
             ZStack {
-                ForEach(state.nav.neighbors,id:\.self) { i in
+                ForEach(state.nav.neighbors.compactMap { i -> (index:Int,item:DesktopWindow)? in
+                    list.indices.contains(i) ? (i,list[i]):nil
+                },id:\.item.id) { i,item in
                     if list.indices.contains(i) {
                         let d = CGFloat(i-index)
-                        let side = min(g.size.width*0.45,g.size.height*1.54)
-                        tile(list[i],i)
-                            .frame(width:side,height:g.size.height*(fan ? 0.78:0.91))
-                            .scaleEffect(1-abs(d)*0.12)
+                        let side = min(g.size.width*(fan ? 0.40:0.352),g.size.height*1.50)
+                        tile(item,i)
+                            .frame(width:side,height:g.size.height*(fan ? 0.76:0.91))
+                            .scaleEffect(max(0.72,1-abs(d)*(fan ? 0.095:0.164)))
                             .rotationEffect(.degrees(fan ? d*9:0),anchor:.bottom)
-                            .offset(x:d*side*(fan ? 0.25:0.62),y:fan ? abs(d)*9:0)
+                            .offset(x:d*side*(fan ? 0.32:0.95),y:fan ? abs(d)*11:0)
                             .zIndex(3-abs(d))
                     }
                 }
@@ -168,12 +170,12 @@ struct WindowSwitcherView: View {
                                 WindowIcon(state:state,item:item,side:37)
                                 VStack(alignment:.leading,spacing:3) {
                                     Text(item.name).font(.system(size:13,weight:.semibold))
-                                    Text(item.status).font(.caption).foregroundStyle(.secondary)
+                                    Text(item.detail).font(.caption).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                                 Spacer()
                                 if i < 9 { Text("\(i+1)").padding(6).background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:7)) }
                             }.padding(.horizontal,11).frame(height:52).contentShape(Rectangle())
-                                .background(i == index ? Color(dock:0x425b9c):.white.opacity(0.04),in:RoundedRectangle(cornerRadius:13))
+                                .background(i == index ? Color(dock:state.theme.bright ? 0xc5daff:0x425b9c):Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:13))
                         }.buttonStyle(.plain).id(item.id)
                     }
                 }
@@ -204,17 +206,23 @@ struct WindowCard: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     var body: some View {
         let focus = state.preferences.emphasis
-        let shape = RoundedRectangle(cornerRadius:16,style:.continuous)
-        let color = Color(dock:0xa5c5ff)
+        let shape = RoundedRectangle(cornerRadius:state.theme.pixel ? 9:16,style:.continuous)
+        let bright = state.theme.bright
+        let color = Color(dock:bright ? 0x2c58ad:0xa5c5ff)
+        let stack = state.preferences.presentation == .fan || state.preferences.presentation == .ribbon
         Button { state.choose(item) } label: {
             VStack(alignment:.leading,spacing:7) {
                 GeometryReader { g in
                     ZStack(alignment:.bottomLeading) {
                         if let number = item.number, let image = images.images[number] {
-                            Image(nsImage:image).resizable().scaledToFit().frame(width:g.size.width,height:g.size.height)
+                            Image(nsImage:image).resizable().interpolation(.high).scaledToFit()
+                                .clipShape(RoundedRectangle(cornerRadius:8,style:.continuous))
+                                .shadow(color:.black.opacity(0.19),radius:5,y:2)
+                                .frame(width:g.size.width,height:g.size.height)
                             WindowIcon(state:state,item:item,side:min(34,g.size.height*0.39)).offset(x:1,y:4)
                         } else {
                             WindowIcon(state:state,item:item,side:min(92,min(g.size.width,g.size.height)*0.83))
+                                .shadow(color:.black.opacity(selected ? 0.21:0.09),radius:6,y:4)
                                 .frame(width:g.size.width,height:g.size.height)
                         }
                     }
@@ -223,16 +231,33 @@ struct WindowCard: View {
                 if item.minimized || item.hidden { Text(item.status).foregroundStyle(.secondary).font(.caption2) }
             }
             .padding(11).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-            .background(selected ? color.opacity(0.16):.white.opacity(over ? 0.12:0.052),in:shape)
+            .background {
+                if stack {
+                    shape.fill(Color(dock:bright ? 0xe2e7ee:0x262732))
+                        .shadow(color:.black.opacity(selected ? 0.31:0.19),radius:selected ? 13:7,y:5)
+                }
+                shape.fill(LinearGradient(colors:[Color.primary.opacity(0.058),Color.primary.opacity(0.016)],
+                                          startPoint:.top,endPoint:.bottom))
+                shape.fill(selected ? color.opacity(0.14):Color.primary.opacity(over ? 0.085:0.018))
+            }
             .overlay(shape.strokeBorder(selected ? color.opacity(focus == .border ? 1:0.5):.white.opacity(0.08),lineWidth:selected ? 2:1))
+            .overlay(alignment:.topLeading) {
+                if selected {
+                    Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,Color(dock:0x4166c6))
+                        .font(.system(size:15,weight:.semibold)).padding(7).accessibilityHidden(true)
+                }
+            }
             .shadow(color:color.opacity(focus == .glow && selected ? 0.62:0),radius:7)
             .scaleEffect(focus == .scale && !selected && !reduce ? 0.91:1)
+            .contentShape(shape)
         }.buttonStyle(DockPressStyle())
+            .accessibilityAddTraits(selected ? .isSelected:[])
             .overlay(alignment:.topTrailing) {
                 if over { WindowControls(state:state,item:item).padding(6).background(.black.opacity(0.82),in:Capsule()).padding(7) }
             }
             .onHover { over = $0 }
             .onAppear { images.load(item) }
+            .onDisappear { images.release(item) }
             .accessibilityLabel(item.application+" "+item.name).help(item.name)
     }
 }
@@ -254,7 +279,7 @@ struct WindowControls: View {
     private func control(_ key:String,_ symbol:String,_ label:String,_ tint:Color,_ op:WindowSystem.Operation) -> some View {
         Button { state.perform(op,item) } label: {
             HStack(spacing:4) {
-                Image(systemName:symbol).foregroundStyle(tint).font(.system(size:14))
+                Image(systemName:symbol).foregroundStyle(key == "Q" && keyboard ? Color.primary:tint).font(.system(size:14))
                 if keyboard { Text((state.preferences.presentation == .list ? "⇧":"")+key) }
             }.padding(1)
         }.help(label).accessibilityLabel(label+" "+item.name)
@@ -272,7 +297,7 @@ struct WindowPeek: View {
                 DockAction(title:tr("Відкрити програму","Open app"),symbol:"arrow.up.forward.app") {
                     state.dismiss(); app.activate(options:[])
                 }
-            } else if state.preferences.thumbnails {
+            } else if state.images.enabled {
                 ScrollView(.horizontal) {
                     LazyHStack(spacing:8) {
                         ForEach(state.nav.windows) { item in
