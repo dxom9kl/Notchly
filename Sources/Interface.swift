@@ -84,6 +84,7 @@ final class Hub: ObservableObject {
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
     @Published var activity = AgentActivity()
+    var previewQuestion: () -> Void = {}
     let player = Player()
     let shelf = Shelf()
     let airpods = AirPods()
@@ -143,7 +144,7 @@ final class Hub: ObservableObject {
     var cardPage: SectionID? {
         switch card?.kind {
         case .download: .shelf
-        case .agent: .agents
+        case .agent, .question: .agents
         case .shot: if case .shot(let news) = card, news.kind == .words || news.kind == .color { .clipboard } else { .shots }
         default: nil
         }
@@ -370,12 +371,12 @@ struct IslandRoot: View {
                 if let card = hub.card {
                     let scale = hub.options.appearance.scale
                     let size = card.size(hub.options.popups)
-                    NotchCardView(card: card, still: lowMotion, options: hub.options.popups)
+                    NotchCardView(card: card, still: lowMotion, options: hub.options.popups, liveHamster: hub.options.compact.liveHamster)
                         .scaleEffect(scale)
                         .frame(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
                         .padding(.top, 9)
                         .background(.black, in: .rect(cornerRadius: 22)).clipShape(.rect(cornerRadius: 22))
-                        .onTapGesture { if let page = hub.cardPage { hub.visit(page) } }
+                        .onTapGesture { if card.kind != .question, let page = hub.cardPage { hub.visit(page) } }
                         .padding(.top, 9).transition(contentFade)
                 }
             }
@@ -451,8 +452,12 @@ struct IslandRoot: View {
                 .transition(contentFade)
                 if hub.activity.visible {
                     let side = min(100, (size.width - hub.cameraWidth) / 2 - 16)
-                    Button { hub.showActivity() } label: {
-                        AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion)
+                    Button {
+                        if hub.activity.questions.isEmpty { hub.showActivity() }
+                        else { hub.showCard(.question(hub.activity.questions)) }
+                    } label: {
+                        AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion,
+                                   liveHamster: hub.options.compact.liveHamster)
                             .frame(height: SectionID.topHeight * hub.options.appearance.scale)
                     }.buttonStyle(.plain).transition(.opacity)
                 }
@@ -461,7 +466,7 @@ struct IslandRoot: View {
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height)
                     .transition(.opacity)
             } else if let card = hub.card {
-                NotchCardView(card: card, still: lowMotion, options: hub.options.popups)
+                NotchCardView(card: card, still: lowMotion, options: hub.options.popups, liveHamster: hub.options.compact.liveHamster)
                     .id(card.kind)
                     .scaleEffect(hub.options.appearance.scale, anchor: .top)
                     .frame(width: hub.cardSize.width, height: hub.cardSize.height - hub.cameraHeight, alignment: .top)
@@ -469,11 +474,13 @@ struct IslandRoot: View {
                     .legible(on: hub.extendedCard && hub.options.appearance.isGlass)
                     .transition(contentFade)
                 if hub.activity.visible {
-                    AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion)
+                    AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion,
+                               liveHamster: hub.options.compact.liveHamster)
                         .frame(height: hub.cameraHeight).transition(.opacity)
                 }
             } else if hub.activity.completed {
-                AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion)
+                AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion,
+                           liveHamster: hub.options.compact.liveHamster)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
                     .transition(.opacity)
             } else {
@@ -509,6 +516,9 @@ struct CompactStrip: View {
         let width = max(0,(hub.collapsedWidth - hub.cameraWidth - 20) / 2)
         let playing = hub.options.compact.music && player.showsPlayback
         let downloading = hub.showsDownloads
+        let live = hub.options.compact.liveHamster
+        let moves = hub.options.behavior.animations && !reduced
+        let side = min(24, hub.cameraHeight - 3)
         let charge = airpods.pair?.charge
         let codexInline = hub.activity.both || downloading || playing || charge?.lowest != nil || shelf.count > 0
         let claudeInline = hub.activity.both || downloading || playing || airpods.pair != nil
@@ -520,14 +530,20 @@ struct CompactStrip: View {
                     } else if playing, let art = player.picture {
                         Image(nsImage: art).filling().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)
+                    } else if playing && live {
+                        LiveHamster(side: side, mood: player.isPlaying ? .music : .idle, moves: moves)
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
                     } else if downloading {
                         DownloadRing(share: downloads.share, side: 20)
+                    } else if airpods.pair != nil && live {
+                        LiveHamster(side: side, mood: charge?.isLow == true ? .asleep : .music, moves: moves)
                     } else if airpods.pair != nil {
                         Hamster(side: min(24, hub.cameraHeight - 3), headphones: true, asleep: charge?.isLow == true, headOnly: true)
                     } else if hub.activity.claude.visible {
                         AgentQuota(agent: .claude, status: hub.activity.claude)
+                    } else if live {
+                        LiveHamster(side: side, moves: moves)
                     } else {
                         NotchlyMark(side: min(22, hub.cameraHeight - 3))
                     }

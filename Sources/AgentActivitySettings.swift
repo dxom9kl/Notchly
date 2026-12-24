@@ -9,12 +9,13 @@ struct AgentActivitySettings: SettingsPart {
     @State private var checking = false
     @State private var checked = 0
     @State private var showCheck = false
+    @State private var tryingQuestion = false
     private var moves: Bool { !reduced && hub.options.behavior.animations }
 
     var body: some View {
         preview
         HStack {
-            heading(tr("Активність у чолці", "Activity in the notch"))
+            heading("Agents Pro")
             Spacer()
             Button {
                 checking = true
@@ -38,24 +39,38 @@ struct AgentActivitySettings: SettingsPart {
             divider
             provider(.claude, $hub.options.agents.claudeActivity, hub.activity.claude)
             divider
+            row(tr("Запитання агентів", "Agent questions"),
+                tr("Наведи на піксельний знак питання або натисни на нього. Під час показу екрана можна приховати текст.",
+                   "Hover over the pixel question mark or click it. Choose Badge only to keep text private while sharing your screen.")) {
+                Picker(tr("Запитання", "Questions"), selection: $hub.options.agents.questions) {
+                    Text(tr("Вимкнено", "Off")).tag(PanelOptions.Agents.Questions.off)
+                    Text(tr("Лише знак", "Badge only")).tag(PanelOptions.Agents.Questions.badge)
+                    Text(tr("З текстом", "Show text")).tag(PanelOptions.Agents.Questions.preview)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 235)
+            }.disabled(!hub.options.agents.watchesActivity)
+            divider
             toggle(tr("Коли завдання виконано", "Show when a task finishes"), $hub.options.agents.showCompletion,
                    tr("Індикатор і галочка на три секунди.", "Show a green checkmark for three seconds."))
                 .disabled(!hub.options.agents.watchesActivity)
         }
-        Text(tr("Стежить за локальними сеансами Codex та Claude Code у програмах і терміналі. Звичайні чати не відстежуються. Текст розмов не зберігається й не надсилається.",
-                "Tracks local Codex and Claude Code sessions in desktop apps and Terminal. Regular chats are excluded. Notchly never saves or sends conversation text."))
+        Text(tr("Для локальних сеансів Codex і Claude Code у програмах та терміналі. Текст запитання доступний до відповіді лише в пам’яті Mac. Відповідай у застосунку агента. Звичайні чати не відстежуються.",
+                "Tracks local Codex and Claude Code sessions in desktop apps and Terminal. Question previews stay in memory on this Mac until answered. Reply in the agent app. Regular chats are excluded."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
     }
 
     private func provider(_ agent: Agent, _ enabled: Binding<Bool>, _ status: AgentActivity.Status) -> some View {
         let title = agent == .codex ? "Codex" : "Claude Code"
         return HStack(spacing: 11) {
-            AgentPixels(agent: agent, moves: false).frame(width: 17, height: 17)
+            Group {
+                if status.asking { PixelQuestion(agent: agent) }
+                else { AgentPixels(agent: agent, moves: false) }
+            }.frame(width: 17, height: 17)
                 .padding(6).background(.black, in: .rect(cornerRadius: 8)).accessibilityHidden(true)
             Text(verbatim: title).font(.system(size: 13.5, weight: .medium))
             Spacer()
             if enabled.wrappedValue {
-                Text(status.finished ? tr("Готово", "Done") : status.count == 0 ? tr("Очікування", "Idle") :
+                Text(status.asking ? tr("Запитання · \(status.questions.count)", "Questions · \(status.questions.count)") :
+                     status.finished ? tr("Готово", "Done") : status.count == 0 ? tr("Очікування", "Idle") :
                         tr("Активні сеанси · \(status.count)", "Active sessions · \(status.count)"))
                     .font(.system(size: 12)).foregroundStyle(secondaryText)
             }
@@ -75,11 +90,26 @@ struct AgentActivitySettings: SettingsPart {
                 AgentStrip(activity: activity, camera: 139, side: 86, moves: moves && playing)
                     .frame(width: 333, height: 38).background(.black, in: Island(radius: 15))
                     .animation(moves ? Motion.page : nil, value: done)
-                Button { replay += 1 } label: {
-                    Label(tr("Переглянути приклад", "Preview activity"), systemImage: "play.fill")
-                        .font(.system(size: 12, weight: .medium)).padding(.horizontal, 13).frame(height: 27)
-                        .background(.white.opacity(0.13), in: Capsule())
-                }.buttonStyle(SoftAction())
+                HStack(spacing: 9) {
+                    Button { replay += 1 } label: {
+                        Label(tr("Приклад роботи", "Preview activity"), systemImage: "play.fill")
+                            .padding(.horizontal, 13).frame(height: 28).background(.white.opacity(0.13), in: Capsule())
+                    }
+                    Button {
+                        hub.previewQuestion()
+                        tryingQuestion = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            PixelQuestion(agent: .claude).frame(width: 13, height: 14)
+                            Text(tryingQuestion ? tr("Наведи на знак у чолці", "Hover over ? in the notch") :
+                                    tr("Приклад запитання", "Try a question"))
+                        }.padding(.horizontal, 13).frame(height: 28).background(.white.opacity(0.13), in: Capsule())
+                    }.task(id: tryingQuestion) {
+                        guard tryingQuestion else { return }
+                        do { try await Task.sleep(for: .seconds(15)) } catch { return }
+                        tryingQuestion = false
+                    }
+                }.font(.system(size: 12, weight: .medium)).buttonStyle(SoftAction())
                 Spacer(minLength: 0)
             }
         }

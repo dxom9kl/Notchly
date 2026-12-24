@@ -47,16 +47,22 @@ struct AgentBadge: View {
     var moves = true
 
     var body: some View {
-        let label = status.finished ? tr("Готово", "Done") : tr("Працює", "Working")
+        let label = status.asking ? tr("Є запитання", "Question") :
+            status.finished ? tr("Готово", "Done") : tr("Працює", "Working")
         HStack(spacing: 4) {
-            AgentPixels(agent: agent, moves: moves && !status.finished).frame(width: 17, height: 17)
-                .accessibilityLabel(agent.name + " · " + label)
-            if status.finished {
+            Group {
+                if status.asking {
+                    PixelQuestion(agent: agent, moves: moves)
+                } else {
+                    AgentPixels(agent: agent, moves: moves && !status.finished)
+                }
+            }.frame(width: 17, height: 17).accessibilityLabel(agent.name + " · " + label)
+            if status.finished && !status.asking {
                 Image(systemName: "checkmark.circle.fill").font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(obGreen).transition(.scale(scale: 0.55).combined(with: .opacity))
                     .accessibilityHidden(true)
             }
-            if status.count > (status.finished ? 0 : 1) {
+            if status.count > (status.finished && !status.asking ? 0 : 1) {
                 Text(verbatim: status.count > 99 ? "99+" : String(status.count))
                     .monospacedDigit().contentTransition(.numericText())
             }
@@ -65,7 +71,8 @@ struct AgentBadge: View {
             }
         }
         .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.78)
-        .foregroundStyle(.white).accessibilityElement(children: .combine).help(agent.name + " · " + label)
+        .foregroundStyle(.white).accessibilityElement(children: .combine)
+        .animation(moves ? Motion.status : nil, value: status.asking)
     }
 }
 
@@ -74,14 +81,15 @@ struct AgentStrip: View {
     let camera: CGFloat
     let side: CGFloat
     let moves: Bool
+    var liveHamster = false
 
     var body: some View {
         HStack(spacing: 0) {
             if activity.both {
-                AgentBadge(agent: .codex, status: activity.codex, showsQuota: side >= 74, moves: moves)
+                AgentBadge(agent: .codex, status: activity.codex, showsQuota: side >= 55, moves: moves)
                     .frame(width: side)
                 Color.clear.frame(width: camera)
-                AgentBadge(agent: .claude, status: activity.claude, showsQuota: side >= 74, moves: moves)
+                AgentBadge(agent: .claude, status: activity.claude, showsQuota: side >= 55, moves: moves)
                     .frame(width: side)
             } else if !activity.completed {
                 if activity.codex.visible {
@@ -96,11 +104,14 @@ struct AgentStrip: View {
             } else {
                 let agent: Agent = activity.codex.visible ? .codex : .claude
                 let status = activity.codex.visible ? activity.codex : activity.claude
-                HStack(spacing: 6) {
+                HStack(spacing: 4) {
                     AgentPixels(agent: agent, moves: moves && !status.finished).frame(width: 17, height: 17)
                         .accessibilityLabel(agent.name)
+                    if liveHamster && side >= 82 {
+                        LiveHamster(side: 21, mood: .happy, moves: moves)
+                    }
                     if !status.windows.isEmpty && side >= 54 {
-                        AgentQuota(agent: agent, status: status, ring: side >= 76)
+                        AgentQuota(agent: agent, status: status, ring: side >= 76 && !liveHamster)
                     }
                 }.frame(width: side).help(agent.name)
                 Color.clear.frame(width: camera)

@@ -36,9 +36,9 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/demos/activity.mp4"><img src="docs/demos/activity.gif" alt="Two Codex sessions run alongside Claude Code. Green checks appear as tasks finish."></a>
-      <p><b>Agent activity</b><br>See which coding agent is working, how many sessions are active and how much of your limit is left. A green check marks a finished turn.</p>
-      <a href="docs/customization.md#agent-activity">Set up agents</a> · <a href="docs/demos/activity.mp4">MP4</a>
+      <a href="docs/demos/agent-questions.mp4"><img src="docs/demos/agent-questions.gif" alt="Hovering over an orange pixel question mark reveals a question from Claude Code. A checkmark appears when the turn finishes."></a>
+      <p><b>Agents Pro</b><br>Hover over the pixel question mark to see what Codex or Claude Code is asking. Answer in the original app or terminal. See active sessions, remaining limits and a green check when a task finishes.</p>
+      <a href="docs/customization.md#agent-questions">Try a question</a> · <a href="docs/demos/agent-questions.mp4">MP4</a> · <a href="docs/demos/activity.mp4">Activity demo</a>
     </td>
     <td width="50%" valign="top">
       <a href="docs/demos/drawer.mp4"><img src="docs/demos/drawer.gif" alt="ChatGPT and Little Snitch move into a drawer while two other icons stay in the menu bar."></a>
@@ -96,7 +96,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
-      <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. Finished downloads are waiting there too.</p>
+      <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. The shelf collects finished downloads and skips background transfers identified as iCloud Drive syncs.</p>
     </td>
   </tr>
   <tr>
@@ -121,6 +121,14 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   </tr>
 </table>
 
+### Meet the hamster
+
+<p align="center">
+  <a href="docs/demos/live-hamster.mp4"><img src="docs/demos/live-hamster.gif" width="640" alt="The hamster looks around, types, tilts its head, waves, nods along to music and sleeps."></a>
+</p>
+
+Add **Hamster** to Home and click it for a wave. It types while an agent works and tilts its head when a question arrives. [Choose how it moves](docs/customization.md#live-hamster) · [Watch the six expressions](docs/demos/live-hamster.mp4)
+
 <details>
 <summary>Meet the hamster in Music and Files</summary>
 
@@ -141,7 +149,7 @@ Per-app hiding requires macOS 27. Earlier systems use a divider. On macOS 27 you
   <img src="docs/clocks.png" width="100%" alt="Clocks for Home: a sky that follows the time of day, a dial, the hamster and your own photo">
 </p>
 
-Choose up to five parts for Home from music, apps, AI limits, the monitor, files, the clipboard and a clock. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. Adjust the size, corners, hover timing and vibration in Advanced Settings. Liquid Glass requires macOS 26 or newer. A black panel works on all supported versions.
+Choose up to five parts for Home from music, apps, AI limits, the monitor, files, the clipboard, a clock and the live hamster. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. Adjust the size, corners, hover timing and vibration in Advanced Settings. Liquid Glass requires macOS 26 or newer. A black panel works on all supported versions.
 
 Settings follow your Mac’s light or dark appearance. Use the language menu in the sidebar to switch between English and Ukrainian.
 
@@ -198,7 +206,7 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 
 - **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
 - **Screenshots.** Notchly captures the screen only when you press a shortcut or a button for it, and macOS asks for the Screen Recording permission first. Pictures are saved in your Pictures folder. Text is recognized on your Mac. Nothing is uploaded.
-- **Agents.** Activity is opt-in. Notchly checks local session files for status events. It does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
+- **Agents.** Activity is opt-in. When enabled, Notchly reads local session events and keeps pending question previews in memory. Choose **Badge only** before sharing your screen. Notchly does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
 - **Permissions.** Accessibility lets Notchly find and open menu bar icons and handle supported media keys. The key listener receives system-defined events only. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
 - **Network use.** Update checks contact GitHub. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
 

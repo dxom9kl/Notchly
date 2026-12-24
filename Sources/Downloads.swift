@@ -1,4 +1,42 @@
+import CoreServices
 import Foundation
+
+/// Finder publishes iCloud hydration and browser downloads with the same operation kind.
+/// A file being downloaded *from* iCloud is different from a new file saved *into* iCloud.
+enum DownloadOrigin {
+    case missing, local, browser, synced, fetching
+
+    static func inspect(_ url: URL) -> Self {
+        // Progress can reuse a URL whose resource values describe the placeholder.
+        let file = URL(fileURLWithPath: url.path, isDirectory: false)
+        guard let info = try? file.resourceValues(forKeys: [
+            .isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .ubiquitousItemIsDownloadingKey,
+            .ubiquitousItemIsUploadingKey, .ubiquitousItemIsUploadedKey
+        ]) else { return .missing }
+        if info.ubiquitousItemIsDownloading == true || info.ubiquitousItemDownloadingStatus == .notDownloaded {
+            return .fetching
+        }
+        guard info.isUbiquitousItem == true || info.ubiquitousItemDownloadingStatus != nil else { return .local }
+        // A browser may report the final name right away. Check only the type and
+        // time of the download. Never read a referrer or follow a source URL.
+        if let properties = try? file.resourceValues(forKeys: [.quarantinePropertiesKey]).quarantineProperties,
+           properties[kLSQuarantineTypeKey as String] as? String == kLSQuarantineTypeWebDownload as String,
+           let stamp = properties[kLSQuarantineTimeStampKey as String] as? Date,
+           (-120...5).contains(stamp.timeIntervalSinceNow) { return .browser }
+        if info.ubiquitousItemIsUploading == true ||
+            (info.ubiquitousItemIsUploaded == false && info.ubiquitousItemDownloadingStatus == .current) { return .local }
+        return .synced
+    }
+
+    func allows(_ url: URL, fromBrowser: Bool) -> Bool {
+        if url.lastPathComponent.hasPrefix("."), url.pathExtension.lowercased() == "icloud" { return false }
+        switch self {
+        case .fetching: return false
+        case .synced, .missing: return fromBrowser
+        case .local, .browser: return true
+        }
+    }
+}
 
 /// Follows the downloads that browsers announce to macOS. The Finder shows the same progress in its windows,
 /// so this works with every browser and Notchly doesn't have to look inside the folders.
@@ -36,12 +74,20 @@ final class Downloads: ObservableObject {
     private struct Source {
         let progress: Progress
         var item: Item?
+        var checked: URL?
+        var origin: DownloadOrigin?
+        var retryAt = TimeInterval.infinity
+        var retries = 0
+        var browserTarget: URL?
         var began: TimeInterval = 0
         var seen: TimeInterval = 0
     }
 
     private let folders: [URL]
     private let pace: Double
+    private let inspect: @Sendable (URL) -> DownloadOrigin
+    private let metadata = DispatchQueue(label: "Notchly.DownloadMetadata", qos: .utility)
+    private var generation = 0
     private var sources: [Int: Source] = [:]
     private var subscribers: [Any] = []
     private var observer: NSObjectProtocol?
@@ -49,14 +95,19 @@ final class Downloads: ObservableObject {
     private var lastID = 0
     /// What has just arrived, so that two messages about one file make one card.
     private var recent: [String: TimeInterval] = [:]
+    /// A browser may rename a file and unpublish a size-less transfer before
+    /// the Dock notification with the final path is delivered.
+    private var browserTargets: [String: TimeInterval] = [:]
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    init(folders: [URL]? = nil, pace: Double = 1) {
+    init(folders: [URL]? = nil, pace: Double = 1,
+         inspect: @escaping @Sendable (URL) -> DownloadOrigin = { DownloadOrigin.inspect($0) }) {
         let usual = [.downloadsDirectory, .desktopDirectory, .documentDirectory, .moviesDirectory, .musicDirectory,
                      .picturesDirectory].compactMap { FileManager.default.urls(for: $0, in: .userDomainMask).first }
         // A folder that was moved to another disk is a link. macOS announces files under the real path.
         self.folders = folders ?? Array(Set(usual + usual.map { $0.resolvingSymlinksInPath() }))
         self.pace = pace
+        self.inspect = inspect
     }
 
     /// The progress of all downloads together, or nil when no size is known.
@@ -84,11 +135,13 @@ final class Downloads: ObservableObject {
     }
 
     private func stop() {
+        generation += 1
         subscribers.forEach(Progress.removeSubscriber)
         subscribers = []
         if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
         observer = nil
         sources = [:]
+        browserTargets.removeAll()
         look()
     }
 
@@ -129,6 +182,31 @@ final class Downloads: ObservableObject {
         _ = progress.userInfo
         // Copying and unpacking are announced in the same way.
         guard progress.fileOperationKind == .downloading, let url = progress.fileURL else { return source }
+        guard source.origin != .fetching else { return source }
+        let target = Self.finalURL(url)
+        if target != url { source.browserTarget = target }
+        // Do not perform filesystem calls on the main thread or on every timer tick.
+        if source.checked != url || now >= source.retryAt {
+            if source.checked != url { source.retries = 0 }
+            source.checked = url
+            source.retryAt = .infinity
+            source.origin = nil
+            source.item = nil
+            metadata.async { [weak self, inspect] in
+                let origin = inspect(url)
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, var current = self.sources[id], current.checked == url else { return }
+                    current.origin = origin
+                    if origin == .missing, current.browserTarget != target, current.retries < 3 {
+                        current.retries += 1
+                        current.retryAt = self.now + Double(current.retries) * self.pace
+                    }
+                    self.sources[id] = current
+                }
+            }
+        }
+        guard let origin = source.origin, origin.allows(url, fromBrowser: source.browserTarget == target) else { return source }
+        if origin == .browser { source.browserTarget = target }
         var item = source.item ?? Item(id: id, url: url)
         let now = now, done = progress.completedUnitCount, passed = now - source.seen
         if source.item == nil {
@@ -148,23 +226,45 @@ final class Downloads: ObservableObject {
 
     /// The browser has stopped announcing: the file is ready or the download was cancelled.
     func end(_ id: Int) {
-        guard let source = sources[id] else { return }
-        let last = refreshed(source, id: id).item
-        sources[id] = nil
+        guard let source = sources.removeValue(forKey: id) else { return }
         look()
-        guard let last, last.total > 0, last.done >= last.total, !source.progress.isCancelled else { return }
+        let progress = source.progress
+        _ = progress.userInfo
+        let total = progress.totalUnitCount
+        guard progress.fileOperationKind == .downloading, !progress.isCancelled, let url = progress.fileURL,
+              source.origin != .fetching else { return }
+        let target = Self.finalURL(url)
+        let browser = target != url || source.browserTarget == target
+        if browser {
+            browserTargets = browserTargets.filter { now - $0.value < 10 * pace }
+            browserTargets[target.path] = now
+        }
+        guard total > 0, progress.completedUnitCount >= total else { return }
+        let generation = generation
         // Most browsers also report the final name. This is for the others.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2 * pace) { [weak self] in
-            self?.arrived(Self.finalURL(last.url), size: last.total)
+            guard self?.generation == generation else { return }
+            self?.arrived(target, size: total, fromBrowser: browser)
         }
     }
 
-    func arrived(_ url: URL, size: Int64? = nil) {
-        recent = recent.filter { now - $0.value < 10 * pace }
-        guard enabled, recent[url.path] == nil, FileManager.default.fileExists(atPath: url.path) else { return }
-        recent[url.path] = now
-        let values = try? url.resourceValues(forKeys: [.fileSizeKey])
-        finished(File(url: url, size: values?.fileSize.map(Int64.init) ?? size))
+    func arrived(_ url: URL, size: Int64? = nil, fromBrowser: Bool = false) {
+        guard enabled, url.isFileURL else { return }
+        let generation = generation
+        let seen = browserTargets[url.path].map { now - $0 < 10 * pace } ?? false
+        let browser = fromBrowser || seen || sources.values.contains { $0.browserTarget == url && $0.origin != .fetching }
+        metadata.async { [weak self, inspect] in
+            guard inspect(url).allows(url, fromBrowser: browser),
+                  let values = try? url.resourceValues(forKeys: [.fileSizeKey]) else { return }
+            let file = File(url: url, size: values.fileSize.map(Int64.init) ?? size)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.enabled, self.generation == generation else { return }
+                self.recent = self.recent.filter { self.now - $0.value < 10 * self.pace }
+                guard self.recent[url.path] == nil else { return }
+                self.recent[url.path] = self.now
+                self.finished(file)
+            }
+        }
     }
 
     /// Browsers add their own ending while a file is incomplete.

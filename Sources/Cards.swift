@@ -7,8 +7,9 @@ import UniformTypeIdentifiers
 enum NotchCard: Equatable {
     case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), shot(ShotNews)
     case volume(VolumeLevel), brightness(LightSource, Int), media(MediaCommand), input(String)
+    case question([AgentQuestion])
 
-    enum Kind: CaseIterable { case volume, display, keyboard, media, input, airpods, power, download, shot, agent }
+    enum Kind: CaseIterable { case volume, display, keyboard, media, input, airpods, power, download, shot, agent, question }
     var kind: Kind {
         switch self {
         case .airpods: .airpods
@@ -16,6 +17,7 @@ enum NotchCard: Equatable {
         case .download: .download
         case .agent: .agent
         case .shot: .shot
+        case .question: .question
         case .volume: .volume
         case .brightness(let source, _): source == .display ? .display : .keyboard
         case .media: .media
@@ -34,13 +36,14 @@ enum NotchCard: Equatable {
         case .airpods: 4.5
         case .power: 5.6
         case .download: 5
-        case .agent: 6
+        case .agent, .question: 6
         case .shot: 4.4
         case .volume, .brightness, .media, .input: 1.6
         }
     }
 
     func size(_ options: PanelOptions.Popups) -> CGSize {
+        if case .question = self { return AgentQuestionCard.size }
         if !isIndicator && options.illustrations { return ChargeCard.size }
         return CGSize(width: isIndicator ? 296 : 368, height: isIndicator ? 55 : 66)
     }
@@ -50,12 +53,15 @@ struct NotchCardView: View {
     let card: NotchCard
     let still: Bool
     var options = PanelOptions.Popups()
+    var liveHamster = true
 
     var body: some View {
-        if !card.isIndicator && options.illustrations {
+        if case .question(let questions) = card {
+            AgentQuestionCard(questions: questions, still: still, liveHamster: liveHamster)
+        } else if !card.isIndicator && options.illustrations {
             switch card {
             case .airpods(let pair):
-                if let charge = pair.charge { ChargeCard(model: pair.model, charge: charge) }
+                if let charge = pair.charge { ChargeCard(model: pair.model, charge: charge, liveHamster: liveHamster, still: still) }
             case .power(let state): PowerCard(state: state, still: still)
             case .download(let file): DownloadCard(file: file, still: still)
             case .agent(let news): AgentNewsCard(news: news, still: still)

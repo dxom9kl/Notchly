@@ -385,6 +385,10 @@ private struct SettingsView: SettingsPart {
                 toggle(tr("Значки обабіч камери", "Icons beside the camera"), $hub.options.compact.icons,
                        tr("Коли музика не грає, видно значок Notchly й кількість файлів.", "Show the Notchly icon and file count when music is idle."))
                 divider
+                toggle(tr("Живий хом’як", "Live hamster"), $hub.options.compact.liveHamster,
+                       tr("Реагує на музику, запитання та виконані завдання. В «Огляді» його можна додати як окремий блок.",
+                          "Reacts to music, questions and finished tasks. Add the Hamster block in Home to keep it in the panel."))
+                divider
                 liveSlider(.width)
             }
             group {

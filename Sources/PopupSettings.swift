@@ -13,6 +13,7 @@ extension NotchCard.Kind {
         case .download: tr("Завантаження", "Download")
         case .agent: tr("Ліміт агента", "Agent limit")
         case .shot: tr("Знімок екрана", "Screenshot")
+        case .question: tr("Запитання агента", "Agent question")
         }
     }
 
@@ -30,6 +31,7 @@ extension NotchCard.Kind {
         case .airpods: .airpods(.init(model: .pro, charge: .init(left: 82, right: 76, box: 92)))
         case .shot: .shot(.init(title: tr("Знімок скопійовано", "Screenshot copied"), detail: "1280 × 800  ·  Notchly", image: ShotNews.example))
         case .agent: .agent(.init(agent: .codex, window: .init(minutes: 300, share: 0.92, resets: nil), kind: .low))
+        case .question: .question([.example])
         }
     }
 }

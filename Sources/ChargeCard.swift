@@ -9,10 +9,13 @@ struct ChargeCard: View {
     static let size = CGSize(width: 424, height: 94)
     let model: AirPodsModel
     let charge: AirPodsCharge
+    var liveHamster = false
+    var still = false
 
     var body: some View {
         HStack(spacing: 13) {
-            Hamster(side: 68, headphones: true, asleep: charge.isLow)
+            if liveHamster { LiveHamster(side: 68, mood: charge.isLow ? .asleep : .music, moves: !still) }
+            else { Hamster(side: 68, headphones: true, asleep: charge.isLow) }
             VStack(alignment: .leading, spacing: 5) {
                 Text(charge.isLow ? tr("Заряду мало", "Low battery") : model.rawValue)
                     .font(.system(size: 15.5, weight: .semibold))
