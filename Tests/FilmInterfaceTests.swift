@@ -60,6 +60,10 @@ struct FilmInterfaceTests {
         }
         let words = [FilmWord(text:"One",start:0.0,length:0.31),FilmWord(text:"two!",start:0.4,length:0.38),
                      FilmWord(text:"Three",start:1.0,length:0.56),FilmWord(text:"Four",start:2.43,length:0.36)]
+        precondition(FilmWord.captions([],duration:1).isEmpty)
+        precondition(FilmWord.captions([FilmWord(text:" ",start:0,length:4),FilmWord(text:"invalid",start:.nan,length:2)],duration:5).isEmpty)
+        let end = FilmWord.captions([FilmWord(text:"End",start:2.75,length:0.88)],duration:2.91)
+        precondition(end.count == 1 && end.first?.end == 2.91)
         let captions = FilmWord.captions(words,duration:2.91)
         precondition(captions.map(\.content) == ["One two!","Three","Four"])
         precondition(captions[0].end<=1.0 && captions.last!.end<=2.91)
@@ -81,14 +85,57 @@ struct FilmInterfaceTests {
             }
         }
         let panel = FilmControls(movie)
+        let fresh = FilmSession(StudioOptions(),pixels:pixels,gif:false)
+        precondition(!fresh.plan.system && !fresh.plan.microphone && !fresh.plan.camera && !fresh.shortcuts)
+        try checkSafety(panel)
         try render(FilmPreparation(panel:panel),key:"setup",width:FilmPreparation.size.width,height:FilmPreparation.size.height)
         panel.options = gif
         try render(FilmPreparation(panel:panel),key:"setup-gif",width:FilmPreparation.size.width,height:FilmPreparation.size.height)
         panel.elapsed = 124.9
+        panel.phase = .live
+        panel.warning = FilmError.microphoneLost.localizedDescription
+        try render(FilmTransportHUD(panel:panel),key:"session-disconnected",width:FilmTransportHUD.size.width,height:FilmTransportHUD.size.height)
+        panel.warning = nil
+        panel.canMinimize = true
         for (n,phase) in [FilmControls.Phase.live,.paused,.delay(2),.finishing,.rendering].enumerated() {
             panel.phase = phase
             try render(FilmTransportHUD(panel:panel),key:"session-\(n)",width:FilmTransportHUD.size.width,height:FilmTransportHUD.size.height)
         }
+    }
+
+    static func checkSafety(_ panel:FilmControls) throws {
+        let screen = CGRect(x:-1600,y:70,width:1600,height:1040)
+        let safe = [CGRect(x:-1600,y:1078,width:730,height:32),CGRect(x:-730,y:1078,width:730,height:32)]
+        for flags in 0..<8 {
+            for x in [-1580,-1020,-816,-736,-200,-24,4] {
+                let button = CGRect(x:x,y:1080,width:22,height:26)
+                let value = FilmStopAccess(itemVisible:flags&1 != 0,windowVisible:flags&2 != 0,onScreen:flags&4 != 0,
+                                           button:button,screen:screen,menuAreas:safe)
+                precondition(value.reachable == (flags == 7 && [-1580,-1020,-200,-24].contains(x)))
+            }
+        }
+        panel.options.shortcuts = true
+        let scenarios:[(FilmControls.Phase,FilmControls.Phase.Stop)] = [
+            (.setup,.close),(.consent,.cancelStart),(.delay(2),.cancelStart),(.opening,.cancelStart),
+            (.live,.finish),(.paused,.finish),(.finishing,.ignore),(.rendering,.ignore)]
+        for (phase,outcome) in scenarios {
+            panel.phase = phase
+            precondition(phase.stop == outcome)
+            for key in UInt16(0)...127 {
+                for flags:NSEvent.ModifierFlags in [[],.shift,.option,.command,.control,[.option,.command]] {
+                    precondition(panel.shortcut(key:key,flags:flags,secure:true,repeatKey:false) == nil)
+                    precondition(panel.shortcut(key:key,flags:flags,secure:false,repeatKey:true) == nil)
+                    let label = panel.shortcut(key:key,flags:flags,secure:false,repeatKey:false)
+                    if phase != .live || flags.intersection([.command,.control]).isEmpty { precondition(label == nil) }
+                    if phase == .live && key == 40 && flags == .command { precondition(label == "⌘K") }
+                }
+            }
+        }
+        panel.phase = .live
+        panel.options.shortcuts = false
+        precondition(panel.shortcut(key:40,flags:.command,secure:false,repeatKey:false) == nil)
+        panel.phase = .setup
+        print("PASS — 56 stop-button placements, 8 stop phases, 18,432 synthetic shortcut checks")
     }
 
     static func delivery(_ source:FilmSource,center:StudioCenter) async throws {

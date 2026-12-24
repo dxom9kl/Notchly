@@ -32,6 +32,65 @@ enum FilmLiveTests {
             packetDescriptions:nil,sampleBufferOut:&sample) == noErr)
         return sample!
     }
+    static func gaps(_ folder:URL) async throws {
+        let size = CGSize(width:192,height:108)
+        let page = try pixel(0,size:size,face:false)
+        let format = AVAudioFormat(commonFormat:.pcmFormatInt16,sampleRate:48000,channels:2,interleaved:true)!
+        for test in 0..<4 {
+            // 0 no sound requested, 1 both requested but missing, 2 both
+            // delivered with a late route reset, 3 disconnected before start.
+            let plan = FilmLivePlan(size:size,fps:30,system:test == 1 || test == 2,microphone:test > 0)
+            let file = folder.appendingPathComponent("Gap-\(test).mov")
+            let sink = try FilmLiveWriter(url:file,plan:plan)
+            if test == 3 { precondition(sink.disconnectMicrophone()) }
+            let count = test == 2 ? 126:21
+            let start = 912.3
+            for index in 0..<count {
+                let t = start+Double(index)/30
+                sink.image(page,source:.screen,host:t)
+                if index == 29 && test == 2 {
+                    precondition(sink.disconnectMicrophone() && !sink.disconnectMicrophone())
+                }
+                if test != 1 {
+                    // A disconnected or disabled mic must reject later samples.
+                    sink.feed(silence(format,at:t),source:.microphone,received:t)
+                    if index >= 60 || test == 0 {
+                        let source = index < 90 ? t:Double(index-90)/30
+                        sink.feed(silence(format,at:source),source:.system,received:t)
+                    }
+                }
+                if let failure = sink.failure { throw failure }
+                try await Task.sleep(for:.milliseconds(8))
+            }
+            let raw = try await sink.finish(at:start+Double(count)/30)
+            let opened = try await FilmSource.load(raw.url)
+            precondition(raw.lostMicrophone == (test >= 2))
+            precondition(raw.channels == (test == 2 ? [.screen,.system,.microphone]:[.screen]))
+            precondition(opened.sounds == (test == 2 ? 2:0),"unexpected tracks \(test): \(opened.sounds)")
+            precondition(abs(opened.duration-Double(count)/30) < 0.1)
+            if test == 2 {
+                let tracks = opened.movie!.tracks
+                let system = try await tracks[0].load(.timeRange)
+                let mic = try await tracks[1].load(.timeRange)
+                let segments = try await tracks[0].load(.segments)
+                let firstSignal = segments.first { !$0.isEmpty }?.timeMapping.target.start.seconds ?? -1
+                print("Source timing",firstSignal,system.end.seconds,mic.start.seconds,mic.end.seconds)
+                precondition((1.90...2.08).contains(firstSignal) && system.end.seconds > 4.1 && mic.end.seconds < 1.1)
+                let path = folder.appendingPathComponent("Gap.mp4")
+                try await FilmJob(source:opened,edit:FilmEdit(opened.duration),profile:.init()).write(to:path)
+                let export = try await FilmSource.load(path)
+                precondition(export.sounds > 0 && abs(export.duration-opened.duration)<0.1)
+            }
+            sink.key("ignored",host:start+6)
+            precondition(sink.signals.labels.isEmpty && !sink.disconnectMicrophone())
+            do { _ = try await sink.finish(at:start+7);preconditionFailure() } catch FilmError.aborted {}
+        }
+        let path = folder.appendingPathComponent("Interrupted.mov")
+        let sink = try FilmLiveWriter(url:path,plan:FilmLivePlan(size:size,fps:30))
+        sink.abort();sink.abort()
+        precondition(!FileManager.default.fileExists(atPath:path.path))
+        print("PASS — no input selected, missing sources, late system track, output timebase reset, mic loss and repeated stop")
+    }
     static func check(_ folder:URL) async throws {
         let size = CGSize(width:416,height:240),face = CGSize(width:128,height:96)
         let plan = FilmLivePlan(size:size,fps:30,system:true,microphone:true,camera:true)
@@ -134,7 +193,7 @@ enum FilmLiveTests {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
         defer { try? FileManager.default.removeItem(at:folder) }
-        do { try await check(folder) }
+        do { try await gaps(folder);try await check(folder) }
         catch { print("FilmLiveTests failed",error as NSError,(error as NSError).userInfo);exit(1) }
     }
 }

@@ -5,7 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum FilmError:LocalizedError {
-    case input,empty,format,output,aborted,project,source,stream,lowDisk,timeout,camera,microphone
+    case input,empty,format,output,aborted,project,source,stream,lowDisk,timeout,camera,microphone,microphoneLost
     var errorDescription:String? {
         switch self {
         case .input:tr("Відео неможливо відкрити.","Cannot open this movie.","Не удалось открыть видео.")
@@ -19,6 +19,9 @@ enum FilmError:LocalizedError {
         case .lowDisk:tr("На диску залишилося мало місця.","Not enough free space.","Недостаточно свободного места.")
         case .timeout:tr("Перевір вільне місце та доступ до файлу.","Check free space and file access.","Проверь свободное место и доступ к файлу.")
         case .camera:tr("Камера недоступна.","Camera unavailable.","Камера недоступна.")
+        case .microphoneLost:tr("Мікрофон від’єднано. Екран записано без зміни входу.",
+                                "Microphone disconnected. Screen capture continued without switching inputs.",
+                                "Микрофон отключился. Запись экрана продолжилась без смены входа.")
         case .microphone:tr("Мікрофон недоступний.","Microphone unavailable.","Микрофон недоступен.")
         }
     }
@@ -47,6 +50,12 @@ struct FilmSource {
     var sounds:Int { movie?.tracks.count ?? 0 }
     var isGIF:Bool { !gif.isEmpty }
     var suggestedRate:Int { min(120,max(1,Int(fps.rounded()))) }
+    func usesFractionalRate(_ rate:Int) -> Bool {
+        !isGIF && [24,30,60,120].contains(rate) && abs(fps-Double(rate)*1000/1001) < 0.01
+    }
+    func rateLabel(_ rate:Int) -> String {
+        usesFractionalRate(rate) ? String(format:"%.2f fps",Double(rate)*1000/1001):"\(rate) fps"
+    }
 
     static func load(_ url:URL) async throws -> FilmSource {
         guard url.isFileURL,(try? url.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile) == true else { throw FilmError.input }

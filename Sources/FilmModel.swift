@@ -289,20 +289,37 @@ struct FilmEdit:Equatable,Codable {
             blocks.count <= 10000 && Set(blocks.map(\.id)).count == blocks.count && blocks.allSatisfy { $0.valid(duration) }
     }
     mutating func zooms(for signals:FilmSignals,amount:Double,curve:FilmEase) {
+        let previous = blocks.filter { $0.effect == .zoom && $0.automatic }
         blocks.removeAll { $0.effect == .zoom && $0.automatic }
+        let capacity = min(2048,10000-blocks.count)
+        guard capacity > 0,amount.isFinite else { return }
+        let cuts = blocks.filter { $0.effect == .cut }.sorted { $0.start < $1.start }
+        let manual = blocks.filter { $0.effect == .zoom }.sorted { $0.start < $1.start }
+        var nextCut = 0,nextZoom = 0
         var result = [FilmBlock]()
         for (i,tap) in signals.points.enumerated() where tap.t >= start && tap.t < end && tap.pressed {
             if i > 0,signals.points[i-1].pressed { continue }
+            // Signals are in time order. Walk the sorted bounds once, even
+            // for a long recording with thousands of cuts and manual zooms.
+            guard tap.position.filmValid,crop.contains(tap.position) else { continue }
+            while nextCut < cuts.count && cuts[nextCut].end <= tap.t { nextCut += 1 }
+            if nextCut < cuts.count,cuts[nextCut].start <= tap.t { continue }
             let a = max(start,tap.t-0.38),b = min(end,tap.t+1.4)
-            if blocks.contains(where:{ $0.effect == .zoom && $0.start < b && $0.end > a }) { continue }
-            if !result.isEmpty,result.last!.end+0.32 >= a {
+            while nextZoom < manual.count && manual[nextZoom].end <= a { nextZoom += 1 }
+            if nextZoom < manual.count,manual[nextZoom].start < b { continue }
+            if let last = result.last,last.end+0.32 >= a,
+               nextZoom == 0 || manual[nextZoom-1].end <= last.end {
                 result[result.count-1].end = b;continue
             }
-            guard b-a >= 0.3,result.count < 2048 else { continue }
+            guard b-a >= 0.3,result.count < capacity else { continue }
             var entry = FilmBlock(.zoom,at:a,duration:end)
             entry.start = a;entry.end = b;entry.value = min(5,max(1.2,amount));entry.follow = true
             entry.focus = tap.position;entry.automatic = true;entry.easing = curve
             result.append(entry)
+        }
+        // Keep selection and undo stable when the same action is repeated.
+        for i in result.indices where previous.indices.contains(i) && previous[i].start == result[i].start {
+            result[i].id = previous[i].id
         }
         blocks.append(contentsOf:result)
     }

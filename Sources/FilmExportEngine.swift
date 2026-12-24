@@ -123,6 +123,7 @@ final class FilmFrameStream {
     let renderer:FilmRenderer
     let frames:Int
     let fps:Int
+    private let step:CMTime
     init(_ job:FilmJob) throws {
         try job.validate()
         self.job = job
@@ -135,11 +136,15 @@ final class FilmFrameStream {
         }
         renderer = scene
         fps = job.profile.cadence
-        frames = max(1,Int(ceil(line.duration*Double(fps)-0.000001)))
+        // Preserve NTSC timing when the editor kept the source rate. Rounding
+        // 29.97 to 30 would add an extra duplicate roughly every 33 seconds.
+        let fractional = job.profile.format == .mp4 && job.source.usesFractionalRate(job.profile.cadence)
+        step = fractional ? CMTime(value:1001,timescale:Int32(fps)*1000):CMTime(value:1,timescale:Int32(fps))
+        frames = max(1,Int(ceil(line.duration/step.seconds-0.000001)))
     }
     private func frame(_ index:Int) throws -> (CGImage,CGImage?,Double) {
         try Task.checkCancellation()
-        let t = timeline.source(Double(index)/Double(fps))
+        let t = timeline.source(Double(index)*step.seconds)
         let photo = try main.picture(at:t)
         let face = try camera?.picture(at:t)
         return (photo,face,t)
@@ -173,6 +178,7 @@ final class FilmFrameStream {
         guard writer.canApply(outputSettings:settings,forMediaType:.video) else { throw FilmError.format }
         let video = AVAssetWriterInput(mediaType:.video,outputSettings:settings)
         video.expectsMediaDataInRealTime = false
+        video.mediaTimeScale = max(600,step.timescale)
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:video,sourcePixelBufferAttributes:FilmCodec.pixels(renderer.output))
         guard writer.canAdd(video) else { throw FilmError.format }
         writer.add(video)
@@ -193,7 +199,7 @@ final class FilmFrameStream {
                     guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&pixel) == kCVReturnSuccess,let pixel else { throw FilmError.output }
                     let (image,face,time) = try frame(index)
                     try FilmCodec.paint(pixel) { renderer.draw(image,camera:face,at:time,in:$0) }
-                    let pts = CMTime(value:Int64(index),timescale:Int32(fps))
+                    let pts = CMTime(value:Int64(index)*step.value,timescale:step.timescale)
                     guard adaptor.append(pixel,withPresentationTime:pts) else { throw writer.error ?? FilmError.output }
                 }
                 index += 1;advanced = true
@@ -204,7 +210,7 @@ final class FilmFrameStream {
             // waiting for an audio sample beyond a silence or freeze gap.
             // Let the muxer request that packet even if it is far ahead.
             let waiting = index == frames || !video.isReadyForMoreMediaData
-            let ceiling = waiting ? Double.infinity:Double(index)/Double(fps)+0.4
+            let ceiling = waiting ? Double.infinity:Double(index)*step.seconds+0.4
             for input in inputs where !input.done {
                 if try input.pump(through:ceiling) { advanced = true }
             }

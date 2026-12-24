@@ -6,11 +6,81 @@ import AppKit
 
 @main
 enum FilmExportTests {
+    static func portraits(_ folder:URL) async throws {
+        func matches(_ pixel:UInt32,_ expected:UInt32) -> Bool {
+            [0,8,16].allSatisfy { abs(Int((pixel >> $0)&255)-Int((expected >> $0)&255)) < 30 }
+        }
+        func sample(_ image:CGImage,_ x:CGFloat,_ y:CGFloat) -> UInt32 {
+            StudioRaster.sample(image,at:.init(x:x*CGFloat(image.width),y:y*CGFloat(image.height)))!
+        }
+        for fps in [24,30,60] {
+            let ntsc = fps == 30
+            let sourceURL = folder.appendingPathComponent("Portrait-\(fps).mp4")
+            let raw = ntsc ? CGSize(width:1440,height:810):CGSize(width:480,height:270)
+            try await FilmFixture.portrait(sourceURL,size:raw,rate:fps,ntsc:ntsc)
+            let source = try await FilmSource.load(sourceURL)
+            let expected = ntsc ? Double(30000)/1001:Double(fps)
+            precondition(source.size == CGSize(width:raw.height,height:raw.width) && source.sounds == 0)
+            precondition(abs(source.fps-expected)<0.01,"source \(source.fps)")
+            let original = try Data(contentsOf:sourceURL)
+            let preview = try await source.preview(at:0.49)
+            let full = try FilmReadHead(source).picture(at:0.49)
+            let corners:[(CGFloat,CGFloat,UInt32)] = [(0.1,0.1,0xe7355a),(0.9,0.1,0x334de0),(0.1,0.9,0xf5ab3b),(0.9,0.9,0x40d998)]
+            for (x,y,color) in corners {
+                precondition(matches(sample(preview,x,y),color),"preview corner \(x), \(y) = \(String(sample(preview,x,y),radix:16))")
+                precondition(matches(sample(full,x,y),color),"read corner \(x), \(y) = \(String(sample(full,x,y),radix:16))")
+            }
+            var p = FilmExport();p.fps = fps
+            var edit = FilmEdit(source.duration)
+            let copy = FilmJob(source:source,edit:edit,profile:p)
+            precondition(copy.canCopy)
+            let target = folder.appendingPathComponent("Copy-\(fps).mp4")
+            try await copy.write(to:target)
+            let copied = try Data(contentsOf:target)
+            precondition(original == copied)
+            var mask = FilmBlock(.mask,at:0,duration:source.duration)
+            mask.area = CGRect(x:0.3,y:0.3,width:0.4,height:0.4);mask.color = 0xfc529e
+            var caption = FilmBlock(.caption,at:0,duration:source.duration)
+            caption.content = "2.0";caption.size = 0.044;caption.area = CGRect(x:0.25,y:0.79,width:0.5,height:0.14)
+            edit.blocks += [mask,caption]
+            p.longSide = 1280
+            let job = FilmJob(source:source,edit:edit,profile:p)
+            let path = folder.appendingPathComponent("Masked-\(fps).mp4")
+            precondition(!job.canCopy && job.size.height == min(1280,source.size.height))
+            try await job.write(to:path)
+            let result = try await FilmSource.load(path)
+            let output = try FilmReadHead(result).picture(at:0.49)
+            print("Rotation + mask",fps,source.fps,"→",result.fps,result.size)
+            precondition(result.size == job.size && abs(expected-result.fps)<0.03)
+            precondition(result.sounds == 0 && abs(result.duration-source.duration)<0.002)
+            for (x,y,color) in corners { precondition(matches(sample(output,x,y),color)) }
+            precondition(matches(sample(output,0.5,0.5),mask.color))
+            let ink = (Int(0.79*Double(output.height))..<Int(0.93*Double(output.height))).contains { y in
+                (output.width/3..<2*output.width/3).contains { x in
+                    let pixel = StudioRaster.sample(output,at:CGPoint(x:x,y:y))!
+                    return (pixel >> 16) & 255 > 190 && (pixel & 255) > 190
+                }
+            }
+            precondition(ink,"caption outside portrait")
+            do { try await job.write(to:target);preconditionFailure("occupied output replaced") }
+            catch let error as CocoaError { precondition(error.code == .fileWriteFileExists) }
+            let after = try Data(contentsOf:sourceURL),occupied = try Data(contentsOf:target)
+            precondition(after == original && occupied == original)
+        }
+        for name in ["broken.gif","broken.mp4"] {
+            let url = folder.appendingPathComponent(name)
+            try Data("incomplete".utf8).write(to:url)
+            do { _ = try await FilmSource.load(url);preconditionFailure("bad media accepted") }
+            catch {}
+        }
+        print("PASS — rotated originals, 24/29.97/60 fps, decoded mask + text, malformed inputs, preserved destination")
+    }
     static func main() async throws {
         let fm = FileManager.default
         let folder = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:folder,withIntermediateDirectories:true)
         defer { try? fm.removeItem(at:folder) }
+        try await portraits(folder)
         let seed = folder.appendingPathComponent("Seed.gif")
         try FilmFixture.testClip(seed)
         let gif = try await FilmSource.load(seed)

@@ -21,6 +21,9 @@ struct StudioSurface {
                   $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID == selection.display.number
               }),screen.frame == selection.display.frame else { throw SurfaceError.changed }
         let us = available.applications.filter { $0.processID == getpid() }
+        // Never start a live capture if we cannot exclude the controls,
+        // camera preview and future windows owned by this process.
+        guard !us.isEmpty else { throw SurfaceError.changed }
         let filter = SCContentFilter(display:target,excludingApplications:us,exceptingWindows:[])
         let size = selection.image.studioSize
         guard abs(CGFloat(filter.pointPixelScale)-selection.display.scale) < 0.02,

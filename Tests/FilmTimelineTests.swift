@@ -70,6 +70,25 @@ enum FilmTimelineTests {
         precondition(edit.blocks.filter(\.automatic).count == 2)
         edit.zooms(for:signals,amount:9,curve:.dynamic)
         precondition(edit.blocks.filter(\.automatic).count == 2)
+        let priorZoom = edit
+        edit.zooms(for:signals,amount:9,curve:.dynamic)
+        precondition(edit == priorZoom)
+        var hand = FilmBlock(.zoom,at:8,duration:20)
+        hand.end = 11
+        var custom = edit
+        custom.blocks.append(hand)
+        custom.zooms(for:FilmSignals(),amount:2,curve:.smooth)
+        precondition(!custom.blocks.contains(where:\.automatic) && custom.blocks.last == hand)
+        let before = custom
+        var hidden = FilmSignals()
+        for (t,point) in [(2.1,CGPoint(x:0.01,y:0.1)),(5.5,CGPoint(x:0.2,y:0.2)),(9.0,CGPoint(x:0.42,y:0.32))] {
+            hidden.point(.init(t:t,position:point,pressed:true))
+            hidden.point(.init(t:t+0.12,position:point,pressed:false))
+        }
+        custom.zooms(for:hidden,amount:2.5,curve:.gentle)
+        precondition(custom == before)
+        custom.zooms(for:signals,amount:2,curve:.smooth)
+        precondition(custom.blocks.filter(\.automatic).count == 1 && custom.blocks.contains(hand))
         for i in 0...1000 {
             let rect = edit.viewport(at:Double(i)/50,signals:signals)
             precondition(edit.crop.insetBy(dx:-0.0001,dy:-0.0001).contains(rect))
@@ -87,6 +106,14 @@ enum FilmTimelineTests {
         precondition(captions.count == 2)
         edit.blocks += captions
         precondition(FilmCaptions.srt(edit) == "1\n00:00:02,000 --> 00:00:05,000\nВперёд\nLine 2\n")
+        let span = "1\n00:00:00,000 --> 00:00:20,010\nStart to end"
+        var captionsOnly = edit
+        captionsOnly.blocks.removeAll { $0.effect == .caption }
+        precondition(FilmCaptions.srt(captionsOnly).isEmpty)
+        captionsOnly.blocks += FilmCaptions.read(span,duration:20)
+        let final = FilmCaptions.read(FilmCaptions.srt(captionsOnly),duration:200)
+        precondition(final.count == 1 && final[0].start == 0)
+        near(final[0].end,timeline.duration)
         let decoded = try JSONDecoder().decode(FilmEdit.self,from:JSONEncoder().encode(edit))
         precondition(decoded == edit && decoded.valid(20))
         print("FilmTimelineTests passed: synchronized pauses, stale frames, overlapping cuts/rates, freeze anchors, 5001 seek positions, undo, cursor and SRT")

@@ -4,13 +4,29 @@ import Combine
 
 @MainActor
 final class FilmControls:ObservableObject {
-    enum Phase:Equatable { case setup,consent,delay(Int),opening,live,paused,finishing,rendering }
+    enum Phase:Equatable {
+        case setup,consent,delay(Int),opening,live,paused,finishing,rendering
+        enum Stop { case close,cancelStart,finish,ignore }
+        var stop:Stop {
+            switch self {
+            case .setup: .close
+            case .consent,.delay,.opening: .cancelStart
+            case .live,.paused: .finish
+            case .finishing,.rendering: .ignore
+            }
+        }
+    }
     @Published var options:FilmSession
     @Published var phase:Phase = .setup
     @Published var elapsed = 0.0
     @Published var dropped = 0
     @Published var fraction = 0.0
     @Published var warning:String?
+    @Published var canMinimize = false
+    func shortcut(key:UInt16,flags:NSEvent.ModifierFlags,secure:Bool,repeatKey:Bool) -> String? {
+        guard phase == .live,options.shortcuts else { return nil }
+        return FilmSession.shortcut(key:key,flags:flags,secure:secure,repeatKey:repeatKey)
+    }
     @Published var microphones = [FilmDeviceChoice]()
     @Published var cameras = [FilmDeviceChoice]()
     var start:()->Void = {}
@@ -225,7 +241,12 @@ struct FilmTransportHUD:View {
             if panel.live {
                 let paused = panel.phase == .paused
                 HStack(spacing:7) {
-                    Circle().fill(paused ? .orange:red).frame(width:8,height:8)
+                    if let warning = panel.warning {
+                        Image(systemName:"mic.slash.fill").foregroundStyle(.orange)
+                            .accessibilityLabel(warning).help(warning)
+                    } else {
+                        Circle().fill(paused ? .orange:red).frame(width:8,height:8)
+                    }
                     Text(FilmSession.clock(panel.elapsed)).font(.system(size:14.5,weight:.semibold)).monospacedDigit()
                 }.help(panel.dropped>0 ? "\(panel.dropped) "+tr("пропущено","dropped frames","пропущено кадров"):panel.activity)
                 Spacer(minLength:0)
@@ -233,6 +254,7 @@ struct FilmTransportHUD:View {
                        paused ? tr("Продовжити","Resume","Продолжить"):tr("Пауза","Pause","Пауза"),panel.pause)
                 action("stop.fill",tr("Зупинити","Stop","Остановить"),panel.stop,true)
                 action("chevron.down",tr("Згорнути","Minimize","Свернуть"),panel.hide)
+                    .disabled(!panel.canMinimize).opacity(panel.canMinimize ? 1:0.38)
             } else {
                 if case .delay(let n) = panel.phase {
                     ZStack {

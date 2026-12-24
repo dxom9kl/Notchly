@@ -95,6 +95,24 @@ struct FilmSession {
     }
 }
 
+/// A reduced recorder must still have a real, clickable stop button. A
+/// desktop's visibleFrame explicitly excludes its menu bar. Use the full
+/// display and, on notched Macs, the safe areas on either side of the camera.
+struct FilmStopAccess {
+    let itemVisible:Bool
+    let windowVisible:Bool
+    let onScreen:Bool
+    let button:CGRect
+    let screen:CGRect
+    let menuAreas:[CGRect]
+    var reachable:Bool {
+        guard itemVisible,windowVisible,onScreen,
+              button.width >= 12,button.height >= 12,screen.contains(button),
+              button.midY > screen.maxY-64 else { return false }
+        return menuAreas.isEmpty || menuAreas.contains { $0.insetBy(dx:-0.5,dy:-0.5).contains(button) }
+    }
+}
+
 /// AppKit uses bottom-left coordinates. Movies and project data use a normalised,
 /// top-left origin on the selected display, even on a screen left of the main one.
 struct FilmArea {

@@ -213,7 +213,7 @@ private struct FilmFooter:View {
         let s = doc.size
         let bytes = player.timeline.duration*Double(p.bitRate(s))/8/1_000_000
         if p.format == .gif { return tr("Цикл","Loop","Зациклено") }
-        return String(format:"≈ %.1f MB",bytes)+"  ·  \(p.cadence) fps"
+        return String(format:"≈ %.1f MB",bytes)+"  ·  "+doc.source.rateLabel(p.cadence)
     }
     private func dimensions(_ wide:Bool) -> some View {
         Menu {
@@ -242,7 +242,7 @@ private struct FilmFooter:View {
                 }.labelsHidden()
                 Divider()
                 Picker("",selection:doc.encoding(\.fps)) {
-                    ForEach(Array(Set(FilmSession.rates+[doc.source.suggestedRate])).sorted(),id:\.self) { n in Text("\(n) fps").tag(n) }
+                    ForEach(Array(Set(FilmSession.rates+[doc.source.suggestedRate])).sorted(),id:\.self) { n in Text(doc.source.rateLabel(n)).tag(n) }
                 }.labelsHidden()
             } label:{ Text(name(doc.profile.quality)) }.menuStyle(.borderlessButton).fixedSize()
         }

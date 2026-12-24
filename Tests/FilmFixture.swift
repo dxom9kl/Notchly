@@ -5,6 +5,48 @@ import ImageIO
 import AppKit
 
 enum FilmFixture {
+    /// An orientation tag like a phone recording, with asymmetric corner
+    /// colors to catch mirroring, upside-down frames and clipping.
+    static func portrait(_ url:URL,size:CGSize,rate:Int,ntsc:Bool) async throws {
+        let writer = try AVAssetWriter(outputURL:url,fileType:.mp4)
+        var preset = FilmExport();preset.fps = rate
+        let input = AVAssetWriterInput(mediaType:.video,outputSettings:FilmCodec.settings(size:size,profile:preset))
+        let scale = Int32(rate*1000)
+        input.mediaTimeScale = scale
+        input.transform = CGAffineTransform(a:0,b:1,c:-1,d:0,tx:size.height,ty:0)
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput:input,sourcePixelBufferAttributes:FilmCodec.pixels(size))
+        guard writer.canAdd(input) else { throw FilmError.format }
+        writer.add(input)
+        guard writer.startWriting() else { throw writer.error ?? FilmError.output }
+        writer.startSession(atSourceTime:.zero)
+        guard let pool = adaptor.pixelBufferPool else { throw FilmError.output }
+        var image:CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&image) == kCVReturnSuccess,let image else { throw FilmError.output }
+        try FilmCodec.paint(image) { c in
+            c.setFillColor(StudioRaster.color(0x1a303e))
+            c.fill(CGRect(origin:.zero,size:size))
+            for (x,y,ink) in [(0.0,0.0,UInt32(0xe7355a)),(0.0,0.8,0x334de0),(0.8,0.0,0xf5ab3b),(0.8,0.8,0x40d998)] {
+                c.setFillColor(StudioRaster.color(ink))
+                c.fill(CGRect(x:x*size.width,y:y*size.height,width:size.width/5,height:size.height/5))
+            }
+        }
+        let increment:Int64 = ntsc ? 1001:1000
+        for frame in 0..<rate {
+            var attempts = 0
+            while !input.isReadyForMoreMediaData {
+                attempts += 1
+                guard writer.status == .writing,attempts < 4500 else { throw FilmError.timeout }
+                try await Task.sleep(for:.milliseconds(2))
+            }
+            guard adaptor.append(image,withPresentationTime:CMTime(value:Int64(frame)*increment,timescale:scale)) else {
+                throw writer.error ?? FilmError.output
+            }
+        }
+        input.markAsFinished()
+        writer.endSession(atSourceTime:CMTime(value:Int64(rate)*increment,timescale:scale))
+        await writer.finishWriting()
+        guard writer.status == .completed else { throw writer.error ?? FilmError.output }
+    }
     static func testClip(_ url:URL,seconds:Int = 3) throws {
         let count = seconds*15
         let file = CGImageDestinationCreateWithURL(url as CFURL,UTType.gif.identifier as CFString,count,nil)!

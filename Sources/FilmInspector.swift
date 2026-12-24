@@ -75,7 +75,7 @@ struct FilmInspector:View {
             Spacer()
             Button(tr("Показати","Show")) { doc.reveal() }
         }
-        Text("\(Int(doc.source.size.width)) × \(Int(doc.source.size.height))   ·   \(doc.source.suggestedRate) fps")
+        Text("\(Int(doc.source.size.width)) × \(Int(doc.source.size.height))   ·   \(doc.source.rateLabel(doc.source.suggestedRate))")
             .monospacedDigit().foregroundStyle(.secondary)
         Divider()
         head(tr("Межі","In and out","Границы"))

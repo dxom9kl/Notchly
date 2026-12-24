@@ -38,6 +38,7 @@ struct FilmRaw {
     let frames:Int
     let channels:[FilmChannel]
     let dropped:Int
+    var lostMicrophone = false
 }
 
 /// Owned by one serial media queue. The UI sends pause, resume, keyboard
@@ -60,6 +61,19 @@ final class FilmLiveWriter {
     private(set) var clock = FilmClock()
     private(set) var frames = 0
     private(set) var dropped = 0
+    private(set) var lostMicrophone = false
+    @discardableResult
+    func disconnectMicrophone() -> Bool {
+        guard plan.microphone,!lostMicrophone,!finalized else { return false }
+        lostMicrophone = true
+        closeLostInput()
+        return true
+    }
+    private func closeLostInput() {
+        guard lostMicrophone,clock.start != nil,writer.status == .writing else { return }
+        // Don't make the primary track wait forever for a disconnected input.
+        audio.removeValue(forKey:.microphone)?.markAsFinished()
+    }
     private(set) var signals = FilmSignals()
     private(set) var failure:Error?
     static func hostTime() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
@@ -111,13 +125,22 @@ final class FilmLiveWriter {
         signals.cameras.append(.init(t:t,center:center,size:size))
     }
     func feed(_ sample:CMSampleBuffer,source:FilmChannel,received host:Double) {
-        guard !finalized,failure == nil,sample.isValid,sample.dataReadiness == .ready else { return }
+        guard !finalized,failure == nil,sample.isValid,sample.dataReadiness == .ready,
+              source != .microphone || (plan.microphone && !lostMicrophone),
+              source != .system || plan.system else { return }
         let time = sample.presentationTimeStamp.seconds
         guard host.isFinite,time.isFinite else { return }
         if offsets[source] == nil {
             // AVCapture devices and ScreenCaptureKit usually use the same
             // timebase. Calibrate once if a driver supplies relative time.
             offsets[source] = abs(host-time) < 2 ? 0:host-time
+        }
+        // A new output route can restart the system audio timebase.
+        // Keep gaps on the host timeline, never shift a paused sample forward.
+        if source == .system,let offset = offsets[source],clock.pausedAt == nil,
+           let prior = last[source],abs(time+offset-host) > 2,let now = clock.sample(host),
+           now > prior.seconds,time < 1 {
+            offsets[source] = host-time
         }
         let stamp = time+(offsets[source] ?? 0)
         if source == .screen || source == .camera {
@@ -139,6 +162,7 @@ final class FilmLiveWriter {
             guard size == plan.size else { failure = FilmError.format;return }
             writer.startSession(atSourceTime:.zero)
             clock.begin(host)
+            closeLostInput()
         }
         guard let seconds = clock.sample(host) else { return }
         let time = CMTime.film(seconds)
@@ -229,6 +253,6 @@ final class FilmLiveWriter {
         let secondary = face?.status == .completed ? faceURL:nil
         if secondary == nil { try? FileManager.default.removeItem(at:faceURL) }
         return .init(url:url,camera:secondary,signals:signals,duration:duration,frames:frames,
-                     channels:plan.inputs.filter { last[$0] != nil },dropped:dropped)
+                     channels:plan.inputs.filter { last[$0] != nil },dropped:dropped,lostMicrophone:lostMicrophone)
     }
 }

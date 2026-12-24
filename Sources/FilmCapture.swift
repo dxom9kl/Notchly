@@ -31,6 +31,10 @@ final class FilmCapture:NSObject,SCStreamOutput,SCStreamDelegate,AVCaptureVideoD
     private let plan:FilmLivePlan
     private let sink:FilmLiveWriter
     private let session = AVCaptureSession()
+    // A separate AVCaptureSession pins one input for this recording.
+    // Losing it never invalidates ScreenCaptureKit or the camera preview.
+    private let microphone:AVCaptureSession?
+    private let microphoneLost:@Sendable ()->Void
     private var stream:SCStream?
     private var listening = true
     private var alerted = false
@@ -38,13 +42,14 @@ final class FilmCapture:NSObject,SCStreamOutput,SCStreamDelegate,AVCaptureVideoD
     private let issue:@Sendable (Error)->Void
     var previewSession:AVCaptureSession { session }
 
-    init(plan:FilmLivePlan,file:URL,issue:@escaping @Sendable (Error)->Void) throws {
+    init(plan:FilmLivePlan,file:URL,microphoneLost:@escaping @Sendable ()->Void,issue:@escaping @Sendable (Error)->Void) throws {
+        microphone = plan.microphone ? AVCaptureSession():nil
+        self.microphoneLost = microphoneLost
         self.plan = plan;self.issue = issue;sink = try FilmLiveWriter(url:file,plan:plan)
         super.init()
     }
     private var needsSession:Bool {
-        if #available(macOS 15,*) { return plan.camera }
-        return plan.camera || plan.microphone
+        plan.camera || plan.microphone
     }
     @MainActor func start(on surface:StudioSurface) async throws {
         let options = surface.configuration()
@@ -58,74 +63,93 @@ final class FilmCapture:NSObject,SCStreamOutput,SCStreamDelegate,AVCaptureVideoD
             options.sampleRate = 48000;options.channelCount = 2
             options.excludesCurrentProcessAudio = true
         }
-        if #available(macOS 15,*) {
-            options.captureMicrophone = plan.microphone
-            if plan.microphone,let id = plan.micID,!id.isEmpty {
-                guard FilmDevice.available(id,kind:.audio) != nil else { throw FilmError.microphone }
-                options.microphoneCaptureDeviceID = id
-            }
-        }
+        if #available(macOS 15,*) { options.captureMicrophone = false }
         let stream = SCStream(filter:surface.filter,configuration:options,delegate:self)
         try stream.addStreamOutput(self,type:.screen,sampleHandlerQueue:queue)
         if plan.system { try stream.addStreamOutput(self,type:.audio,sampleHandlerQueue:queue) }
-        if #available(macOS 15,*),plan.microphone {
-            try stream.addStreamOutput(self,type:.microphone,sampleHandlerQueue:queue)
-        }
         self.stream = stream
         try Task.checkCancellation()
         if needsSession {
-            try await withCheckedThrowingContinuation { (reply:CheckedContinuation<Void,Error>) in
+            let mic:AVCaptureDevice? = try await withCheckedThrowingContinuation { reply in
                 devices.async { [self] in
                     do {
-                        try prepareDevices()
-                        session.startRunning()
-                        if !session.isRunning { throw plan.camera ? FilmError.camera:.microphone }
-                        reply.resume()
+                        if plan.camera {
+                            try prepareCamera()
+                            session.startRunning()
+                            guard session.isRunning else { throw FilmError.camera }
+                        }
+                        var input:AVCaptureDevice?
+                        if let microphone {
+                            input = try prepareMicrophone(microphone)
+                            microphone.startRunning()
+                            guard microphone.isRunning else { throw FilmError.microphone }
+                        }
+                        reply.resume(returning:input)
                     } catch { reply.resume(throwing:error) }
                 }
             }
             let notices = NotificationCenter.default
             for name in [AVCaptureSession.runtimeErrorNotification,AVCaptureSession.wasInterruptedNotification] {
-                self.notices.append(notices.addObserver(forName:name,object:session,queue:nil) { [weak self] _ in
-                    self?.warn(FilmError.stream)
+                if plan.camera {
+                    self.notices.append(notices.addObserver(forName:name,object:session,queue:nil) { [weak self] _ in
+                        self?.warn(FilmError.camera)
+                    })
+                }
+                if let microphone {
+                    self.notices.append(notices.addObserver(forName:name,object:microphone,queue:nil) { [weak self] _ in
+                        self?.disconnectMicrophone()
+                    })
+                }
+            }
+            if let mic {
+                self.notices.append(notices.addObserver(forName:AVCaptureDevice.wasDisconnectedNotification,object:mic,queue:nil) { [weak self] _ in
+                    self?.disconnectMicrophone()
                 })
+                if !mic.isConnected { disconnectMicrophone() }
             }
         }
         try Task.checkCancellation()
         try await stream.startCapture()
     }
 
-    private func prepareDevices() throws {
+    private func prepareCamera() throws {
         session.beginConfiguration()
         defer { session.commitConfiguration() }
-        if plan.camera {
-            guard let device = FilmDevice.available(plan.cameraID,kind:.video) else { throw FilmError.camera }
-            let input = try AVCaptureDeviceInput(device:device)
-            guard session.canAddInput(input) else { throw FilmError.camera }
-            session.addInput(input)
-            if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
-            let camera = AVCaptureVideoDataOutput()
-            camera.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA]
-            camera.alwaysDiscardsLateVideoFrames = true
-            guard session.canAddOutput(camera) else { throw FilmError.camera }
-            session.addOutput(camera)
-            camera.setSampleBufferDelegate(self,queue:queue)
-            if let link = camera.connection(with:.video),link.isVideoMirroringSupported {
-                link.automaticallyAdjustsVideoMirroring = false
-                link.isVideoMirrored = false
-            }
+        guard let device = FilmDevice.available(plan.cameraID,kind:.video) else { throw FilmError.camera }
+        let input = try AVCaptureDeviceInput(device:device)
+        guard session.canAddInput(input) else { throw FilmError.camera }
+        session.addInput(input)
+        if session.canSetSessionPreset(.hd1280x720) { session.sessionPreset = .hd1280x720 }
+        let camera = AVCaptureVideoDataOutput()
+        camera.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String:kCVPixelFormatType_32BGRA]
+        camera.alwaysDiscardsLateVideoFrames = true
+        guard session.canAddOutput(camera) else { throw FilmError.camera }
+        session.addOutput(camera)
+        camera.setSampleBufferDelegate(self,queue:queue)
+        if let link = camera.connection(with:.video),link.isVideoMirroringSupported {
+            link.automaticallyAdjustsVideoMirroring = false
+            link.isVideoMirrored = false
         }
-        if #unavailable(macOS 15) {
-            if plan.microphone {
-                guard let device = FilmDevice.available(plan.micID,kind:.audio) else { throw FilmError.microphone }
-                let input = try AVCaptureDeviceInput(device:device)
-                guard session.canAddInput(input) else { throw FilmError.microphone }
-                session.addInput(input)
-                let audio = AVCaptureAudioDataOutput()
-                guard session.canAddOutput(audio) else { throw FilmError.microphone }
-                session.addOutput(audio)
-                audio.setSampleBufferDelegate(self,queue:queue)
-            }
+    }
+
+    private func prepareMicrophone(_ session:AVCaptureSession) throws -> AVCaptureDevice {
+        guard let device = FilmDevice.available(plan.micID,kind:.audio) else { throw FilmError.microphone }
+        session.beginConfiguration()
+        defer { session.commitConfiguration() }
+        let input = try AVCaptureDeviceInput(device:device)
+        guard session.canAddInput(input) else { throw FilmError.microphone }
+        session.addInput(input)
+        let audio = AVCaptureAudioDataOutput()
+        guard session.canAddOutput(audio) else { throw FilmError.microphone }
+        session.addOutput(audio)
+        audio.setSampleBufferDelegate(self,queue:queue)
+        return device
+    }
+    private func disconnectMicrophone() {
+        queue.async { [weak self] in
+            guard let self,listening,sink.disconnectMicrophone(),let microphone else { return }
+            microphoneLost()
+            devices.async { if microphone.isRunning { microphone.stopRunning() } }
         }
     }
 
@@ -149,7 +173,6 @@ final class FilmCapture:NSObject,SCStreamOutput,SCStreamDelegate,AVCaptureVideoD
             }
             channel = .screen
         } else if type == .audio { channel = .system }
-        else if #available(macOS 15,*),type == .microphone { channel = .microphone }
         else { return }
         sink.feed(sampleBuffer,source:channel,received:FilmLiveWriter.hostTime())
         reportIfNeeded()
@@ -190,19 +213,20 @@ final class FilmCapture:NSObject,SCStreamOutput,SCStreamDelegate,AVCaptureVideoD
             try? await stream.stopCapture()
             try? stream.removeStreamOutput(self,type:.screen)
             if plan.system { try? stream.removeStreamOutput(self,type:.audio) }
-            if #available(macOS 15,*),plan.microphone { try? stream.removeStreamOutput(self,type:.microphone) }
         }
         stream = nil
         if needsSession {
             await withCheckedContinuation { reply in
                 devices.async { [self] in
-                    if session.isRunning { session.stopRunning() }
-                    for output in session.outputs {
-                        (output as? AVCaptureVideoDataOutput)?.setSampleBufferDelegate(nil,queue:nil)
-                        (output as? AVCaptureAudioDataOutput)?.setSampleBufferDelegate(nil,queue:nil)
-                        session.removeOutput(output)
+                    for device in [session,microphone].compactMap({ $0 }) {
+                        if device.isRunning { device.stopRunning() }
+                        for output in device.outputs {
+                            (output as? AVCaptureVideoDataOutput)?.setSampleBufferDelegate(nil,queue:nil)
+                            (output as? AVCaptureAudioDataOutput)?.setSampleBufferDelegate(nil,queue:nil)
+                            device.removeOutput(output)
+                        }
+                        for input in device.inputs { device.removeInput(input) }
                     }
-                    for input in session.inputs { session.removeInput(input) }
                     reply.resume()
                 }
             }

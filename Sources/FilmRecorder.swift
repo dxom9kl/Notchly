@@ -89,13 +89,24 @@ final class FilmRecorder:NSObject {
             if activating { hud.makeKeyAndOrderFront(nil) } else { hud.orderFrontRegardless() }
         }
     }
+    private var stopReachable:Bool {
+        guard let tray,let button = tray.button,let window = button.window,
+              let screen = window.screen,screen.frame == display.frame else { return false }
+        let frame = window.convertToScreen(button.convert(button.bounds,to:nil))
+        return FilmStopAccess(itemVisible:tray.isVisible && !button.isHiddenOrHasHiddenAncestor && button.isEnabled,
+                              windowVisible:window.isVisible && window.alphaValue > 0.5,
+                              onScreen:window.occlusionState.contains(.visible),button:frame,screen:screen.frame,
+                              menuAreas:[screen.auxiliaryTopLeftArea,screen.auxiliaryTopRightArea].compactMap { $0 }).reachable
+    }
+    private func updateStopAccess() {
+        let visible = stopReachable
+        if panel.canMinimize != visible { panel.canMinimize = visible }
+        if !visible,controls?.isVisible == false { controls?.orderFrontRegardless() }
+    }
     private func hideTimer() {
         guard panel.live else { return }
-        // Keep a stop button reachable on a crowded or auto-hidden menu bar.
-        guard tray?.isVisible == true,let window = tray?.button?.window,
-              window.isVisible,window.occlusionState.contains(.visible),
-              screen.intersects(window.frame) else { return }
-        controls?.orderOut(nil)
+        updateStopAccess()
+        if panel.canMinimize { controls?.orderOut(nil) }
     }
     private func showTray() {
         let item = NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
@@ -145,6 +156,9 @@ final class FilmRecorder:NSObject {
             panel.options.shortcuts = false
         }
         panel.phase = .consent
+        // Also handle sleep and a disappearing display during consent,
+        // the countdown and stream startup, before the first frame exists.
+        observe()
         timerWindow(activating:true)
         let settings = panel.options
         operation = Task { @MainActor [self] in
@@ -154,6 +168,7 @@ final class FilmRecorder:NSObject {
                 primary = file
                 try Task.checkCancellation()
                 try await FilmDevice.access(settings.plan)
+                try Task.checkCancellation()
                 for n in stride(from:settings.count,through:1,by:-1) {
                     try Task.checkCancellation()
                     panel.phase = .delay(n)
@@ -164,7 +179,9 @@ final class FilmRecorder:NSObject {
                 let surface = try await surface()
                 selection = nil
                 try Task.checkCancellation()
-                let source = try FilmCapture(plan:settings.plan,file:file) { [weak self] problem in
+                let source = try FilmCapture(plan:settings.plan,file:file,microphoneLost:{ [weak self] in
+                    Task { @MainActor [weak self] in self?.microphoneLost() }
+                }) { [weak self] problem in
                     Task { @MainActor [weak self] in self?.failed(problem) }
                 }
                 capture = source
@@ -174,7 +191,7 @@ final class FilmRecorder:NSObject {
                 ready = true
                 panel.phase = .live
                 began = FilmLiveWriter.hostTime()
-                hideWhenVisible = !settings.hud
+                hideWhenVisible = !settings.hud && panel.warning == nil
                 outline?.remove();outline = nil
                 if settings.hud {
                     let edge = StudioFloatingPanel.border(area.frame,color:Color(red:1,green:0.34,blue:0.39))
@@ -182,13 +199,13 @@ final class FilmRecorder:NSObject {
                 }
                 timerWindow(activating:false)
                 showTray();addCamera(source)
-                observe()
+                updateStopAccess()
                 sampleInputs()
                 runClock(source)
                 operation = nil
             } catch {
                 await capture?.cancel()
-                complete(nil,error:error is CancellationError ? nil:error)
+                complete(nil,error:lastIssue ?? (error is CancellationError ? nil:error))
             }
         }
     }
@@ -220,11 +237,12 @@ final class FilmRecorder:NSObject {
     private func sampleInputs() {
         guard let capture,panel.phase == .live else { return }
         let config = panel.options
-        if config.shortcuts && monitor == nil {
+        if config.shortcuts && monitor == nil && AXIsProcessTrusted(),
+           NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.systempreferences").isEmpty {
             monitor = NSEvent.addGlobalMonitorForEvents(matching:.keyDown) { [weak self] event in
                 MainActor.assumeIsolated {
-                    guard let self,self.panel.phase == .live,
-                          let text = FilmSession.shortcut(key:event.keyCode,flags:event.modifierFlags,
+                    guard let self,self.monitor != nil,
+                          let text = self.panel.shortcut(key:event.keyCode,flags:event.modifierFlags,
                                                           secure:IsSecureEventInputEnabled(),repeatKey:event.isARepeat) else { return }
                     self.capture?.label(text)
                 }
@@ -247,9 +265,18 @@ final class FilmRecorder:NSObject {
         poll.tolerance = interval*0.15
         sampler = poll;RunLoop.main.add(poll,forMode:.common);poll.fire()
     }
+    func stopShortcutLabels() {
+        guard panel.phase != .setup else { return }
+        if panel.options.shortcuts { panel.options.shortcuts = false }
+        removeKeyMonitor()
+    }
+    private func removeKeyMonitor() {
+        if let monitor { NSEvent.removeMonitor(monitor);self.monitor = nil }
+    }
     private func unsample() {
         sampler?.invalidate();sampler = nil
-        if let monitor { NSEvent.removeMonitor(monitor);self.monitor = nil }
+        removeKeyMonitor()
+        wasPressed = false
     }
 
     private func runClock(_ source:FilmCapture) {
@@ -265,17 +292,24 @@ final class FilmRecorder:NSObject {
                 if now-lastFreeCheck>2 {
                     lastFreeCheck = now
                     if let primary,!FilmSession.space(at:primary) { failed(FilmError.lowDisk);return }
-                    if controls?.isVisible == false, tray?.button?.window?.occlusionState.contains(.visible) != true {
-                        controls?.orderFrontRegardless()
-                    }
+                    if monitor != nil && !AXIsProcessTrusted() { stopShortcutLabels() }
                 }
+                updateStopAccess()
                 if hideWhenVisible && now-began>1.2 { hideWhenVisible = false;hideTimer() }
             }
         }
     }
+    private func microphoneLost() {
+        guard !done else { return }
+        hideWhenVisible = false
+        panel.warning = tr("Мікрофон від’єднано. Запис екрана триває.",
+                           "Microphone disconnected. Screen recording continues.",
+                           "Микрофон отключился. Запись экрана продолжается.")
+        if panel.live { controls?.orderFrontRegardless() }
+    }
     private func failed(_ error:Error) {
         if lastIssue == nil { lastIssue = error }
-        if ready { stop() }
+        if ready || error is SurfaceError { stop() }
     }
     func togglePause() {
         guard panel.live,let capture else { return }
@@ -302,17 +336,21 @@ final class FilmRecorder:NSObject {
         camera?.remove();camera = nil
         outline?.remove();outline = nil
     }
-    func cancel() {
-        guard !done else { return }
-        if panel.phase == .setup { complete(nil,error:nil) }
-        else if panel.live { stop() }
-        else if panel.canCancel {
-            operation?.cancel();panel.phase = .finishing
-        }
-    }
+    func cancel() { stop() }
     func stop() {
-        guard !done,panel.phase != .finishing else { return }
-        guard ready,let capture else { cancel();return }
+        guard !done else { return }
+        switch panel.phase.stop {
+        case .close:
+            complete(nil,error:nil)
+            return
+        case .cancelStart:
+            panel.phase = .finishing
+            operation?.cancel()
+            return
+        case .ignore: return
+        case .finish: break
+        }
+        guard ready,let capture else { return }
         ready = false
         panel.phase = .finishing
         teardown()

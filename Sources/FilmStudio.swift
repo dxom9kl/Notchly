@@ -72,7 +72,8 @@ final class FilmStudio {
                 }
                 let absent = options.plan.inputs.contains { !raw.channels.contains($0) }
                 let missing = absent || (options.plan.camera && video.camera == nil) || video.source.sounds < video.project.edit.style.volumes.count
-                let warning = error?.localizedDescription ?? (missing ? tr(
+                let issue = error ?? (raw.lostMicrophone ? FilmError.microphoneLost:nil)
+                let warning = issue?.localizedDescription ?? (missing ? tr(
                     "Один з пристроїв не передав дані. Перевір доріжки перед експортом.",
                     "One of the sources did not send data. Check the available tracks before exporting.",
                     "Один из источников не передал данные. Проверь дорожки перед экспортом."):nil)
