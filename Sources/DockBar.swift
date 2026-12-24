@@ -15,33 +15,44 @@ struct DockBarView: View {
     private var animating: Bool { motion && state.shown && (state.pointer != nil || state.reaction > 0 || store.options.flag("liveScenes")) }
 
     var body: some View {
-        let tiles = g.tiles(pointer:reduce ? nil:focusPoint)
-        let box = g.box, o = spec.origin
+        let place = reduce ? nil:focusPoint, wanted = g.pulls(pointer:place)
+        TimelineView(.animation(paused:!state.gliding)) { time in
+            row(state.swell.follow(wanted,touched:place != nil,at:time.date.timeIntervalSinceReferenceDate,softly:motion),place ?? state.lastPointer)
+                .onChange(of:time.date) { if state.swell.resting { state.gliding = false } }
+        }
+    }
+
+    private func row(_ pulls:[CGFloat],_ place:CGFloat?) -> some View {
+        let tiles = g.tiles(pulls,around:place)
+        let box = g.box, o = spec.origin, v = g.edge.vertical
+        let ground = g.extent(tiles), scenic = theme.scenic
         let focused = hovered ?? spec.slots.firstIndex { $0.app?.processIdentifier == store.activePID }
-        let position = focused.map { g.center($0) / max(1,g.span) } ?? 0.5
-        let tail = spec.slots.count > 1 ? (g.widths.last ?? 0) + g.gap : 0
-        ZStack(alignment:.topLeading) {
-            DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact,
+        let position = focused.flatMap { tiles.indices.contains($0) ? (tiles[$0].center-ground.start)/ground.length:nil } ?? 0.5
+        let tail = spec.slots.count > 1 ? (g.widths.last ?? 0)*(tiles.last?.scale ?? 1) + g.gap : 0
+        return ZStack(alignment:.topLeading) {
+            DockSurface(theme:theme,animate:animating,vertical:v,reaction:state.reaction,point:state.impact,
                         glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail,
-                        decor:theme.scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor())
-                .frame(width:box.width,height:box.height)
+                        decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor())
+                // A drawn scene is stretched, because drawing it for every width would make its trees and houses jump.
+                .frame(width:v || scenic ? box.width:ground.length,height:v && !scenic ? ground.length:box.height)
+                .scaleEffect(x:scenic && !v ? ground.length/box.width:1,y:scenic && v ? ground.length/box.height:1,anchor:.topLeading)
                 .contentShape(Rectangle())
-                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width) }
+                .onTapGesture { p in state.react(at:v ? p.y/box.height:p.x/box.width) }
                 .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
                 .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
                     DockTransfer.receive(providers,store:store,profile:spec.profile.id)
                 }
-                .offset(x:o.x,y:o.y)
+                .offset(x:o.x+(v ? 0:ground.start),y:o.y+(v ? ground.start:0))
             ForEach(Array(spec.slots.enumerated()),id:\.element.id) { index,slot in
                 if tiles.indices.contains(index) {
                     tile(slot,index,tiles[index])
                 }
             }
-            if state.mascot != .off && state.shown && !g.edge.vertical {
+            if state.mascot != .off && state.shown && !v {
                 DockWalk(state:state,care:store.care,kind:state.mascot,store:store,motion:motion)
                     .frame(width:box.width,height:48).offset(x:o.x,y:o.y-48).zIndex(3)
             }
-            if state.keyboardApp == nil,let i = hovered, spec.slots.indices.contains(i), !spec.slots[i].divider,
+            if state.keyboardApp == nil,let i = hovered, spec.slots.indices.contains(i),tiles.indices.contains(i), !spec.slots[i].divider,
                store.options.showLabels, state.owner?.popup.showing != true {
                 label(spec.slots[i].name,tiles[i])
             }
@@ -51,7 +62,6 @@ struct DockBarView: View {
         }
         .frame(width:spec.frame.width,height:spec.frame.height,alignment:.topLeading)
         .foregroundStyle(theme.foreground)
-        .animation(motion ? .spring(response:0.19,dampingFraction:0.82):nil,value:focusPoint)
         .animation(motion ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
         .animation(motion ? .easeInOut(duration:0.25):nil,value:theme)
         .offset(x:state.shown || reduce || !g.edge.vertical ? 0:g.edge == .left ? -g.cross:g.cross,
@@ -65,7 +75,8 @@ struct DockBarView: View {
         let maxWidth = v ? min(166,max(40,spec.frame.width-g.cross-12)):min(224,spec.frame.width-8)
         let pos = min(spec.frame.width-maxWidth*0.5-2,max(maxWidth*0.5+2,o.x+tile.center))
         let x = v ? (g.edge == .left ? spec.frame.width-maxWidth/2-2:maxWidth/2+2):pos
-        let y = v ? o.y+tile.center:o.y-(tile.lift*1.75)-16
+        // Above the icon, whether it has grown, risen or both.
+        let y = v ? o.y+tile.center:o.y-tile.lift-(tile.scale-1)*g.unit/2-16
         return Text(text).font(.system(size:12,weight:.medium)).foregroundStyle(.white)
             .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
             .padding(.horizontal,8).padding(.vertical,5)
@@ -232,10 +243,12 @@ struct DockBaseMenu: View {
     let screen: String
     var body: some View {
         Toggle(tr("Ховати автоматично","Automatically hide"),isOn:$store.options.autoHide)
-        Toggle(tr("Збільшення","Magnification"),isOn:Binding(get:{ store.options.magnification > 0 },set:{ value in
-            if value { store.options.magnification = store.options.preferences["lastZoom"].flatMap(Double.init) ?? 0.12 }
-            else { store.options.preferences["lastZoom"] = String(store.options.magnification); store.options.magnification = 0 }
-        }))
+        Menu(tr("Коли наводиш","On hover","При наведении")) {
+            Picker("",selection:$store.options.hovering) {
+                Text(tr("Вимкнено","Off")).tag(DockHover?.none)
+                ForEach(DockHover.allCases,id:\.self) { Text($0.title).tag(Optional($0)) }
+            }.pickerStyle(.inline).labelsHidden()
+        }
         Menu(tr("Край екрана","Screen edge")) {
             ForEach(DockEdge.allCases,id:\.self) { side in
                 Button {

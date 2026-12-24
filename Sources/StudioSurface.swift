@@ -12,7 +12,8 @@ struct StudioSurface {
     let width:Int
     let height:Int
 
-    static func open(_ selection:StudioSelection) async throws -> Self {
+    /// `visible` are windows of Notchly that belong to the screen for its user, like the Dock. Everything else of it stays out.
+    static func open(_ selection:StudioSelection,keeping visible:Set<CGWindowID> = []) async throws -> Self {
         guard !selection.multiple,selection.display.number != 0,selection.display.local.contains(selection.area),
               selection.area.width >= 6,selection.area.height >= 10 else { throw SurfaceError.small }
         let available = try await SCShareableContent.excludingDesktopWindows(false,onScreenWindowsOnly:true)
@@ -24,7 +25,8 @@ struct StudioSurface {
         // Never start a live capture if we cannot exclude the controls,
         // camera preview and future windows owned by this process.
         guard !us.isEmpty else { throw SurfaceError.changed }
-        let filter = SCContentFilter(display:target,excludingApplications:us,exceptingWindows:[])
+        let kept = available.windows.filter { visible.contains($0.windowID) && $0.owningApplication?.processID == getpid() }
+        let filter = SCContentFilter(display:target,excludingApplications:us,exceptingWindows:kept)
         let size = selection.image.studioSize
         guard abs(CGFloat(filter.pointPixelScale)-selection.display.scale) < 0.02,
               abs(size.width-selection.area.width*selection.display.scale) < 2,

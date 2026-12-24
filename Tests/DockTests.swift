@@ -23,6 +23,20 @@ struct DockTests {
         precondition(!saved.flag("dock.system") && saved.flag("windows.switcher") && saved.profiles == previous.profiles)
         saved.setFlag("dock.system",true)
         precondition(saved == previous)
+        // Whoever wants it gets the system Dock hidden again, but only after a session that ended in order, and once for every end.
+        saved.endSession()
+        precondition(saved == previous)
+        saved.setFlag("dock.system.keep",true)
+        var crashed = saved
+        crashed.beginSession()
+        precondition(!crashed.flag("dock.system") && crashed.flag("dock.system.keep"))
+        saved.endSession()
+        saved.beginSession()
+        precondition(saved.flag("dock.system") && !saved.flag("dock.system.resume"))
+        saved.beginSession()
+        precondition(!saved.flag("dock.system"))
+        saved.endSession()
+        precondition(!saved.flag("dock.system.resume"))
         var markers = o
         markers.marker = .windows
         markers.tint = "ef4325"
@@ -179,10 +193,34 @@ struct DockTests {
                     let screen = CGRect(x:-width, y: -344, width:width, height:width*9/16)
                     let spans = o.active.items.prefix(n).map(\.units)
                     let g = DockGeometry(area:screen, edge:edge, size:62,length:0.92,zoom:0.58,spans:spans)
+                    // One icon alone, and a wave in which nothing grows or moves aside.
+                    for (way,grow,lift) in [(DockHover.single,1,1),(.wave,0,1)] {
+                        let other = DockGeometry(area:screen, edge:edge, size:62,length:0.92,zoom:0.58,hover:way,spans:spans)
+                        guard other.count > 2 else { continue }
+                        let tiles = other.tiles(pointer:other.center(1))
+                        precondition(tiles.filter { $0.scale > 1.001 }.count == grow && tiles[1].lift > 1 && (way == .wave || tiles.filter { $0.lift > 0.001 }.count == lift))
+                        precondition(way == .single || tiles.indices.allSatisfy { tiles[$0].center == other.center($0) })
+                        precondition(other.tiles(pointer:nil).allSatisfy { $0.scale == 1 && $0.lift == 0 })
+                    }
                     precondition(screen.contains(g.box) && g.count+g.missing == spans.count && !g.widths.isEmpty)
                     let first = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.maxY) : CGPoint(x:g.box.minX,y:g.box.midY)
                     let last = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.minY) : CGPoint(x:g.box.maxX,y:g.box.midY)
                     precondition(g.contains(first) && !g.contains(last))
+                    // Whoever points at a grown icon also hits it, from one end to the other, and the ground covers the whole row.
+                    let steps = 160, room = (g.amplification*g.unit*1.9).rounded(.up)+8
+                    for step in 0...steps {
+                        let place = g.span*CGFloat(step)/CGFloat(steps), tiles = g.tiles(pointer:place), ground = g.extent(tiles)
+                        if let i = g.hit(place) {
+                            precondition(abs(place-tiles[i].center) <= g.widths[i]*tiles[i].scale/2+g.gap/2+0.01)
+                        }
+                        precondition(ground.start <= 0.01 && ground.start+ground.length >= g.span-0.01)
+                        precondition(ground.start >= -room && ground.start+ground.length <= g.span+room)
+                        // On the way the same icon stays below the pointer.
+                        let half = g.tiles(g.pulls(pointer:place).map { $0/2 },around:place), none = g.tiles(g.widths.map { _ in 0 },around:place)
+                        precondition(none.indices.allSatisfy { abs(none[$0].center-g.center($0)) < 0.01 && none[$0].scale == 1 && none[$0].lift == 0 })
+                        precondition(half.indices.allSatisfy { half[$0].scale <= tiles[$0].scale+0.0001 && half[$0].lift <= tiles[$0].lift+0.0001 })
+                        if let i = g.hit(place) { precondition(abs(place-half[i].center) <= g.widths[i]*half[i].scale/2+g.gap/2+0.01) }
+                    }
                     for i in g.widths.indices {
                         precondition(g.hit(g.center(i)) == i)
                         let tiles = g.tiles(pointer:g.center(i))
@@ -205,6 +243,19 @@ struct DockTests {
                 }
             }
         }
+        // Icons grow softly: no step is a jump, nothing swings over, and in the end everything rests exactly where it should.
+        let swell = DockSwell(), goal:[CGFloat] = [0,12,24,12,0]
+        precondition(swell.follow(goal.map { _ in 0 },touched:false,at:0,softly:true) == [0,0,0,0,0] && swell.resting)
+        var sizes = swell.follow(goal,touched:true,at:1,softly:true),frames = 0
+        precondition(sizes == [0,0,0,0,0] && !swell.resting)
+        while !swell.resting && frames < 120 {
+            frames += 1
+            let next = swell.follow(goal,touched:true,at:1+Double(frames)/60,softly:true)
+            precondition(zip(sizes,next).allSatisfy { $1 >= $0-0.001 && $1-$0 < 3.2 } && zip(next,goal).allSatisfy { $0 <= $1+0.001 })
+            sizes = next
+        }
+        precondition(sizes == goal && (12...45).contains(frames))
+        precondition(swell.follow([1,2],touched:true,at:9,softly:true) == [1,2] && swell.follow([5,0],touched:true,at:10,softly:false) == [5,0])
         print("PASS — 80 widget IDs, themes, profile editing, resilient migration, overflow, magnification and screen placement")
     }
 }

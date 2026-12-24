@@ -98,6 +98,10 @@ extension IslandController {
         hub.shots.source.configured = ScreenShooter.freeze(without:cursor:desktop:)
         hub.dock.showStudio = { [weak self] in self?.collapse();self?.hub.studio.show() }
         hub.studio.openSettings = { [weak hub] in hub?.settingsPage = .shots;hub?.openSettings() }
+        hub.studio.dockWindows = { [weak self] in
+            guard let self,!self.hub.studio.options.flag("noDock") else { return [] }
+            return dock.windowNumbers
+        }
         hub.studio.askForCapture = { [weak self] in self?.performStudio($0,leaving:true) }
         hub.studio.folder = { [weak hub] in hub?.shots.folder ?? FileManager.default.urls(for:.picturesDirectory,in:.userDomainMask)[0] }
         hub.studio.copyText = { [weak hub] in hub?.clipboard.put(text:$0) }

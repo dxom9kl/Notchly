@@ -100,6 +100,20 @@ enum DockMarker: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// What icons do below the pointer. The Dock of macOS knows only the first way and calls it Magnification.
+enum DockHover: String, CaseIterable, Codable, Sendable {
+    case magnify, single, wave
+    var title: String {
+        switch self {
+        case .magnify: tr("Збільшення", "Magnify", "Увеличение")
+        case .single: tr("Одна іконка", "One icon", "Один значок")
+        case .wave: tr("Хвиля", "Wave", "Волна")
+        }
+    }
+    /// How much longer the row gets while icons grow, in icons.
+    var stretch: Double { self == .magnify ? 2.8:self == .single ? 1.1:0 }
+}
+
 enum DockPopupStyle: String, CaseIterable, Codable, Sendable {
     case spring, liquid, floating
     var title: String {
@@ -377,6 +391,20 @@ struct DockOptions: Codable, Equatable, Sendable {
     var autoHide = false, hideInFullScreen = true, immediate = false
     var energy = true
     var size: Double = 47, magnification: Double = 0.12, length: Double = 0.92
+    var hover = DockHover.magnify
+    /// Nothing means that icons stay as they are.
+    var hovering: DockHover? {
+        get { magnification > 0 ? hover:nil }
+        set {
+            if let newValue {
+                hover = newValue
+                if magnification == 0 { magnification = preferences["lastZoom"].flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0:nil } ?? 0.35 }
+            } else if magnification > 0 {
+                preferences["lastZoom"] = String(magnification)
+                magnification = 0
+            }
+        }
+    }
     var hoverDelay: Double = 0.35
     var edge = DockEdge.bottom
     var displays = DockScreens.main
@@ -404,8 +432,15 @@ struct DockOptions: Codable, Equatable, Sendable {
     }
     /// Old preview builds persisted a Dock takeover across crashes. Startup
     /// must never change the system Dock merely because the layout was saved.
+    /// It does so only for somebody who asked for it, and only after a session
+    /// that ended in order and left a note. The note is good for one start.
     mutating func beginSession() {
-        preferences.removeValue(forKey:"dock.system")
+        let again = flag("dock.system.keep") && flag("dock.system") && flag("dock.system.resume")
+        preferences.removeValue(forKey:"dock.system.resume")
+        if !again { preferences.removeValue(forKey:"dock.system") }
+    }
+    mutating func endSession() {
+        if flag("dock.system.keep") && flag("dock.system") { setFlag("dock.system.resume",true) }
     }
     var profiles: [DockProfile]
     var selected: UUID

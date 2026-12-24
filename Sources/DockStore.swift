@@ -101,6 +101,7 @@ final class DockStore: ObservableObject {
     private var write: DispatchWorkItem?
     private var updates = Set<AnyCancellable>()
     private var images = [String:NSImage]()
+    private var identifiers = [String:String]()
     private var pending = Set<String>()
     private var stack: [pid_t] = []
     private var accessoryWindows = Set<pid_t>()
@@ -147,8 +148,11 @@ final class DockStore: ObservableObject {
                 initial.enabled = false
             }
         }
+        let noted = initial.flag("dock.system.resume")
         initial.beginSession()
         options = initial
+        // After a crash there must be no note any more.
+        if noted { flush() }
     }
 
     func flush() {
@@ -240,6 +244,16 @@ final class DockStore: ObservableObject {
 
     func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true, originals:Bool = false) -> [DockSlot] {
         let byPath = Dictionary(running.compactMap { app in app.bundleURL.map { ($0.path,app) } },uniquingKeysWith:{ a,_ in a })
+        let paths = Set(profile.items.filter { $0.kind == .application }.map(\.value))
+        let strangers = Dictionary(running.compactMap { app in
+            app.bundleURL.map { paths.contains($0.path) } == true ? nil:app.bundleIdentifier.map { ($0,app) }
+        },uniquingKeysWith:{ a,_ in a })
+        var matched = Set<pid_t>()
+        func instance(_ path:String) -> NSRunningApplication? {
+            let app = byPath[path] ?? identifier(path).flatMap { strangers[$0] }
+            if let app { matched.insert(app.processIdentifier) }
+            return app
+        }
         var slots: [DockSlot] = []
         if options.flag("workspaceButton",true) {
             slots.append(.init(id:"space",role:.workspace,name:profile.name,glyph:profile.symbol))
@@ -252,7 +266,7 @@ final class DockStore: ObservableObject {
                                app:byPath[path],image:catalog.icons[path] ?? byPath[path]?.icon ?? icon(path,load:allowLoading)))
         }
         for item in profile.items {
-            let app = item.kind == .application ? byPath[item.value] : nil
+            let app = item.kind == .application ? instance(item.value) : nil
             var image: NSImage?
             if !originals,let custom = options.customIcons[item.value] { image = icon(custom,load:allowLoading,custom:true) }
             if image == nil {
@@ -275,7 +289,7 @@ final class DockStore: ObservableObject {
         if options.showRunning {
             var divider = !options.flag("groupRunning") && !slots.isEmpty
             for app in running {
-                guard let path = app.bundleURL?.path, pinned.insert(path).inserted else { continue }
+                guard let path = app.bundleURL?.path, !matched.contains(app.processIdentifier), pinned.insert(path).inserted else { continue }
                 if divider {
                     slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical")); divider=false
                 }
@@ -307,6 +321,13 @@ final class DockStore: ObservableObject {
         return slots
     }
 
+    /// A path alone isn't enough: Safari runs from a volume of the system and Discord from the folder of its updater, although both are in Applications.
+    private func identifier(_ path:String) -> String? {
+        if let known = identifiers[path] { return known.isEmpty ? nil:known }
+        let id = Bundle(path:path)?.bundleIdentifier
+        identifiers[path] = id ?? ""
+        return id
+    }
     private func icon(_ path: String, load: Bool, custom: Bool = false) -> NSImage? {
         let key = custom ? "custom:"+path : path
         if let cached = images[key] { return cached }
@@ -400,7 +421,7 @@ final class DockStore: ObservableObject {
     }
 
     func open(_ item: DockEntry, app: NSRunningApplication? = nil, fresh: Bool = false, incognito: Bool = false) {
-        guard item.valid, let url = item.url else { return }
+        guard item.valid, var url = item.url else { return }
         let ws = NSWorkspace.shared
         if item.kind != .application {
             if !ws.open(url) { notify(tr("Не вдалося відкрити елемент.", "Unable to open this item.")) }
@@ -411,7 +432,9 @@ final class DockStore: ObservableObject {
         if !fresh && !incognito && !specific, let app, !app.isTerminated {
             if app.isActive && options.hideActive { app.hide(); return }
             if app.isHidden { app.unhide() }
-            if app.activate(options: []) { return }
+            app.activate(options: [])
+            // Activating shows nothing if the last window was closed or lies in the Dock. Opening it again asks the app for one, like the Dock of macOS does.
+            if let bundle = app.bundleURL { url = bundle }
         }
         let config = NSWorkspace.OpenConfiguration()
         if browser != nil || specific {

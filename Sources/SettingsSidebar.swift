@@ -35,7 +35,7 @@ extension SettingsPage {
         case .home: tr("програми файли годинник час дата фото блоки хом’як", "apps files clock time date photo blocks hamster pet")
         case .behavior: tr("вібрація наведення затримка анімації сторінка", "haptics vibration hover delay animations start page")
         case .bubble: tr("файли струшування", "files shake")
-        case .dock: tr("програми папки посилання робочі простори монітори край масштаб", "pinned apps folders add running workspaces displays position hide auto magnification")
+        case .dock: tr("програми папки посилання робочі простори монітори край масштаб збільшення наведення хвиля", "pinned apps folders add running workspaces displays position hide auto magnification hover pointer wave zoom")
         case .dockThemes: tr("іконки стилі колір анімація хом’як", "icons themes size effects pets hamster colors materials animation")
         case .dockWidgets: DockWidget.allCases.map(\.label).joined(separator:" ") + " widgets gallery"
         case .windows: tr("вікна перегляд перемикання", "option tab switcher previews keyboard windows") + " ⌥Tab"

@@ -25,6 +25,8 @@ final class StudioCenter:NSObject,ObservableObject {
     var askForCapture:(StudioCommand)->Void = { _ in }
     var dismissed:()->Void = {}
     var openSettings:()->Void = {}
+    /// The Dock of Notchly, which is part of the screen in a recording as well.
+    var dockWindows:()->Set<CGWindowID> = { [] }
     var folder:()->URL = { FileManager.default.urls(for:.picturesDirectory,in:.userDomainMask)[0].appendingPathComponent("Notchly") }
     var copyText:(String)->Void = { text in NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string) }
     var onCopy:(Data)->Void = { _ in }

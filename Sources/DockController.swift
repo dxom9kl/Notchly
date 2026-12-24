@@ -26,7 +26,7 @@ struct DockLayout {
         self.screen = screen
         self.area = area
         self.profile = profile
-        let g = DockGeometry(area:area,edge:edge,size:options.size,length:options.length,zoom:options.magnification,spans:slots.map(\.width))
+        let g = DockGeometry(area:area,edge:edge,size:options.size,length:options.length,zoom:options.magnification,hover:options.hover,spans:slots.map(\.width))
         geometry = g
         overflow = Array(slots.dropFirst(g.count))
         self.slots = Array(slots.prefix(g.count)) + (slots.isEmpty || g.missing > 0 ? [.overflow] : [])
@@ -45,9 +45,19 @@ struct DockLayout {
 @MainActor
 final class DockBarState: ObservableObject {
     let panel = DockPanel()
-    @Published var layout: DockLayout
-    @Published var pointer: CGFloat?
-    @Published var keyboardApp:pid_t?
+    @Published var layout: DockLayout { didSet { gliding = true } }
+    @Published var pointer: CGFloat? {
+        didSet {
+            if let pointer { lastPointer = pointer }
+            if pointer != oldValue { gliding = true }
+        }
+    }
+    /// The row shrinks around the place where the pointer has left it.
+    private(set) var lastPointer: CGFloat?
+    @Published var keyboardApp:pid_t? { didSet { gliding = true } }
+    /// Icons are on their way to another size. Only then the row is drawn all the time.
+    @Published var gliding = false
+    let swell = DockSwell()
     var keyboardPoint: CGFloat? {
         guard let keyboardApp,let i = layout.slots.firstIndex(where:{ $0.app?.processIdentifier == keyboardApp }) else { return nil }
         return layout.geometry.center(i)
@@ -146,6 +156,13 @@ final class DockBarState: ObservableObject {
             self?.reaction = 0
         }
     }
+    /// Nothing may appear or go below a frozen screen, as it would jump when the screen moves on.
+    func rest() {
+        conceal?.cancel(); conceal = nil
+        reveal?.cancel(); reveal = nil
+        hover?.cancel()
+        hoverIndex = nil
+    }
     func menu(_ id:ObjectIdentifier,began:Bool,at point:CGPoint) {
         let associated = layout.geometry.box.insetBy(dx:-4,dy:-4).contains(point) || insideBar ||
             (owner?.popup.display == layout.screen && owner?.popup.box.contains(point) == true)
@@ -224,15 +241,20 @@ final class DockBarState: ObservableObject {
             hover?.cancel()
             hoverIndex = index
             if let index,layout.slots.indices.contains(index),layout.slots[index].role == .trash { owner.store.trash.check() }
-            if !interacting,let index, layout.slots.indices.contains(index),let app = layout.slots[index].app, options.flag("windows.hover",true) {
-                let delay = options.hoverDelay
-                hover = Task { [weak self] in
-                    do { try await Task.sleep(for:.seconds(delay)) } catch { return }
-                    guard let self, let owner = self.owner, !interacting, owner.store.options.flag("windows.hover",true),
-                          !owner.popup.showing || owner.popup.hover,
-                          layout.slots.indices.contains(index),layout.slots[index].app == app else { return }
+            guard !interacting,let index,layout.slots.indices.contains(index) else { return }
+            let id = layout.slots[index].id,app = options.flag("windows.hover",true) ? layout.slots[index].app:nil
+            // The windows of one app must not stay above the icon of another.
+            let strange = owner.popup.hover && owner.popup.display == layout.screen && owner.popup.key != id
+            guard app != nil || strange else { return }
+            let delay = strange ? min(0.16,options.hoverDelay):options.hoverDelay
+            hover = Task { [weak self] in
+                do { try await Task.sleep(for:.seconds(delay)) } catch { return }
+                guard let self, let owner = self.owner, !interacting, !owner.popup.showing || owner.popup.hover,
+                      layout.slots.indices.contains(index),layout.slots[index].id == id else { return }
+                if let app,layout.slots[index].app == app,owner.store.options.flag("windows.hover",true) {
                     owner.applicationWindows(self, index, app, true)
                 }
+                if owner.popup.hover,owner.popup.display == layout.screen,owner.popup.key != id { owner.popup.hide() }
             }
         }
     }
@@ -256,7 +278,19 @@ final class DockController {
     private var checksFullScreen = false
     private var serving = false
     var resting = false { didSet { if oldValue != resting { update() } } }
-    var capturing = false { didSet { if oldValue != capturing { update() } } }
+    /// While somebody takes a picture of the screen, the bars stay like everything else on it. They only stop to follow the mouse.
+    var capturing = false {
+        didSet {
+            guard oldValue != capturing else { return }
+            leave?.cancel(); leave = nil
+            for bar in bars.values { bar.rest() }
+            track()
+        }
+    }
+    /// The bars, but not what opens from them: notes, copies and questions are nobody else's business.
+    var windowNumbers:Set<CGWindowID> {
+        Set(bars.values.map(\.panel).filter(\.isVisible).map { CGWindowID(max(0,$0.windowNumber)) })
+    }
     var onLayout: () -> Void = {}
     private var indicatorAreas = [CGRect]()
     func indicatorsMoved(_ rectangles:[CGRect]) {
@@ -382,6 +416,7 @@ final class DockController {
     func shutdown() {
         updates.removeAll()
         systemDock.exit()
+        store.options.endSession()
         store.flush()
         store.icons.finish()
         stop()
@@ -443,7 +478,7 @@ final class DockController {
               !options.profiles.contains(where:{ profile in profile.items.contains(where:{ $0.widget == .volume || $0.widget == .output }) }) {
             hub.widgets.audio.mix.finish()
         }
-        guard options.enabled, !resting, !capturing, !targets.isEmpty else { stop(); return }
+        guard options.enabled, !resting, !targets.isEmpty else { stop(); return }
         if !serving { serving = true; store.start(); listen() }
         if checksFullScreen != options.hideInFullScreen {
             checksFullScreen = options.hideInFullScreen
@@ -550,7 +585,7 @@ final class DockController {
         if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in self?.track(e); return e }) { monitors.append(m) }
     }
     func track(_ event:NSEvent? = nil) {
-        guard serving else { return }
+        guard serving,!capturing else { return }
         let point = NSEvent.mouseLocation
         for bar in bars.values {
             if event?.type == .leftMouseUp { bar.endDrag() }

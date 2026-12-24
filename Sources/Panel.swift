@@ -858,12 +858,16 @@ final class IslandController: NSObject {
                 collapse()
                 try? await Task.sleep(for: .seconds(reduceMotion ? 0.05 : Motion.settled))
             }
+            // What was only opened to start this isn't meant, the Dock below it is.
+            if leaving { dock.popup.hide(immediate:true) }
             // Keep the closed notch and question text out of our own captures.
             let includePanel = !leaving && (hub.open || hub.card != nil) && hub.card?.kind != .question
             let hidden = includePanel ? [] : [CGWindowID(max(0, panel.windowNumber))]
-            let exclusions = Set(hidden).union(hub.pins.windowNumbers).union(studioOperation.ignore())
             let source = hub.shots.source
             let shots = hub.studio.options
+            var exclusions = Set(hidden).union(hub.pins.windowNumbers).union(studioOperation.ignore())
+            if leaving { exclusions.insert(CGWindowID(max(0,dock.popup.panel.windowNumber))) }
+            if shots.flag("noDock") { exclusions.formUnion(dock.windowNumbers) }
             let screens:[FrozenScreen]?
             if let configured = source.configured,shots.flag("cursor") || shots.flag("noDesktop") {
                 screens = try? await configured(exclusions,shots.flag("cursor"),!shots.flag("noDesktop"))

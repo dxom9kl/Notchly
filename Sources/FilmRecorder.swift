@@ -32,6 +32,7 @@ final class FilmRecorder:NSObject {
     private var primary:URL?
     var completion:(FilmRaw?,FilmSession,Error?)->Void = { _,_,_ in }
     var presentWindows = true
+    var visible:()->Set<CGWindowID> = { [] }
 
     init(_ choice:StudioSelection,options:StudioOptions,store:FilmStore) {
         self.store = store;selection = choice;area = FilmArea(frame:choice.screenFrame);display = choice.display
@@ -211,7 +212,7 @@ final class FilmRecorder:NSObject {
     }
     private func surface() async throws -> StudioSurface {
         guard let selection else { throw SurfaceError.changed }
-        return try await StudioSurface.open(selection)
+        return try await StudioSurface.open(selection,keeping:visible())
     }
     private func observe() {
         let workspace = NSWorkspace.shared.notificationCenter

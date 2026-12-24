@@ -33,6 +33,7 @@ final class FilmStudio {
     func start(_ selection:StudioSelection) {
         guard !stopping,recorder == nil,rendering == nil,selection.command.recording else { return }
         let recorder = FilmRecorder(selection,options:center.options,store:store)
+        recorder.visible = center.dockWindows
         self.recorder = recorder
         recorder.completion = { [weak self] raw,settings,error in
             guard let self else { return }

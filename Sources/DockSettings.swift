@@ -65,9 +65,16 @@ struct DockSettings: SettingsPart {
                         if hide { replaceDock = true }
                         else { store.options.setFlag("dock.system",false) }
                     }),
-                    tr("До вимкнення панелі або виходу з Notchly. Після перезапуску ввімкни вручну.",
-                       "Until you turn off the bar or quit Notchly. Turn it on manually after relaunch.",
-                       "До отключения панели или выхода из Notchly. После перезапуска включи вручную."))
+                    tr("До вимкнення панелі або виходу з Notchly.",
+                       "Until you turn off the bar or quit Notchly.",
+                       "До отключения панели или выхода из Notchly."))
+                if store.options.flag("dock.system") {
+                    divider
+                    toggle(tr("Ховати й після перезапуску","Hide it again after a restart","Скрывать и после перезапуска"),store.flagBinding("dock.system.keep"),
+                           tr("Якщо Notchly закрилась аварійно, системний Dock лишиться на місці.",
+                              "If Notchly quit unexpectedly, the macOS Dock stays in place.",
+                              "Если Notchly закрылась аварийно, системный Dock останется на месте."))
+                }
             }
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }
@@ -227,7 +234,18 @@ struct DockSettings: SettingsPart {
             divider
             row(tr("Максимальна довжина","Maximum length")) { DockSlider(value:$store.options.length,range:0.35...1) }
             divider
-            row(tr("Збільшення","Magnification")) { DockSlider(value:$store.options.magnification,range:0...1) }
+            row(tr("Коли наводиш на іконку","When you point at an icon","При наведении на значок")) {
+                Picker("",selection:$store.options.hovering) {
+                    Text(tr("Вимкнено","Off")).tag(DockHover?.none)
+                    ForEach(DockHover.allCases,id:\.self) { Text($0.title).tag(Optional($0)) }
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            }
+            if store.options.hovering != nil {
+                divider
+                row(store.options.hover == .wave ? tr("Висота хвилі","Height of the wave","Высота волны"):tr("Збільшення","Magnification")) {
+                    DockSlider(value:$store.options.magnification,range:0.05...1)
+                }
+            }
             divider
             toggle(tr("Автоматично ховати","Auto-hide"),$store.options.autoHide)
             if store.options.autoHide {

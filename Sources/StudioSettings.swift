@@ -177,6 +177,7 @@ struct StudioSettings:SettingsPart {
             DisclosureGroup(tr("Курсор, лупа й напрямні","Pointer, magnifier and guides","Курсор, лупа и направляющие"),isExpanded:$more) {
                 toggle(tr("Покажи курсор на знімку","Include pointer","Показывать курсор на снимке"),flag("cursor"))
                 toggle(tr("Сховати значки стільниці","Hide desktop icons","Скрывать значки рабочего стола"),flag("noDesktop"))
+                toggle(tr("Сховати Dock Notchly","Hide Notchly’s Dock","Скрывать Dock Notchly"),flag("noDock"))
                 toggle(tr("Лупа","Magnifier","Лупа"),flag("loupe",true))
                 toggle(tr("Сітка","Grid","Сетка"),flag("crosshair"))
                 toggle(tr("Панель команд","Command bar","Панель команд"),flag("guide",true))
