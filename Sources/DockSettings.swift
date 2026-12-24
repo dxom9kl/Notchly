@@ -65,12 +65,9 @@ struct DockSettings: SettingsPart {
                         if hide { replaceDock = true }
                         else { store.options.setFlag("dock.system",false) }
                     }),
-                    DockStore.preview ? tr("Лише до виходу з Preview. Після перезапуску ввімкни вручну.",
-                       "Only until Preview quits. Turn it on again manually after relaunch.",
-                       "До выхода из Preview. После перезапуска включи вручную.") :
-                    tr("Повертається після вимкнення панелі або виходу з Notchly.",
-                       "Returns when you turn off the bar or quit Notchly.",
-                       "Вернётся, когда ты отключишь панель или закроешь Notchly."))
+                    tr("До вимкнення панелі або виходу з Notchly. Після перезапуску ввімкни вручну.",
+                       "Until you turn off the bar or quit Notchly. Turn it on manually after relaunch.",
+                       "До отключения панели или выхода из Notchly. После перезапуска включи вручную."))
             }
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }

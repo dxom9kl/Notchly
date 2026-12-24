@@ -142,9 +142,9 @@ struct DockInterfaceTests {
         print("Test folder, empty group, browser pins, profile badges and deduplication passed")
     }
     static func reportChecks(_ hub:Hub) throws {
-        let session = InputSafety(preview:true)
-        let safe = InputSafety(preview:true)
-        let lost = InputSafety(preview:true)
+        let session = InputSafety()
+        let safe = InputSafety()
+        let lost = InputSafety()
         for control in [session,safe,lost] { control.send(.trusted(true)) }
         safe.send(.settings(true))
         lost.send(.disabled)
@@ -163,7 +163,7 @@ struct DockInterfaceTests {
         precondition(!session.gate.open && session.gate.interrupted)
         var report = SupportReport.capture(hub)
         report.monitors = [.init(width:1440,height:900,scale:2,notch:true)]
-        report.version = "2.0.0";report.build = "23";report.preview = true
+        report.version = "2.0.0";report.build = "24";report.preview = false
         report.accessibility = false;report.screenCapture = false
         let file = output.appendingPathComponent("Notchly-report.txt")
         try report.write(to:file,includeAccess:false)

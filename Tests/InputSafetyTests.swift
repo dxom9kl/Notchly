@@ -3,42 +3,42 @@ import AppKit
 @main
 struct InputSafetyTests {
     @MainActor static func main() {
-        var preview = InputGate(preview:true)
-        preview.receive(.trusted(true))
-        precondition(!preview.open)
-        preview.receive(.request(true))
-        precondition(preview.open)
-        preview.receive(.settings(true))
-        preview.receive(.trusted(false))
-        preview.receive(.trusted(true))
-        preview.receive(.request(true))
-        preview.receive(.settings(false))
-        precondition(!preview.open && preview.interrupted)
-        preview.receive(.request(true))
-        precondition(preview.open)
+        var session = InputGate()
+        session.receive(.trusted(true))
+        precondition(!session.open)
+        session.receive(.request(true))
+        precondition(session.open)
+        session.receive(.settings(true))
+        session.receive(.trusted(false))
+        session.receive(.trusted(true))
+        session.receive(.request(true))
+        session.receive(.settings(false))
+        precondition(!session.open && session.interrupted)
+        session.receive(.request(true))
+        precondition(session.open)
         // Trust changes may be coalesced by the OS. Assume the only two
         // trusted samples were taken before and after a complete off/on cycle.
         for _ in 0..<500 {
             for event:InputGate.Signal in [.settings(true),.settings(true),.trusted(true),.request(true),
                                           .asleep(true),.settings(false),.asleep(false),.trusted(true)] {
-                preview.receive(event)
-                precondition(!preview.open && !preview.requested && preview.interrupted)
-                precondition(preview.pausesAccessibility == (preview.settings || preview.asleep))
+                session.receive(event)
+                precondition(!session.open && !session.requested && session.interrupted)
+                precondition(session.pausesAccessibility == (session.settings || session.asleep))
             }
-            preview.receive(.request(true))
-            precondition(preview.open && !preview.pausesAccessibility)
+            session.receive(.request(true))
+            precondition(session.open && !session.pausesAccessibility)
         }
         for type:CGEventType in [.tapDisabledByTimeout,.tapDisabledByUserInput] {
             precondition(InputPort.ends(type))
-            preview.receive(.disabled)
+            session.receive(.disabled)
             for _ in 0..<1000 {
                 for event:InputGate.Signal in [.trusted(true),.settings(true),.asleep(true),.settings(false),.asleep(false)] {
-                    preview.receive(event)
-                    precondition(!preview.open)
+                    session.receive(event)
+                    precondition(!session.open)
                 }
             }
-            preview.receive(.request(true))
-            precondition(preview.open)
+            session.receive(.request(true))
+            precondition(session.open)
         }
         for t:CGEventType in [.leftMouseDown,.rightMouseDown,.mouseMoved,.keyDown,.keyUp,.scrollWheel,.flagsChanged] {
             precondition(!InputPort.ends(t))
@@ -65,10 +65,14 @@ struct InputSafetyTests {
                 walk(next,remaining-1)
             }
         }
-        walk(InputGate(preview:true),6)
-        walk(InputGate(preview:false),6)
+        // Test a clean start and an active, explicitly opted-in session.
+        let startup = InputGate()
+        precondition(!startup.open && !startup.requested && !startup.trusted)
+        walk(startup,6)
+        precondition(session.open)
+        walk(session,6)
         precondition(cases == 1_195_740)
-        let control = InputSafety(preview:true)
+        let control = InputSafety()
         var starts = 0,stops = 0,open = false
         control.onChange = { value in
             if value.open && !open { starts += 1 }

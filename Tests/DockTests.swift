@@ -16,9 +16,10 @@ struct DockTests {
         saved.setFlag("dock.system",true)
         saved.setFlag("windows.switcher",true)
         let previous = saved
-        saved.beginSession(preview:false)
-        precondition(saved == previous)
-        saved.beginSession(preview:true)
+        saved.beginSession()
+        let clean = saved
+        saved.beginSession()
+        precondition(clean == saved && saved.enabled)
         precondition(!saved.flag("dock.system") && saved.flag("windows.switcher") && saved.profiles == previous.profiles)
         saved.setFlag("dock.system",true)
         precondition(saved == previous)

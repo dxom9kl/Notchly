@@ -7,25 +7,20 @@ struct InputGate:Equatable {
     enum Signal {
         case settings(Bool),trusted(Bool),asleep(Bool),request(Bool),disabled
     }
-    let preview:Bool
-    private(set) var requested:Bool
+    private(set) var requested = false
     private(set) var trusted = false
     private(set) var settings = false
     private(set) var asleep = false
     private(set) var interrupted = false
 
-    init(preview:Bool) {
-        self.preview = preview
-        requested = !preview
-    }
     var pausesAccessibility:Bool { settings || asleep || !trusted }
     var open:Bool { requested && trusted && !settings && !asleep && !interrupted }
     mutating func receive(_ event:Signal) {
         switch event {
         case .settings(let value):
             // Revocation and re-grant can both happen between trust samples.
-            // In Preview, leaving Settings must never re-arm an active port.
-            if preview && value && requested {
+            // Leaving Settings must never re-arm an active port.
+            if value && requested {
                 requested = false
                 interrupted = true
             }
@@ -124,13 +119,12 @@ final class InputPort:@unchecked Sendable {
 final class InputSafety:ObservableObject {
     static let willOpenSettings = Notification.Name("NotchlyWillOpenSystemSettings")
     private static let settingsIdentifier = "com.apple.systempreferences"
-    @Published private(set) var gate:InputGate
+    @Published private(set) var gate = InputGate()
     private var observers = Set<AnyCancellable>()
     private var returnTask:Task<Void,Never>?
     var recheck:()->Void = {}
     var onChange:(InputGate)->Void = { _ in }
 
-    init(preview:Bool) { gate = .init(preview:preview) }
     private static var settingsRunning:Bool {
         NSRunningApplication.runningApplications(withBundleIdentifier:settingsIdentifier).contains { !$0.isTerminated }
     }

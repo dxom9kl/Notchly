@@ -23,14 +23,9 @@ struct InputSafetySettings: SettingsPart {
                       "Replacing system indicators and ⌘Tab needs Accessibility. ⌥Tab works independently.",
                       "Для замены индикаторов и ⌘Tab нужен универсальный доступ. ⌥Tab работает отдельно.")
         }
-        if input.gate.preview {
-            return tr("Вимкнеться при виході з Preview або відкритті Системних параметрів. ⌥Tab і агенти працюють окремо.",
-                      "Turns off when you quit Preview or open System Settings. ⌥Tab and agents work independently.",
-                      "Отключится при выходе из Preview или открытии «Системных настроек». ⌥Tab и агенты работают отдельно.")
-        }
-        return tr("Для власних індикаторів звуку, яскравості й заміни ⌘Tab. ⌥Tab працює окремо.",
-                  "For volume, brightness and ⌘Tab replacement. ⌥Tab works independently.",
-                  "Для своих индикаторов звука, яркости и замены ⌘Tab. ⌥Tab работает отдельно.")
+        return tr("Гучність, яскравість і ⌘Tab. Вимкнеться після виходу з Notchly або відкриття Системних параметрів. ⌥Tab працює окремо.",
+                  "Volume, brightness and ⌘Tab. Turns off when you quit Notchly or open System Settings. ⌥Tab works independently.",
+                  "Громкость, яркость и ⌘Tab. Отключится при выходе из Notchly или открытии «Системных настроек». ⌥Tab работает отдельно.")
     }
     var body:some View {
         let label = tr("Системні клавіші","System keys","Системные клавиши")

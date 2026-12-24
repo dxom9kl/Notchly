@@ -119,7 +119,7 @@ final class Hub: ObservableObject {
     let tray = MenuBarIcons()
     let agents = Agents()
     let relay = AgentRelay()
-    let inputSafety = InputSafety(preview:DockStore.preview)
+    let inputSafety = InputSafety()
     let volume = Volume()
     let words = SongWords()
     let sound = SoundOutputs()

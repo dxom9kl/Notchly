@@ -147,7 +147,7 @@ final class DockStore: ObservableObject {
                 initial.enabled = false
             }
         }
-        initial.beginSession(preview:Self.preview)
+        initial.beginSession()
         options = initial
     }
 

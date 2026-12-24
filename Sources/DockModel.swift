@@ -404,8 +404,8 @@ struct DockOptions: Codable, Equatable, Sendable {
     }
     /// Old preview builds persisted a Dock takeover across crashes. Startup
     /// must never change the system Dock merely because the layout was saved.
-    mutating func beginSession(preview:Bool) {
-        if preview { preferences.removeValue(forKey:"dock.system") }
+    mutating func beginSession() {
+        preferences.removeValue(forKey:"dock.system")
     }
     var profiles: [DockProfile]
     var selected: UUID
