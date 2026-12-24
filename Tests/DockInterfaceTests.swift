@@ -330,6 +330,38 @@ struct DockInterfaceTests {
         func running() -> Bool { active }
         func stop() { active = false }
     }
+    static func terminalChecks(_ store:DockStore) throws {
+        let prefs = ["terminal.cwd":output.path,"terminal.shell":"/bin/sh",
+                     "terminal.meta":"1","terminal.size":"small","terminal.palette":"green"]
+        var started = 0
+        let terminal = DockTerminal { view,shell,path in
+            precondition(shell == "/bin/sh" && path.standardizedFileURL.path == output.standardizedFileURL.path)
+            started += 1
+            view.startProcess(executable:"/bin/cat",args:[],environment:["TERM=xterm-256color"],currentDirectory:path.path)
+        }
+        defer { terminal.stop() }
+        precondition(!terminal.handleEscape(nil))
+        terminal.start(prefs)
+        guard let view = terminal.view,terminal.running else { fatalError("test terminal failed") }
+        precondition(view.optionAsMetaKey && terminal.directoryURL?.path == output.path)
+        terminal.send(source:view,data:ArraySlice("Notchly Studio   /   Workspace 02".utf8))
+        turn(0.32)
+        let before = String(decoding:view.getTerminal().getBufferAsData(),as:UTF8.self)
+        precondition(before.contains("Notchly Studio"))
+        terminal.dismiss(keep:true)
+        var changed = prefs
+        changed["terminal.cwd"] = "/"
+        changed["terminal.meta"] = "0"
+        terminal.start(changed)
+        precondition(started == 1 && terminal.view === view && !view.optionAsMetaKey && terminal.directoryURL?.path == output.path)
+        try render(DockTerminalPanel(terminal:terminal,store:store).padding(18),"terminal-live",.init(width:510,height:310))
+        precondition(!terminal.handleEscape(NSTextView()) && terminal.handleEscape(view))
+        precondition(terminal.running && terminal.clipboardRead(source:view) == nil)
+        terminal.dismiss(keep:false)
+        precondition(!terminal.running && terminal.view == nil && terminal.directoryURL == nil && !terminal.handleEscape(view))
+        precondition(DockTerminal.directory(["terminal.cwd":"/this/does/not/exist/\(UUID())"]) == FileManager.default.homeDirectoryForCurrentUser)
+        print("✓ Test PTY only, input and Escape, same session on second open, directory, Option mode, close and release")
+    }
     static func clipboardChecks() throws {
         let domain = "Notchly.UI.Clipboard."+UUID().uuidString
         let board = NSPasteboard.withUniqueName()
@@ -787,6 +819,7 @@ struct DockInterfaceTests {
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
+        try terminalChecks(store)
         try clipboardChecks()
         try mixerChecks()
         try ledgerTests(hub)

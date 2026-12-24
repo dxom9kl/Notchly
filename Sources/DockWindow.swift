@@ -109,6 +109,7 @@ final class DockPopupHost {
     private var handlers: [Any] = []
     private var closeJob: Task<Void,Never>?
     private var reveal:DockReveal?
+    var consumeEscape:(NSResponder?) -> Bool = { _ in false }
     var didOpen: () -> Void = {}
     var didClose: () -> Void = {}
     var showing: Bool { key != nil }
@@ -155,7 +156,11 @@ final class DockPopupHost {
         if let token = NSEvent.addLocalMonitorForEvents(matching:clicks.union(.keyDown),handler:{ [weak self] event in
             guard let self, NSApp.modalWindow == nil else { return event }
             if event.type == .keyDown {
-                if event.keyCode == 53 && (event.window == panel || NSApp.keyWindow == nil) { hide(); return nil }
+                if event.keyCode == 53 && (event.window == panel || NSApp.keyWindow == nil) {
+                    if event.window == panel,consumeEscape(panel.firstResponder) { return nil }
+                    hide()
+                    return nil
+                }
             } else if !pinned, event.window !== panel, !(event.window is DockPanel),event.window?.parent !== panel {
                 hide()
             }

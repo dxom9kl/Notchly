@@ -315,12 +315,19 @@ final class DockController {
         }.store(in:&updates)
         store.$activePID.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.switcher.refreshBadges() }.store(in:&updates)
+        popup.consumeEscape = { [weak self] responder in
+            guard let self,expandedWidget?.widget == .terminal else { return false }
+            return hub.widgets.terminal.handleEscape(responder)
+        }
         popup.didOpen = { [weak self] in self?.updateObstacles(); self?.track() }
         popup.didClose = { [weak self] in
             guard let self else { return }
             updateObstacles()
             switcher.clearPreview()
             hub.widgets.dismiss()
+            if expandedWidget?.widget == .terminal {
+                hub.widgets.terminal.dismiss(keep:store.options.flag("terminal.keep",true))
+            }
             expandedWidget = nil
             sources()
             track()
@@ -533,10 +540,19 @@ final class DockController {
 
     func useWidget(_ entry:DockEntry) {
         expandedWidget = entry
+        // Rendering previews or opening a settings page never starts a
+        // shell. Only a click or the configured shortcut reaches here.
+        if entry.widget == .terminal,store.options.enabled {
+            hub.widgets.terminal.start(store.options.preferences)
+        }
         sources()
     }
     func summon(_ widget:DockWidget) {
         guard !resting,!capturing,let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
+        if widget == .terminal {
+            guard store.options.enabled,store.options.profiles.contains(where:{ $0.items.contains(where:{ $0.widget == .terminal }) }) else { return }
+            if expandedWidget?.widget == .terminal,popup.showing { popup.hide(); return }
+        }
         let bar = bars[screen.dockKey]
         if let bar,let i = bar.layout.slots.firstIndex(where:{ $0.entry?.widget == widget }) {
             bar.show()

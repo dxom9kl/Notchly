@@ -43,6 +43,9 @@ final class WidgetServices {
     }
     func sync(_ hub:Hub) {
         let options = hub.dock.options
+        if terminal.view != nil,(!options.enabled || !options.profiles.contains(where:{ $0.items.contains(where:{ $0.widget == .terminal }) })) {
+            terminal.stop()
+        }
         if !options.enabled { day.stop(); return }
         day.start(hub.dock)
         day.tidy(options.profiles)

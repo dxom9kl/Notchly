@@ -12,6 +12,22 @@ final class DockTerminal: ObservableObject, @preconcurrency TerminalViewDelegate
     @Published private(set) var dimensions = ""
     private(set) var view: LocalProcessTerminalView?
     private var previous: [String:String] = [:]
+    typealias Launch = @MainActor (LocalProcessTerminalView,String,URL) -> Void
+    private let launch:Launch
+    private(set) var directoryURL:URL?
+    init(launch:@escaping Launch = { term,shell,path in
+        term.startProcess(executable:shell,args:["-l"],currentDirectory:path.path)
+    }) {
+        self.launch = launch
+    }
+    func handleEscape(_ responder:NSResponder?) -> Bool {
+        guard running,let view,responder === view else { return false }
+        view.send(source:view,data:[0x1B])
+        return true
+    }
+    func dismiss(keep:Bool) {
+        if !keep { stop() }
+    }
     static let shells = ["/bin/zsh","/bin/bash","/bin/sh","/bin/ksh"].filter { FileManager.default.isExecutableFile(atPath:$0) }
     static func directory(_ p:[String:String]) -> URL {
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -30,6 +46,7 @@ final class DockTerminal: ObservableObject, @preconcurrency TerminalViewDelegate
     func start(_ prefs:[String:String]) {
         guard !running else { apply(prefs); return }
         let shell = prefs["terminal.shell"].flatMap { Self.shells.contains($0) ? $0:nil } ?? "/bin/zsh"
+        if view != nil { stop() }
         let term = LocalProcessTerminalView(frame:CGRect(origin:.zero,size:Self.size(prefs)))
         status = nil
         title = URL(fileURLWithPath:shell).lastPathComponent
@@ -38,7 +55,9 @@ final class DockTerminal: ObservableObject, @preconcurrency TerminalViewDelegate
         term.processDelegate = self
         previous = [:]
         apply(prefs)
-        term.startProcess(executable:shell,args:["-l"],currentDirectory:Self.directory(prefs).path)
+        let path = Self.directory(prefs)
+        directoryURL = path
+        launch(term,shell,path)
         running = term.process.running
         if !running { status = 1 }
     }
@@ -69,17 +88,21 @@ final class DockTerminal: ObservableObject, @preconcurrency TerminalViewDelegate
         if view?.process.running == true { view?.terminate() }
         view?.removeFromSuperview(); view = nil
         running = false; status = nil
+        dimensions = "";title = "";directoryURL = nil;previous = [:]
     }
     func sizeChanged(source:TerminalView,newCols:Int,newRows:Int) {
         guard let v = view,source === v else { return }
         v.sizeChanged(source:source,newCols:newCols,newRows:newRows)
         let text = "\(newCols) × \(newRows)"
-        DispatchQueue.main.async { [weak self] in self?.dimensions = text }
+        DispatchQueue.main.async { [weak self,weak v] in
+            guard let self,let v,view === v else { return }
+            dimensions = text
+        }
     }
     func sizeChanged(source:LocalProcessTerminalView,newCols:Int,newRows:Int) {}
     func send(source:TerminalView,data:ArraySlice<UInt8>) { if source === view { view?.send(source:source,data:data) } }
-    func setTerminalTitle(source:LocalProcessTerminalView,title:String) { self.title = String(title.prefix(70)) }
-    func setTerminalTitle(source:TerminalView,title:String) { self.title = String(title.prefix(70)) }
+    func setTerminalTitle(source:LocalProcessTerminalView,title:String) { if source === view { self.title = String(title.prefix(70)) } }
+    func setTerminalTitle(source:TerminalView,title:String) { if source === view { self.title = String(title.prefix(70)) } }
     func hostCurrentDirectoryUpdate(source:TerminalView,directory:String?) {}
     func scrolled(source:TerminalView,position:Double) {}
     func rangeChanged(source:TerminalView,startY:Int,endY:Int) {}
@@ -127,7 +150,8 @@ struct DockTerminalPanel: View {
             if let view = terminal.view {
                 DockConsole(terminal:view).id(ObjectIdentifier(view))
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
-                    .clipShape(RoundedRectangle(cornerRadius:10))
+                    .padding(9)
+                    .background(Color(nsColor:view.nativeBackgroundColor),in:RoundedRectangle(cornerRadius:10))
             }
             HStack {
                 Circle().fill(terminal.running ? Color.mint:Color.secondary).frame(width:7,height:7)
@@ -136,7 +160,7 @@ struct DockTerminalPanel: View {
                 Spacer(minLength:6)
                 Text(terminal.dimensions).foregroundStyle(.secondary)
                 Button(tr("Зовнішній","External")) {
-                    let path = DockTerminal.directory(store.options.preferences)
+                    let path = terminal.directoryURL ?? DockTerminal.directory(store.options.preferences)
                     let id = store.options.preferences["terminal.external"] ?? "com.apple.Terminal"
                     if ["com.apple.Terminal","com.googlecode.iterm2","com.mitchellh.ghostty","dev.warp.Warp-Stable"].contains(id),
                        let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier:id) {
@@ -154,8 +178,6 @@ struct DockTerminalPanel: View {
             Button(tr("Завершити","End session"),role:.destructive) { terminal.stop() }
             Button(tr("Скасувати","Cancel"),role:.cancel) {}
         }
-        .onAppear { terminal.start(store.options.preferences) }
-        .onDisappear { if !store.options.flag("terminal.keep",true) { terminal.stop() } }
     }
 }
 
