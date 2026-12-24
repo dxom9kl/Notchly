@@ -205,7 +205,7 @@ struct DockClipboardPanel:View {
                         ClipPicture(clip:item).frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
                     } else if let value = Clip.hex(item.text) {
                         RoundedRectangle(cornerRadius:9).fill(Color(dock:value)).overlay {
-                            Text(item.text).font(.callout.monospaced()).padding(5).background(.black.opacity(0.54),in:Capsule())
+                            Text(item.text).font(.callout.monospaced()).foregroundStyle(.white).padding(5).background(.black.opacity(0.54),in:Capsule())
                         }
                     } else {
                         Text(item.text.prefix(350)).font(.system(size:13,weight:.medium)).lineLimit(6).multilineTextAlignment(.leading)

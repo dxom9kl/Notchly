@@ -67,6 +67,9 @@ struct DockAgentFace:View {
     let size:CGSize
     let live:Bool
     private var u:CGFloat { min(size.width,size.height) }
+    /// At the side of the screen a wide tile stands upright.
+    private var tall:Bool { size.height > size.width }
+    private func row(_ spacing:CGFloat) -> AnyLayout { tall ? AnyLayout(VStackLayout(spacing:spacing)):AnyLayout(HStackLayout(spacing:spacing)) }
     private var activity: AgentActivity { hub.liveActivity }
     private var total:Int { activity.codex.count+activity.claude.count+(activity.client?.count ?? 0) }
     @ViewBuilder private func quota(_ now:Date) -> some View {
@@ -80,7 +83,8 @@ struct DockAgentFace:View {
                 Text(choice.balance?.text ?? "—").font(.system(size:u*0.32,weight:.semibold,design:.rounded))
             }.lineLimit(1).minimumScaleFactor(0.58)
         } else {
-            HStack(spacing:3) {
+            let layout = row(3)
+            layout {
                 ForEach(choice.windows) { window in
                     let left = window.remaining(at:now)
                     ZStack {
@@ -93,7 +97,7 @@ struct DockAgentFace:View {
                         .accessibilityLabel(choice.agent.name+" · "+window.title)
                         .accessibilityValue(window.left(at:now))
                 }
-            }.frame(height:u*0.9)
+            }.frame(width:tall ? u*0.9:nil,height:tall ? nil:u*0.9)
                 .overlay(alignment:.topTrailing) {
                     if age != nil {
                         Image(systemName:"clock.fill").foregroundStyle(.secondary)
@@ -115,7 +119,8 @@ struct DockAgentFace:View {
         case .limit,.limits:
             TimelineView(.everyMinute) { tick in quota(tick.date) }
         case .sessions:
-            HStack(spacing:5) {
+            let layout = row(5)
+            layout {
                 if let client = activity.client { ClientTracker(status:client,compact:true) }
                 mark(.codex,activity.codex)
                 mark(.claude,activity.claude)

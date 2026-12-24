@@ -105,6 +105,10 @@ extension IslandController {
         hub.studio.askForCapture = { [weak self] in self?.performStudio($0,leaving:true) }
         hub.studio.folder = { [weak hub] in hub?.shots.folder ?? FileManager.default.urls(for:.picturesDirectory,in:.userDomainMask)[0] }
         hub.studio.copyText = { [weak hub] in hub?.clipboard.put(text:$0) }
+        StudioCenter.dock = { [weak hub] in hub?.dock.reservedFrames[$0.dockKey] }
+        hub.studio.wordsCopied = { [weak hub] words in
+            hub?.shots.announce(.init(kind:.words,title:tr("Текст скопійовано","Text copied"),detail:words.replacingOccurrences(of:"\n",with:" ")))
+        }
         hub.studio.onCopy = { [weak hub] in hub?.clipboard.recordedImage($0) }
         hub.studio.onSave = { [weak hub] in hub?.shots.register($0) }
         hub.studio.pin = { [weak hub] image in
@@ -125,8 +129,8 @@ extension IslandController {
             if let panel = transfer?.id { ids.insert(panel) }
             return ids
         }
-        hub.pins.edit = { [weak hub] image in hub?.studio.edit(image,name:tr("Знімок","Screenshot")) }
-        hub.pins.save = { [weak hub] image in hub?.studio.export(.init(image:image,scale:1),ask:true) }
+        hub.pins.edit = { [weak hub] image in hub?.studio.edit(image,name:tr("Знімок","Screenshot"),scale:2) }
+        hub.pins.save = { [weak hub] image in hub?.studio.export(.init(image:image,scale:2),ask:true) }
         hub.studio.showPreview = { [weak hub,weak thumbnails] _,output,file in
             guard let hub else { return }
             if hub.studio.options.flag("thumb.show") { thumbnails?.show(output,file);return }
@@ -189,7 +193,7 @@ extension IslandController {
                 let scene = StudioSnapshot(page:.init(image.studioSize,scale:scale),source:.init(image:image),
                                            name:StudioCommand.scroll.title)
                 if copy { center.finish(scene,save:false,copy:true) }
-                else if shots.draws { center.edit(scene) }
+                else if shots.draws { center.edit(scene).saves = shots.saves }
                 else { center.finish(scene,save:shots.saves,copy:shots.copies) }
             }
             session.failed = { [weak self] message in
@@ -214,7 +218,7 @@ extension IslandController {
             default:center.finish(scene,save:true,copy:true)
             }
             if prefs.flag("quick.edit") || prefs.options["quick.action"] == "none" { center.edit(scene) }
-        } else if shots.draws && prefs.launchInEditor { center.edit(scene) }
+        } else if shots.draws && prefs.captureEditor && command != .display { center.edit(scene).saves = shots.saves }
         else { center.finish(scene,save:shots.saves,copy:shots.copies) }
     }
 

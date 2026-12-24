@@ -51,10 +51,13 @@ private func prepareStudioFile<T>(_ work:@escaping @Sendable () throws -> T) asy
 }
 
 extension StudioCenter {
-    private func stem(_ scene:StudioSnapshot) -> String {
+    private func stem(_ scene:StudioSnapshot,opened:Bool = false) -> String {
         let name = scene.name.trimmingCharacters(in:.whitespacesAndNewlines)
+        // An opened file has a name already. The template would add one more date with every save.
+        if opened,!name.isEmpty { return StudioNaming.base("{name}",name:name) }
+        let size = scene.page.map.size,factor = options.standard ? max(1,scene.page.scale):1
         return StudioNaming.base(options.stillName,name:name.isEmpty ? tr("Знімок","Screenshot"):name,app:name,
-                                size:scene.page.map.size,includeApp:options.showApp)
+                                size:.init(width:(size.width/factor).rounded(),height:(size.height/factor).rounded()),includeApp:options.showApp)
     }
     func save(_ window:StudioEditorWindow,thenClose:Bool = false,completion:@escaping (Bool)->Void = { _ in }) {
         let doc = window.doc
@@ -64,7 +67,7 @@ extension StudioCenter {
         state.panel = panel
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [state.format.type]
-        panel.nameFieldStringValue = stem(scene)+"."+state.format.ext
+        panel.nameFieldStringValue = stem(scene,opened:doc.originalURL != nil || window.record != nil)+"."+state.format.ext
         panel.directoryURL = folder()
         let view = NSHostingView(rootView:StudioSaveOptions(state:state))
         view.frame.size = CGSize(width:380,height:88)
@@ -82,7 +85,8 @@ extension StudioCenter {
         let doc = editor.doc,scene = StudioSnapshot(doc)
         let panel = NSSavePanel()
         if let type = UTType(filenameExtension:StudioSnapshot.ext) { panel.allowedContentTypes = [type] }
-        panel.nameFieldStringValue = stem(scene)+"."+StudioSnapshot.ext
+        panel.nameFieldStringValue = stem(scene,opened:doc.originalURL != nil || editor.record != nil)+"."+StudioSnapshot.ext
+        if doc.isProject { panel.directoryURL = doc.originalURL?.deletingLastPathComponent() }
         panel.message = tr("У проєкті є вихідне зображення та всі шари. Для надсилання збережи звичайне зображення.",
                            "A project includes the original and every layer. Save a flat image for sharing.",
                            "Проект содержит исходник и все слои. Для отправки сохрани обычное изображение.")
@@ -119,11 +123,12 @@ extension StudioCenter {
                     return output
                 }
                 guard let self else { return }
-                doc.saved(scene.page);doc.note(url.lastPathComponent)
+                if !doc.isProject { doc.saved(scene.page) }
+                doc.note(url.lastPathComponent)
                 self.onSave(url)
                 if settings.flag("thumb.show") { self.showPreview(scene,result,url) }
                 if settings.copyPath { self.copyText(url.path) }
-                await self.remember(scene,result,editor:window)
+                await self.remember(scene,result,editor:window,file:url)
                 saved = !doc.dirty
                 if close,saved { window.close() }
             } catch { self?.report(error,to:doc) }
@@ -147,11 +152,22 @@ extension StudioCenter {
                 guard let self else { return }
                 try Task.checkCancellation()
                 if let clip,order == self.deliveryCounter {
+                    let layers = doc.canPasteLayers
                     guard clip.place(on:self.pasteboard) else { throw StudioFailure.write }
+                    if layers { doc.keepLayers() }
                     self.onCopy(clip.png)
-                    if settings.flag("thumb.show") { self.showPreview(scene,output,nil) }
+                    if target.saves {
+                        let dir = self.folder(),base = self.stem(scene),old = target.saved
+                        let file = try await prepareStudioFile { () throws -> URL in
+                            let bytes = try output.encode(settings.format,quality:settings.quality)
+                            if let old { try bytes.write(to:old,options:.atomic);return old }
+                            return try StudioNaming.write(bytes,folder:dir,stem:base,ext:settings.format.ext)
+                        }
+                        target.saved = file;doc.saved(scene.page);self.onSave(file)
+                    }
+                    if settings.flag("thumb.show") { self.showPreview(scene,output,target.saved) }
                     doc.note(tr("Зображення скопійовано","Image copied","Изображение скопировано"))
-                    if settings.flag("history.copies") { await self.remember(scene,output,editor:target) }
+                    if target.saves || settings.flag("history.copies") { await self.remember(scene,output,editor:target,file:target.saved) }
                     if settings.closeOnCopy,doc.page == scene.page { target.close() }
                 } else if action == .pin { self.pin(output.image) }
                 else if action == .share {
@@ -160,8 +176,11 @@ extension StudioCenter {
             } catch { self?.report(error,to:doc) }
         }
     }
-    func remember(_ scene:StudioSnapshot,_ output:StudioOutput,editor:StudioEditorWindow? = nil) async {
+    func remember(_ scene:StudioSnapshot,_ output:StudioOutput,editor:StudioEditorWindow? = nil,file:URL? = nil) async {
         guard options.limit != 0 else { return }
+        // The search looks for the name that people know from the Finder.
+        let name = file?.deletingPathExtension().lastPathComponent ?? scene.name
+        let scene = StudioSnapshot(page:scene.page,source:scene.source,name:name,wasWindow:scene.wasWindow)
         do {
             let row = try await vault.store(scene,output:output,limit:options.limit,editable:options.editable,replacing:editor?.record)
             if let editor { editor.record = row?.id }
@@ -174,8 +193,14 @@ extension StudioCenter {
     func finish(_ scene:StudioSnapshot,save:Bool,copy:Bool,path:Bool = false) {
         if options.ask && save {
             let window = edit(scene)
-            self.save(window)
-            if copy { deliver(window,action:.copy) }
+            guard copy else { self.save(window);return }
+            // One after the other: saving is refused while the picture is still being copied.
+            deliver(window,action:.copy)
+            let job = fileJobs[window.doc.id]
+            Task { @MainActor [weak self,weak window] in
+                await job?.value
+                if let self,let window,documents[window.doc.id] != nil { self.save(window) }
+            }
             return
         }
         let id = UUID(),dir = folder(),base = stem(scene),settings = options
@@ -210,7 +235,7 @@ extension StudioCenter {
                     }
                 }
                 self.showPreview(scene,result,file)
-                if file != nil || (copied && settings.flag("history.copies")) { await self.remember(scene,result) }
+                if file != nil || (copied && settings.flag("history.copies")) { await self.remember(scene,result,file:file) }
             } catch { self?.report(error) }
         }
     }

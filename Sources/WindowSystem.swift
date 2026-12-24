@@ -7,6 +7,10 @@ enum WindowSystem {
     static func read(_ apps: [NSRunningApplication]) -> [DesktopWindow] {
         let byPID = Dictionary(apps.map { ($0.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         let list = CGWindowListCopyWindowInfo([.optionAll,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+        // Only the list of visible windows is ordered from front to back.
+        let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+        let depth = Dictionary(front.enumerated().compactMap { i,info in (info[kCGWindowNumber as String] as? CGWindowID).map { ($0,i) } },uniquingKeysWith:{ a,_ in a })
+        let recent = Dictionary(apps.enumerated().map { ($1.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         var seen = Set<pid_t>()
         var rows: [DesktopWindow] = []
         for info in list {
@@ -24,7 +28,12 @@ enum WindowSystem {
         let rest = apps.filter { !seen.contains($0.processIdentifier) }.map {
             DesktopWindow(pid:$0.processIdentifier,title:"",application:$0.localizedName ?? "",frame:.zero,hidden:$0.isHidden)
         }
-        return rows.filter(\.current)+rows.filter { !$0.current }+rest
+        let visible = rows.filter(\.current).sorted { (depth[$0.number ?? 0] ?? .max) < (depth[$1.number ?? 0] ?? .max) }
+        let others = rows.filter { !$0.current }.enumerated().sorted {
+            let a = recent[$0.element.pid] ?? .max,b = recent[$1.element.pid] ?? .max
+            return a == b ? $0.offset < $1.offset:a < b
+        }.map(\.element)
+        return visible+others+rest
     }
     @MainActor static func display(_ screen:NSScreen) -> CGRect {
         let f = screen.frame
@@ -34,6 +43,13 @@ enum WindowSystem {
         var v: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element,k as CFString,&v) == .success else { return nil }
         return v as? T
+    }
+    private static let windowNumber = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"_AXUIElementGetWindow").map {
+        unsafeBitCast($0,to:(@convention(c) (AXUIElement,UnsafeMutablePointer<CGWindowID>) -> AXError).self)
+    }
+    private static func number(_ element:AXUIElement) -> CGWindowID? {
+        var id = CGWindowID(0)
+        return windowNumber?(element,&id) == .success && id != 0 ? id:nil
     }
     static func entries(_ pid:pid_t) -> [(AXUIElement,DesktopWindow.Candidate)] {
         guard AXIsProcessTrusted() else { return [] }
@@ -46,22 +62,42 @@ enum WindowSystem {
             var p = CGPoint.zero, s = CGSize.zero
             guard AXValueGetValue(position,.cgPoint,&p),AXValueGetValue(size,.cgSize,&s) else { return nil }
             return (elem,.init(title:value(kAXTitleAttribute,elem) ?? "",frame:.init(origin:p,size:s),
-                               minimized:value(kAXMinimizedAttribute,elem) ?? false))
+                               minimized:value(kAXMinimizedAttribute,elem) ?? false,number:number(elem)))
         }
+    }
+    private typealias SpacesOf = @convention(c) (UInt32,Int32,CFArray) -> Unmanaged<CFArray>?
+    private static let spacesOf = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"CGSCopySpacesForWindows").map { unsafeBitCast($0,to:SpacesOf.self) }
+    private static let connection = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"CGSMainConnectionID").map { unsafeBitCast($0,to:(@convention(c) () -> UInt32).self)() }
+    /// Whether a window stands on another desktop. The 6 leaves out the desktops on the screen.
+    static func elsewhere(_ id:CGWindowID) -> Bool {
+        guard let spacesOf,let connection else { return true }
+        return (spacesOf(connection,6,[NSNumber(value:id)] as CFArray)?.takeRetainedValue() as? [Any])?.isEmpty == false
     }
     static func updated(_ windows:[DesktopWindow]) -> [DesktopWindow] {
         guard AXIsProcessTrusted() else { return windows }
         let start = ProcessInfo.processInfo.systemUptime
         var infos: [pid_t:[DesktopWindow.Candidate]] = [:]
         var rows = windows
+        var closed = Set<String>()
         for i in rows.indices where !rows[i].current || rows[i].title.isEmpty {
             guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime-start < 1.3 else { break }
             let w = rows[i]
-            guard w.number != nil else { continue }
+            guard let id = w.number else { continue }
             if infos[w.pid] == nil { infos[w.pid] = entries(w.pid).map(\.1) }
-            guard let candidates = infos[w.pid],let j = w.match(candidates,allowSingle:false) else { continue }
+            guard let candidates = infos[w.pid],let j = w.match(candidates,allowSingle:false) else {
+                // Unknown to Accessibility and on no other desktop: closed, but the app keeps it.
+                if !w.current,!w.hidden,!elsewhere(id) { closed.insert(w.id) }
+                continue
+            }
             rows[i].minimized = candidates[j].minimized
             if rows[i].title.isEmpty { rows[i].title = candidates[j].title }
+        }
+        guard !closed.isEmpty else { return rows }
+        rows.removeAll { closed.contains($0.id) }
+        // The app itself stays in the list.
+        var left = Set(rows.map(\.pid))
+        for w in windows where left.insert(w.pid).inserted {
+            rows.append(.init(pid:w.pid,title:"",application:w.application,frame:.zero,hidden:w.hidden))
         }
         return rows
     }
@@ -71,9 +107,10 @@ enum WindowSystem {
         guard let app = NSRunningApplication(processIdentifier:item.pid),app != NSRunningApplication.current,!app.isTerminated else { return false }
         if command == .quit { return app.bundleIdentifier != "com.apple.finder" && app.terminate() }
         if item.number == nil {
-            guard command == .raise else { return false }
-            if app.isHidden { app.unhide() }
-            return app.activate(options:[])
+            guard command == .raise,forward(app) else { return false }
+            // An app without a window is asked for one, like a click in the Dock does.
+            if let url = app.bundleURL { _ = try? await NSWorkspace.shared.openApplication(at:url,configuration:.init()) }
+            return true
         }
         // A delayed AX result or a closed preview must never make a
         // neighboring window the target. Resolve the window server identity
@@ -83,9 +120,8 @@ enum WindowSystem {
         if live.title.isEmpty { live.title = item.title }
         live.minimized = item.minimized
         guard AXIsProcessTrusted() else {
-            guard command == .raise,rows.first?.id == live.id,rows.count == 1 || live.current else { return false }
-            if app.isHidden { app.unhide() }
-            return app.activate(options:[])
+            // Without access macOS brings the last window of the app forward.
+            return command == .raise && forward(app)
         }
         let target = live
         let outcome = await Task.detached(priority:.userInitiated) { () -> (success:Bool,changed:Bool) in
@@ -114,11 +150,23 @@ enum WindowSystem {
         }.value
         let success = outcome.success
         if outcome.changed && !Task.isCancelled { changed?(target) }
-        if command == .raise && success {
-            if app.isHidden { app.unhide() }
-            return app.activate(options:[])
+        guard command == .raise else { return success }
+        guard forward(app) else { return false }
+        // Accessibility lists only windows of this desktop. Going to the app brings its desktop, and there the window can be found.
+        for _ in 0..<12 where !success {
+            do { try await Task.sleep(for:.milliseconds(90)) } catch { return true }
+            let raised = await Task.detached(priority:.userInitiated) { () -> Bool in
+                let pairs = entries(target.pid)
+                guard let i = target.match(pairs.map(\.1),allowSingle:false) else { return false }
+                return AXUIElementPerformAction(pairs[i].0,kAXRaiseAction as CFString) == .success
+            }.value
+            if raised { break }
         }
-        return success
+        return true
+    }
+    @MainActor private static func forward(_ app:NSRunningApplication) -> Bool {
+        if app.isHidden { app.unhide() }
+        return app.activate(options:[])
     }
 
     static func badges(_ paths:[String:pid_t]) -> [pid_t:String] {

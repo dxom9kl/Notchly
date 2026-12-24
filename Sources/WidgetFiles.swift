@@ -8,6 +8,10 @@ final class FinderResults:ObservableObject {
     @Published private(set) var running = false
     private var query:NSMetadataQuery?
     private var subscription:AnyCancellable?
+    /// iCloud Drive, Google Drive and the others keep their files in the Library, where only apps have anything else to look for.
+    static func shows(_ path:String) -> Bool {
+        !path.contains("/.") && (!path.contains("/Library/") || path.contains("/Library/Mobile Documents/") || path.contains("/Library/CloudStorage/"))
+    }
     func run(_ text:String, recent:Bool) {
         stop()
         let search = text.trimmingCharacters(in:.whitespacesAndNewlines)
@@ -25,10 +29,11 @@ final class FinderResults:ObservableObject {
             .receive(on:DispatchQueue.main).sink { [weak self,weak task] _ in
                 guard let self,let task,self.query === task else { return }
                 task.disableUpdates()
-                let found = (0..<min(task.resultCount,140)).compactMap { index -> URL? in
+                var found = [URL]()
+                for index in 0..<min(task.resultCount,2000) where found.count < 140 {
                     guard let item = task.result(at:index) as? NSMetadataItem,let path = item.value(forAttribute:NSMetadataItemPathKey) as? String,
-                          !path.contains("/Library/"), !path.contains("/.") else { return nil }
-                    return URL(fileURLWithPath:path)
+                          Self.shows(path) else { continue }
+                    found.append(URL(fileURLWithPath:path))
                 }
                 task.stop()
                 urls = found

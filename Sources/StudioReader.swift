@@ -75,6 +75,8 @@ extension StudioCenter {
                     present(result,scene:scene,mode:target == nil ? .text:.translation,target:target)
                 }
                 if preference != .window,!result.combined.isEmpty { copyText(result.combined) }
+                // Without the window nothing else says that it worked.
+                if preference == .copy,!result.combined.isEmpty { wordsCopied(result.combined) }
                 if preference == .copy && result.combined.isEmpty {
                     note(tr("Текст і коди не знайдено.","No text or codes found.","Текст и коды не найдены."))
                 }

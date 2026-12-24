@@ -232,6 +232,11 @@ struct AgentTotals: Equatable,Sendable {
                 result.append(data,codex:codex,cursor:&counters)
             }
         }
+        // The files of today also have entries from before, but only some of them. Half a day looks like a real number.
+        if !result.calculatedMonth {
+            for i in result.days.indices.dropLast(max(1,count)) { result.days[i] = Day(date:result.days[i].date) }
+            result.extra = result.extra.map { Day(date:$0.date) }
+        }
         return result
     }
 }

@@ -87,7 +87,8 @@ final class Clipboard: ObservableObject {
     private var recent:UUID?
     var latest:Clip? {
         if let recent,let entry = clips.first(where:{ $0.id == recent }) { return entry }
-        return clips.max(by:{ $0.date < $1.date })
+        // A pinned card may be weeks old.
+        return clips.filter { !$0.pinned }.max(by:{ $0.date < $1.date })
     }
     var collecting:Bool { recording && !paused }
     private var frontApp:() -> String? = { NSWorkspace.shared.frontmostApplication?.bundleURL?.path }

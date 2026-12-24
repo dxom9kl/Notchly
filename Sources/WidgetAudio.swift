@@ -103,6 +103,7 @@ final class VoiceNotes: ObservableObject {
     private var recorder: AVAudioRecorder?
     private var meter: Task<Void,Never>?
     private var pending: UUID?
+    private var awake:NSObjectProtocol?
     var folder: URL {
         let base = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first!
         return base.appendingPathComponent((Bundle.main.bundleIdentifier ?? "Notchly")+"/Voice Notes",isDirectory:true)
@@ -153,6 +154,8 @@ final class VoiceNotes: ObservableObject {
                 audio.isMeteringEnabled = true
                 guard audio.record() else { self.error = tr("Запис недоступний.","Recording is unavailable."); return }
                 recorder = audio; began = Date()
+                // The Dock closes its cards when the display turns off, and that would end the recording.
+                awake = ProcessInfo.processInfo.beginActivity(options:[.userInitiated,.idleDisplaySleepDisabled],reason:"Voice memo")
                 meter = Task { [weak self] in
                     while !Task.isCancelled {
                         guard audio.isRecording else { self?.stop(); return }
@@ -167,6 +170,7 @@ final class VoiceNotes: ObservableObject {
     func stop() {
         pending = nil; asking = false
         guard let take = recorder else { return }
+        if let awake { ProcessInfo.processInfo.endActivity(awake);self.awake = nil }
         meter?.cancel();meter = nil
         take.stop()
         recorder = nil; began = nil; level = 0; handoff = true
@@ -348,16 +352,22 @@ struct WidgetOutputFace: View {
     @ObservedObject var audio: DockAudio
     let widget: DockWidget
     let unit: CGFloat
+    var width:CGFloat = 0
     var body:some View {
         let symbol = widget == .output ? sound.symbol:widget == .muteMic ? (audio.muted == true ? "mic.slash.fill":"mic.fill"):audio.output?.symbol ?? "speaker.fill"
-        ZStack {
-            if widget == .volume {
-                WidgetRing(value:Double(audio.output?.percent ?? 0)/100,color:.mint,line:unit*0.074)
-                    .frame(width:unit*0.91,height:unit*0.91)
+        HStack(spacing:unit*0.14) {
+            ZStack {
+                if widget == .volume {
+                    WidgetRing(value:Double(audio.output?.percent ?? 0)/100,color:.mint,line:unit*0.074)
+                        .frame(width:unit*0.91,height:unit*0.91)
+                }
+                Image(systemName:symbol).font(.system(size:unit*(widget == .volume ? 0.38:widget == .output && width > unit*1.77 ? 0.42:0.51),weight:.medium))
+                    .foregroundStyle(widget == .muteMic && audio.muted == true ? Color.red:Color.primary)
             }
-            Image(systemName:symbol).font(.system(size:unit*(widget == .volume ? 0.38:0.51),weight:.medium))
-                .foregroundStyle(widget == .muteMic && audio.muted == true ? Color.red:Color.primary)
-        }
+            if widget == .output,width > unit*1.77,let name = sound.devices.first(where:{ $0.id == sound.current })?.name {
+                Text(verbatim:name).font(.system(size:unit*0.24,weight:.semibold)).lineLimit(2).minimumScaleFactor(0.8)
+            }
+        }.padding(.horizontal,widget == .output ? unit*0.1:0)
     }
 }
 
@@ -378,6 +388,8 @@ struct DockMusicPanel: View {
     @ObservedObject var player:Player
     @ObservedObject var audio:DockAudio
     let close:()->Void
+    /// Where the finger is on the time line.
+    @State private var scrub:Double?
     @State private var details = false
     @Environment(\.accessibilityReduceMotion) private var still
     private var title:String { player.title.isEmpty ? tr("Немає відтворення","Nothing playing","Сейчас тихо"):player.title }
@@ -524,11 +536,14 @@ struct DockMusicPanel: View {
         VStack(spacing:9) {
             if let song = player.song, song.length > 0 {
                 TimelineView(.periodic(from:.now,by:player.isPlaying ? 1:3600)) { _ in
-                    let duration = max(1,song.length)
+                    let duration = max(1,song.length),place = min(duration,max(0,scrub ?? player.position))
                     VStack(spacing:0) {
-                        Slider(value:Binding(get:{ min(duration,max(0,player.position)) },set:player.jump),in:0...duration)
+                        // Players get one command at the end, not one for every movement of the mouse.
+                        Slider(value:Binding(get:{ place },set:{ scrub = $0 }),in:0...duration) { editing in
+                            if !editing,let goal = scrub { scrub = nil;player.jump(to:goal) }
+                        }
                             .controlSize(.small).tint(.primary)
-                        HStack { Text(WorkClock.formatted(Int(max(0,player.position)))); Spacer(); Text(WorkClock.formatted(Int(duration))) }
+                        HStack { Text(WorkClock.formatted(Int(place))); Spacer(); Text(WorkClock.formatted(Int(duration))) }
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }

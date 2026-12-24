@@ -7,6 +7,7 @@ struct DockMetersFace: View {
     let widget:DockWidget
     let size:CGSize
     var volume = ""
+    @Environment(\.colorScheme) private var scheme
     var u:CGFloat { min(size.width,size.height) }
     private func percent(_ v:Double?) -> String { v.map { "\(Int(($0*100).rounded()))%" } ?? "—" }
     static func rate(_ v:Double?) -> String {
@@ -19,8 +20,8 @@ struct DockMetersFace: View {
             switch widget {
             case .network:
                 VStack(alignment:.leading,spacing:2) {
-                    Text("↓ "+Self.rate(metrics.network?.down)).foregroundStyle(Color(dock:0x77d3ff))
-                    Text("↑ "+Self.rate(metrics.network?.up)).foregroundStyle(Color(dock:0xffaffa))
+                    Text("↓ "+Self.rate(metrics.network?.down)).foregroundStyle(Color(dock:scheme == .light ? 0x0a6ea8:0x77d3ff))
+                    Text("↑ "+Self.rate(metrics.network?.up)).foregroundStyle(Color(dock:scheme == .light ? 0xa3339a:0xffaffa))
                 }.font(.system(size:u*0.235,weight:.semibold,design:.rounded))
             case .cpu:
                 ZStack(alignment:.bottomLeading) {
@@ -107,6 +108,7 @@ struct DockMetersPanel: View {
     }
     private func percent(_ v:Double?) -> String { v.map { "\(Int(($0*100).rounded()))%" } ?? "—" }
     private func bytes(_ v:Int64) -> String { ByteCountFormatter.string(fromByteCount:v,countStyle:.file) }
+    private func memory(_ v:UInt64) -> String { ByteCountFormatter.string(fromByteCount:Int64(clamping:v),countStyle:.memory) }
     var body: some View {
         VStack(alignment:.leading,spacing:9) {
             HStack {
@@ -116,7 +118,7 @@ struct DockMetersPanel: View {
             }
             SystemTrace(history:monitor.history.map(\.processor),color:.mint).frame(height:54).padding(.vertical,3)
             if let used = monitor.load?.usedMemory {
-                detail(tr("Пам’ять","Memory","Память"),bytes(Int64(clamping:used))+" / "+bytes(Int64(clamping:ProcessInfo.processInfo.physicalMemory)))
+                detail(tr("Пам’ять","Memory","Память"),memory(used)+" / "+memory(ProcessInfo.processInfo.physicalMemory))
             }
             if let t = monitor.load?.temperature { detail(tr("Температура","Temperature"),"\(Int(t.rounded())) °C") }
             if let net = metrics.network {

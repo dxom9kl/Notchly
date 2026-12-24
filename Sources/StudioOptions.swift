@@ -184,8 +184,7 @@ struct StudioOptions:Codable,Equatable {
         let requested = next.bindings
         next.bindings.removeAll()
         for slot in StudioCommand.extra {
-            guard let binding = requested[slot.rawValue],binding.code <= 127,binding.modifiers <= 7936,
-                  binding.modifiers & 256 != 0 || binding.modifiers & 6144 != 0 || binding.label.hasPrefix("F") && binding.code >= 90 else { continue }
+            guard let binding = requested[slot.rawValue],binding.recordable else { continue }
             next.assign(binding,to:slot)
         }
         let requestedKeys = next.keys

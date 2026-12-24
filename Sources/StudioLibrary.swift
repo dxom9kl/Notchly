@@ -73,6 +73,7 @@ struct StudioLibrary:View {
                 VStack(spacing:11) {
                     Image(systemName:"photo.on.rectangle.angled").font(.system(size:38,weight:.regular)).foregroundStyle(.secondary)
                     Text(center.options.limit == 0 ? tr("Історію вимкнено","History off","История выключена"):
+                         !center.records.isEmpty ? tr("Нічого не знайдено","Nothing found","Ничего не найдено"):
                          tr("Перетягни зображення або відео","Drop an image or video here","Перетащи сюда снимок или видео"))
                         .font(.system(size:15,weight:.medium))
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)

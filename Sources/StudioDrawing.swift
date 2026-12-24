@@ -81,13 +81,13 @@ struct StudioCanvas {
             c.setFillColor(CGColor(gray:0,alpha:strength));c.fill(page.crop)
             c.restoreGState()
         }
-        for item in layers where item.tool != .redact {
-            paint(item,in:c,scale:page.scale,covers:covers,crop:page.crop)
+        // Everything in its order, so that an arrow can point into a covered place. Another
+        // mask and a detached magnifier fill all opaque blocks themselves and reveal nothing.
+        var below = [StudioLayer]()
+        for item in layers {
+            if item.tool == .redact { cover(item,in:c,opaque:opaque,below:below,covers:covers,page:page) }
+            else { paint(item,in:c,scale:page.scale,covers:covers,crop:page.crop);below.append(item) }
         }
-        // Always draw opaque blocks last. Other masks and a detached magnifier
-        // must not be able to reveal the original pixels through an opaque block.
-        for block in covers where block.style.cover == .blur || block.style.cover == .pixels { cover(block,in:c,opaque:opaque) }
-        for block in opaque { cover(block,in:c,opaque:[]) }
         c.restoreGState()
         if frame.kind != .plain && frame.border > 0 {
             c.addPath(shape)
@@ -101,35 +101,32 @@ struct StudioCanvas {
         let r = min(max(0,corner),rect.width/2,rect.height/2)
         return CGPath(roundedRect:rect,cornerWidth:r,cornerHeight:r,transform:nil)
     }
-    private func cover(_ layer:StudioLayer,in c:CGContext,opaque:[StudioLayer]) {
+    private func shade(_ layer:StudioLayer) -> UInt32 {
+        guard layer.style.cover == .sample else { return layer.style.color }
+        let r = layer.box.integral
+        let candidates = [CGPoint(x:r.minX-2,y:r.midY),CGPoint(x:r.maxX+2,y:r.midY),
+                          CGPoint(x:r.midX,y:r.minY-2),CGPoint(x:r.midX,y:r.maxY+2)]
+        return candidates.lazy.compactMap { StudioRaster.sample(image,at:$0) }.first ?? layer.style.color
+    }
+    private func cover(_ layer:StudioLayer,in c:CGContext,opaque:[StudioLayer],below:[StudioLayer],covers:[StudioLayer],page:StudioPage) {
         let r = layer.box.integral,style = layer.style
         c.saveGState()
         defer { c.restoreGState() }
-        var color = style.color
-        if style.cover == .sample {
-            let candidates = [CGPoint(x:r.minX-2,y:r.midY),CGPoint(x:r.maxX+2,y:r.midY),
-                              CGPoint(x:r.midX,y:r.minY-2),CGPoint(x:r.midX,y:r.maxY+2)]
-            color = candidates.lazy.compactMap { StudioRaster.sample(image,at:$0) }.first ?? style.color
-        }
         c.setShouldAntialias(false)
-        c.setFillColor(StudioRaster.color(color))
+        c.setFillColor(StudioRaster.color(shade(layer)))
         c.fill(r)
         guard style.cover == .blur || style.cover == .pixels else { return }
-        let area = r.intersection(image.studioBounds)
-        guard !area.isNull,var part = image.cropping(to:area) else { return }
-        if opaque.contains(where:{ $0.box.intersects(area) }) {
-            guard let safe = StudioRaster.context(area.size) else { return }
-            safe.draw(part,in:part.studioBounds)
-            safe.translateBy(x:-area.minX,y:area.maxY);safe.scaleBy(x:1,y:-1)
-            for item in opaque {
-                safe.setFillColor(StudioRaster.color(item.style.color));safe.fill(item.box.integral)
-            }
-            guard let filtered = safe.makeImage() else { return }
-            part = filtered
-        }
-        guard let patch = StudioRaster.blur(part,radius:style.strength,pixels:style.cover == .pixels) else { return }
+        // What people see there: the picture, and above it added pictures and marks.
+        let area = r.intersection(page.crop.integral)
+        guard !area.isNull,!area.isEmpty,let safe = StudioRaster.context(area.size) else { return }
+        safe.translateBy(x:-area.minX,y:area.maxY);safe.scaleBy(x:1,y:-1)
+        StudioRaster.draw(image,in:image.studioBounds,on:safe)
+        for item in below { paint(item,in:safe,scale:page.scale,covers:covers,crop:page.crop) }
+        for item in opaque { safe.setFillColor(StudioRaster.color(shade(item)));safe.fill(item.box.integral) }
+        guard let part = safe.makeImage(),let patch = StudioRaster.blur(part,radius:style.strength,pixels:style.cover == .pixels) else { return }
         c.clip(to:area)
         StudioRaster.draw(patch,in:area,on:c)
+        for item in opaque { c.setFillColor(StudioRaster.color(shade(item)));c.fill(item.box.integral) }
     }
     private func paint(_ item:StudioLayer,in c:CGContext,scale:CGFloat,covers:[StudioLayer],crop:CGRect) {
         let s = item.style,rect = item.box
@@ -138,6 +135,14 @@ struct StudioCanvas {
         if item.angle != 0 && item.tool.rotates {
             c.translateBy(x:rect.midX,y:rect.midY); c.rotate(by:item.angle); c.translateBy(x:-rect.midX,y:-rect.midY)
         }
+        // On a mirrored picture letters and added pictures stay readable. The tail of a number points where it was drawn.
+        func unmirror() {
+            guard item.unmirrorX == true || item.unmirrorY == true else { return }
+            c.translateBy(x:rect.midX,y:rect.midY)
+            c.scaleBy(x:item.unmirrorX == true ? -1:1,y:item.unmirrorY == true ? -1:1)
+            c.translateBy(x:-rect.midX,y:-rect.midY)
+        }
+        if item.tool != .number { unmirror() }
         c.setAlpha(item.tool == .spotlight ? 1:s.opacity)
         c.setLineWidth(s.width)
         c.setLineCap(.round)
@@ -160,11 +165,6 @@ struct StudioCanvas {
             c.setFillColor(StudioRaster.color(s.fill == .both ? s.fillColor:s.color))
             c.drawPath(using:s.fill == .both ? .fillStroke:s.fill == .fill ? .fill:.stroke)
         case .text:
-            if item.unmirrorX == true || item.unmirrorY == true {
-                c.translateBy(x:rect.midX,y:rect.midY)
-                c.scaleBy(x:item.unmirrorX == true ? -1:1,y:item.unmirrorY == true ? -1:1)
-                c.translateBy(x:-rect.midX,y:-rect.midY)
-            }
             if s.textFill {
                 c.setFillColor(StudioRaster.color(s.fillColor))
                 c.addPath(Self.round(rect,s.corner)); c.fillPath()
@@ -184,6 +184,7 @@ struct StudioCanvas {
             let fit = min(rect.width/max(1,CGFloat(digits.count)*0.85),rect.height*0.59)
             style.fontSize = max(4,min(s.fontSize,fit))
             style.alignment = .center; style.color = StudioRaster.ink(on:s.color)
+            unmirror()
             Self.text(digits,style:style,in:rect,on:c,centered:true)
         case .lens:
             c.setFillColor(CGColor(gray:0.1,alpha:1)); c.fillEllipse(in:rect)
@@ -290,12 +291,7 @@ struct StudioCanvas {
         defer { c.restoreGState(); NSGraphicsContext.restoreGraphicsState() }
         c.clip(to:box)
         NSGraphicsContext.current = NSGraphicsContext(cgContext:c,flipped:true)
-        var font = NSFont(name:s.font,size:s.fontSize) ?? NSFont.systemFont(ofSize:s.fontSize,weight:s.bold ? .bold:.regular)
-        var traits = font.fontDescriptor.symbolicTraits
-        if s.bold { traits.insert(.bold) }
-        if s.italic { traits.insert(.italic) }
-        let desc = font.fontDescriptor.withSymbolicTraits(traits)
-        font = NSFont(descriptor:desc,size:s.fontSize) ?? font
+        let font = s.nsFont
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = s.alignment == .left ? .left:s.alignment == .center ? .center:.right
         paragraph.lineBreakMode = .byWordWrapping
@@ -315,5 +311,24 @@ struct StudioCanvas {
             rect.origin.y += (box.height-height)/2
         }
         string.draw(with:rect,options:opts)
+    }
+}
+
+extension StudioStyle {
+    var nsFont:NSFont {
+        let plain = NSFont(name:font,size:fontSize) ?? NSFont.systemFont(ofSize:fontSize,weight:bold ? .bold:.regular)
+        var traits = plain.fontDescriptor.symbolicTraits
+        if bold { traits.insert(.bold) }
+        if italic { traits.insert(.italic) }
+        return NSFont(descriptor:plain.fontDescriptor.withSymbolicTraits(traits),size:fontSize) ?? plain
+    }
+}
+extension StudioLayer {
+    /// What the words need in a box of this width.
+    var textHeight:CGFloat {
+        let pad:CGFloat = style.textFill ? 16:0
+        let rect = (text as NSString).boundingRect(with:.init(width:max(1,box.width-pad),height:50000),
+                                                   options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:style.nsFont])
+        return ceil(rect.height)+pad+4
     }
 }

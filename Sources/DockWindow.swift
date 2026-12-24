@@ -116,6 +116,18 @@ final class DockPopupHost {
     var showing: Bool { key != nil }
     private(set) var box = CGRect.zero
     var pinned = false
+    var takesFiles:()->Bool = { false }
+
+    /// A press beside the card closes it, unless it is the beginning of a drag into the card.
+    private func pressedOutside() {
+        guard takesFiles() else { return hide() }
+        let drag = NSPasteboard(name:.drag).changeCount,open = key
+        Task { [weak self] in
+            while NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for:.milliseconds(70)) }
+            guard let self,key == open,NSPasteboard(name:.drag).changeCount == drag else { return }
+            hide()
+        }
+    }
 
     @discardableResult
     func show<V:View>(_ key: String, display: String, screen: CGRect,
@@ -152,7 +164,7 @@ final class DockPopupHost {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
         if let token = NSEvent.addGlobalMonitorForEvents(matching:clicks,handler:{ [weak self] _ in
             guard let self, !pinned, NSApp.modalWindow == nil, !box.contains(NSEvent.mouseLocation) else { return }
-            hide()
+            pressedOutside()
         }) { handlers.append(token) }
         if let token = NSEvent.addLocalMonitorForEvents(matching:clicks.union(.keyDown),handler:{ [weak self] event in
             guard let self, NSApp.modalWindow == nil else { return event }
@@ -162,7 +174,10 @@ final class DockPopupHost {
                     hide()
                     return nil
                 }
-            } else if !pinned, event.window !== panel, !(event.window is DockPanel),event.window?.parent !== panel {
+            } else if !pinned,event.window === panel {
+                // The window is larger than the card. Beside the card a click closes it like everywhere else.
+                if !box.insetBy(dx:-4,dy:-4).contains(NSEvent.mouseLocation) { hide() }
+            } else if !pinned,!(event.window is DockPanel),event.window?.parent !== panel {
                 hide()
             }
             return event

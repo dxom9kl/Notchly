@@ -39,7 +39,8 @@ extension StudioBoardView {
         if event.clickCount == 2,let hit,hit.tool == .text {
             doc.select([hit.id]);write(hit,new:false);return
         }
-        if event.clickCount == 2,doc.doubleCopies,doc.tool == .select,hit == nil {
+        // With these tools a click alone draws nothing, so it can mean the picture.
+        if event.clickCount == 2,doc.doubleCopies,hit == nil,doc.tool == .select || doc.tool.linear || [.rectangle,.oval,.redact,.spotlight].contains(doc.tool) {
             doc.command(.copy);return
         }
         if doc.tool == .eyedropper { doc.pick(p);return }

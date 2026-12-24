@@ -43,8 +43,9 @@ struct WindowSettings: SettingsPart {
                     }
                 }
                 divider
-                toggle(tr("Вікна активної програми","Current app windows"),store.flagBinding("windows.same",true),
-                       tr("⌥ та клавіша над Tab","Option and the key above Tab"))
+                toggle(tr("Вікна активної програми","Current app windows"),store.flagBinding("windows.same"),
+                       tr("⌥ та клавіша над Tab. В українській розкладці нею пишуть [ і ].","Option and the key above Tab. Ukrainian and Russian layouts type [ and ] with it.",
+                          "⌥ и клавиша над Tab. В украинской и русской раскладках ею печатают [ и ]."))
             }
             divider
             toggle(tr("Змінювати простір Dock","Switch Dock workspaces"),store.flagBinding("windows.workspaces"),"⌃ ⌥ ←   ·   ⌃ ⌥ →")

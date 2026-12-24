@@ -94,7 +94,7 @@ struct StudioSettings:SettingsPart {
     }
     @ViewBuilder private var tiles:some View {
         ForEach(center.options.commands) { item in
-            StudioShortcutCard(command:item,perform:center.perform)
+            StudioShortcutCard(command:item,perform:start)
                 .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(focused == item ? settingsAccent:.clear,lineWidth:2))
                 .draggable("studio.command."+item.rawValue)
                 .dropDestination(for:String.self) { strings,_ in
@@ -113,6 +113,11 @@ struct StudioSettings:SettingsPart {
                     }
                 }
         }
+    }
+    /// The window of the settings would lie in the middle of the picture.
+    func start(_ command:StudioCommand) {
+        NSApp.keyWindow?.close()
+        center.perform(command)
     }
     private func reorder(_ from:Int,_ to:Int) {
         var next = center.options.commands

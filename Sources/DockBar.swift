@@ -122,7 +122,7 @@ private struct DockTileButton: View {
             if slot.pinned,let item = slot.entry {
                 button.onDrag { state.beginDrag(); return DockTransfer.provider(item,profile:spec.profile.id) }
             } else if slot.role == .running,let url = slot.entry?.url {
-                button.onDrag { state.beginDrag(); return NSItemProvider(object:url as NSURL) }
+                button.onDrag { state.beginDrag(); return DockTransfer.running(url.path,app:slot.app,profile:spec.profile.id) }
             } else { button }
         }
         .overlay(alignment:.trailing) {
@@ -296,7 +296,8 @@ struct DockBaseMenu: View {
 }
 
 private struct DockSlotMenu: View {
-    let state: DockBarState
+    // SwiftUI builds a menu again only for something that it observes.
+    @ObservedObject var state: DockBarState
     let slot: DockSlot
     let index: Int
     let store: DockStore

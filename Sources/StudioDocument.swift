@@ -156,6 +156,8 @@ final class StudioDocument:ObservableObject,Identifiable {
     deinit { preparing?.cancel();status?.cancel() }
     var page:StudioPage { edits.page }
     var dirty:Bool { stored != page }
+    /// Its layers are safe only in the project, not in a flat picture.
+    var isProject:Bool { originalURL?.pathExtension.lowercased() == "notchlyshot" }
     var single:StudioLayer? {
         guard selection.count == 1 else { return nil }
         return page.layers.first { selection.contains($0.id) }
@@ -231,6 +233,8 @@ final class StudioDocument:ObservableObject,Identifiable {
                 note(tr("Ефект недоступний. Скинь корекцію або зміни фон.",
                         "Effect unavailable. Reset adjustments or change the background.",
                         "Эффект недоступен. Сбрось коррекцию или смени фон."))
+                // No subject was found. With the switch on, the picture couldn't be copied or saved any more.
+                if value.correction.cutout { mutate { $0.correction.cutout = false } }
             }
         }
     }
@@ -252,7 +256,15 @@ final class StudioDocument:ObservableObject,Identifiable {
         let ids = selection
         mutate(group:group) { page in
             for index in page.layers.indices where ids.contains(page.layers[index].id) {
+                let old = page.layers[index].style.fontSize
                 page.layers[index].style[keyPath:key] = value
+                // The box cuts off what doesn't fit, so it grows together with the letters.
+                if page.layers[index].tool == .text,page.layers[index].translated != true {
+                    var layer = page.layers[index]
+                    layer.box.size.width *= layer.style.fontSize/old
+                    if layer.textHeight > layer.box.height || layer.style.fontSize != old { layer.box.size.height = layer.textHeight }
+                    page.layers[index] = layer
+                }
                 if key == \StudioStyle.pointer {
                     let box = page.layers[index].box
                     page.layers[index].focus = page.layers[index].style.pointer ? CGPoint(x:box.maxX+box.width,y:box.maxY):nil
@@ -300,6 +312,8 @@ final class StudioDocument:ObservableObject,Identifiable {
         let keys = Set(buffered.compactMap(\.asset))
         clipboardAssets = canvas.assets.filter { keys.contains($0.key) }
     }
+    /// The same ⌘C has put the picture on the clipboard.
+    func keepLayers() { copiedAt = pasteboard.changeCount }
     func pasteLayers() {
         guard !buffered.isEmpty else { return }
         canvas.assets.merge(clipboardAssets) { _,new in new }
@@ -342,15 +356,24 @@ final class StudioDocument:ObservableObject,Identifiable {
                 next.frame.transparent = false
             }
         } else {
-            let size = image.studioSize,crop = page.crop
-            let scale = target == nil ? min(1,crop.width*0.70/size.width,crop.height*0.70/size.height):1
+            let size = image.studioSize,crop = page.crop,map = page.map,turned = page.turns%2 == 1
+            let scale = target == nil ? min(1,map.art.width*0.70/size.width,map.art.height*0.70/size.height):1
             let w = size.width*scale,h = size.height*scale
-            let pos = target ?? .init(x:crop.midX-w/2,y:crop.midY-h/2)
-            var layer = StudioLayer(.image,CGRect(origin:pos,size:.init(width:w,height:h)))
+            // The added picture stands upright, also on one that was turned or mirrored.
+            let mid = target.map { point -> CGPoint in
+                let corner = map.output(point)
+                return map.source(.init(x:corner.x+w/2,y:corner.y+h/2))
+            } ?? .init(x:crop.midX,y:crop.midY)
+            var layer = StudioLayer(.image,CGRect(x:mid.x-w/2,y:mid.y-h/2,width:w,height:h))
             layer.asset = key
+            layer.angle = -CGFloat(page.turns)*CGFloat.pi/2
+            layer.unmirrorX = page.flipX;layer.unmirrorY = page.flipY
             var state = page
             state.layers.append(layer)
-            if let _ = target { state.crop = crop.union(layer.box).integral }
+            if let _ = target {
+                let a = turned ? h:w,b = turned ? w:h
+                state.crop = crop.union(.init(x:mid.x-a/2,y:mid.y-b/2,width:a,height:b)).integral
+            }
             if state.valid { set(state);select([layer.id]) }
             else { canvas.assets.removeValue(forKey:key);note(tr("Зображення завелике.","Image too large.","Изображение слишком большое.")) }
         }

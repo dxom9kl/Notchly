@@ -45,10 +45,20 @@ extension DockStore {
         alert.addButton(withTitle:tr("Спорожнити","Empty Trash")).hasDestructiveAction = true
         NSApp.activate(ignoringOtherApps:true)
         guard alert.runModal() == .alertSecondButtonReturn else { return }
-        var error: NSDictionary?
-        NSAppleScript(source:"tell application id \"com.apple.finder\" to empty trash")?.executeAndReturnError(&error)
-        if error == nil { trash.record(full:false) }
-        else { notify(tr("Перевір дозвіл Finder в «Автоматизації».","Check Finder access in Automation.","Проверь доступ к Finder в разделе «Автоматизация».")) }
+        // A full Trash takes the Finder minutes, and nobody has to wait for that in front of a frozen Dock.
+        Task {
+            let done = await Task.detached(priority:.userInitiated) { () -> Bool in
+                let tool = Process()
+                tool.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
+                tool.arguments = ["-e","with timeout of 3600 seconds","-e","tell application id \"com.apple.finder\" to empty trash","-e","end timeout"]
+                tool.standardInput = FileHandle.nullDevice;tool.standardOutput = FileHandle.nullDevice;tool.standardError = FileHandle.nullDevice
+                do { try tool.run() } catch { return false }
+                tool.waitUntilExit()
+                return tool.terminationStatus == 0
+            }.value
+            if done { trash.record(full:false) }
+            else { notify(tr("Перевір дозвіл Finder в «Автоматизації».","Check Finder access in Automation.","Проверь доступ к Finder в разделе «Автоматизация».")) }
+        }
     }
     func flagBinding(_ name: String,_ fallback: Bool = false) -> Binding<Bool> {
         Binding(get:{ self.options.flag(name,fallback) },set:{ self.options.setFlag(name,$0) })
@@ -106,6 +116,7 @@ extension DockStore {
 
 extension DockController {
     func activate(_ slot: DockSlot, at i: Int, in bar: DockBarState) {
+        bar.clicked()
         let spec = bar.layout, profile = spec.profile
         let close: () -> Void = { [weak self] in self?.popup.hide() }
         let configure: () -> Void = { [weak self] in
@@ -158,7 +169,9 @@ extension DockController {
                 }
             case .widget:
                 if let id = entry.localID {
-                    let size = store.local.find(id)?.recipe.dimensions ?? CGSize(width:320,height:214)
+                    // The page keeps the size that it asks for. The title and the margins come on top.
+                    let page = store.local.find(id)?.recipe.dimensions ?? CGSize(width:320,height:214)
+                    let size = CGSize(width:page.width+28,height:page.height+54)
                     present(from:bar,at:i,size:size) {
                         LocalWidgetPanel(manager:store.local,id:id,theme:profile.theme,
                                          configure:{ [weak self] in self?.store.viewLocalWidgets = true; self?.openSettings(.dockWidgets) },close:close)
@@ -380,11 +393,13 @@ struct DockFolderView: View {
     private func cell(_ item:DockDirectory.Item) -> some View {
         let url = item.url
         return Button {
-            if item.folder {
+            // The settings of the group can remove what is no longer there.
+            if item.missing { configure() }
+            else if item.folder {
                 history.append(folder);folder = url
             } else { close();NSWorkspace.shared.open(url) }
         } label: {
-            DockFileCell(url:url,grid:grid,remote:item.remote,directory:item.folder)
+            DockFileCell(url:url,grid:grid,remote:item.remote,directory:item.folder,missing:item.missing)
         }.buttonStyle(DockPressStyle()).onDrag { NSItemProvider(object:url as NSURL) }
         .contextMenu {
             Button(tr("Відкрити","Open")) { close();NSWorkspace.shared.open(url) }
@@ -398,6 +413,7 @@ struct DockFileCell: View {
     var grid = false
     var remote = false
     var directory:Bool?
+    var missing = false
     @State private var icon: NSImage?
     @State private var over = false
     var body: some View {
@@ -405,7 +421,7 @@ struct DockFileCell: View {
         layout {
             Group {
                 if let icon { Image(nsImage:icon).resizable().scaledToFit() }
-                else { Image(systemName:remote ? "icloud":(directory ?? url.hasDirectoryPath) ? "folder":"doc") }
+                else { Image(systemName:missing ? "questionmark.square.dashed":remote ? "icloud":(directory ?? url.hasDirectoryPath) ? "folder":"doc") }
             }.frame(width:grid ? 40:22,height:grid ? 40:22)
             Text(url.lastPathComponent).font(.system(size:grid ? 10:12)).lineLimit(1).truncationMode(.middle)
             if !grid {
@@ -417,7 +433,7 @@ struct DockFileCell: View {
             .onHover { over = $0 }.help(url.lastPathComponent)
             .task(id:url) {
                 icon = nil
-                guard !remote else { return }
+                guard !remote,!missing else { return }
                 let path = url.path
                 let image = await Task.detached(priority:.utility) { () -> NSImage? in
                     guard !DockDirectory.Item.metadata(URL(fileURLWithPath:path)).remote else { return nil }

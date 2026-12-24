@@ -57,6 +57,8 @@ final class DockBarState: ObservableObject {
     @Published var keyboardApp:pid_t? { didSet { gliding = true } }
     /// Icons are on their way to another size. Only then the row is drawn all the time.
     @Published var gliding = false
+    /// Counts closed menus, so that the next one is up to date.
+    @Published private var menus = 0
     let swell = DockSwell()
     var keyboardPoint: CGFloat? {
         guard let keyboardApp,let i = layout.slots.firstIndex(where:{ $0.app?.processIdentifier == keyboardApp }) else { return nil }
@@ -168,7 +170,10 @@ final class DockBarState: ObservableObject {
             (owner?.popup.display == layout.screen && owner?.popup.box.contains(point) == true)
         presence.tracking(id,began:began,originatesHere:associated)
         if presence.busy { hover?.cancel() }
+        if !began { menus &+= 1 }
     }
+    /// Whoever clicks has decided, and no list of windows has to open over the app any more.
+    func clicked() { hover?.cancel() }
     func beginDrag() {
         guard !presence.dragging else { return }
         presence.drag(true)
@@ -390,6 +395,7 @@ final class DockController {
             return hub.widgets.terminal.handleEscape(responder)
         }
         popup.didOpen = { [weak self] in self?.updateObstacles(); self?.track() }
+        popup.takesFiles = { [weak self] in [.shelf,.airdrop].contains(self?.expandedWidget?.widget) }
         popup.didClose = { [weak self] in
             guard let self else { return }
             updateObstacles()
@@ -433,7 +439,8 @@ final class DockController {
     private func stop() {
         serving = false
         switcher.visible(false)
-        clearance.release()
+        // While the display sleeps the windows keep their size. Growing and shrinking again would be seen.
+        if !resting { clearance.release() }
         switcher.stop()
         pendingLayout?.cancel()
         screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); alone.removeAll(); checksFullScreen = false
@@ -491,7 +498,8 @@ final class DockController {
             systemDock.refresh(store,hasPanel:!targets.isEmpty)
         }
         hub.widgets.sync(hub)
-        if resting || !options.enabled || targets.isEmpty ||
+        // Not when the display sleeps: the music goes on, and it would suddenly be loud.
+        if !options.enabled || targets.isEmpty ||
               !options.profiles.contains(where:{ profile in profile.items.contains(where:{ $0.widget == .volume || $0.widget == .output }) }) {
             hub.widgets.audio.mix.finish()
         }
@@ -535,7 +543,7 @@ final class DockController {
                 bar.hide(immediate:false)
             }
             else if (!options.autoHide && !full) || bar.shown || holdingIndicator(on:key) { bar.show() }
-            if !options.autoHide && !full && options.flag("dock.reserve") {
+            if !options.autoHide && options.flag("dock.reserve") {
                 let amount = layout.geometry.cross+10
                 reserved[key] = WindowClearance(bounds:DockClearance.coords(screen.visibleFrame),edge:edge,amount:amount)
             }
@@ -554,7 +562,10 @@ final class DockController {
             for bar in bars.values where bar.shown {
                 entries.append(contentsOf:bar.layout.slots.compactMap(\.entry).filter { $0.kind == .widget })
             }
-            if let entry = expandedWidget, !entries.contains(where:{ $0.id == entry.id }) { entries.append(entry) }
+            // What was changed in the open card counts, and not how the tile was when it opened.
+            if let open = expandedWidget, !entries.contains(where:{ $0.id == open.id }) {
+                entries.append(store.options.profiles.flatMap(\.items).first { $0.id == open.id } ?? open)
+            }
         }
         store.trash.use(serving && store.options.showTrash && store.options.flag("trash.status") &&
             bars.values.contains { bar in bar.shown && bar.layout.slots.contains { $0.role == .trash } })

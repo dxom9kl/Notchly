@@ -95,7 +95,7 @@ extension StudioCenter {
             Task { @MainActor in
                 do {
                     if let item { try await self.vault.remove(item.id) }
-                    else { try await self.vault.clear() }
+                    else { try await self.vault.clear();await self.vault.cleanOrphans(before:.distantFuture) }
                     self.reload()
                 } catch { self.report(error) }
             }

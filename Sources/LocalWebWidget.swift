@@ -210,7 +210,8 @@ final class WebWidgetPage:NSObject,WKNavigationDelegate {
             return
         }
         decisionHandler(.cancel)
-        if action.navigationType == .linkActivated,let url = action.request.url,url.scheme == "https",
+        // A script can press a link too, but it has no mouse button.
+        if action.navigationType == .linkActivated,action.buttonNumber > 0,let url = action.request.url,url.scheme == "https",
            url.host != nil,url.user == nil,url.password == nil { NSWorkspace.shared.open(url) }
     }
 }

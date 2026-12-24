@@ -142,7 +142,7 @@ struct DockWidgetTile:View {
             case .track,.art,.titleOnly,.player,.miniPlayer:
                 WidgetMediaFace(player:hub.player,audio:services.audio,widget:widget,size:size)
             case .volume,.output,.muteMic:
-                WidgetOutputFace(sound:hub.sound,audio:services.audio,widget:widget,unit:unit)
+                WidgetOutputFace(sound:hub.sound,audio:services.audio,widget:widget,unit:unit,width:size.width)
             case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
                 DockOnlineFace(data:services.online,entry:entry,size:size,widget:widget)
             case .cpu,.memory,.disk,.network,.battery,.rings:

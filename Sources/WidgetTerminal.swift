@@ -85,10 +85,20 @@ final class DockTerminal: ObservableObject, @preconcurrency TerminalViewDelegate
     func stop() {
         view?.processDelegate = nil
         view?.terminalDelegate = nil
-        if view?.process.running == true { view?.terminate() }
+        if let process = view?.process,process.running { let shell = process.shellPid;view?.terminate();Self.end(shell) }
         view?.removeFromSuperview(); view = nil
         running = false; status = nil
         dimensions = "";title = "";directoryURL = nil;previous = [:]
+    }
+    /// Shells ignore the polite signal. They end when their terminal hangs up, and with them what runs in it.
+    private nonisolated static func end(_ shell:pid_t) {
+        guard shell > 0 else { return }
+        kill(-shell,SIGHUP);kill(shell,SIGHUP)
+        DispatchQueue.global(qos:.utility).async {
+            var code:Int32 = 0
+            for _ in 0..<40 { if waitpid(shell,&code,WNOHANG) != 0 { return };usleep(50_000) }
+            kill(-shell,SIGKILL);kill(shell,SIGKILL);waitpid(shell,&code,0)
+        }
     }
     func sizeChanged(source:TerminalView,newCols:Int,newRows:Int) {
         guard let v = view,source === v else { return }
@@ -108,7 +118,8 @@ final class DockTerminal: ObservableObject, @preconcurrency TerminalViewDelegate
     func rangeChanged(source:TerminalView,startY:Int,endY:Int) {}
     func processTerminated(source:TerminalView,exitCode:Int32?) {
         guard source === view else { return }
-        running = false; status = exitCode ?? 1
+        // The number comes as the system keeps it: the code of the exit, or the signal that ended it.
+        running = false; status = exitCode.map { $0 & 0x7f == 0 ? $0 >> 8 & 0xff:128+($0 & 0x7f) } ?? 1
     }
     func requestOpenLink(source:TerminalView,link:String,params:[String:String]) {
         guard let url = URL(string:link),["https","http"].contains(url.scheme?.lowercased() ?? "") else { return }

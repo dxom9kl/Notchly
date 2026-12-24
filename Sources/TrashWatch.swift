@@ -39,6 +39,8 @@ final class TrashWatch {
     }
     /// Explicit actions are authoritative over an in-flight query.
     func record(full:Bool) {
+        // Without the status nobody would notice when the Finder empties it.
+        guard enabled else { return }
         job?.cancel()
         job = nil
         next = ProcessInfo.processInfo.systemUptime + 1
