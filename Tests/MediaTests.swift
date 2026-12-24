@@ -4,6 +4,9 @@ import JavaScriptCore
 @main
 struct MediaTests {
     static func main() {
+        for own in ["ua.obriy.notch","ua.obriy.notch.preview2"] {
+            precondition(!SourceSelection.canPlayMusic(own))
+        }
         func ticks(_ cadence:PlaybackCadence) -> Int { cadence.interval.map { Int(3600 / $0) } ?? 0 }
         for flags in 0..<32 {
             var cadence = PlaybackCadence(visible:flags & 1 != 0,selected:flags & 2 != 0,playing:flags & 4 != 0,

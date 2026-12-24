@@ -64,7 +64,7 @@ struct SourceSelection {
     static let supported: Set<String> = browsers.union(["com.spotify.client","com.apple.Music"])
     /// Parts of macOS that make sounds, and Notchly itself.
     private static let silent: Set<String> = ["com.apple.systemuiserver", "com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.finder",
-                                              "com.apple.systemsoundserver", "com.apple.Siri", "ua.obriy.notch"]
+                                              "com.apple.systemsoundserver", "com.apple.Siri", "ua.obriy.notch", "ua.obriy.notch.preview2"]
     /// Beginnings of the bundle IDs of apps that people talk in. Their sound is never music.
     private static let talks = ["com.hnc.Discord", "us.zoom.", "com.microsoft.teams", "com.apple.FaceTime", "com.apple.mobilephone", "com.skype.", "com.cisco.webex",
                                 "Cisco-Systems.Spark", "com.tinyspeck.slackmacgap", "net.whatsapp.", "com.viber.", "org.whispersystems.signal", "com.teamspeak.", "info.mumble."]

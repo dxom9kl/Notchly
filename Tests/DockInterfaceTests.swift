@@ -1085,6 +1085,13 @@ struct DockInterfaceTests {
                 model.shown = true
                 if [.coffee,.winter,.rain].contains(theme) { model.mascot = DockPet.automatic.resolved(for:theme) }
                 bars.append(model)
+                let height:CGFloat = 290
+                let desktop = ZStack(alignment:.topLeading) {
+                    DockHorizon()
+                    DockBarView(state:model,store:store,hub:hub)
+                        .position(x:spec.frame.midX,y:height-spec.frame.midY)
+                }.frame(width:area.width,height:height)
+                try render(desktop,"deck-"+theme.rawValue,.init(width:area.width,height:height),settle:0.18)
             }
             let sheet = VStack(spacing:0) {
                 ForEach(Array(bars.enumerated()),id:\.offset) { _,bar in
@@ -1326,11 +1333,11 @@ struct DockInterfaceTests {
         nav.changed(.dockWidgets,.windows)
         precondition(nav.forward.isEmpty && nav.back == [.dock,.dockWidgets])
         try render(ThemeSheet(), "themes",.init(width:960,height:865))
+        hub.language = .ru
         for part in 0...3 {
             let list = Array(DockWidget.allCases.dropFirst(part*20).prefix(20))
-            try render(SampleTiles(hub:hub,widgets:list),"gallery-\(part)",.init(width:948,height:655))
+            try render(SampleTiles(hub:hub,widgets:list),"gallery-\(part)",.init(width:948,height:783))
         }
-        hub.language = .ru
         try windowChecks()
         hub.language = lang
         let names = ["Safari","Messages","Calendar","Music","System Settings","Safari","Messages"]
@@ -1404,7 +1411,9 @@ struct DockInterfaceTests {
         try render(DockTour(hub:hub,store:userStore,studio:hub.studio),"setup-surfaces",.init(width:444,height:408))
         try studioChecks(hub)
         try indicatorChecks(hub,owner:owner)
+        hub.language = .ru
         try revealSamples(hub,owner:owner)
+        hub.language = lang
         for w in [DockWidget.dial,.track,.timer,.focus,.stopwatch,.calendar,.note,.water,.web,.units,.emoji,.agents,.clipboard,.links,.shelf,.windows,.github,.cpu,.weather] {
             let item = DockEntry.widget(w)
             let content = DockWidgetPanel(hub:hub,store:store,entry:item,widget:w,profile:profile.id,configure:{},close:{})
@@ -1475,8 +1484,8 @@ private struct SampleTiles:View {
                                 DockSurface(theme:theme,backdrop:false)
                                 DockWidgetTile(hub:hub,entry:.widget(w),widget:w,theme:theme,size:size,live:false,sample:true)
                                     .frame(width:size.width,height:size.height).foregroundStyle(theme.foreground)
-                            }.frame(height:78)
-                            Text(w.label).font(.callout.weight(.medium)).padding(.leading,6)
+                            }.frame(height:78).padding(.top,29)
+                            Text(w.label).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.79).padding(.leading,6)
                         }.frame(maxWidth:.infinity)
                     }
                 }

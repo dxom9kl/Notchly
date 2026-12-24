@@ -203,7 +203,7 @@ struct MenuBarTests {
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
         let owners = Set((1...12).map { "org.example.tray\($0)" })
-        let protected = ["ua.obriy.notch", "com.apple.controlcenter", "com.apple.SystemUIServer"]
+        let protected = ["ua.obriy.notch", "ua.obriy.notch.preview2", "com.apple.controlcenter", "com.apple.SystemUIServer"]
         let active = owners.union(protected).union(["org.example.new"])
         let stay: Set<String> = ["org.example.tray3", "org.example.tray10"]
         var selection = MenuVisibilitySelection(defaults)
@@ -216,6 +216,9 @@ struct MenuBarTests {
         precondition(policy.excluded.count == 10 && policy.excluded == owners.subtracting(stay))
         precondition(Set(policy.allowed) == active.subtracting(policy.excluded))
         precondition(policy.allowed.contains("org.example.new"))
+        let cold = saved.policy(running:owners,inventory:owners)!
+        precondition(cold.allowed.contains("ua.obriy.notch") && cold.allowed.contains("ua.obriy.notch.preview2"))
+        precondition(MenuStatusOwners.Client.resolve(pid:77,identifier:"ua.obriy.notch.preview2",path:"/Test/Notchly Preview.app") == nil)
         let clicked = "org.example.tray9"
         let temporary = saved.policy(running: active, inventory: owners, revealing: clicked)!
         precondition(temporary.excluded.count == 9 && temporary.allowed.contains(clicked))

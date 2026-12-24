@@ -16,8 +16,11 @@ struct MenuVisibilitySelection {
         previous = defaults?.stringArray(forKey: Self.previousPreference).map { Set($0.filter(Self.isUserApp)) }
     }
 
+    // Neither build may hide the other's stop control, even during the
+    // first inventory scan or while a previous selection is being migrated.
+    private static let protected:Set<String> = ["ua.obriy.notch","ua.obriy.notch.preview2"]
     static func isUserApp(_ owner: String) -> Bool {
-        !owner.isEmpty && owner != "ua.obriy.notch" && !owner.hasPrefix("com.apple.")
+        !owner.isEmpty && !protected.contains(owner) && !owner.hasPrefix("com.apple.")
     }
 
     mutating func mark(_ ids: Set<String>, hidden conceal: Bool) {
@@ -82,7 +85,7 @@ struct MenuVisibilitySelection {
         }
         excluded.formIntersection(running)
         guard !excluded.isEmpty else { return nil }
-        return Policy(excluded: excluded, allowed: running.subtracting(excluded).union(["ua.obriy.notch"]).sorted())
+        return Policy(excluded: excluded, allowed: running.subtracting(excluded).union(Self.protected).sorted())
     }
 }
 
