@@ -11,7 +11,7 @@ run() {
     local name="$1"
     shift
     [[ "$only" == "  " || "$only" == *" $name "* ]] || return 0
-    swiftc -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" \
+    swiftc -whole-module-optimization -Onone -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" \
         "$@" "Tests/$name.swift" -o "$BUILD/$name"
     "$BUILD/$name"
 }
@@ -66,3 +66,6 @@ run StudioVisionTests Sources/Language.swift Sources/StudioModel.swift Sources/S
 run StudioOptionsTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioGesture.swift Sources/StudioDrawing.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/KeyCombo.swift Sources/StudioOptions.swift
 run StudioBoundsTests Sources/StudioBounds.swift
 run StudioScrollTests Sources/StudioScroll.swift
+run FilmTimelineTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift
+run FilmExportTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/FilmExportEngine.swift
+run FilmLiveTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/FilmExportEngine.swift Sources/FilmLiveWriter.swift Sources/FilmProject.swift
