@@ -29,7 +29,7 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 - **Studio** opens local images and movies. Annotate a screenshot, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF.
 
 > [!IMPORTANT]
-> System key handling and hiding the macOS Dock start **off** each time. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
+> System key handling and hiding the macOS Dock start **off** each time, unless you turn on **Always on** or **Hide it again after a restart**. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
 >
 > An earlier Preview lost clicks and keystrokes after Accessibility was revoked on macOS 27.2.1. The cause is still unconfirmed. Quit Notchly before changing its Accessibility permission. Avoid testing revocation on a Mac you rely on.
 

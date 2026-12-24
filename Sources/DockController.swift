@@ -550,6 +550,10 @@ final class DockController {
                 bar = DockBarState(layout,owner:self)
                 bars[key] = bar
             }
+            // Mission Control brings the Dock of macOS on a level of its own, and there ours covers what is left of it.
+            // While macOS keeps its Dock, ours stays below, otherwise nobody could reach it.
+            let level = options.flag("dock.system") ? NSWindow.Level(rawValue:Int(CGWindowLevelForKey(.dockWindow))+1):.floating
+            if bar.panel.level != level { bar.panel.level = level }
             let entered = full && !bar.fullScreen
             bar.fullScreen = full
             if entered {

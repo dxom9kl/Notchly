@@ -38,7 +38,7 @@ struct InputGate:Equatable {
     }
 }
 
-/// Lets the keys come back with the next start, but only for people who want that.
+/// Lets the keys come back with the next start and after System Settings, but only for people who want that.
 /// After a crash or a forced restart they stay with macOS, because nobody knows whether they were the reason.
 struct InputMemory {
     private static let wish = "input.systemKeys.keep",held = "input.systemKeys.held"
@@ -143,6 +143,8 @@ final class InputSafety:ObservableObject {
     private var observers = Set<AnyCancellable>()
     private var returnTask:Task<Void,Never>?
     private var memory:InputMemory?
+    /// The system itself has closed the port. Then only a person opens it again.
+    private var refused = false
     @Published var keeps = false {
         didSet { if keeps != oldValue { memory?.keeps = keeps } }
     }
@@ -176,7 +178,12 @@ final class InputSafety:ObservableObject {
         let memory = InputMemory(defaults:defaults)
         self.memory = memory
         keeps = memory.begin()
-        if keeps { send(.request(true)) }
+        resume()
+    }
+    /// System Settings is closed and the permission is there, so a new port is as safe as one that somebody opens by hand.
+    func resume() {
+        guard keeps,!refused,!gate.requested else { return }
+        send(.request(true))
     }
     private func pauseForSettings() {
         send(.settings(true))
@@ -195,13 +202,14 @@ final class InputSafety:ObservableObject {
         if running { send(.settings(true)) }
         send(.trusted(AXIsProcessTrusted()))
         recheck()
-        if !running { send(.settings(false)) }
+        if !running { send(.settings(false));resume() }
     }
     func setEnabled(_ value:Bool) {
-        if value { check() }
+        if value { refused = false;check() } else { keeps = false }
         send(.request(value))
     }
     func send(_ event:InputGate.Signal) {
+        if case .disabled = event { refused = true }
         var next = gate
         next.receive(event)
         guard next != gate else { return }
