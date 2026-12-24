@@ -2,7 +2,7 @@
 
 Open the panel with **⌃⌥O** and press **⌘,**. In Advanced Settings, **⌘F** focuses search. Try a feature name such as **brightness**, **YouTube** or **вкладки**. Press **Return** to open the first match or **Esc** to clear the query.
 
-[Search demo](demos/settings.mp4) · [Screenshots](#screenshots) · [Agent activity](#agent-activity) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
+[Search demo](demos/settings.mp4) · [Screenshots](#screenshots) · [Agent activity](#agent-activity) · [Questions](#agent-questions) · [Hamster](#live-hamster) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
 
 The videos use Notchly’s views with sample data. Some show selected controls next to the result to make changes easier to follow.
 
@@ -52,15 +52,41 @@ Under **Afterwards** you decide whether Notchly opens the drawing tools, copies 
 1. Open **Agents → Preview activity** to see a sample without starting a session.
 2. Enable **Codex**, **Claude Code** or both. Start a local coding task in a desktop app or terminal.
 3. Look for blue pixels on the left for Codex and orange on the right for Claude Code. A count means several sessions are active. A percentage shows the smallest remaining allowance across known limits.
-4. Click a badge to open the Agents page. If you hid that tab, the badge opens its settings. **Show when a task finishes** keeps a green check visible for three seconds.
+4. Click a working badge to open the Agents page. If you hid that tab, the badge opens its settings. **Show when a task finishes** keeps a green check visible for three seconds.
 
 Activity works independently of usage limits. Codex reports limits through its local files. For Claude limits, click **Connect Claude** on the Agents page and start a new session on the Code tab or in a terminal.
+
+### Agent questions
+
+<p align="center">
+  <a href="demos/agent-questions.mp4"><img src="demos/agent-questions.gif" width="580" alt="Hover over a pixel question mark to see which menu bar style Claude Code is asking about."></a>
+</p>
+
+Click **Agents → Try a question**. An orange **?** appears on the right of the camera for 15 seconds. Hover over it or click it to open a sample. Move away to close the card.
+
+For real questions, enable **Codex** or **Claude Code**. The badge responds to explicit requests for input in local coding sessions, such as `request_user_input`, `request_user_input_async` and `AskUserQuestion`. A question mark in ordinary chat text does not trigger it.
+
+| Agent questions | What you see |
+| --- | --- |
+| **Show text** (default) | Hover or click to read up to 400 characters. Use the arrows to switch between pending questions. |
+| **Badge only** | The pixel mark stays visible. The card omits the question text. |
+| **Off** | Activity, remaining limits and completion checks still work. |
+
+**Open session** asks Codex to open the thread when its ID is available. **Open Claude** brings up the Claude app. If you started a terminal session, return to that terminal to answer. Notchly never answers or approves an action for you.
+
+Notchly keeps previews in memory and excludes an open question card from its own screenshots. Other screen recorders and video calls may still show it. Choose **Badge only** or **Off** before sharing.
 
 ### If a task disappears
 
 Choose **Refresh sessions**. Notchly also checks for missed events automatically and after wake. It looks for local session updates under `~/.codex/sessions`, `~/.claude/projects` and `~/.claude/sessions`. Regular ChatGPT and Claude chats and remote sessions without local records are outside its scope.
 
 Completion and cancellation take effect when the session reports them, and closing Claude Code clears its badge right away. A turn that has been silent for 30 minutes expires so an abandoned session can clear. Long silent tasks, missing logs and changes to the session format can affect detection.
+
+## Live hamster
+
+Under **Home**, select **Hamster**. If you already have five parts, deselect one first. Click the hamster to say hello. It reacts to playback and local agent activity. [Watch all six expressions](demos/live-hamster.mp4)
+
+Switch off **Compact notch → Live hamster** for the static illustrations. Motion also pauses in Low Power Mode, with Reduce Motion, or while the panel is hidden.
 
 ## Menu bar
 
@@ -124,6 +150,10 @@ Pick a duration, select an example and click **Preview in notch**. This uses the
 - **Notchly cards** cover AirPods, charging, downloads and agent limits.
 
 Accessibility allows Notchly to handle supported volume and brightness keys. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.
+
+### Downloads and iCloud Drive
+
+Opening an online-only file can look like a new download. When macOS identifies an iCloud Drive retrieval, Notchly skips its progress, completion card and shelf entry. Browser downloads saved to a synced folder still appear when a temporary filename or recent browser metadata identifies them. Some apps omit this information.
 
 ## Tabs
 
