@@ -291,8 +291,8 @@ final class DockController {
     func start() {
         guard updates.isEmpty else { return }
         switcher.bind(self)
-        hub.inputSafety.$gate.map { $0.settings || !$0.trusted }.removeDuplicates()
-            .receive(on:DispatchQueue.main).sink { [weak self] paused in
+        hub.inputSafety.$gate.map(\.pausesAccessibility).removeDuplicates()
+            .sink { [weak self] paused in
                 guard let self else { return }
                 clearance.paused = paused
                 switcher.pauseAccessibility(paused)

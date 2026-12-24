@@ -16,6 +16,18 @@ struct InputSafetyTests {
         precondition(!preview.open && preview.interrupted)
         preview.receive(.request(true))
         precondition(preview.open)
+        // Trust changes may be coalesced by the OS. Assume the only two
+        // trusted samples were taken before and after a complete off/on cycle.
+        for _ in 0..<500 {
+            for event:InputGate.Signal in [.settings(true),.settings(true),.trusted(true),.request(true),
+                                          .asleep(true),.settings(false),.asleep(false),.trusted(true)] {
+                preview.receive(event)
+                precondition(!preview.open && !preview.requested && preview.interrupted)
+                precondition(preview.pausesAccessibility == (preview.settings || preview.asleep))
+            }
+            preview.receive(.request(true))
+            precondition(preview.open && !preview.pausesAccessibility)
+        }
         for type:CGEventType in [.tapDisabledByTimeout,.tapDisabledByUserInput] {
             precondition(InputPort.ends(type))
             preview.receive(.disabled)
@@ -66,6 +78,6 @@ struct InputSafetyTests {
         for event:InputGate.Signal in [.trusted(true),.request(true),.settings(true),.settings(true),.trusted(false),.trusted(true),
                                        .settings(false),.request(true),.disabled,.disabled,.trusted(true)] { control.send(event) }
         precondition(starts == 2 && stops == 2 && !open)
-        print("PASS — \(cases) gate transitions plus 10,000 notifications after timeout and user disable. No system input or privacy changes.")
+        print("PASS — 500 unobserved revoke/grant cycles, \(cases) gate transitions plus 10,000 notifications after timeout and user disable. No system input or privacy changes.")
     }
 }

@@ -23,10 +23,10 @@ struct InputSafetySettings: SettingsPart {
                       "Replacing system indicators and ⌘Tab needs Accessibility. ⌥Tab works independently.",
                       "Для замены индикаторов и ⌘Tab нужен универсальный доступ. ⌥Tab работает отдельно.")
         }
-        if DockStore.preview {
-            return tr("У Preview заміна клавіш діє до виходу. Індикатори агентів і ⌥Tab працюють окремо.",
-                      "In Preview this lasts until quit. Agent indicators and ⌥Tab work independently.",
-                      "В Preview замена клавиш действует до выхода. Индикаторы агентов и ⌥Tab работают отдельно.")
+        if input.gate.preview {
+            return tr("Вимкнеться при виході з Preview або відкритті Системних параметрів. ⌥Tab і агенти працюють окремо.",
+                      "Turns off when you quit Preview or open System Settings. ⌥Tab and agents work independently.",
+                      "Отключится при выходе из Preview или открытии «Системных настроек». ⌥Tab и агенты работают отдельно.")
         }
         return tr("Для власних індикаторів звуку, яскравості й заміни ⌘Tab. ⌥Tab працює окремо.",
                   "For volume, brightness and ⌘Tab replacement. ⌥Tab works independently.",
@@ -39,7 +39,7 @@ struct InputSafetySettings: SettingsPart {
                 Button(tr("Перевірити ще раз","Check again"),action:input.check)
             }
             Toggle(label,isOn:Binding(get:{ input.gate.open },set:input.setEnabled))
-                .labelsHidden().controlSize(.small)
+                .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 .disabled(input.gate.settings || !input.gate.trusted || input.gate.asleep)
         }
     }

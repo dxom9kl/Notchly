@@ -7,17 +7,29 @@ struct InputGate:Equatable {
     enum Signal {
         case settings(Bool),trusted(Bool),asleep(Bool),request(Bool),disabled
     }
+    let preview:Bool
     private(set) var requested:Bool
     private(set) var trusted = false
     private(set) var settings = false
     private(set) var asleep = false
     private(set) var interrupted = false
 
-    init(preview:Bool) { requested = !preview }
+    init(preview:Bool) {
+        self.preview = preview
+        requested = !preview
+    }
+    var pausesAccessibility:Bool { settings || asleep || !trusted }
     var open:Bool { requested && trusted && !settings && !asleep && !interrupted }
     mutating func receive(_ event:Signal) {
         switch event {
-        case .settings(let value): settings = value
+        case .settings(let value):
+            // Revocation and re-grant can both happen between trust samples.
+            // In Preview, leaving Settings must never re-arm an active port.
+            if preview && value && requested {
+                requested = false
+                interrupted = true
+            }
+            settings = value
         case .trusted(let value):
             if trusted && !value { requested = false; interrupted = true }
             trusted = value
