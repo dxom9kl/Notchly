@@ -352,6 +352,38 @@ struct DockInterfaceTests {
             return .init(status:200,data:try JSONSerialization.data(withJSONObject:source))
         }
     }
+    static func meterChecks(_ store:DockStore) throws {
+        let monitor = SystemMonitor()
+        let meters = WidgetMetrics(live:false)
+        let battery = Power(read:{ .init(level:76,isCharging:false,minutes:342,onAC:false) })
+        battery.inDock = true
+        defer { battery.inDock = false }
+        let volume = MeterVolume(id:"external",title:"Studio",root:URL(fileURLWithPath:"/Volumes/Studio"),total:1_000_000_000_000,free:384_000_000_000)
+        meters.preview(volumes:[volume],network:.init(down:2700000,up:121000),gpu:nil)
+        monitor.preview((0..<40).map { i in
+            var value = SystemLoad()
+            value.processor = sin(Double(i)*0.38)*0.15+0.33
+            value.memory = 0.625
+            value.usedMemory = ProcessInfo.processInfo.physicalMemory*5/8
+            value.temperature = 49
+            return value
+        })
+        let widgets = [DockWidget.cpu,.memory,.rings,.network,.battery,.disk]
+        try render(HStack(spacing:11) {
+            ForEach(widgets) { widget in
+                let box = CGSize(width:widget.span*46,height:46)
+                DockMetersFace(monitor:monitor,metrics:meters,powerSource:battery,widget:widget,size:box,volume:volume.id)
+                    .frame(width:box.width,height:box.height).background(.white.opacity(0.08),in:RoundedRectangle(cornerRadius:10))
+            }
+        },"meters-strip",.init(width:widgets.map { $0.span*46 }.reduce(0,+)+86,height:78))
+        var row = DockEntry.widget(.disk)
+        row.options = ["volume":"external","volumeName":"Studio"]
+        let view = DockMetersPanel(store:store,metrics:meters,powerSource:battery,monitor:monitor,entry:row,profile:UUID()).padding(16)
+        try render(view,"meters-storage",.init(width:387,height:432))
+        meters.preview(volumes:[],network:nil,gpu:0.46)
+        try render(view,"meters-disconnected",.init(width:387,height:432))
+        precondition(monitor.active == nil && battery.state == nil && battery.battery?.level == 76)
+    }
     static func weatherChecks(_ store:DockStore) throws {
         let fixture = ForecastFixture()
         let transport = DockPublicData(fetch:{ try await fixture.obtain($0) })
@@ -958,6 +990,7 @@ struct DockInterfaceTests {
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
+        try meterChecks(store)
         try weatherChecks(store)
         try calendarChecks()
         try terminalChecks(store)

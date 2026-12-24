@@ -82,3 +82,5 @@ run QuotaChoiceTests Sources/AgentUsage.swift
 run AgentHookTests Sources/AgentHook.swift
 run MixerTests -I Sources/Realtime Sources/MixerPlan.swift Sources/MixerHardware.swift Sources/MixerEngine.swift Sources/OutputDevices.swift
 run AgendaTests Sources/Language.swift Sources/WidgetTime.swift Sources/AgendaModel.swift Sources/AgendaStore.swift
+run MeterTests Sources/MeterVolume.swift Sources/InterfaceBytes.swift
+run HamsterSpriteTests Sources/HamsterSprite.swift

@@ -8,11 +8,12 @@ final class WidgetServices {
     init(live:Bool = true) {
         calendar = DockCalendar(source:live ? AgendaStore():nil)
         online = DockOnline(source:live ? .shared:nil)
+        metrics = WidgetMetrics(live:live)
     }
     let people = DockPeople()
     let audio = DockAudio()
     let voice = VoiceNotes()
-    let metrics = WidgetMetrics()
+    let metrics:WidgetMetrics
     let online:DockOnline
     let ledger = AgentLedger()
     let terminal = DockTerminal()
@@ -38,7 +39,8 @@ final class WidgetServices {
         hub.agents.inDock = !set.isDisjoint(with:[.agents,.sessions,.limit,.limits,.usage])
         if set.contains(.usage) && sources.contains(true) { ledger.use(true,options:hub.options.agents) }
         else { ledger.use(false,options:hub.options.agents) }
-        metrics.use(demand,pace:pace)
+        let volumes = Set(entries.filter { $0.widget == .disk }.map { $0.options["volume"] ?? "" })
+        metrics.use(demand,pace:pace,volumes:volumes,all:expanded)
         audio.use(set,volume:hub.volume)
         online.savingEnergy = saver
         online.use(entries)
@@ -84,7 +86,7 @@ extension DockWidget {
             return .init(width:393,height:521)
         case .clipboard,.lastCopy: return .init(width:800,height:345)
         case .github: return .init(width:520,height:376)
-        case .cpu,.memory,.disk,.network,.battery,.rings: return .init(width:372,height:415)
+        case .cpu,.memory,.disk,.network,.battery,.rings: return .init(width:387,height:467)
         case .agents,.sessions,.usage,.limits,.limit: return .init(width:392,height:463)
         default: return .init(width:390,height:390)
         }
@@ -123,7 +125,7 @@ struct DockWidgetTile:View {
             case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
                 DockOnlineFace(data:services.online,entry:entry,size:size,widget:widget)
             case .cpu,.memory,.disk,.network,.battery,.rings:
-                DockMetersFace(monitor:hub.monitor,metrics:services.metrics,widget:widget,size:size)
+                DockMetersFace(monitor:hub.monitor,metrics:services.metrics,powerSource:hub.power,widget:widget,size:size,volume:entry.options["volume"] ?? "")
             case .shelf,.recent,.airdrop,.links,.shortcut,.capture,.history:
                 DockFileFace(shelf:hub.shelf,day:services.day,shots:hub.shots,widget:widget,unit:unit)
             case .agents,.sessions,.limit,.limits,.usage:
@@ -206,7 +208,7 @@ struct DockWidgetPanel:View {
         case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
             DockOnlinePanel(data:services.online,store:store,profile:profile,initial:entry)
         case .network,.disk,.cpu,.rings,.memory,.battery:
-            DockMetersPanel(store:store,metrics:services.metrics,monitor:hub.monitor)
+            DockMetersPanel(store:store,metrics:services.metrics,powerSource:hub.power,monitor:hub.monitor,entry:entry,profile:profile)
         case .terminal: DockTerminalPanel(terminal:services.terminal,store:store)
         case .airdrop,.shelf: WidgetShelfPanel(shelf:hub.shelf,airdrop:widget == .airdrop,close:close)
         case .links: WidgetLinksPanel(day:services.day,close:close)

@@ -16,26 +16,13 @@ struct DockFriend: View {
     var body:some View {
         Group {
             if kind == .hamster {
-                Hamster(side:side,headphones:action == .play,asleep:asleep)
-                    .overlay(alignment:.bottom) {
-                        if let suit = journal.equipped(.clothing) {
-                            Capsule().fill(suit == .hoodie ? Color(dock:0x7467ef):Color(dock:0xffb31c))
-                                .frame(width:side*0.56,height:side*0.18)
-                                .overlay { Image(systemName:"pawprint.fill").font(.system(size:side*0.12)).foregroundStyle(.white) }
-                        }
-                        if let collar = journal.equipped(.collar) {
-                            Capsule().fill(collar == .gold ? Color.yellow:collar == .scarf ? .red:.cyan)
-                                .frame(width:side*0.54,height:side*0.08).offset(y:-side*0.16)
-                        }
-                    }
-                    .overlay(alignment:.top) {
-                        if let hat = journal.equipped(.hat) {
-                            Image(systemName:hat.symbol).font(.system(size:side*0.34,weight:.bold))
-                                .foregroundStyle(hat == .crown ? Color.yellow:hat == .cap ? .blue:.pink).offset(y:-side*0.12)
-                        }
-                    }
-                    .rotationEffect(.degrees(asleep ? -6:step ? 5*sin(phase*2):0))
-                    .offset(y:step && !asleep ? -side*0.085*abs(sin(phase*2)):0)
+                HamsterSprite(pose:.init(time:time,walking:step,asleep:asleep,curious:curious,
+                    gesture:action?.rawValue,outfit:.init(
+                        clothing:journal.equipped(.clothing)?.rawValue,
+                        neck:journal.equipped(.collar)?.rawValue,
+                        hat:journal.equipped(.hat)?.rawValue,
+                        bed:journal.equipped(.bed)?.rawValue,
+                        food:journal.equipped(.food)?.rawValue)),side:side)
             } else if kind == .winter || kind == .drone {
                 DockCompanion(pet:kind,symbol:"sparkle",side:side,moving:false,hovered:curious)
                     .offset(y:kind == .drone ? -side*0.2*(1+sin(phase*0.47)):0)
@@ -191,7 +178,7 @@ struct DockWalk: View {
     private var resting:Bool { journal.sleeping(at:.now) || idle }
     private var active:Bool { motion && store.options.flag("pet.motion",true) }
     private var g:DockGeometry { state.layout.geometry }
-    private var side:CGFloat { min(30,max(18,g.unit*0.46)) }
+    private var side:CGFloat { min(30,max(18,g.unit*(kind == .hamster ? 0.58:0.46))) }
     private var input:Key {
         .init(pet:kind,awake:awake,motion:active,until:journal.asleepUntil,box:g.box,
               obstacles:state.obstacles,reaction:kind == .winter ? state.reaction:0,lights:state.cityLights)
@@ -274,7 +261,8 @@ struct DockWalk: View {
             let sweeping = kind == .winter && state.reaction > 0
             let retreat = (kind == .cat && nearby || sweeping) && !state.friendHover
             let wandering = (ticks/70)%4 != 2 || retreat || fly
-            stepping = active && wandering && !sleeping && !state.friendHover && hi-lo > 2
+            let stopping = reaction == .treat || reaction == .pet
+            stepping = active && wandering && !stopping && !sleeping && !state.friendHover && hi-lo > 2
             if stepping {
                 if sweeping { direction = state.impact*g.span > center ? -1:1 }
                 else if let cursor = state.pointer,retreat {

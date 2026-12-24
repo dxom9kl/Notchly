@@ -1,8 +1,8 @@
 #!/bin/bash
 # Assemble actual off-screen SwiftUI frames into a silent presentation.
 set -euo pipefail
-if [[ $# -lt 2 || $# -gt 3 ]] || [[ "$#" == 3 && "$3" != hud ]]; then
-    echo "Usage: $0 <interface-test-views> <output-directory> [hud]" >&2
+if [[ $# -lt 2 || $# -gt 3 ]] || [[ "$#" == 3 && "$3" != hud && "$3" != pet ]]; then
+    echo "Usage: $0 <interface-test-views> <output-directory> [hud|pet]" >&2
     exit 1
 fi
 src=$(cd "$1" && pwd)
@@ -10,6 +10,17 @@ out="$2"
 mkdir -p "$out"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+if [[ "${3:-}" == pet ]]; then
+    root=$(cd "$(dirname "$0")/.." && pwd)
+    swiftc -swift-version 5 -target "$(uname -m)-apple-macos14.0" \
+        "$root/Sources/HamsterSprite.swift" "$root/scripts/HamsterDemo.swift" -o "$work/pet"
+    "$work/pet" "$src/lift-W16-00.png" | ffmpeg -y -v error -f rawvideo -s 960x500 -pix_fmt rgba -r 24 -i - \
+        -an -c:v libx264 -threads 2 -pix_fmt yuv420p -crf 14 -movflags +faststart "$out/Nova.mp4"
+    ffmpeg -y -v error -i "$out/Nova.mp4" -an -filter_complex \
+        "[0:v]fps=12,scale=720:-2:flags=lanczos,split[s0][s1];[s0]palettegen=stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+        -loop 0 "$out/Nova.gif"
+    exit 0
+fi
 n=0
 frame() {
     local file="$1" num="$2" i

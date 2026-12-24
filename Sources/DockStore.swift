@@ -181,10 +181,10 @@ final class DockStore: ObservableObject {
         updateEnergy()
     }
 
+    var batteryPowered = false
     func updateEnergy() {
         let low = ProcessInfo.processInfo.isLowPowerModeEnabled
-        let battery = PowerSystem.read()
-        let value = low || (options.energy && battery?.isCharging == false && battery?.isFull == false)
+        let value = low || (options.energy && batteryPowered)
         if batterySaver != value { batterySaver = value }
     }
     func stop() {

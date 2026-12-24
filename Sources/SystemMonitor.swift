@@ -28,6 +28,12 @@ final class SystemMonitor: ObservableObject {
 
     @Published private(set) var load: SystemLoad?
     @Published private(set) var history: [SystemLoad] = []
+    struct Plan:Equatable {
+        let period:TimeInterval
+        let includeApps:Bool
+    }
+    private(set) var active:Plan?
+    var suspended = false { didSet { if suspended != oldValue { restart() } } }
     var inDock = false { didSet { if inDock != oldValue { restart() } } }
     var dockInterval: Double = 3 { didSet { if inDock && dockInterval != oldValue { restart() } } }
     var inMenuBar = false { didSet { if inMenuBar != oldValue { restart() } } }
@@ -52,24 +58,40 @@ final class SystemMonitor: ObservableObject {
     }
 
     private func restart() {
+        let plan:Plan?
+        if suspended || !(inDock || inMenuBar || onPage) { plan = nil }
+        else {
+            let dock = dockInterval.isFinite ? max(1,min(30,dockInterval)):3
+            let period = min(onPage ? 1.5:30,inMenuBar ? 3:30,inDock ? dock:30)
+            plan = Plan(period:period,includeApps:onPage)
+        }
+        if suspended { lastLook = -.infinity }
+        guard active != plan else { return }
+        active = plan
         loop?.cancel()
         loop = nil
-        guard inMenuBar || onPage || inDock else { return }
-        // After a pause the line would join numbers from different times. The old ones stay until there is a new one.
-        var old = ProcessInfo.processInfo.systemUptime - lastLook > 10 * pace
-        loop = Task { [weak self] in
+        guard let plan else { return }
+        let delay = plan.period*pace
+        let slack = min(0.5,plan.period/10)*pace
+        // One subscription serves the menu item, every visible dock and
+        // the detail view. A slower consumer does not reset the interval.
+        loop = Task { [weak self,measure] in
+            var old = true
+            if let self { old = ProcessInfo.processInfo.systemUptime-lastLook > 10*pace }
             while !Task.isCancelled {
-                guard let self else { return }
-                let next = await measure(onPage)
+                let sample = await measure(plan.includeApps)
                 guard !Task.isCancelled else { return }
-                lastLook = ProcessInfo.processInfo.systemUptime
-                load = next
-                history = (old ? [] : history.suffix(Self.samples - 1)) + [next]
-                old = false
-                try? await Task.sleep(for: .seconds((onPage ? 1.5 : inDock ? max(0.5,min(inMenuBar ? 3 : 30,dockInterval)) : 3) * pace), tolerance: .seconds((onPage ? 0.1 : 0.5) * pace))
+                if let self {
+                    lastLook = ProcessInfo.processInfo.systemUptime
+                    load = sample
+                    history = (old ? [] : history.suffix(Self.samples-1)) + [sample]
+                    old = false
+                } else { return }
+                do { try await Task.sleep(for:.seconds(delay),tolerance:.seconds(slack)) } catch { return }
             }
         }
     }
+    deinit { loop?.cancel() }
 }
 
 /// Reads the kernel's counters and the system controller. None of this needs a permission.
@@ -79,7 +101,7 @@ final class SystemSampler: @unchecked Sendable {
     private var ticks: Ticks?
     private var apps = ProcessTimes()
     private var thermometer: Thermometer??
-    private var last = (moment: -Double.infinity, withApps: false)
+    private var last = (moment: -Double.infinity, wall:Date.distantPast, withApps: false)
 
     func sample(withApps: Bool) async -> SystemLoad {
         await withCheckedContinuation { reply in
@@ -90,12 +112,14 @@ final class SystemSampler: @unchecked Sendable {
     private func look(withApps: Bool) -> SystemLoad {
         // A share compares two looks. If the last one is missing or old, both happen now.
         let moment = ProcessInfo.processInfo.systemUptime
-        if moment - last.moment > 10 || withApps && !last.withApps {
+        let wall = Date()
+        let gap = moment-last.moment
+        if gap > 12 || abs(wall.timeIntervalSince(last.wall)-gap) > 2 || withApps && !last.withApps {
             ticks = Ticks(host: host)
             if withApps { _ = apps.busiest() }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        last = (moment, withApps)
+        last = (moment,wall,withApps)
         var load = SystemLoad()
         if let now = Ticks(host: host) {
             if let ticks { load.processor = now.share(since: ticks) }

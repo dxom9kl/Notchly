@@ -7,7 +7,8 @@ struct PowerTests {
     static func main() {
         readsTheBattery()
         announcesOnce()
-        _ = PowerSystem.read()
+        widgetsOnBattery()
+        _ = PowerSystem.sample()
         print("PASS — battery details, news about a charger, a slipping plug and the switch")
     }
 
@@ -46,6 +47,43 @@ struct PowerTests {
             precondition(PowerState(battery: battery(other), adapter: adapter, magSafe: true) == nil)
         }
         precondition(PowerState(battery: [:], adapter: adapter, magSafe: true) == nil)
+    }
+
+    static func widgetsOnBattery() {
+        let unplugged = battery([kIOPSPowerSourceStateKey:kIOPSBatteryPowerValue,kIOPSTimeToEmptyKey:174,kIOPSIsChargingKey:false])
+        let reading = PowerState.snapshot(battery:unplugged,adapter:nil,magSafe:false)
+        precondition(reading?.level == 43 && reading?.onAC == false && reading?.minutes == 174 && reading?.isCharging == false)
+        let unknown = battery([kIOPSPowerSourceStateKey:kIOPSBatteryPowerValue,kIOPSTimeToEmptyKey:-1])
+        precondition(PowerState.snapshot(battery:unknown,adapter:nil,magSafe:false)?.minutes == nil)
+        precondition(PowerState.snapshot(battery:[:],adapter:nil,magSafe:false) == nil)
+        var value = reading
+        var reads = 0,news = 0
+        let meter = Power(read:{ reads += 1;return value },pace:0.05)
+        meter.announce = { _ in news += 1 }
+        meter.inDock = true
+        precondition(meter.battery == reading && meter.state == nil)
+        value = PowerState(level:44)
+        meter.changed()
+        precondition(meter.battery == value && meter.state == nil && news == 0)
+        meter.enabled = true
+        precondition(meter.state == value && news == 0)
+        value = reading
+        meter.changed()
+        precondition(meter.battery == reading && meter.state != nil && wait { meter.state == nil })
+        value = PowerState(level:45)
+        meter.changed()
+        precondition(news == 1 && meter.battery == value)
+        meter.suspended = true
+        let before = reads
+        meter.changed()
+        precondition(meter.battery == nil && reads == before)
+        meter.suspended = false
+        precondition(news == 1 && meter.battery == value)
+        meter.inDock = false
+        meter.enabled = false
+        let after = reads
+        meter.changed()
+        precondition(meter.battery == nil && reads == after)
     }
 
     static func announcesOnce() {

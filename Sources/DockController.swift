@@ -307,8 +307,9 @@ final class DockController {
         store.$running.map { _ in () }.merge(with:store.$revision.map { _ in () },store.$trashFull.map { _ in () })
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         store.$previewing.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
-        hub.power.$state.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in
-            guard let self, serving else { return }
+        hub.power.$battery.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] power in
+            guard let self,serving else { return }
+            store.batteryPowered = power?.onAC == false
             let previous = store.batterySaver
             store.updateEnergy()
             if previous != store.batterySaver { sources();switcher.refreshBadges() }
@@ -477,6 +478,8 @@ final class DockController {
         }
         store.trash.use(serving && store.options.showTrash && store.options.flag("trash.status") &&
             bars.values.contains { bar in bar.shown && bar.layout.slots.contains { $0.role == .trash } })
+        hub.power.inDock = serving && (store.options.energy || expandedWidget?.widget?.monitor == true ||
+            entries.contains(where:{ $0.widget == .battery }))
         store.local.use(Set(entries.compactMap(\.localID)),saving:store.batterySaver)
         hub.widgets.update(entries.filter { $0.widget != nil },hub:hub,expanded:expandedWidget?.widget?.monitor == true)
     }

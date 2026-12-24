@@ -11,7 +11,7 @@ struct FriendSample:View {
     var body:some View {
         if move && !quiet && !asleep {
             TimelineView(.animation(minimumInterval:1/12)) { tick in
-                DockFriend(kind:kind,time:tick.date.timeIntervalSinceReferenceDate,side:side,curious:true,step:true,
+                DockFriend(kind:kind,time:tick.date.timeIntervalSinceReferenceDate,side:side,curious:kind != .hamster || action == .pet,step:true,
                            journal:journal,action:action)
             }
         } else {

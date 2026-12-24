@@ -121,6 +121,7 @@ final class IslandController: NSObject {
     private var lastInput: String?
     private var clickMonitor: Any?
     private var holds = 0
+    private var pauses = Set<Notification.Name>()
     private var grace: TimeInterval = 0
     private var ignoreHover = false
     private var outsideSince: TimeInterval?
@@ -186,10 +187,10 @@ final class IslandController: NSObject {
         nc.addObserver(self,selector:#selector(menuBegan),name:NSMenu.didBeginTrackingNotification,object:nil)
         nc.addObserver(self,selector:#selector(menuEnded),name:NSMenu.didEndTrackingNotification,object:nil)
         let workspace = NSWorkspace.shared.notificationCenter
-        for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+        for event in [NSWorkspace.didWakeNotification,NSWorkspace.screensDidWakeNotification,NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(wake), name: event, object: nil)
         }
-        for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+        for event in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
             workspace.addObserver(self, selector: #selector(rest), name: event, object: nil)
         }
         hub.beforeResize = { [weak self] size in
@@ -464,13 +465,27 @@ final class IslandController: NSObject {
         }
     }
 
-    @objc private func rest() {
+    @objc private func rest(_ note:Notification) {
+        let initial = pauses.isEmpty
+        pauses.insert(note.name)
+        guard initial else { return }
+        hub.monitor.suspended = true
+        hub.power.suspended = true
         hub.volume.rests = true
         dock.resting = true
         bottom.refresh()
         if hub.card?.kind == .question { hideCard() }
     }
-    @objc private func wake() {
+    @objc private func wake(_ note:Notification) {
+        switch note.name {
+        case NSWorkspace.didWakeNotification:pauses.remove(NSWorkspace.willSleepNotification)
+        case NSWorkspace.screensDidWakeNotification:pauses.remove(NSWorkspace.screensDidSleepNotification)
+        case NSWorkspace.sessionDidBecomeActiveNotification:pauses.remove(NSWorkspace.sessionDidResignActiveNotification)
+        default:break
+        }
+        guard pauses.isEmpty else { return }
+        hub.monitor.suspended = false
+        hub.power.suspended = false
         hub.volume.rests = false
         dock.resting = false
         screenChanged()

@@ -8,6 +8,7 @@ struct MonitorTests {
         readsTemperature()
         namesApps()
         looksOnlyWhenNeeded()
+        sharedReadings()
         looksAtThisMac()
         print("PASS — processor share, temperature, app names, pauses of the monitor and a look at this Mac")
     }
@@ -88,6 +89,40 @@ struct MonitorTests {
         monitor.onPage = true
         precondition(old > 3 && monitor.history.count == old && wait { looks.all.count > end } && monitor.history.count < old)
         monitor.onPage = false
+    }
+
+    static func sharedReadings() {
+        let observations = Looks()
+        let monitor = SystemMonitor(measure:{ observations.add($0) },pace:0.01)
+        precondition(monitor.active == nil)
+        monitor.inDock = true
+        monitor.dockInterval = 10
+        precondition(monitor.active?.period == 10)
+        monitor.inMenuBar = true
+        precondition(monitor.active?.period == 3)
+        monitor.onPage = true
+        precondition(monitor.active == .init(period:1.5,includeApps:true))
+        monitor.dockInterval = 1
+        precondition(monitor.active == .init(period:1,includeApps:true))
+        precondition(wait { observations.all.count > 5 })
+        let mark = observations.all.count
+        for _ in 0..<200 { monitor.inMenuBar = false;monitor.inMenuBar = true }
+        precondition(monitor.active == .init(period:1,includeApps:true))
+        monitor.suspended = true
+        precondition(monitor.active == nil)
+        _ = wait(0.1)
+        precondition(observations.all.count == mark)
+        monitor.dockInterval = 8
+        monitor.onPage = false
+        monitor.inMenuBar = false
+        precondition(monitor.active == nil)
+        monitor.suspended = false
+        precondition(monitor.active == .init(period:8,includeApps:false))
+        precondition(wait { observations.all.count > mark && monitor.history.count == 1 })
+        monitor.inDock = false
+        let after = observations.all.count
+        _ = wait(0.16)
+        precondition(monitor.active == nil && after == observations.all.count)
     }
 
     static func looksAtThisMac() {
