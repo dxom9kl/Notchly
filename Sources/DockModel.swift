@@ -312,6 +312,12 @@ struct DockOptions: Codable, Equatable, Sendable {
     var agentDisplay: String?
     var customIcons: [String:String] = [:]
     var preferences: [String:String] = [:]
+    func flag(_ name: String, _ fallback: Bool = false) -> Bool {
+        preferences[name].map { $0 == "1" } ?? fallback
+    }
+    mutating func setFlag(_ name: String, _ value: Bool) {
+        preferences[name] = value ? "1":"0"
+    }
     var profiles: [DockProfile]
     var selected: UUID
     var active: DockProfile {

@@ -11,6 +11,10 @@ private extension SettingsPage {
         case .home: tr("програми файли годинник час дата фото блоки хом’як", "apps files clock time date photo blocks hamster pet")
         case .behavior: tr("вібрація наведення затримка анімації сторінка", "haptics vibration hover delay animations start page")
         case .bubble: tr("файли струшування", "files shake")
+        case .dock: tr("програми папки посилання робочі простори монітори край масштаб", "pinned apps folders add running workspaces displays position hide auto magnification")
+        case .dockThemes: tr("іконки стилі колір анімація хом’як", "icons themes size effects pets hamster colors materials animation")
+        case .dockWidgets: DockWidget.allCases.map(\.label).joined(separator:" ") + " widgets gallery"
+        case .windows: tr("вікна перегляд перемикання", "option tab switcher previews keyboard windows") + " ⌥Tab"
         case .media: tr("музика браузер відтворення програми звук хвиля пауза фільтри", "music browser playback apps sound wave pause filters sources") + " YouTube Music Apple Spotify Safari Chrome"
         case .shots: tr("скріншот скрін знімок екран область вікно текст малювати стрілка маркер гарячі клавіші папка буфер", "screenshot capture area window screen text OCR draw arrow highlighter shortcut hotkey folder clipboard")
         case .agents: tr("активність сповіщення ліміти ШІ ключі запитання текст", "activity notifications AI limits keys balances questions hover privacy badge") + " Agents Pro Claude Code Codex API DeepSeek Kimi MiniMax OpenRouter"
@@ -61,6 +65,7 @@ struct SettingsSidebar: View {
                         if search.isEmpty {
                             switch item {
                             case .appearance: heading(tr("Панель", "Panel"))
+                            case .dock: heading(tr("Нижня панель", "Desktop")).padding(.top, 9)
                             case .media: heading(tr("Функції", "Features")).padding(.top, 9)
                             case .about: Divider().padding(.vertical, 8).padding(.horizontal, 8)
                             default: EmptyView()

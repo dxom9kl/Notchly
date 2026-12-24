@@ -1,0 +1,351 @@
+import AppKit
+import Combine
+import UniformTypeIdentifiers
+
+extension NSScreen {
+    var dockDisplayID: CGDirectDisplayID { (deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value ?? 0 }
+    var dockKey: String {
+        if let uuid = CGDisplayCreateUUIDFromDisplayID(dockDisplayID)?.takeRetainedValue() {
+            return CFUUIDCreateString(nil, uuid) as String
+        }
+        return "screen-\(dockDisplayID)"
+    }
+    var internalPanel: Bool { CGDisplayIsBuiltin(dockDisplayID) != 0 }
+}
+
+extension DockEntry {
+    static func pickedURL(_ url: URL) -> Self? {
+        let isFolder = url.isFileURL && (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        return .from(url, folder: isFolder)
+    }
+
+    var url: URL? {
+        switch kind {
+        case .application,.folder,.file: URL(fileURLWithPath:value)
+        case .link: URL(string:value)
+        default: nil
+        }
+    }
+    var glyph: String {
+        switch kind {
+        case .application: "app.fill"
+        case .file: "doc.fill"
+        case .folder: "folder.fill"
+        case .link: "globe"
+        case .widget: widget?.symbol ?? "square.dashed"
+        case .group: "square.grid.2x2.fill"
+        case .divider: "line.vertical"
+        }
+    }
+
+    static func systemPins(_ domain: [String:Any]) -> [DockEntry] {
+        var seen = Set<String>()
+        return ["persistent-apps","persistent-others"].flatMap { domain[$0] as? [[String:Any]] ?? [] }.compactMap { item in
+            guard let tile = item["tile-data"] as? [String:Any] else { return nil }
+            let file = (tile["file-data"] ?? tile["url"]) as? [String:Any]
+            guard let text = file?["_CFURLString"] as? String, let url = URL(string:text),
+                  let entry = pickedURL(url), let key = entry.pinKey, seen.insert(key).inserted else { return nil }
+            return entry
+        }
+    }
+}
+
+struct DockSlot: Identifiable {
+    enum Role { case item, workspace, add, trash, finder, running, separator, more }
+    let id: String
+    let role: Role
+    let name: String
+    let glyph: String
+    var entry: DockEntry?
+    var app: NSRunningApplication?
+    var image: NSImage?
+    var width: CGFloat { role == .separator ? 0.24 : entry?.units ?? 1 }
+    var divider: Bool { role == .separator || entry?.kind == .divider }
+    var appPath: String? { entry?.kind == .application ? entry?.value : app?.bundleURL?.path }
+    var pinned: Bool { role == .item }
+    static var overflow: Self { .init(id:"more", role:.more, name:tr("Ще", "More"), glyph:"ellipsis") }
+}
+
+@MainActor
+final class DockStore: ObservableObject {
+    @Published var options: DockOptions {
+        didSet {
+            guard options != oldValue else { return }
+            write?.cancel()
+            let job = DispatchWorkItem { [weak self] in self?.flush() }
+            write = job
+            DispatchQueue.main.asyncAfter(deadline:.now()+0.15, execute:job)
+        }
+    }
+    @Published private(set) var running: [NSRunningApplication] = []
+    @Published private(set) var activePID: pid_t = 0
+    @Published private(set) var revision = 0
+    @Published var message: String?
+    @Published var shortcutsFailed = Set<String>()
+    @Published var utilityConflicts = Set<String>()
+    @Published var editing: UUID?
+    @Published var previewing: DockTheme?
+    @Published private(set) var batterySaver = false
+    @Published var trashFull = false
+    @Published var windowCounts = [pid_t:Int]()
+    @Published var appBadges = [pid_t:String]()
+    private var write: DispatchWorkItem?
+    private var updates = Set<AnyCancellable>()
+    private var images = [String:NSImage]()
+    private var pending = Set<String>()
+    private var stack: [pid_t] = []
+    private let defaults: UserDefaults
+    private var dismissed: Task<Void,Never>?
+    var settings: () -> Void = {}
+    var displaySettings: (SettingsPage) -> Void = { _ in }
+    var openPage: (SectionID) -> Void = { _ in }
+    var reservedFrames: [String:CGRect] = [:]
+    var toggleWindows: () -> Void = {}
+    var showStudio: () -> Void = {}
+    var refreshWindows: () -> Void = {}
+    var restoreSystem: () -> Void = {}
+
+    static let finderPath = "/System/Library/CoreServices/Finder.app"
+    static let apps = ["/Applications/Safari.app", "/System/Applications/Messages.app", "/System/Applications/Calendar.app",
+                       "/System/Applications/Music.app", "/System/Applications/System Settings.app"]
+    static let preview = Bundle.main.object(forInfoDictionaryKey:"NotchlyPreview") as? Bool == true
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        var initial = DockOptions(applications: Self.apps.filter { FileManager.default.fileExists(atPath:$0) })
+        initial.enabled = Self.preview
+        if Self.preview { initial.setFlag("windows.switcher",true) }
+        if let data = defaults.data(forKey:DockOptions.key) {
+            if let saved = DockOptions.decode(data,defaults:initial) { initial = saved }
+            else {
+                if defaults.data(forKey:DockOptions.key+".recovery") == nil { defaults.set(data,forKey:DockOptions.key+".recovery") }
+                initial.enabled = false
+            }
+        }
+        options = initial
+    }
+
+    func flush() {
+        write?.cancel(); write = nil
+        if let data = try? JSONEncoder().encode(options) { defaults.set(data,forKey:DockOptions.key) }
+    }
+
+    func start() {
+        guard updates.isEmpty else { return }
+        let nc = NSWorkspace.shared.notificationCenter
+        for event in [NSWorkspace.didLaunchApplicationNotification,NSWorkspace.didTerminateApplicationNotification,
+                      NSWorkspace.didActivateApplicationNotification,NSWorkspace.didUnhideApplicationNotification,
+                      NSWorkspace.didHideApplicationNotification] {
+            nc.publisher(for:event).receive(on:DispatchQueue.main)
+                .sink { [weak self] _ in self?.updateApps() }.store(in:&updates)
+        }
+        NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
+            .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.updateEnergy() }.store(in:&updates)
+        updateApps()
+        updateEnergy()
+    }
+
+    func updateEnergy() {
+        let low = ProcessInfo.processInfo.isLowPowerModeEnabled
+        let battery = PowerSystem.read()
+        let value = low || (options.energy && battery?.isCharging == false && battery?.isFull == false)
+        if batterySaver != value { batterySaver = value }
+    }
+    func stop() {
+        updates.removeAll()
+        dismissed?.cancel()
+        images.removeAll()
+        pending.removeAll()
+    }
+
+    func notify(_ text: String) {
+        message = text
+        dismissed?.cancel()
+        dismissed = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(4)) } catch { return }
+            self?.message = nil
+        }
+    }
+
+    private func updateApps() {
+        let ws = NSWorkspace.shared
+        let list = ws.runningApplications.filter { app in
+            app != NSRunningApplication.current && !app.isTerminated && app.activationPolicy == .regular && app.bundleURL != nil
+        }
+        let pids = Set(list.map(\.processIdentifier))
+        let front = ws.frontmostApplication?.processIdentifier ?? 0
+        if front != activePID, pids.contains(front) {
+            stack.removeAll { $0 == front }
+            stack.insert(front,at:0)
+            activePID = front
+        }
+        stack.removeAll { !pids.contains($0) }
+        for app in list where !stack.contains(app.processIdentifier) { stack.append(app.processIdentifier) }
+        let old = running.filter { pids.contains($0.processIdentifier) }
+        let next = old + list.filter { !old.contains($0) }
+        if running != next { running = next }
+    }
+
+    var mostRecent: [NSRunningApplication] {
+        let index = Dictionary(running.map { ($0.processIdentifier,$0) }, uniquingKeysWith: { lhs,_ in lhs })
+        return stack.compactMap { index[$0] }
+    }
+
+    func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true) -> [DockSlot] {
+        let byPath = Dictionary(running.compactMap { app in app.bundleURL.map { ($0.path,app) } },uniquingKeysWith:{ a,_ in a })
+        var slots: [DockSlot] = [.init(id:"space",role:.workspace,name:profile.name,glyph:profile.symbol)]
+        var pinned = Set(profile.items.filter { $0.kind == .application }.map(\.value))
+        if options.showFinder && !pinned.contains(Self.finderPath) {
+            let path = Self.finderPath
+            pinned.insert(path)
+            slots.append(.init(id:"finder",role:.finder,name:"Finder",glyph:"face.smiling",entry:.app(path),
+                               app:byPath[path],image:byPath[path]?.icon ?? catalog.icons[path] ?? icon(path,load:allowLoading)))
+        }
+        for item in profile.items {
+            let app = item.kind == .application ? byPath[item.value] : nil
+            var image: NSImage?
+            if let custom = options.customIcons[item.value] { image = icon(custom,load:allowLoading,custom:true) }
+            if image == nil {
+                switch item.kind {
+                case .application: image = app?.icon ?? catalog.icons[item.value] ?? icon(item.value,load:allowLoading)
+                case .file,.folder: image = icon(item.value,load:allowLoading)
+                default: break
+                }
+            }
+            slots.append(.init(id:item.id.uuidString,role:.item,name:item.alias.isEmpty ? app?.localizedName ?? item.label : item.alias,
+                               glyph:item.glyph,entry:item,app:app,image:image))
+        }
+        if options.showRunning {
+            var divider = true
+            for app in running {
+                guard let path = app.bundleURL?.path, pinned.insert(path).inserted else { continue }
+                if divider {
+                    slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical")); divider=false
+                }
+                let custom = options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
+                slots.append(.init(id:"run."+path,role:.running,name:app.localizedName ?? URL(fileURLWithPath:path).lastPathComponent,
+                                   glyph:"app",entry:.app(path),app:app,image:custom ?? app.icon))
+            }
+        }
+        if options.showAdd { slots.append(.init(id:"add",role:.add,name:tr("Додати до Dock", "Add to Dock"),glyph:"plus")) }
+        if options.showTrash {
+            slots.append(.init(id:"trash",role:.trash,name:tr("Смітник", "Trash"),glyph:trashFull ? "trash.fill" : "trash"))
+        }
+        return slots
+    }
+
+    private func icon(_ path: String, load: Bool, custom: Bool = false) -> NSImage? {
+        let key = custom ? "custom:"+path : path
+        if let cached = images[key] { return cached }
+        guard load, pending.insert(key).inserted else { return nil }
+        Task { [weak self] in
+            let image = await Task.detached(priority:.utility) {
+                if custom, let image = NSImage(contentsOfFile:path) { return AppCatalog.drawn(image) }
+                return AppCatalog.picture(path)
+            }.value
+            guard let self, pending.remove(key) != nil else { return }
+            if images.count >= 512 { images.removeAll(keepingCapacity:true) }
+            images[key] = image
+            revision &+= 1
+        }
+        return nil
+    }
+
+    func changeProfile(_ id: UUID?, _ mutate: (inout DockProfile) -> Void) {
+        guard let i = options.profiles.firstIndex(where:{ $0.id == (id ?? options.selected) }) else { return }
+        var p = options.profiles[i]
+        mutate(&p)
+        p.sanitize()
+        if p != options.profiles[i] { options.profiles[i] = p }
+    }
+
+    func edit(_ entry: UUID, profile: UUID? = nil, _ mutate: (inout DockEntry) -> Void) {
+        changeProfile(profile) { p in
+            if let i = p.items.firstIndex(where:{ $0.id == entry }) { mutate(&p.items[i]) }
+        }
+    }
+
+    func add(_ item: DockEntry, profile: UUID? = nil) {
+        var added = false
+        changeProfile(profile) { added = $0.add(item) }
+        if !added { notify(tr("Цей елемент уже в Dock.", "This item is already in the Dock.")) }
+    }
+
+    func drop(_ urls: [URL], profile: UUID? = nil, before: UUID? = nil) {
+        changeProfile(profile) { p in
+            for item in urls.compactMap(DockEntry.pickedURL) { p.add(item,before:before) }
+        }
+    }
+
+    func selectFiles(profile: UUID? = nil, onlyApps: Bool = false) {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = !onlyApps
+        picker.canChooseFiles = true
+        picker.allowsMultipleSelection = true
+        picker.prompt = tr("Додати", "Add")
+        if onlyApps {
+            picker.directoryURL = URL(fileURLWithPath:"/Applications")
+            picker.allowedContentTypes = [.application]
+        }
+        NSApp.activate(ignoringOtherApps:true)
+        if picker.runModal() == .OK { drop(picker.urls, profile:profile) }
+    }
+
+    func pickIcon(_ path: String) {
+        let picker = NSOpenPanel()
+        picker.allowedContentTypes = [.png,.icns,.svg,.jpeg,.heic]
+        picker.prompt = tr("Застосувати", "Apply")
+        NSApp.activate(ignoringOtherApps:true)
+        guard picker.runModal() == .OK, let url = picker.url, NSImage(contentsOf:url) != nil else { return }
+        images.removeValue(forKey:"custom:"+url.path)
+        options.customIcons[path] = url.path
+        revision &+= 1
+    }
+
+    func importDock() {
+        let pins = DockEntry.systemPins(UserDefaults.standard.persistentDomain(forName:"com.apple.dock") ?? [:])
+        guard !pins.isEmpty else { return notify(tr("Не вдалося знайти закріплені програми.", "No pinned apps could be read.")) }
+        var p = DockProfile(.empty)
+        p.name = "macOS"
+        p.items = pins
+        options.profiles.append(p)
+        options.selected = p.id
+    }
+
+    func switchTo(_ profile: UUID, on screen: String? = nil) {
+        guard options.profiles.contains(where: { $0.id == profile }) else { return }
+        if let screen, options.locations[screen]?.profile != nil { options.locations[screen]?.profile = profile }
+        else { options.selected = profile }
+    }
+
+    func open(_ item: DockEntry, app: NSRunningApplication? = nil, fresh: Bool = false, incognito: Bool = false) {
+        guard item.valid, let url = item.url else { return }
+        let ws = NSWorkspace.shared
+        if item.kind != .application {
+            if !ws.open(url) { notify(tr("Не вдалося відкрити елемент.", "Unable to open this item.")) }
+            return
+        }
+        let browser = ["Google Chrome","Brave Browser","Microsoft Edge","Chromium"].contains(url.deletingPathExtension().lastPathComponent)
+        let profile = browser ? item.options["profile"] : nil
+        if !fresh && !incognito && profile == nil, let app, !app.isTerminated {
+            if app.isActive && options.hideActive { app.hide(); return }
+            if app.isHidden { app.unhide() }
+            if app.activate(options: []) { return }
+        }
+        let config = NSWorkspace.OpenConfiguration()
+        if browser {
+            var args = [String]()
+            if let profile, profile == "Default" || profile.range(of:#"^Profile [0-9]+$"#,options:.regularExpression) != nil {
+                args.append("--profile-directory="+profile)
+            }
+            if incognito { args.append(url.lastPathComponent.contains("Edge") ? "--inprivate" : "--incognito") }
+            if fresh || incognito { args.append("--new-window") }
+            config.arguments = args
+            config.createsNewApplicationInstance = !args.isEmpty
+        }
+        ws.openApplication(at:url,configuration:config) { [weak self] app,error in
+            guard error != nil || app == nil else { return }
+            Task { @MainActor in self?.notify(tr("Не вдалося запустити програму.", "Could not open the app.")) }
+        }
+    }
+}

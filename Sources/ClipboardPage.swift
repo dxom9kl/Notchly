@@ -138,6 +138,11 @@ private struct ClipCard: View {
 
     @ViewBuilder private var content: some View {
         switch clip.kind {
+        case .file,.folder:
+            VStack(spacing:8) {
+                Image(systemName:clip.kind == .folder ? "folder.fill":"doc.fill").font(.system(size:31)).foregroundStyle(obBlue)
+                Text(clip.text).lineLimit(3).font(.caption)
+            }.padding(9)
         case .picture:
             ClipPicture(clip: clip).frame(width: 128, height: 114)
         case .color:

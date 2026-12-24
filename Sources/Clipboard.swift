@@ -2,7 +2,7 @@ import AppKit
 
 /// What was copied: a text or a picture.
 struct Clip: Identifiable, Equatable {
-    enum Kind: Equatable { case text, link, color, picture }
+    enum Kind: String, CaseIterable { case text, link, color, picture, file, folder }
 
     let id = UUID()
     var text = ""
@@ -12,8 +12,10 @@ struct Clip: Identifiable, Equatable {
     /// The app where it was copied.
     var app: String?
     var pinned = false
+    var files: [URL] = []
 
     var kind: Kind {
+        if let first = files.first { return first.hasDirectoryPath ? .folder:.file }
         if picture != nil { return .picture }
         let line = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if Self.hex(line) != nil { return .color }
@@ -29,7 +31,7 @@ struct Clip: Identifiable, Equatable {
         return digits.allSatisfy(\.isHexDigit) ? UInt32(digits, radix: 16) : nil
     }
 
-    static func == (a: Clip, b: Clip) -> Bool { a.text == b.text && a.picture == b.picture }
+    static func == (a: Clip, b: Clip) -> Bool { a.text == b.text && a.picture == b.picture && a.files == b.files }
 
     /// A copy of a picture for a small card.
     static func small(_ picture: Data) -> CGImage? {
@@ -40,10 +42,10 @@ struct Clip: Identifiable, Equatable {
     }
 }
 
-/// Keeps what was copied while Notchly runs. Only pinned texts are saved, because the user asked for them.
+/// Only pinned texts and explicitly pinned file references survive a restart.
 @MainActor
 final class Clipboard: ObservableObject {
-    static let limit = 30, pictureLimit = 8
+    nonisolated static let limit = 30, pictureLimit = 8
 
     @Published private(set) var clips: [Clip] = []
     @Published private(set) var recording = false
@@ -53,10 +55,40 @@ final class Clipboard: ObservableObject {
     private let defaults: UserDefaults
     private var lastChange = 0
     private var monitor: Timer?
+    struct Policy: Codable,Equatable {
+        var limit = Clipboard.limit
+        var retention = 0
+        var files = false
+        var images = true
+        var closeAfterCopy = true
+        var exclusions: Set<String> = []
+    }
+    @Published var policy = Policy() {
+        didSet {
+            if policy != oldValue {
+                if let data = try? JSONEncoder().encode(policy) { defaults.set(data,forKey:"kit.policy") }
+                prune()
+            }
+        }
+    }
+    private var nextPrune = Date.distantPast
+    func prune(now:Date = Date()) {
+        var remaining = max(1,min(500,policy.limit))
+        let next = clips.filter { clip in
+            if clip.pinned { return true }
+            if remaining <= 0 || !policy.images && clip.picture != nil || !policy.files && !clip.files.isEmpty { return false }
+            if policy.retention > 0 && now.timeIntervalSince(clip.date) >= Double(policy.retention) { return false }
+            if let path = clip.app,policy.exclusions.contains(path) { return false }
+            remaining -= 1; return true
+        }
+        if next.count != clips.count { clips = next }
+        nextPrune = now+30
+    }
 
     init(board: NSPasteboard = .general, defaults: UserDefaults = .standard) {
         self.board = board
         self.defaults = defaults
+        if let data = defaults.data(forKey:"kit.policy"),let value = try? JSONDecoder().decode(Policy.self,from:data) { policy = value }
         var pinned = defaults.stringArray(forKey: "kit.pinned") ?? []
         // Notes were a separate tool before 1.6.0. Their text stays available as a pinned card.
         if let notes = defaults.string(forKey: "kit.notes"), !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
@@ -66,6 +98,9 @@ final class Clipboard: ObservableObject {
             defaults.set(pinned, forKey: "kit.pinned")
         }
         clips = pinned.map { Clip(text: $0, pinned: true) }
+        if let bytes = defaults.data(forKey:"kit.filePins"),let groups = try? JSONDecoder().decode([[URL]].self,from:bytes) {
+            clips += groups.filter { !$0.isEmpty && $0.allSatisfy(\.isFileURL) }.map { Clip(text:$0.map(\.lastPathComponent).joined(separator:", "),pinned:true,files:$0) }
+        }
         if defaults.bool(forKey: "kit.history") { setRecording(true) }
     }
 
@@ -95,14 +130,20 @@ final class Clipboard: ObservableObject {
 
     /// Adds what was copied since the last look.
     func look() {
+        if recording && policy.retention > 0 && nextPrune < Date() { prune() }
         guard recording, lastChange != board.changeCount else { return }
         lastChange = board.changeCount
         let formats = board.types ?? []
-        guard Self.mayKeep(formats) else { return }
-        var clip = Clip(app: NSWorkspace.shared.frontmostApplication?.bundleURL?.path)
-        if formats.contains(.string) {
+        let path = NSWorkspace.shared.frontmostApplication?.bundleURL?.path
+        if let path, policy.exclusions.contains(path) { return }
+        guard Self.mayKeep(formats,includeFiles:policy.files) else { return }
+        var clip = Clip(app:path)
+        if formats.contains(.fileURL) {
+            guard let files = board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL],!files.isEmpty else { return }
+            clip.files = Array(files.prefix(100)); clip.text = clip.files.map(\.lastPathComponent).joined(separator:", ")
+        } else if formats.contains(.string) {
             clip.text = board.string(forType: .string) ?? ""
-        } else {
+        } else if policy.images {
             clip.picture = Self.picture(on: board)
         }
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny || board.accessBehavior == .ask { return stopDenied() }
@@ -112,10 +153,10 @@ final class Clipboard: ObservableObject {
     }
 
     /// Passwords and other private things are marked by the app where they were copied. Files belong to the Files page.
-    static func mayKeep(_ formats: [NSPasteboard.PasteboardType]) -> Bool {
-        guard formats.contains(.string) || formats.contains(.png) || formats.contains(.tiff), !formats.contains(.fileURL) else { return false }
+    static func mayKeep(_ formats: [NSPasteboard.PasteboardType], includeFiles: Bool = false) -> Bool {
+        guard formats.contains(.fileURL) ? includeFiles : (formats.contains(.string) || formats.contains(.png) || formats.contains(.tiff)) else { return false }
         return !formats.contains { type in
-            ["transient", "concealed", "autogenerated", "password"].contains { type.rawValue.lowercased().contains($0) }
+            ["transient", "concealed", "autogenerated", "password", "confidential", "sensitive"].contains { type.rawValue.lowercased().contains($0) }
         }
     }
 
@@ -127,10 +168,11 @@ final class Clipboard: ObservableObject {
     }
 
     private func insert(_ clip: Clip) {
+        guard policy.images || clip.picture == nil, !policy.exclusions.contains(clip.app ?? "") else { return }
         // A pinned card stays where it is.
         guard !clips.contains(where: { $0.pinned && $0 == clip }) else { return }
         let pinned = clips.filter(\.pinned)
-        var rest = [clip] + clips.filter { !$0.pinned && $0 != clip }.prefix(Self.limit - 1)
+        var rest = [clip] + clips.filter { !$0.pinned && $0 != clip }.prefix(max(1,min(500,policy.limit)) - 1)
         // Pictures are big, so fewer of them stay.
         var pictures = 0
         rest.removeAll { item in
@@ -143,7 +185,8 @@ final class Clipboard: ObservableObject {
 
     func copy(_ clip: Clip) {
         board.clearContents()
-        if let picture = clip.picture { board.setData(picture, forType: .png) } else { board.setString(clip.text, forType: .string) }
+        if !clip.files.isEmpty { board.writeObjects(clip.files as [NSURL]) }
+        else if let picture = clip.picture { board.setData(picture, forType: .png) } else { board.setString(clip.text, forType: .string) }
         lastChange = board.changeCount
     }
 
@@ -172,7 +215,11 @@ final class Clipboard: ObservableObject {
 
     func clear() { clips.removeAll { !$0.pinned } }
 
-    private func savePinned() { defaults.set(clips.filter(\.pinned).map(\.text), forKey: "kit.pinned") }
+    private func savePinned() {
+        defaults.set(clips.filter { $0.pinned && $0.files.isEmpty }.map(\.text),forKey:"kit.pinned")
+        let references = clips.filter { $0.pinned && !$0.files.isEmpty }.map(\.files)
+        if let data = try? JSONEncoder().encode(references) { defaults.set(data,forKey:"kit.filePins") }
+    }
 
     /// Shows made-up cards in pictures.
     func preview(_ clips: [Clip], recording: Bool) {

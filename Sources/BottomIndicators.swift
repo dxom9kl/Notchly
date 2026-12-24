@@ -66,7 +66,8 @@ final class BottomIndicators {
             badge.hide()
             return
         }
-        guard !hub.volume.rests, !capturing, let screen = NSScreen.notchlyDisplay else {
+        let chosen = hub.dock.options.agentDisplay.flatMap { key in NSScreen.screens.first { $0.dockKey == key } }
+        guard !hub.volume.rests, !capturing, let screen = (activity.visible ? chosen : nil) ?? NSScreen.notchlyDisplay else {
             dismiss()
             badge.hide()
             return
@@ -76,7 +77,7 @@ final class BottomIndicators {
             else { card = .question(activity.questions) }
         }
         let visible = screen.visibleFrame
-        var y = visible.minY + 14
+        var y = max(visible.minY,hub.dock.reservedFrames[screen.dockKey]?.maxY ?? visible.minY) + 14
         let scale = hub.options.appearance.scale
         let still = still, hamster = hub.options.compact.liveHamster
         if activity.visible {

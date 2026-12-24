@@ -1,0 +1,183 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class WidgetServices {
+    let day = WidgetDay()
+    let calendar = DockCalendar()
+    let people = DockPeople()
+    let audio = DockAudio()
+    let voice = VoiceNotes()
+    let metrics = WidgetMetrics()
+    let online = DockOnline()
+    let ledger = AgentLedger()
+    let terminal = DockTerminal()
+    private var current = [DockEntry]()
+    private var lastPace = 0.0
+    private var detailed = false
+    private var choices = [Bool]()
+    private(set) var visible = Set<DockWidget>()
+
+    func update(_ entries:[DockEntry],hub:Hub,expanded:Bool = false) {
+        let options = hub.dock.options
+        let pace = max(1,min(10,Double(options.preferences["metrics.pace"] ?? "") ?? 2))
+        let sources = [hub.options.agents.codexActivity,hub.options.agents.claudeActivity]
+        if current == entries,detailed == expanded,lastPace == pace, choices == sources { return }
+        current = entries; lastPace = pace; detailed = expanded; choices = sources
+        let set = Set(entries.compactMap(\.widget))
+        visible = set
+        var demand = set
+        if expanded { demand.formUnion([.cpu,.rings,.network,.disk,.battery]) }
+        hub.monitor.dockInterval = pace
+        hub.monitor.inDock = !demand.isDisjoint(with:[.cpu,.rings,.memory])
+        hub.agents.inDock = !set.isDisjoint(with:[.agents,.sessions,.limit,.limits,.usage])
+        if set.contains(.usage) && sources.contains(true) { ledger.use(true,options:hub.options.agents) }
+        else { ledger.use(false,options:hub.options.agents) }
+        metrics.use(demand,pace:pace)
+        audio.use(set,volume:hub.volume)
+        online.use(entries)
+        people.use(entries)
+        calendar.use(set)
+    }
+    func sync(_ hub:Hub) {
+        let options = hub.dock.options
+        if !options.enabled { day.stop(); return }
+        day.start(hub.dock)
+        day.tidy(options.profiles)
+        if terminal.running { terminal.apply(options.preferences) }
+    }
+    func dismiss() { voice.stop() }
+    func shutdown(_ hub:Hub) {
+        update([],hub:hub)
+        day.stop(); voice.stop(); terminal.stop()
+    }
+}
+
+extension DockWidget {
+    var popupSize: CGSize {
+        switch self {
+        case .time,.world,.dial,.dayTime,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip:
+            return .init(width:342,height:356)
+        case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.nextEvent,.agenda,.twoEvents,.meeting:
+            return .init(width:365,height:508)
+        case .timer,.focus,.stopwatch,.waterTimer: return .init(width:339,height:389)
+        case .water,.waterMini,.glass: return .init(width:317,height:322)
+        case .mail: return .init(width:344,height:343)
+        case .track,.art,.player,.miniPlayer,.titleOnly: return .init(width:360,height:390)
+        case .volume,.output,.muteMic: return .init(width:326,height:308)
+        case .web,.shortcut: return .init(width:380,height:210)
+        case .units: return .init(width:339,height:348)
+        case .terminal: return .init(width:745,height:435)
+        case .history,.capture: return .init(width:425,height:460)
+        case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather:
+            return .init(width:393,height:521)
+        case .clipboard,.lastCopy: return .init(width:800,height:327)
+        case .github: return .init(width:520,height:308)
+        case .cpu,.memory,.disk,.network,.battery,.rings: return .init(width:372,height:415)
+        case .agents,.sessions,.usage,.limits,.limit: return .init(width:392,height:463)
+        default: return .init(width:390,height:390)
+        }
+    }
+    var monitor: Bool { group == .system && self != .terminal }
+}
+
+struct DockWidgetTile:View {
+    let hub:Hub
+    let entry:DockEntry
+    let widget:DockWidget
+    let theme:DockTheme
+    let size:CGSize
+    let live:Bool
+    var sample = false
+    private var services: WidgetServices { hub.widgets }
+    private var unit:CGFloat { min(size.width,size.height) }
+
+    var body:some View {
+        Group {
+            switch widget {
+            case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip,.dayNumber,.dateLine,.monthDots,.yearDots,.calendar,.week:
+                WidgetClockFace(entry:entry,widget:widget,theme:theme,size:size,sample:sample)
+            case .focus,.timer,.stopwatch,.waterTimer:
+                WidgetTimerFace(data:services.day,entry:entry,size:size,theme:theme)
+            case .nextEvent,.agenda,.twoEvents,.meeting,.tasks:
+                DockCalendarFace(data:services.calendar,entry:entry,size:size)
+            case .note,.water,.glass,.waterMini:
+                WidgetDailyFace(day:services.day,entry:entry,unit:unit)
+            case .mail,.contact,.favorites:
+                DockPeopleFace(data:services.people,entry:entry,unit:unit)
+            case .track,.art,.titleOnly,.player,.miniPlayer:
+                WidgetMediaFace(player:hub.player,widget:widget,size:size)
+            case .volume,.output,.muteMic:
+                WidgetOutputFace(sound:hub.sound,audio:services.audio,widget:widget,unit:unit)
+            case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
+                DockOnlineFace(data:services.online,entry:entry,size:size,widget:widget)
+            case .cpu,.memory,.disk,.network,.battery,.rings:
+                DockMetersFace(monitor:hub.monitor,metrics:services.metrics,widget:widget,size:size)
+            case .shelf,.recent,.airdrop,.links,.shortcut,.capture,.history:
+                DockFileFace(shelf:hub.shelf,day:services.day,shots:hub.shots,widget:widget,unit:unit)
+            case .agents,.sessions,.limit,.limits,.usage:
+                DockAgentFace(hub:hub,agents:hub.agents,ledger:services.ledger,entry:entry,size:size,live:live)
+            case .snippets,.clipboard,.lastCopy:
+                DockClipboardFace(board:hub.clipboard,day:services.day,widget:widget,unit:unit)
+            case .voice,.switches,.picker,.emoji,.units,.web,.find,.terminal,.windows:
+                let shape = RoundedRectangle(cornerRadius:unit*0.22)
+                Image(systemName:widget.symbol).font(.system(size:unit*0.46,weight:.medium))
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(widget == .terminal ? Color.mint:theme.foreground)
+                    .frame(width:unit*0.87,height:unit*0.87)
+                    .background(widget == .terminal ? Color(dock:0x141423):theme.foreground.opacity(0.12),in:shape)
+                    .overlay(shape.strokeBorder(theme.foreground.opacity(0.15)))
+            }
+        }.frame(width:size.width,height:size.height).clipped().accessibilityLabel(widget.label)
+    }
+}
+
+struct DockWidgetPanel:View {
+    let hub:Hub
+    @ObservedObject var store: DockStore
+    let entry: DockEntry
+    let widget: DockWidget
+    let profile: UUID
+    let configure:()->Void
+    let close:()->Void
+    private var services:WidgetServices { hub.widgets }
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:13) {
+            DockPopoverTitle(title:entry.label,symbol:widget.symbol,configure:configure,close:close)
+            panel.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+        }.foregroundStyle(.primary).padding(17)
+    }
+    @ViewBuilder private var panel:some View {
+        switch widget {
+        case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip:
+            VStack(alignment:.leading,spacing:10) { WorldClockPanel(entry:entry) }
+        case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.tasks,.nextEvent,.agenda,.twoEvents,.meeting:
+            DockCalendarPanel(data:services.calendar,entry:entry)
+        case .water,.glass,.waterMini,.note: WidgetDailyPanel(day:services.day,entry:entry)
+        case .focus,.timer,.stopwatch,.waterTimer: WidgetTimerPanel(data:services.day,entry:entry)
+        case .mail,.contact,.favorites: DockPeoplePanel(data:services.people,store:store,profile:profile,initial:entry)
+        case .track,.art,.titleOnly,.player,.miniPlayer: DockMusicPanel(player:hub.player,audio:services.audio,close:close)
+        case .output,.volume,.muteMic,.switches: DockSoundPanel(audio:services.audio,sound:hub.sound,widget:widget)
+        case .voice: VoiceNotesPanel(notes:services.voice)
+        case .history,.capture: WidgetCapturePanel(shots:hub.shots,store:store,history:widget == .history,close:close)
+        case .picker: DockAction(title:tr("Вибрати колір","Pick a color"),symbol:"eyedropper") { close(); DockColorPicker.pick(hub.shots) }
+        case .emoji: WidgetEmojiPanel(clipboard:hub.clipboard,close:close)
+        case .web: WidgetWebSearch(store:store,close:close)
+        case .units: WidgetUnitsPanel(clipboard:hub.clipboard)
+        case .find,.recent: SearchFilesPanel(shelf:hub.shelf,recent:widget == .recent,close:close)
+        case .windows: DockAction(title:tr("Вибрати вікно","Switch windows"),symbol:"macwindow.on.rectangle") { close(); store.toggleWindows() }
+        case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
+            DockOnlinePanel(data:services.online,store:store,profile:profile,initial:entry)
+        case .network,.disk,.cpu,.rings,.memory,.battery:
+            DockMetersPanel(store:store,metrics:services.metrics,monitor:hub.monitor)
+        case .terminal: DockTerminalPanel(terminal:services.terminal,store:store)
+        case .airdrop,.shelf: WidgetShelfPanel(shelf:hub.shelf,airdrop:widget == .airdrop,close:close)
+        case .links: WidgetLinksPanel(day:services.day,close:close)
+        case .shortcut: WidgetShortcutPanel(store:store,entry:entry,profile:profile,close:close)
+        case .agents,.sessions,.limit,.limits,.usage: DockAgentPanel(hub:hub,agents:hub.agents,ledger:services.ledger,item:entry,close:close)
+        case .clipboard,.lastCopy: DockClipboardPanel(board:hub.clipboard,close:close)
+        case .snippets: DockSnippetsPanel(data:services.day,clipboard:hub.clipboard,close:close)
+        }
+    }
+}

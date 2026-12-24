@@ -198,11 +198,27 @@ final class Volume {
     var enabled = false {
         didSet {
             guard enabled != oldValue else { return }
-            if enabled { start() } else { stop() }
+            if watchedByDock { takeKeys() }
+            else if enabled { start() } else { stop() }
         }
     }
+    // Watching a tile alone must never take over volume keys.
+    var watchedByDock = false {
+        didSet {
+            guard watchedByDock != oldValue, !enabled else { return }
+            if watchedByDock { start() } else { stop() }
+        }
+    }
+    var observed: (VolumeLevel?) -> Void = { _ in }
+    var output: VolumeLevel? { level }
+    func setOutput(_ new:VolumeLevel) {
+        guard let device = device ?? SoundDevice.current() else { return }
+        level = new
+        quietUntil = Date(timeIntervalSinceNow:0.18)
+        work.async { SoundDevice.set(new,of:device) }
+    }
     private var device: AudioObjectID?
-    private var level: VolumeLevel?
+    private var level: VolumeLevel? { didSet { if level != oldValue { observed(level) } } }
     private var keys: VolumeKeys?
     var hasKeys: Bool { keys != nil }
     /// The device answers a moment after a key. Until then its old values don't count.
@@ -260,7 +276,7 @@ final class Volume {
 
     /// Another device has its own volume. That is no news.
     private func follow() {
-        guard enabled else { return }
+        guard enabled || watchedByDock else { return }
         listen(false)
         device = SoundDevice.current()
         level = device.flatMap(SoundDevice.level)
@@ -281,6 +297,7 @@ final class Volume {
         level = now
         // A newly granted permission applies to the next press. macOS already
         // handled this one and may have displayed its own indicator.
+        guard enabled else { return }
         guard let keys, AXIsProcessTrusted() else { takeKeys(); return }
         if keys.presentsChange(from: old, to: now) { announce(now) }
     }
@@ -310,7 +327,7 @@ final class Volume {
     private func wantKeys() {
         var wanted = VolumeKeys.Wanted()
         if !rests {
-            if let device, level != nil {
+            if enabled, let device, level != nil {
                 wanted.steps = SoundDevice.canChange(device)
                 wanted.mute = SoundDevice.canMute(device)
             }

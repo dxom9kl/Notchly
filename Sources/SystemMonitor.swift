@@ -28,6 +28,8 @@ final class SystemMonitor: ObservableObject {
 
     @Published private(set) var load: SystemLoad?
     @Published private(set) var history: [SystemLoad] = []
+    var inDock = false { didSet { if inDock != oldValue { restart() } } }
+    var dockInterval: Double = 3 { didSet { if inDock && dockInterval != oldValue { restart() } } }
     var inMenuBar = false { didSet { if inMenuBar != oldValue { restart() } } }
     var onPage = false { didSet { if onPage != oldValue { restart() } } }
 
@@ -52,7 +54,7 @@ final class SystemMonitor: ObservableObject {
     private func restart() {
         loop?.cancel()
         loop = nil
-        guard inMenuBar || onPage else { return }
+        guard inMenuBar || onPage || inDock else { return }
         // After a pause the line would join numbers from different times. The old ones stay until there is a new one.
         var old = ProcessInfo.processInfo.systemUptime - lastLook > 10 * pace
         loop = Task { [weak self] in
@@ -64,7 +66,7 @@ final class SystemMonitor: ObservableObject {
                 load = next
                 history = (old ? [] : history.suffix(Self.samples - 1)) + [next]
                 old = false
-                try? await Task.sleep(for: .seconds((onPage ? 1.5 : 3) * pace), tolerance: .seconds((onPage ? 0.1 : 0.5) * pace))
+                try? await Task.sleep(for: .seconds((onPage ? 1.5 : inDock ? max(0.5,min(inMenuBar ? 3 : 30,dockInterval)) : 3) * pace), tolerance: .seconds((onPage ? 0.1 : 0.5) * pace))
             }
         }
     }

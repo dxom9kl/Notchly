@@ -50,6 +50,41 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shots = hub.$options.map(\.shots).removeDuplicates { ($0.area, $0.screen, $0.words) == ($1.area, $1.screen, $1.words) }
         // While somebody chooses new keys in the settings, the old ones must not do anything.
         let resting = NotificationCenter.default.publisher(for: .init("NotchlyKeysRest")).map { $0.object as? Bool == true }.prepend(false).removeDuplicates()
+        hub.dock.$options.map { WindowPreferences($0.preferences) }.removeDuplicates()
+            .combineLatest(resting).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests in
+                guard let self else { return }
+                controller.dock.switcher.end(immediate:true)
+                var conflicts = Set<String>()
+                @MainActor func bind(_ name:HotKeys.Name,_ combo:KeyCombo,_ active:Bool,_ perform:@escaping (IslandController)->Void) {
+                    if !hotKeys.set(name,rests || !active ? .none:combo,act:{ [weak self] in
+                        if let controller = self?.controller { perform(controller) }
+                    }) { conflicts.insert(combo.label) }
+                }
+                let held = prefs.command ? 256:2048
+                bind(.nextWindow,.init(48,held),prefs.enabled) { $0.dock.switcher.hotkey(direction:1,same:false) }
+                bind(.backWindow,.init(48,held+512),prefs.enabled) { $0.dock.switcher.hotkey(direction:-1,same:false) }
+                bind(.sameWindow,.init(50,2048),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:1,same:true) }
+                bind(.priorWindow,.init(50,2560),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:-1,same:true) }
+                bind(.nextSpace,.init(124,6144),prefs.workspaces) { $0.hub.dock.options.cycle() }
+                bind(.priorSpace,.init(123,6144),prefs.workspaces) { $0.hub.dock.options.cycle(by:-1) }
+                if !rests { hub.dock.shortcutsFailed = conflicts }
+            }.store(in:&observations)
+        let utilities = hub.dock.$options.map { value in
+            [value.flag("paste.keys"),value.enabled && value.flag("terminal.keys") && value.profiles.contains { profile in
+                profile.items.contains { $0.widget == .terminal }
+            }]
+        }.removeDuplicates()
+        utilities.combineLatest(resting).receive(on:DispatchQueue.main).sink { [weak self] active, rests in
+            guard let self else { return }
+            var conflicts = Set<String>()
+            for (i,entry) in [(HotKeys.Name.pasteBoard,KeyCombo(9,6144),DockWidget.clipboard),
+                              (.terminal,KeyCombo(17,6144),.terminal)].enumerated() {
+                if !hotKeys.set(entry.0,active[i] && !rests ? entry.1:.none,act:{ [weak self] in
+                    self?.controller.dock.summon(entry.2)
+                }) { conflicts.insert(entry.1.label) }
+            }
+            if !rests { hub.dock.utilityConflicts = conflicts }
+        }.store(in:&observations)
         shots.combineLatest(resting).receive(on: DispatchQueue.main).sink { [weak self] options, rests in
             guard let self else { return }
             var refused = Set<HotKeys.Name>()
@@ -74,6 +109,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.dock.shutdown()
         controller?.hub.tray.stop()
         hotKeys.stop()
     }
@@ -122,6 +158,8 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private static var tip: String { tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu") }
 
+    @objc private func dockSettings() { controller.hub.dock.settings() }
+
     private func refreshMenus() {
         let quit = tr("Вийти з Notchly", "Quit Notchly")
         let bar = NSMenu()
@@ -161,6 +199,9 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let apps = quickMenu.addItem(withTitle: tr("Приховані значки", "Hidden icons"), action: #selector(showApps), keyEquivalent: "")
         apps.target = self
         apps.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+        let dockItem = quickMenu.addItem(withTitle:tr("Налаштувати Dock…","Configure Dock…"),action:#selector(dockSettings),keyEquivalent:"")
+        dockItem.image = NSImage(systemSymbolName:"dock.rectangle",accessibilityDescription:nil)
+        dockItem.target = self
         let settings = quickMenu.addItem(withTitle: advancedTitle + "…", action: #selector(advanced), keyEquivalent: ",")
         settings.target = self
         settings.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)

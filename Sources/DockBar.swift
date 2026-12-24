@@ -1,0 +1,247 @@
+import SwiftUI
+import AppKit
+
+struct DockBarView: View {
+    @ObservedObject var state: DockBarState
+    @ObservedObject var store: DockStore
+    let hub: Hub
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    private var spec: DockLayout { state.layout }
+    private var g: DockGeometry { spec.geometry }
+    private var theme: DockTheme { spec.profile.theme }
+    private var motion: Bool { !reduce && !store.batterySaver && hub.options.behavior.animations }
+    private var hovered: Int? { state.pointer.flatMap(g.hit) }
+    private var animating: Bool { motion && state.shown && (state.pointer != nil || state.reaction > 0 || store.options.flag("liveScenes")) }
+
+    var body: some View {
+        let tiles = g.tiles(pointer:reduce ? nil:state.pointer)
+        let box = g.box, o = spec.origin
+        ZStack(alignment:.topLeading) {
+            DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact)
+                .frame(width:box.width,height:box.height)
+                .shadow(color:.black.opacity(0.3),radius:5,y:2)
+                .contentShape(Rectangle())
+                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width) }
+                .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
+                .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
+                    DockTransfer.receive(providers,store:store,profile:spec.profile.id)
+                }
+                .offset(x:o.x,y:o.y)
+            ForEach(Array(spec.slots.enumerated()),id:\.element.id) { index,slot in
+                if tiles.indices.contains(index) {
+                    tile(slot,index,tiles[index])
+                }
+            }
+            if let i = hovered, spec.slots.indices.contains(i), !spec.slots[i].divider,
+               store.options.showLabels, state.owner?.popup.showing != true {
+                label(spec.slots[i].name,tiles[i])
+            }
+            if let message = store.message {
+                label(message,.init(center:g.span/2,scale:1,lift:0)).id(message)
+            }
+        }
+        .frame(width:spec.frame.width,height:spec.frame.height,alignment:.topLeading)
+        .foregroundStyle(theme.foreground)
+        .animation(motion ? .spring(response:0.19,dampingFraction:0.82):nil,value:state.pointer)
+        .animation(motion ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
+        .animation(motion ? .easeInOut(duration:0.25):nil,value:theme)
+        .offset(x:state.shown || reduce || !g.edge.vertical ? 0:g.edge == .left ? -g.cross:g.cross,
+                y:state.shown || reduce || g.edge.vertical ? 0:g.cross)
+        .opacity(state.shown ? 1:0)
+        .animation(reduce ? .easeOut(duration:0.09):state.shown ? .spring(response:0.32,dampingFraction:0.83):.easeIn(duration:0.2),value:state.shown)
+    }
+
+    private func label(_ text:String, _ tile:DockGeometry.Tile) -> some View {
+        let o = spec.origin, v = g.edge.vertical
+        let maxWidth = v ? min(166,max(40,spec.frame.width-g.cross-12)):min(224,spec.frame.width-8)
+        let pos = min(spec.frame.width-maxWidth*0.5-2,max(maxWidth*0.5+2,o.x+tile.center))
+        let x = v ? (g.edge == .left ? spec.frame.width-maxWidth/2-2:maxWidth/2+2):pos
+        let y = v ? o.y+tile.center:o.y-(tile.lift*1.75)-16
+        return Text(text).font(.system(size:12,weight:.medium)).foregroundStyle(.white)
+            .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
+            .padding(.horizontal,8).padding(.vertical,5)
+            .fixedSize(horizontal:false,vertical:true)
+            .background(Color(dock:0x161621).opacity(0.94),in:RoundedRectangle(cornerRadius:9))
+            .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(.white.opacity(0.17)))
+            .frame(width:maxWidth,alignment:v ? (g.edge == .left ? .leading:.trailing):.center)
+            .position(x:x,y:max(14,y)).allowsHitTesting(false).zIndex(4)
+    }
+
+    private func tile(_ slot:DockSlot,_ index:Int,_ t:DockGeometry.Tile) -> some View {
+        let o = spec.origin
+        let across = g.cross/2 + (g.edge == .left ? t.lift:-t.lift)
+        let v = g.edge.vertical
+        let w = v ? g.unit:g.widths[index]
+        let h = v ? g.widths[index]:g.unit
+        return DockTileButton(state:state,store:store,hub:hub,slot:slot,index:index,
+                              size:CGSize(width:w,height:h),hot:hovered == index,live:animating)
+            .scaleEffect(t.scale)
+            .position(x:o.x+(v ? across:t.center),y:o.y+(v ? t.center:across))
+            .zIndex(hovered == index ? 2:1)
+            .transition(.scale(scale:0.68).combined(with:.opacity))
+    }
+}
+
+private struct DockTileButton: View {
+    let state: DockBarState
+    let store: DockStore
+    let hub: Hub
+    let slot: DockSlot
+    let index: Int
+    let size: CGSize
+    let hot,live: Bool
+    @State private var target = false
+    private var spec: DockLayout { state.layout }
+    private var g: DockGeometry { spec.geometry }
+    private var theme: DockTheme { spec.profile.theme }
+    private var u: CGFloat { g.unit }
+    private var selected: Bool { slot.app?.processIdentifier == store.activePID }
+
+    var body: some View {
+        Group {
+            if slot.pinned,let item = slot.entry {
+                button.onDrag { DockTransfer.provider(item,profile:spec.profile.id) }
+            } else if slot.role == .running,let url = slot.entry?.url {
+                button.onDrag { NSItemProvider(object:url as NSURL) }
+            } else { button }
+        }
+        .onDrop(of:DockTransfer.accepted,isTargeted:$target) { providers in
+            DockTransfer.receive(providers,store:store,profile:spec.profile.id,before:slot.pinned ? slot.entry?.id:nil) {
+                DockTransfer.acceptFiles($0,at:slot,profile:spec.profile.id,hub:hub)
+            }
+        }
+        .contextMenu {
+            DockSlotMenu(state:state,slot:slot,index:index,store:store)
+        }
+    }
+
+    private var button: some View {
+        Button {
+            state.react(at:g.center(index)/g.span)
+            state.owner?.activate(slot,at:index,in:state)
+        } label: {
+            artwork.frame(width:size.width,height:size.height)
+                .overlay { if target { RoundedRectangle(cornerRadius:u*0.24).strokeBorder(theme.accent,lineWidth:2) } }
+                .overlay(alignment:.topTrailing) {
+                    if let app = slot.app, store.options.showBadges, let text = store.appBadges[app.processIdentifier], !text.isEmpty {
+                        Text(text).foregroundStyle(.white).font(.system(size:max(9,u*0.2),weight:.bold))
+                            .lineLimit(1).padding(.horizontal,4).frame(minWidth:15,minHeight:15)
+                            .background(.red,in:Capsule())
+                    }
+                }
+                .overlay {
+                    if let app = slot.app {
+                        let sign: CGFloat = g.edge == .right ? 1:-1
+                        let color = store.options.tint.flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
+                        DockRunningMark(marker:store.options.marker,theme:theme,color:color,
+                                        windows:store.windowCounts[app.processIdentifier] ?? 1,
+                                        selected:selected,vertical:g.edge.vertical)
+                            .offset(x:g.edge.vertical ? (u*0.5+3)*sign:0,y:g.edge.vertical ? 0:u*0.5+3)
+                    }
+                }
+                .contentShape(Rectangle())
+        }.buttonStyle(DockPressStyle()).accessibilityLabel(slot.name)
+    }
+
+    @ViewBuilder private var artwork: some View {
+        if slot.divider {
+            Capsule().fill(theme.foreground.opacity(0.27))
+                .frame(width:g.edge.vertical ? u*0.72:1.2,height:g.edge.vertical ? 1.2:u*0.72)
+        } else if slot.role == .workspace {
+            DockCompanion(pet:store.options.pet.resolved(for:theme),symbol:slot.glyph,side:u,moving:live,hovered:hot)
+        } else if let entry = slot.entry, let widget = entry.widget {
+            DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:size,live:live)
+        } else if slot.role == .add || slot.role == .more || slot.role == .trash {
+            Image(systemName:slot.glyph).symbolRenderingMode(.hierarchical)
+                .font(.system(size:u*0.43,weight:.medium))
+                .frame(width:u*0.84,height:u*0.84)
+                .background(theme.foreground.opacity(hot ? 0.17:0.09),in:RoundedRectangle(cornerRadius:u*0.26))
+        } else {
+            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.icons,side:u,foreground:theme.foreground)
+                .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
+        }
+    }
+}
+
+struct DockPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    func makeBody(configuration:Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduce ? 0.88:1)
+            .opacity(configuration.isPressed ? 0.72:1)
+            .animation(reduce ? nil:.spring(response:0.2,dampingFraction:0.72),value:configuration.isPressed)
+    }
+}
+
+struct DockBaseMenu: View {
+    let store: DockStore
+    let profile: UUID
+    let screen: String
+    var body: some View {
+        Menu(tr("Робочий простір", "Workspace")) {
+            ForEach(store.options.profiles) { p in
+                Button { store.switchTo(p.id,on:screen) } label: {
+                    Label(p.name,systemImage:p.id == profile ? "checkmark":p.symbol)
+                }
+            }
+        }
+        Menu(tr("Додати до Dock", "Add to Dock")) {
+            Button(tr("Програми…","Apps…")) { store.selectFiles(profile:profile,onlyApps:true) }
+            Button(tr("Файли або папки…","Files or folders…")) { store.selectFiles(profile:profile) }
+            Button(tr("Роздільник","Divider")) { store.add(.init(kind:.divider),profile:profile) }
+            Button(tr("Віджети…","Widgets…")) { store.options.selected = profile; store.displaySettings(.dockWidgets) }
+        }
+        Button(tr("Теми та значки…","Themes & icons…")) { store.options.selected = profile; store.displaySettings(.dockThemes) }
+        Button(tr("Налаштувати Dock…","Configure Dock…")) { store.options.selected = profile; store.settings() }
+    }
+}
+
+private struct DockSlotMenu: View {
+    let state: DockBarState
+    let slot: DockSlot
+    let index: Int
+    let store: DockStore
+    private var profile: UUID { state.layout.profile.id }
+
+    var body: some View {
+        if let app = slot.app {
+            Button(tr("Усі вікна","All windows")) { state.owner?.applicationWindows(state,index,app,false) }
+            if app.isHidden { Button(tr("Показати", "Show")) { app.unhide(); app.activate() } }
+            else { Button(tr("Сховати", "Hide")) { app.hide() } }
+            if app.bundleIdentifier != "com.apple.finder" { Button(tr("Вийти","Quit")) { app.terminate() } }
+        }
+        if let path = slot.appPath {
+            if let browser = slot.entry, ["Google Chrome","Chromium","Microsoft Edge","Brave Browser"].contains(URL(fileURLWithPath:path).deletingPathExtension().lastPathComponent) {
+                Button(tr("Нове вікно","New window")) { store.open(browser,fresh:true) }
+                Button(tr("Приватне вікно","Private window")) { store.open(browser,incognito:true) }
+            }
+            Button(tr("Вибрати значок…","Choose icon…")) { store.pickIcon(path) }
+            if store.options.customIcons[path] != nil {
+                Button(tr("Стандартний значок","Default icon")) { store.options.customIcons.removeValue(forKey:path) }
+            }
+        }
+        if let url = slot.entry?.url, url.isFileURL {
+            Button(tr("Показати у Finder","Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+            if slot.entry?.kind == .folder {
+                Button(tr("Відкрити папку","Open folder")) { NSWorkspace.shared.open(url) }
+            }
+        }
+        if slot.role == .trash {
+            Button(tr("Відкрити Смітник","Open Trash")) { store.openTrash() }
+            Button(tr("Спорожнити Смітник…","Empty Trash…")) { store.emptyTrash() }
+        }
+        if slot.pinned, let entry = slot.entry {
+            Divider()
+            if entry.kind != .divider {
+                Button(tr("Редагувати…","Edit…")) {
+                    store.options.selected = profile; store.editing = entry.id; store.settings()
+                }
+            }
+            Button(tr("Прибрати з Dock", "Remove from Dock")) { store.changeProfile(profile) { $0.items.removeAll { $0.id == entry.id } } }
+        } else if slot.role == .running, let entry = slot.entry {
+            Button(tr("Залишити в Dock","Keep in Dock")) { store.add(entry,profile:profile) }
+        }
+        Divider()
+        DockBaseMenu(store:store,profile:profile,screen:state.layout.screen)
+    }
+}

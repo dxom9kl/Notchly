@@ -88,15 +88,21 @@ final class Hub: ObservableObject {
     var activity: AgentActivity { options.popups.agentEdge == .top ? liveActivity : AgentActivity() }
     var bottomActivity: AgentActivity { options.popups.agentEdge == .bottom ? liveActivity : AgentActivity() }
     var previewQuestion: () -> Void = {}
-    let player = Player()
+    let player: Player
     let shelf = Shelf()
     let airpods = AirPods()
     let power = Power()
     let downloads = Downloads()
-    let clipboard = Clipboard()
+    let clipboard: Clipboard
+    init(monitor:Bool = true, pasteboard:NSPasteboard = .general) {
+        player = Player(monitor:monitor)
+        clipboard = Clipboard(board:pasteboard)
+    }
     let shots = Shots()
     let pins = Pins()
     let apps = AppCatalog()
+    let dock = DockStore()
+    lazy var widgets = WidgetServices()
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()

@@ -131,6 +131,13 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         anchor = items.first
     }
 
+    func removeReference(_ url:URL) {
+        items.removeAll { $0 == url }
+        selected.remove(url)
+        downloads.removeAll { $0 == url.path }
+        save()
+    }
+
     fileprivate func removeSelected() {
         for url in selected where url.deletingLastPathComponent().path == Self.pastedFolder.path {
             try? FileManager.default.trashItem(at: url, resultingItemURL: nil)

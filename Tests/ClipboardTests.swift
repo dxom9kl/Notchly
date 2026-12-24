@@ -15,7 +15,28 @@ struct ClipboardTests {
         recognizesKinds()
         keepsHistory(board, defaults)
         movesNotes(board, defaults)
+        rules(board,defaults)
         print("PASS — kinds of clips, private and repeated clips, limits, pinned cards and old notes")
+    }
+
+    static func rules(_ board:NSPasteboard,_ defaults:UserDefaults) {
+        let service = Clipboard(board:board,defaults:defaults)
+        service.setRecording(true)
+        let url = URL(fileURLWithPath:"/tmp/NotchlySample",isDirectory:true)
+        service.policy.files = true
+        board.clearContents(); board.writeObjects([url as NSURL]); service.look()
+        precondition(service.clips.first?.files == [url] && service.clips.first?.kind == .folder)
+        service.togglePin(service.clips[0])
+        service.policy.files = false; service.policy.retention = 60
+        let copy = Clipboard(board:board,defaults:defaults)
+        precondition(copy.clips.first?.files == [url])
+        service.put(text:"expires")
+        service.prune(now:Date()+100)
+        precondition(service.clips.count == 1 && service.clips[0].pinned)
+        service.policy.exclusions = [Bundle.main.bundlePath]
+        service.put(text:"skip excluded"); precondition(service.clips.count == 1)
+        precondition(!Clipboard.mayKeep([.fileURL,.init("com.example.Confidential")],includeFiles:true))
+        service.setRecording(false); copy.setRecording(false)
     }
 
     static func recognizesKinds() {

@@ -1,2 +1,8 @@
 "Аудіофайли" = "Audio files";
-"NSAppleEventsUsageDescription" = "Notchly connects to your music player or YouTube tab to show the title and cover art and control playback.";
+"NSAppleEventsUsageDescription" = "Notchly controls your player or browser and shows the current track. If you choose, it can also count unread Mail messages or ask Finder to empty the Trash.";
+"NSCalendarsFullAccessUsageDescription" = "Notchly shows selected calendar events and upcoming meetings in your Dock widgets.";
+"NSRemindersFullAccessUsageDescription" = "Notchly lets you view, add and complete reminders in the Dock.";
+"NSContactsUsageDescription" = "Choose contacts for quick calls and messages in your Dock.";
+"NSMicrophoneUsageDescription" = "Notchly uses the microphone when you start a voice note or enable microphone audio for a recording.";
+"NSCameraUsageDescription" = "Include your camera in a screen recording when you choose to.";
+"NSAudioCaptureUsageDescription" = "Include app audio in your screen recordings when you choose to.";

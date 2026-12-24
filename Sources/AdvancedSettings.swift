@@ -84,7 +84,7 @@ final class SettingsController: NSWindowController {
 }
 
 enum SettingsPage: CaseIterable {
-    case appearance, compact, popups, tabs, home, behavior, media, shots, agents, menuBar, bubble, about
+    case appearance, compact, popups, tabs, home, behavior, dock, dockThemes, dockWidgets, windows, media, shots, agents, menuBar, bubble, about
 
     var title: String {
         switch self {
@@ -94,6 +94,10 @@ enum SettingsPage: CaseIterable {
         case .tabs: tr("Вкладки", "Tabs")
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
+        case .dock: "Dock"
+        case .dockThemes: tr("Теми та значки", "Themes & icons")
+        case .dockWidgets: tr("Віджети", "Widgets")
+        case .windows: tr("Вікна", "Windows")
         case .media: tr("Медіа", "Media")
         case .shots: tr("Знімки екрана", "Screenshots")
         case .bubble: tr("Бульбашка", "Bubble")
@@ -111,6 +115,10 @@ enum SettingsPage: CaseIterable {
         case .tabs: "rectangle.3.group.fill"
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
+        case .dock: "dock.rectangle"
+        case .dockThemes: "swatchpalette.fill"
+        case .dockWidgets: "square.grid.2x2.fill"
+        case .windows: "macwindow.on.rectangle"
         case .media: "waveform"
         case .shots: "camera.viewfinder"
         case .bubble: "bubbles.and.sparkles.fill"
@@ -128,6 +136,10 @@ enum SettingsPage: CaseIterable {
         case .tabs: .indigo
         case .behavior: .orange
         case .home: .teal
+        case .dock: .blue
+        case .dockThemes: .pink
+        case .dockWidgets: .teal
+        case .windows: .indigo
         case .media: .purple
         case .shots: .green
         case .bubble: .cyan
@@ -208,7 +220,7 @@ extension SettingsPart {
     }
 }
 
-private struct SettingsView: SettingsPart {
+struct SettingsView: SettingsPart {
     @ObservedObject var hub: Hub
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject private var updates = AppUpdates.shared
@@ -229,7 +241,7 @@ private struct SettingsView: SettingsPart {
                 HStack {
                     Text(page.title).font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    if page != .about {
+                    if page != .about && page != .dockWidgets {
                         Button { confirmingReset = true } label: {
                             Label(tr("Скинути", "Reset"), systemImage: "arrow.counterclockwise")
                                 .font(.system(size: 12, weight: .medium))
@@ -257,6 +269,10 @@ private struct SettingsView: SettingsPart {
                         case .tabs: TabsSettings(hub: hub)
                         case .behavior: behavior
                         case .home: home
+                        case .dock: DockSettings(hub:hub,store:hub.dock)
+                        case .dockThemes: DockThemeSettings(hub:hub,store:hub.dock)
+                        case .dockWidgets: DockGallery(hub:hub,store:hub.dock)
+                        case .windows: WindowSettings(store:hub.dock)
                         case .media: MediaSettings(hub: hub, catalog: hub.apps)
                         case .shots: ShotSettings(hub: hub, shots: hub.shots)
                         case .bubble: BubbleSettings(hub: hub)
@@ -314,6 +330,7 @@ private struct SettingsView: SettingsPart {
         case .tabs: hub.options.tabs = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
+        case .dock,.dockThemes,.windows,.dockWidgets: hub.dock.reset(page)
         case .media: hub.options.media = .init()
         case .shots: hub.options.shots = .init()
         case .bubble: hub.options.bubble = .init()

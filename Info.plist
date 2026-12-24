@@ -30,6 +30,12 @@
     <key>SURequireFeedBundleIdentifier</key><true/>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>Notchly визначає активний трек у плеєрі або вкладку YouTube в браузері, щоб показати назву, обкладинку й керувати відтворенням.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Notchly керує програвачем чи браузером і показує поточний трек. За вашим вибором може також рахувати непрочитані листи в Пошті або просити Finder очистити Смітник.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key><string>Notchly показує вибрані події та наступні зустрічі у віджетах календаря.</string>
+    <key>NSRemindersFullAccessUsageDescription</key><string>Notchly показує нагадування й дає змогу створювати та позначати їх виконаними у Dock.</string>
+    <key>NSContactsUsageDescription</key><string>Вибери контакти для швидких дзвінків і повідомлень у Dock.</string>
+    <key>NSMicrophoneUsageDescription</key><string>Notchly використовує мікрофон, лише коли ти починаєш голосову нотатку або запис із мікрофоном.</string>
+    <key>NSCameraUsageDescription</key><string>Під час запису ти можеш додати власне відео з камери до зображення екрана.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>За твоїм вибором Notchly записує звук програм разом із відео екрана.</string>
 </dict>
 </plist>

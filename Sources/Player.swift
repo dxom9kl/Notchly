@@ -265,6 +265,10 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     /// Nobody sees the seconds of a song in a closed panel. Then macOS may wake Notchly up together with others, which saves the battery.
     private static func tolerance(_ visible: Bool) -> TimeInterval { visible ? 0.12 : 0.35 }
     var picture: NSImage? { artwork ?? sourceIcon }
+    var dockSource: String { sourceLabel }
+    var dockLocal: Bool { bundle == local }
+    @Published var dockShuffle = false
+    @Published var dockRepeat = false
     /// Where the song is at this very moment, between two looks at the player.
     var position: Double {
         if let audio { return audio.currentTime }
@@ -605,7 +609,12 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         } else { send(.toggle) }
     }
     func previous() { if bundle == local { playFile(index-1) } else { send(.previous) } }
-    func next() { if bundle == local { playFile(index+1) } else { send(.next) } }
+    func next() {
+        if bundle == local {
+            let step = dockShuffle && queue.count > 1 ? Int.random(in:1..<queue.count):1
+            playFile(index+step)
+        } else { send(.next) }
+    }
     fileprivate func seek(_ fraction: Double) {
         guard fraction.isFinite, length > 0 else { return }
         elapsed = length * min(1,max(0,fraction))
@@ -761,7 +770,8 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
             guard let self, self.audio === player else { return }
-            if self.index + 1 < self.queue.count { self.next() }
+            if self.dockRepeat { self.playFile(self.index) }
+            else if self.index + 1 < self.queue.count || self.dockShuffle && self.queue.count > 1 { self.next() }
             else {
                 self.isPlaying = false
                 self.audio?.currentTime = 0

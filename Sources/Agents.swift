@@ -23,6 +23,7 @@ final class Agents: ObservableObject {
     var inSettings = false { didSet { if inSettings != oldValue { restart() } } }
     /// A live badge only needs local limits. Never ask keyed services for a badge.
     var hasLiveBadge = false { didSet { if hasLiveBadge != oldValue && !watched { restart() } } }
+    var inDock = false { didSet { if inDock != oldValue { restart() } } }
     private var watched: Bool { onPage || inSettings }
 
     var shown: [Agent] { found.filter { !options.hidden.contains($0.rawValue) } }
@@ -62,11 +63,11 @@ final class Agents: ObservableObject {
     func restart() {
         loop?.cancel()
         loop = nil
-        guard watched || options.cards || hasLiveBadge else { return }
+        guard watched || options.cards || hasLiveBadge || inDock else { return }
         loop = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                let delay = self?.watched == true ? 8 : self?.hasLiveBadge == true ? 30 : 60
+                let delay = self?.watched == true ? 8 : self?.hasLiveBadge == true || self?.inDock == true ? 30 : 60
                 try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(3))
             }
         }

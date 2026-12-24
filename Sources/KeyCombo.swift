@@ -63,7 +63,7 @@ struct KeyCombo: Codable, Equatable {
 /// Global shortcuts. macOS tells Notchly only about these keys, so no permission is needed and no other key is seen.
 @MainActor
 final class HotKeys {
-    enum Name: UInt32, CaseIterable { case panel = 1, area, screen, words }
+    enum Name: UInt32, CaseIterable { case panel = 1, area, screen, words, nextWindow, backWindow, sameWindow, priorWindow, nextSpace, priorSpace, pasteBoard, terminal }
     // The signature is as old as the first shortcut of the panel.
     private static let signature: OSType = 0x4F425259
     private var handler: EventHandlerRef?

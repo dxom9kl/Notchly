@@ -99,6 +99,7 @@ final class IslandController: NSObject {
                           styleMask: [.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
     let surface = DropSurface()
     private lazy var bottom = BottomIndicators(hub: hub)
+    lazy var dock = DockController(hub: hub)
     let bubble = BubbleController()
     private lazy var settings = SettingsController(hub: hub)
     private(set) var session: CaptureSession?
@@ -256,6 +257,9 @@ final class IslandController: NSObject {
         startSources()
         bubble.restore()
         hub.apps.prepare(hub.options.home.apps)
+        hub.dock.openPage = { [weak self] page in self?.expand(page) }
+        dock.onLayout = { [weak self] in self?.bottom.refresh() }
+        dock.start()
     }
 
     private func startSources() {
@@ -404,11 +408,13 @@ final class IslandController: NSObject {
 
     @objc private func rest() {
         hub.volume.rests = true
+        dock.resting = true
         bottom.refresh()
         if hub.card?.kind == .question { hideCard() }
     }
     @objc private func wake() {
         hub.volume.rests = false
+        dock.resting = false
         screenChanged()
         hub.player.refresh()
         AgentActivityMonitor.shared.rescan()
@@ -740,10 +746,11 @@ final class IslandController: NSObject {
         guard hub.shots.source.allowed() else { return askForScreen() }
         freezing = true
         bottom.capturing = true
+        dock.capturing = true
         Task {
             defer {
                 freezing = false
-                if session == nil { bottom.capturing = false }
+                if session == nil { bottom.capturing = false; dock.capturing = false }
             }
             if leaving, hub.open {
                 // The panel only brought people here.
@@ -770,6 +777,7 @@ final class IslandController: NSObject {
 
     private func begin() -> CaptureSession {
         bottom.capturing = true
+        dock.capturing = true
         let session = CaptureSession(options: hub.options.shots, source: hub.shots.source, still: reduceMotion)
         self.session = session
         // The panel neither opens nor closes below the frozen screen.
@@ -784,6 +792,7 @@ final class IslandController: NSObject {
             if options != hub.options.shots { hub.options.shots = options }
             self.session = nil
             bottom.capturing = false
+            dock.capturing = false
             menuEnded()
         }
         return session
