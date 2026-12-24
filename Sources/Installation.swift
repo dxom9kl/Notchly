@@ -27,8 +27,16 @@ struct Installation {
     func install() throws -> URL {
         let files = FileManager.default
         let folder = try writableFolder()
-        // Downloads can be called "Notchly 2.app".
-        let target = folder.appendingPathComponent("Notchly.app", isDirectory: true)
+        // A renamed download must still land in its own release channel.
+        guard let metadata = NSDictionary(contentsOf:app.appendingPathComponent("Contents/Info.plist")),
+              let identifier = metadata["CFBundleIdentifier"] as? String else { throw Problem.damaged }
+        let preview = metadata["NotchlyPreview"] as? Bool == true || identifier == "ua.obriy.notch.preview2"
+        let name = preview ? "Notchly Preview.app":"Notchly.app"
+        let target = folder.appendingPathComponent(name,isDirectory:true)
+        if files.fileExists(atPath:target.path) {
+            let old = NSDictionary(contentsOf:target.appendingPathComponent("Contents/Info.plist"))
+            guard old?["CFBundleIdentifier"] as? String == identifier else { throw Problem.damaged }
+        }
         if let old = Self.build(of: target), let new = Self.build(of: app), old.compare(new, options: .numeric) == .orderedDescending { return target }
 
         let workshop = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
