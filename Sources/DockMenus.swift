@@ -31,9 +31,9 @@ extension DockStore {
     }
 
     func openTrash() {
-        if let url = URL(string:"trash://"), NSWorkspace.shared.open(url) { return }
-        let fallback = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
-        if !NSWorkspace.shared.open(fallback) { notify(tr("Відкрий Смітник у Finder.", "Open Trash in Finder.")) }
+        // The Finder shows this folder as the Trash with everything from all disks. No app opens an address like trash://.
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
+        if !NSWorkspace.shared.open(folder) { notify(tr("Відкрий Смітник у Finder.", "Open Trash in Finder.")) }
     }
     func emptyTrash() {
         let alert = NSAlert()

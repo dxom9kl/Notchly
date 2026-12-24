@@ -14,7 +14,11 @@ The videos use Notchly’s views with sample data. Some show selected controls n
 4. In **Live Activities → Placement**, choose a location separately for volume, brightness and agents. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
 5. In **Screenshots**, open Studio and choose an existing image or movie. Try annotating a copy or trimming a short clip. Check the exported file before sharing. Editable projects can preserve content hidden by a mask. Capturing a new screen or recording requires Screen Recording permission.
 
-**System keys** and **Hide the macOS Dock** are off at every launch. Only enable **Permissions → System keys** if you want Notchly to handle supported media keys or replace ⌘Tab. Opening System Settings, losing Accessibility or a system interruption turns interception off. Quit System Settings before turning it back on.
+**System keys** and **Hide the macOS Dock** are off at first. Only enable **Permissions → System keys** if you want Notchly to handle supported media keys or replace ⌘Tab. Opening System Settings, losing Accessibility or a system interruption turns interception off. Quit System Settings before turning it back on. **Turn on at launch** and **Hide it again after a restart** bring both back with the next start, but not after an unexpected quit.
+
+**Dock → When you point at an icon** decides what happens under the pointer. **Magnify** lets the neighbors grow too, **One icon** leaves them alone, **Wave** lifts the row, and **Off** keeps everything still. The slider below sets how far it goes.
+
+Notchly’s Dock leaves the display while an app is in full screen. Move the pointer to the edge to bring it back. It stays in screenshots and recordings like everything else on the screen. To leave it out, turn on **Studio → Hide Notchly’s Dock**.
 
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.

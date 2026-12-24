@@ -61,7 +61,7 @@ struct DockAppArt: View {
     private var enamel:some View {
         let shape = RoundedRectangle(cornerRadius:side*0.22,style:.continuous)
         let jewel = Color(dock:motif.1)
-        let base = style == .violet ? Color(dock:0x131325):style == .amber ? Color(dock:0xc98a3a):jewel
+        let base = style == .violet ? Color(dock:0x131325):jewel
         let light = style == .violet ? jewel.opacity(0.16):Color.white.opacity(style == .snow ? 0.23:0.18)
         let ink = style == .violet ? jewel.opacity(0.96):Color(dock:style == .snow ? 0xeaf8ff:0xfff2de)
         return ZStack {
