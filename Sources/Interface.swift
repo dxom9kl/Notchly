@@ -353,7 +353,8 @@ struct IslandRoot: View {
                            removal: AnyTransition(Focus(scale: 1)).animation(.easeOut(duration: 0.12)))
     }
     private var contentFade: AnyTransition {
-        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -8), scale: 0.97)).animation(Motion.page.delay(0.04)),
+        // No scale: a list that begins its life in a smaller panel stays scrolled a little to the side.
+        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -8), scale: 1)).animation(Motion.page.delay(0.04)),
                                             removal: AnyTransition(Focus(scale: 0.97)).animation(.easeOut(duration: 0.12)))
     }
 
