@@ -5,19 +5,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.9.2</title>
-            <pubDate>Wed, 23 Dec 2026 18:55:44 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.2</link>
-            <sparkle:version>19</sparkle:version>
-            <sparkle:shortVersionString>1.9.2</sparkle:shortVersionString>
+            <title>1.9.3</title>
+            <pubDate>Thu, 24 Dec 2026 05:20:42 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.3</link>
+            <sparkle:version>20</sparkle:version>
+            <sparkle:shortVersionString>1.9.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Keep icons hidden during audio calls.</strong> On macOS 27, enable <strong>Keep icons hidden during microphone use</strong> under Menu bar. A blue dot appears next to the drawer. Click it to open your hidden apps.</p>
-<p>This option is off by default. The dot can replace the system microphone badge. The native menu returns if the camera turns on, the device status is unclear or Notchly cannot confirm the dot is visible. Your choices stay saved.</p>
+            <description><![CDATA[<p><strong>Screenshots in the notch.</strong> Press ⇧⌘S and drag an area or click a window. The finished picture flies into the notch and onto your clipboard.</p>
+<p><strong>Draw on it.</strong> Arrows, lines, boxes, a pencil, a highlighter, text and numbered steps. A mosaic hides private details.</p>
+<p><strong>Copy text.</strong> ⌃⇧⌘S copies the words out of a picture, a video or a window. That happens on your Mac.</p>
+<p><strong>Find it again.</strong> The new Screenshots page keeps the last 30. Copy them, drag them into other apps, draw on them again or pin them above your windows.</p>
+<p>macOS asks for the Screen Recording permission the first time. ⇧⌘S is Save As in some apps, and Notchly takes these keys while it runs. Change or remove the shortcuts in Advanced Settings under Screenshots.</p>
+<p>Notchly also wakes your Mac up less often while the panel is closed, and closed settings need less memory.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.2/Notchly-1.9.2-macOS-universal.zip" length="10079130" type="application/octet-stream" sparkle:edSignature="Jon5IBAGPPVYwqoXfqAnafANaFxgvEucz1WMCFxoTFtF+s9Lgzg+e+ZCFuxn6It9FoI5S6t6NK0fi8/DYNeVDQ=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.3/Notchly-1.9.3-macOS-universal.zip" length="10923233" type="application/octet-stream" sparkle:edSignature="TQ7r53yuFQ6Q7cJvL8MfM5Xkt2pBAYxomiOMv7OvZNoR+8sDf3qSfpPOUO4U28nJ6EDZDoLaaJneUeEmT6UKDQ=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Jwebtlx8oBAazeiNMYxU149CtUr/wbiCUWtXDzm1hxCAB5lMaYUa4kfaEafuBk9sozifnPO3gY42JF+qgO11Bw==
-length: 1727
+edSignature: NPKDDrAiBF3xkROnAE/y8xP3KCbUcdF6etwfUMVAgryj4ji4/eHKxKc2RcVL7IEIFMviMirKhVoqmLG2M9PEAg==
+length: 2202
 -->
