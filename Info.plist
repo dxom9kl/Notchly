@@ -15,8 +15,8 @@
         <key>LSHandlerRank</key><string>Alternate</string>
         <key>LSItemContentTypes</key><array><string>public.audio</string></array>
     </dict></array>
-    <key>CFBundleVersion</key><string>20</string>
-    <key>CFBundleShortVersionString</key><string>1.9.3</string>
+    <key>CFBundleVersion</key><string>21</string>
+    <key>CFBundleShortVersionString</key><string>1.9.4</string>
     <key>CFBundleDevelopmentRegion</key><string>uk</string>
     <key>CFBundleLocalizations</key><array><string>uk</string><string>en</string></array>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
