@@ -352,6 +352,59 @@ struct DockInterfaceTests {
             return .init(status:200,data:try JSONSerialization.data(withJSONObject:source))
         }
     }
+    static func mediaChecks(_ hub: Hub) throws {
+        let player = hub.player, audio = hub.widgets.audio
+        let song = Song(title:"Nova • Preview",artist:"Notchly Studio",length:180)
+        defer { player.dockFixture(nil); audio.forget(song); player.configure(hub.options.media) }
+        // Synthetic labels, no audio, external lyrics service or live player.
+        let labels = (1...18).map { index in
+            String(format:"[00:%02d]Пример строки %02d",index,index)
+        }.joined(separator:"\n")
+        audio.attach(labels,to:song)
+        for layout in MediaOptions.Tile.Words.allCases {
+            var options = MediaOptions()
+            options.dock = .init(source:true,line:true,words:layout)
+            player.configure(options)
+            player.dockFixture(song,current:4.5,picture:Hamster.record)
+            precondition(!player.isPlaying && player.position == 4.5 && player.dockBadge != nil)
+            let size = DockWidget.player.popupSize(for:hub)
+            try render(DockMusicPanel(player:player,audio:audio,close:{}),"music-\(layout.rawValue)",size)
+            precondition(player.position == 4.5 && audio.sheets[song]?.caption(at:player.position,fallback:"") == "Пример строки 04")
+        }
+        let widgets:[DockWidget] = [.track,.art,.titleOnly,.player,.miniPlayer]
+        for vertical in [false,true] {
+            let rail = HStack(spacing:9) {
+                ForEach(widgets,id:\.self) { widget in
+                    let unit:CGFloat = vertical ? 53:42
+                    let extent = DockEntry.widget(widget).units * unit
+                    let size = vertical ? CGSize(width:unit,height:extent):CGSize(width:extent,height:unit)
+                    WidgetMediaFace(player:player,audio:audio,widget:widget,size:size)
+                        .frame(width:size.width,height:size.height)
+                        .background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:10))
+                }
+            }
+            try render(rail,vertical ? "music-vertical":"music-row",vertical ? .init(width:352,height:255):.init(width:735,height:70))
+        }
+        for unit in stride(from:CGFloat(22),through:120,by:0.5) {
+            for widget in [DockWidget.track,.player,.miniPlayer] {
+                var item = DockEntry.widget(widget)
+                item.width = 0.75
+                let size = CGSize(width:unit,height:item.units*unit)
+                let geometry = MediaKeyLayout(size:size,three:widget != .track)
+                let keys = geometry.three ? [geometry.previous,geometry.play,geometry.next]:[geometry.play]
+                var bottom = unit
+                for key in keys {
+                    precondition(key.y-unit*0.255 > bottom && key.x == unit/2)
+                    bottom = key.y+unit*0.255
+                    precondition(bottom <= size.height)
+                }
+            }
+        }
+        player.dockFixture(.init(title:"Next",artist:"Fixture"),current:0)
+        precondition(player.artwork == nil && player.dockBadge == nil && audio.sheets[player.song!] == nil)
+        print("✓ Media source switch, pause, three caption layouts, 591 sets of portrait transport targets")
+    }
+
     static func meterChecks(_ store:DockStore) throws {
         let monitor = SystemMonitor()
         let meters = WidgetMetrics(live:false)
@@ -991,6 +1044,7 @@ struct DockInterfaceTests {
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
         try meterChecks(store)
+        try mediaChecks(hub)
         try weatherChecks(store)
         try calendarChecks()
         try terminalChecks(store)

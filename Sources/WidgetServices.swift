@@ -65,6 +65,19 @@ final class WidgetServices {
 }
 
 extension DockWidget {
+    @MainActor
+    func popupSize(for hub: Hub) -> CGSize {
+        if self == .terminal { return DockTerminal.size(hub.dock.options.preferences) }
+        if [.track,.art,.player,.miniPlayer,.titleOnly].contains(self), let song = hub.player.song,
+           hub.widgets.audio.sheets[song] != nil {
+            switch hub.player.dockMusic.words {
+            case .beside:return .init(width:590,height:230)
+            case .alone:return .init(width:348,height:286)
+            case .below:return .init(width:335,height:289)
+            }
+        }
+        return popupSize
+    }
     var popupSize: CGSize {
         switch self {
         case .time,.world,.dial,.dayTime,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip:
@@ -119,7 +132,7 @@ struct DockWidgetTile:View {
             case .mail,.contact,.favorites:
                 DockPeopleFace(data:services.people,entry:entry,unit:unit)
             case .track,.art,.titleOnly,.player,.miniPlayer:
-                WidgetMediaFace(player:hub.player,widget:widget,size:size)
+                WidgetMediaFace(player:hub.player,audio:services.audio,widget:widget,size:size)
             case .volume,.output,.muteMic:
                 WidgetOutputFace(sound:hub.sound,audio:services.audio,widget:widget,unit:unit)
             case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
@@ -197,7 +210,7 @@ struct DockWidgetPanel:View {
         case .mail,.contact,.favorites: DockPeoplePanel(data:services.people,store:store,profile:profile,initial:entry)
         case .track,.art,.titleOnly,.player,.miniPlayer: DockMusicPanel(player:hub.player,audio:services.audio,close:close)
         case .output,.volume,.muteMic,.switches: DockSoundPanel(audio:services.audio,sound:hub.sound,widget:widget)
-        case .voice: VoiceNotesPanel(notes:services.voice)
+        case .voice: VoiceNotesPanel(notes:services.voice,shelf:hub.shelf)
         case .history,.capture: WidgetCapturePanel(shots:hub.shots,store:store,history:widget == .history,close:close)
         case .picker: DockAction(title:tr("Вибрати колір","Pick a color"),symbol:"eyedropper") { close(); DockColorPicker.pick(hub.shots) }
         case .emoji: WidgetEmojiPanel(clipboard:hub.clipboard,close:close)

@@ -565,7 +565,7 @@ final class DockController {
         let p = store.options.profile(on:screen.dockKey)
         let entry = p.items.first(where:{ $0.widget == widget }) ?? .widget(widget)
         let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:screen.visibleFrame.minY,width:50,height:5)
-        let size = widget == .terminal ? DockTerminal.size(store.options.preferences):widget.popupSize
+        let size = widget.popupSize(for:hub)
         let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:screen.visibleFrame,size:size,source:source,
                              edge:bar?.layout.geometry.edge ?? .bottom,theme:p.theme,style:store.options.popover,
                              tray:bar?.shown == true ? bar?.layout.geometry.box:nil,animate:hub.options.behavior.animations) {

@@ -28,10 +28,14 @@ final class DockAudio: ObservableObject {
         guard panel.runModal() == .OK,let url = panel.url else { return }
         guard let size = try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size < 1_048_576,
               let raw = try? String(contentsOf:url,encoding:.utf8) else { sheetError = true; return }
+        attach(raw,to:song)
+    }
+    func attach(_ raw: String, to song:Song) {
+        sheetError = false
         let lrc = Lyrics(lrc:raw)
         let words = lrc.isTimed ? lrc:Lyrics(plain:raw)
         guard !words.lines.isEmpty else { sheetError = true; return }
-        if sheets.count >= 8, let key = sheets.keys.first { sheets.removeValue(forKey:key) }
+        if sheets[song] == nil, sheets.count >= 8, let key = sheets.keys.first { sheets.removeValue(forKey:key) }
         sheets[song] = words
     }
     func forget(_ song:Song) { sheets.removeValue(forKey:song) }
@@ -103,12 +107,38 @@ final class VoiceNotes: ObservableObject {
         let base = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask).first!
         return base.appendingPathComponent((Bundle.main.bundleIdentifier ?? "Notchly")+"/Voice Notes",isDirectory:true)
     }
+    @Published private(set) var handoff = false
+    @Published private(set) var destination = UserDefaults.standard.url(forKey:"voice.folder")
+    @Published private(set) var recovered: URL?
+    private var refresh: Task<Void,Never>?
+    private var library:VoiceLibrary { VoiceLibrary(local:folder,destination:destination) }
+    func chooseFolder(reset:Bool = false) {
+        guard began == nil,!asking,!handoff else { return }
+        if reset {
+            destination = nil
+            UserDefaults.standard.removeObject(forKey:"voice.folder")
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true; panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = tr("Вибрати","Choose","Выбрать")
+        guard panel.runModal() == .OK,let url = panel.url else { return }
+        destination = url
+        UserDefaults.standard.set(url,forKey:"voice.folder")
+    }
     func reload() {
-        files = ((try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil,options:.skipsHiddenFiles)) ?? [])
-            .filter { $0.pathExtension == "m4a" }.sorted { $0.lastPathComponent > $1.lastPathComponent }
+        refresh?.cancel()
+        let history = (UserDefaults.standard.stringArray(forKey:"voice.last") ?? []).prefix(200)
+            .map { URL(fileURLWithPath:$0,isDirectory:false) }
+        refresh = Task { [weak self,library] in
+            let list = await Task.detached(priority:.utility) { library.list(history:history) }.value
+            guard !Task.isCancelled else { return }
+            self?.files = list
+        }
     }
     func record() {
-        guard began == nil,!asking else { return }
+        guard began == nil,!asking,!handoff else { return }
         let ticket = UUID()
         error = nil; asking = true; pending = ticket
         Task { [self] in
@@ -117,9 +147,7 @@ final class VoiceNotes: ObservableObject {
             asking = false; pending = nil
             guard ok else { error = tr("Надай доступ до мікрофона у системних параметрах.","Allow microphone access in System Settings."); return }
             do {
-                try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
-                let date = Date().ISO8601Format().replacingOccurrences(of:":",with:"-")
-                let url = folder.appendingPathComponent("\(date)-\(UUID().uuidString.prefix(4)).m4a")
+                let url = try library.newRecording()
                 let audio = try AVAudioRecorder(url:url,settings:[AVFormatIDKey:kAudioFormatMPEG4AAC,AVSampleRateKey:44100,
                                                                   AVNumberOfChannelsKey:1,AVEncoderAudioQualityKey:AVAudioQuality.high.rawValue])
                 audio.isMeteringEnabled = true
@@ -138,22 +166,33 @@ final class VoiceNotes: ObservableObject {
     }
     func stop() {
         pending = nil; asking = false
-        guard recorder != nil else { return }
-        meter?.cancel()
-        recorder?.stop()
-        recorder = nil; began = nil; level = 0; reload()
+        guard let take = recorder else { return }
+        meter?.cancel();meter = nil
+        take.stop()
+        recorder = nil; began = nil; level = 0; handoff = true
+        let url = take.url
+        Task { [self,library] in
+            let result = await Task.detached(priority:.utility) { library.finish(url) }.value
+            let defaults = UserDefaults.standard
+            let previous = defaults.stringArray(forKey:"voice.last") ?? []
+            defaults.set([result.url.path]+previous.filter { $0 != result.url.path }.prefix(199),forKey:"voice.last")
+            recovered = result.recovered ? result.url:nil
+            handoff = false
+            reload()
+        }
     }
 }
 
 struct VoiceNotesPanel: View {
     @ObservedObject var notes: VoiceNotes
+    @ObservedObject var shelf:Shelf
     var body: some View {
         VStack(spacing:12) {
             HStack(spacing:13) {
                 Button { if notes.began == nil { notes.record() } else { notes.stop() } } label: {
                     Image(systemName:notes.began == nil ? "record.circle":"stop.circle.fill").font(.system(size:39))
                         .foregroundStyle(Color(dock:0xff635c))
-                }.buttonStyle(.plain).disabled(notes.asking)
+                }.buttonStyle(.plain).disabled(notes.asking || notes.handoff)
                 if let start = notes.began {
                     Text(start,style:.timer).font(.title2.monospacedDigit()).frame(width:75)
                     ProgressView(value:notes.level).tint(.red)
@@ -161,16 +200,43 @@ struct VoiceNotesPanel: View {
                     Text(tr("Почати запис","Record a note")).font(.headline)
                 }
                 Spacer()
-                if !notes.files.isEmpty { Button { NSWorkspace.shared.open(notes.folder) } label: { Image(systemName:"folder") } }
+                if notes.handoff { ProgressView().controlSize(.small) }
+                Menu {
+                    Button(tr("Вибрати папку…","Choose folder…","Выбрать папку…")) { notes.chooseFolder() }
+                    Button(tr("На цьому Mac","On this Mac","На этом Mac")) { notes.chooseFolder(reset:true) }
+                    Button(tr("Показати у Finder","Reveal in Finder")) {
+                        NSWorkspace.shared.open(notes.destination ?? notes.folder)
+                    }
+                } label: {
+                    Label(notes.destination?.lastPathComponent ?? tr("На Mac","On Mac","На Mac"),systemImage:"folder")
+                        .lineLimit(1).truncationMode(.middle)
+                }.fixedSize(horizontal:false,vertical:true).frame(maxWidth:137)
+                    .disabled(notes.handoff || notes.began != nil || notes.asking)
+            }
+            if let file = notes.recovered {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([file])
+                } label: {
+                    Label(tr("Папка недоступна. Показати копію на Mac","Folder unavailable. Show local copy","Папка недоступна. Показать копию на Mac"),systemImage:"externaldrive.badge.exclamationmark")
+                        .font(.callout).foregroundStyle(.orange)
+                }.buttonStyle(.plain)
             }
             if let error = notes.error { Text(error).foregroundStyle(.orange).font(.caption) }
-            Text(tr("Запис збережеться на Mac, коли закриєш вікно.","Closing this popover stops and saves your recording on this Mac."))
+            Text(tr("Коли закриєш вікно, запис зупиниться і збережеться.","Closing this popover stops and saves the recording.","Если закрыть панель, запись остановится и сохранится."))
                 .foregroundStyle(.secondary).font(.callout)
             ScrollView {
                 LazyVStack {
                     ForEach(notes.files,id:\.self) { file in
-                        Button { NSWorkspace.shared.open(file) } label: { DockFileCell(url:file) }
-                            .onDrag { NSItemProvider(object:file as NSURL) }.buttonStyle(.plain)
+                        HStack {
+                            Button { NSWorkspace.shared.open(file) } label: { DockFileCell(url:file) }
+                                .onDrag { NSItemProvider(object:file as NSURL) }
+                            Button { shelf.add([file]) } label: {
+                                Image(systemName:shelf.items.contains(file) ? "checkmark.circle.fill":"tray.and.arrow.down")
+                            }.help(tr("На полицю","Add to Shelf","На полку"))
+                            Button { NSWorkspace.shared.activateFileViewerSelecting([file]) } label: {
+                                Image(systemName:"magnifyingglass")
+                            }.help(tr("Показати у Finder","Reveal in Finder"))
+                        }.buttonStyle(.plain)
                     }
                 }
             }
@@ -190,39 +256,90 @@ struct WidgetAlbum:View {
     }
 }
 
+/// Portrait tiles put transport glyphs in a vertical rail. Share the same
+/// centres between rendering and hit testing, including magnified tiles.
+struct MediaKeyLayout {
+    let size: CGSize
+    let three: Bool
+    var keyWidth:CGFloat { size.width * 0.86 }
+    var previous:CGPoint { CGPoint(x:size.width/2,y:play.y-size.width*0.52) }
+    var play:CGPoint { CGPoint(x:size.width/2,y:size.height-size.width*(three ? 0.87:0.34)) }
+    var next:CGPoint { CGPoint(x:size.width/2,y:play.y+size.width*0.52) }
+}
+
 struct WidgetMediaFace: View {
-    @ObservedObject var player:Player
+    @ObservedObject var player: Player
+    @ObservedObject var audio: DockAudio
     let widget:DockWidget
     let size: CGSize
     var unit:CGFloat { min(size.width,size.height) }
-    var body:some View {
-        let wide = size.width > unit*1.5
-        let layout = wide ? AnyLayout(HStackLayout(spacing:unit*0.15)):AnyLayout(VStackLayout(spacing:unit*0.09))
-        layout {
-            if widget != .titleOnly {
-                WidgetAlbum(image:player.picture,side:unit*0.82)
-            }
-            if widget != .art && (wide || widget == .titleOnly || size.height > unit*1.4) {
-                VStack(alignment:wide ? .leading:.center,spacing:unit*0.04) {
-                    Text(player.title.isEmpty ? tr("Музика","Music","Музыка"):player.title)
-                        .font(.system(size:unit*0.23,weight:.semibold))
-                    if widget == .player || widget == .miniPlayer {
-                        HStack(spacing:0) {
-                            Image(systemName:"backward.fill").frame(width:unit*0.56)
-                            Image(systemName:player.isPlaying ? "pause.fill":"play.fill").frame(width:unit*0.56)
-                            Image(systemName:"forward.fill").frame(width:unit*0.56)
-                        }.frame(height:unit*0.4).font(.system(size:unit*0.24)).opacity(0.88)
-                    } else {
-                        Text(player.song?.artist.isEmpty == false ? player.song?.artist ?? "":player.dockSource.isEmpty ? "Notchly":player.dockSource)
-                            .font(.system(size:unit*0.21)).opacity(0.65)
-                    }
-                }.lineLimit(wide ? 1:2).frame(maxWidth:.infinity,alignment:wide ? .leading:.center)
-                if widget == .track && wide {
-                    Image(systemName:player.isPlaying ? "pause.fill":"play.fill")
-                        .font(.system(size:unit*0.24,weight:.semibold)).frame(width:unit*0.45)
+    private var keys:Bool { widget == .player || widget == .miniPlayer }
+    private var title:String { player.title.isEmpty ? tr("Музика","Music","Музыка"):player.title }
+    private var play:String { player.isPlaying ? "pause.fill":"play.fill" }
+    private var album: some View {
+        WidgetAlbum(image:player.picture,side:unit*0.82)
+            .overlay(alignment:.bottomTrailing) {
+                if let image = player.dockBadge {
+                    Image(nsImage:image).resizable().scaledToFit().frame(width:unit*0.31,height:unit*0.31)
+                        .padding(unit*0.02).background(.thinMaterial,in:.rect(cornerRadius:unit*0.09))
+                        .offset(x:unit*0.06,y:unit*0.06)
                 }
             }
-        }.padding(wide ? .horizontal:.vertical,unit*0.10)
+    }
+    @ViewBuilder private var secondary:some View {
+        if player.dockMusic.line, let song = player.song, let words = audio.sheets[song], words.isTimed {
+            DockCaption(player:player,lyrics:words)
+        } else { Text(verbatim:player.dockFallback) }
+    }
+    var body:some View {
+        if widget == .art { album }
+        else if size.height > size.width {
+            let layout = MediaKeyLayout(size:size,three:keys)
+            ZStack(alignment:.top) {
+                VStack(spacing:unit*0.09) {
+                    if widget != .titleOnly { album }
+                    Text(verbatim:title).font(.system(size:unit*0.21,weight:.semibold))
+                        .lineLimit(keys ? 1:4)
+                    if !keys {
+                        secondary.font(.system(size:unit*0.19)).opacity(0.69).lineLimit(widget == .titleOnly ? 7:2)
+                    }
+                }.padding(.top,unit*0.09).padding(.horizontal,unit*0.05)
+                    .multilineTextAlignment(.center)
+                if keys {
+                    Image(systemName:"backward.fill").position(layout.previous)
+                    Image(systemName:"forward.fill").position(layout.next)
+                }
+                if keys || widget == .track { Image(systemName:play).position(layout.play) }
+            }.font(.system(size:unit*0.26)).frame(width:size.width,height:size.height)
+        } else {
+            HStack(spacing:unit*0.15) {
+                if widget != .titleOnly { album }
+                VStack(alignment:.leading,spacing:unit*0.04) {
+                    Text(verbatim:title).font(.system(size:unit*0.23,weight:.semibold))
+                    if keys {
+                        HStack(spacing:0) {
+                            Image(systemName:"backward.fill").frame(width:unit*0.56)
+                            Image(systemName:play).frame(width:unit*0.56)
+                            Image(systemName:"forward.fill").frame(width:unit*0.56)
+                        }.frame(height:unit*0.4).font(.system(size:unit*0.24)).opacity(0.88)
+                    } else { secondary.font(.system(size:unit*0.21)).opacity(0.69) }
+                }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+                if widget == .track {
+                    Image(systemName:play)
+                        .font(.system(size:unit*0.24,weight:.semibold)).frame(width:unit*0.45)
+                }
+            }.padding(.horizontal,unit*0.10)
+        }
+    }
+}
+
+private struct DockCaption: View {
+    @ObservedObject var player:Player
+    let lyrics:Lyrics
+    var body:some View {
+        TimelineView(.periodic(from:.now,by:player.isPlaying ? 0.25:3600)) { _ in
+            Text(verbatim:lyrics.caption(at:player.position,fallback:player.dockFallback))
+        }
     }
 }
 
@@ -265,38 +382,99 @@ struct DockMusicPanel: View {
     @Environment(\.accessibilityReduceMotion) private var still
     private var title:String { player.title.isEmpty ? tr("Немає відтворення","Nothing playing","Сейчас тихо"):player.title }
 
+    @State private var order: PlaybackOrder?
+    @State private var pending = false
+    @State private var orderSource: String?
+    @State private var failed = false
+    private var sheet: Lyrics? { player.song.flatMap { audio.sheets[$0] } }
     var body:some View {
-        VStack(alignment:.leading,spacing:14) {
-            HStack(alignment:.top,spacing:13) {
-                Button { details.toggle() } label: {
-                    WidgetAlbum(image:player.picture,side:84)
-                }.buttonStyle(.plain).help(tr("Джерело і гучність","Source and volume","Источник и громкость"))
-                VStack(alignment:.leading,spacing:3) {
-                    HStack(spacing:3) {
-                        Text(title).lineLimit(1).font(.system(size:15,weight:.semibold))
-                        Spacer(minLength:0)
-                        more
+        GeometryReader { proxy in
+            Group {
+                if !details, let sheet, player.dockMusic.words == .beside, proxy.size.width > 505 {
+                    HStack(spacing:17) {
+                        VStack(spacing:14) { now; controls }.frame(width:260)
+                        Divider()
+                        lines(sheet,full:true)
                     }
-                    Text(player.song?.artist.isEmpty == false ? player.song?.artist ?? "":player.dockSource.isEmpty ? "Notchly":player.dockSource)
-                        .font(.system(size:13)).lineLimit(1).foregroundStyle(.secondary)
-                    Spacer(minLength:3)
-                    HStack(spacing:16) {
-                        transport("backward.fill",tr("Назад","Previous","Назад"),player.previous)
-                        transport(player.isPlaying ? "pause.fill":"play.fill",player.isPlaying ? tr("Пауза","Pause","Пауза"):tr("Відтворити","Play","Играть"),player.toggle)
-                        transport("forward.fill",tr("Далі","Next","Далее"),player.next)
-                    }.buttonStyle(.plain)
-                }.padding(.vertical,3)
-            }.frame(height:84)
-            if !details,let song = player.song,let sheet = audio.sheets[song] {
-                DockLyricLines(player:player,lyrics:sheet)
-            } else {
-                controls
+                } else if !details, let sheet, player.dockMusic.words == .alone {
+                    VStack(alignment:.leading,spacing:12) {
+                        HStack {
+                            WidgetAlbum(image:player.picture,side:29)
+                            Text(title).font(.headline).lineLimit(1)
+                            Spacer()
+                            transport(player.isPlaying ? "pause.fill":"play.fill",player.isPlaying ? tr("Пауза","Pause"):tr("Відтворити","Play"),player.toggle)
+                            more
+                        }
+                        lines(sheet,full:true)
+                    }
+                } else {
+                    VStack(alignment:.leading,spacing:14) {
+                        now
+                        if !details, let sheet {
+                            lines(sheet,full:proxy.size.height > 255)
+                        } else { controls }
+                    }
+                }
+            }.frame(width:max(0,proxy.size.width-34),height:max(0,proxy.size.height-30))
+                .padding(.horizontal,17).padding(.vertical,15)
+        }
+        .animation(still ? nil:.easeInOut(duration:0.2),value:details)
+        .task(id:player.dockClient) {
+            order = nil;orderSource = nil;pending = false
+            guard let id = player.dockClient else { return }
+            let current = await player.readOrder(for:id)
+            if !Task.isCancelled, player.dockClient == id { order = current; orderSource = id }
+        }
+        .alert(tr("Не вдалося змінити чергу","Couldn’t change playback order","Не удалось изменить порядок"),isPresented:$failed) {
+            Button("OK") {}
+        }
+        .alert(tr("Не вдалося прочитати текст","Couldn’t load the lyrics","Не удалось прочитать текст"),isPresented:$audio.sheetError) {
+            Button("OK") {}
+        } message: { Text(tr("Вибери UTF-8 файл .lrc або .txt до 1 МБ.","Choose a UTF-8 .lrc or .txt file smaller than 1 MB.","Выбери файл .lrc или .txt в UTF-8 меньше 1 МБ.")) }
+    }
+
+    private func lines(_ sheet:Lyrics, full:Bool) -> some View {
+        DockLyricLines(player:player,lyrics:sheet,full:full)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading).clipped()
+    }
+    private func change(_ next: PlaybackOrder.Change) {
+        guard !pending, let id = orderSource, id == player.dockClient, order?.accepts(next) == true else { return }
+        pending = true
+        Task { @MainActor in
+            let value = await player.readOrder(for:id,changing:next)
+            guard id == orderSource, player.dockClient == id else { return }
+            pending = false
+            switch next {
+            case .shuffle(let enabled): failed = value?.shuffle != enabled
+            case .loop(let loop): failed = value?.loop != loop
             }
-        }.padding(.horizontal,17).padding(.vertical,15)
-            .animation(still ? nil:.easeInOut(duration:0.2),value:details)
-            .alert(tr("Не вдалося прочитати текст","Couldn’t load the lyrics","Не удалось прочитать текст"),isPresented:$audio.sheetError) {
-                Button("OK") {}
-            } message: { Text(tr("Вибери UTF-8 файл .lrc або .txt до 1 МБ.","Choose a UTF-8 .lrc or .txt file smaller than 1 MB.","Выбери файл .lrc или .txt в UTF-8 меньше 1 МБ.")) }
+            order = value ?? order
+        }
+    }
+    private var now:some View {
+        HStack(alignment:.top,spacing:13) {
+            Button { details.toggle() } label: {
+                WidgetAlbum(image:player.picture,side:84)
+            }.buttonStyle(.plain).help(tr("Джерело і гучність","Source and volume","Источник и громкость"))
+            VStack(alignment:.leading,spacing:3) {
+                HStack(spacing:3) {
+                    Text(title).lineLimit(1).font(.system(size:15,weight:.semibold))
+                    Spacer(minLength:0)
+                    more
+                }
+                Group {
+                    if details,player.dockMusic.line,let sheet,sheet.isTimed { DockCaption(player:player,lyrics:sheet) }
+                    else { Text(verbatim:player.dockFallback) }
+                }
+                    .font(.system(size:13)).lineLimit(1).foregroundStyle(.secondary)
+                Spacer(minLength:3)
+                HStack(spacing:16) {
+                    transport("backward.fill",tr("Назад","Previous","Назад"),player.previous)
+                    transport(player.isPlaying ? "pause.fill":"play.fill",player.isPlaying ? tr("Пауза","Pause","Пауза"):tr("Відтворити","Play","Играть"),player.toggle)
+                    transport("forward.fill",tr("Далі","Next","Далее"),player.next)
+                }.buttonStyle(.plain)
+            }.padding(.vertical,3)
+        }.frame(height:84)
     }
     private func transport(_ name:String,_ label:String,_ action:@escaping()->Void) -> some View {
         Button(action:action) { Image(systemName:name).font(.system(size:17,weight:.semibold)).frame(width:28,height:25).contentShape(Rectangle()) }
@@ -310,6 +488,23 @@ struct DockMusicPanel: View {
                 if audio.sheets[song] != nil {
                     Button(details ? tr("Текст","Lyrics","Текст песни"):tr("Гучність","Volume","Громкость")) { details.toggle() }
                     Button(tr("Від’єднати текст","Detach lyrics","Убрать текст")) { audio.forget(song) }
+                }
+            }
+            if let order,orderSource == player.dockClient {
+                if let active = order.shuffle {
+                    Toggle(tr("Перемішати","Shuffle","Перемешать"),isOn:Binding(get:{ active },set:{ change(.shuffle($0)) }))
+                        .disabled(pending)
+                }
+                if let current = order.loop {
+                    Picker(tr("Повторити","Repeat","Повторить"),selection:Binding(get:{ current },set:{ change(.loop($0)) })) {
+                        ForEach(order.supported,id:\.self) { mode in
+                            switch mode {
+                            case .off: Text(tr("Вимкнено","Off","Выключен")).tag(mode)
+                            case .all: Text(tr("Уся черга","Queue","Вся очередь")).tag(mode)
+                            case .one: Text(tr("Один трек","One track","Один трек")).tag(mode)
+                            }
+                        }
+                    }.disabled(pending)
                 }
             }
             if player.dockLocal {
@@ -352,13 +547,14 @@ struct DockMusicPanel: View {
 private struct DockLyricLines:View {
     @ObservedObject var player:Player
     let lyrics:Lyrics
+    let full:Bool
     @Environment(\.accessibilityReduceMotion) private var still
     var body:some View {
         if lyrics.isTimed {
             TimelineView(.periodic(from:.now,by:player.isPlaying ? 0.25:3600)) { _ in
-                let active = lyrics.index(at:player.position+0.12) ?? 0
+                let active = lyrics.index(at:player.position) ?? -1
                 VStack(alignment:.leading,spacing:5) {
-                    ForEach(lyrics.lines.dropFirst(active).prefix(3)) { line in
+                    ForEach(lyrics.lines.dropFirst(max(0,active-(full ? 1:0))).prefix(full ? 7:3)) { line in
                         Button { if let seconds = line.time { player.jump(to:seconds) } } label: {
                             Text(line.text.isEmpty ? "•••":line.text)
                                 .font(.system(size:line.id == active ? 16:13.5,weight:.semibold))
@@ -398,6 +594,10 @@ struct DockSoundPanel: View {
                 }
             }
             WidgetVolumeSlider(audio:audio)
+            if !audio.canMove {
+                Text(tr("Змінюй гучність на пристрої.","Use the volume controls on the output device.","Регулируй громкость на самом устройстве."))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if widget == .switches {
                 LazyVGrid(columns:[GridItem(.flexible()),GridItem(.flexible())],spacing:7) {
                     quick("Wi-Fi","wifi","com.apple.wifi-settings-extension")

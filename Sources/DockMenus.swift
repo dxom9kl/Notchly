@@ -165,7 +165,7 @@ extension DockController {
                 guard let w = entry.widget else { return }
                 if w == .windows { popup.hide(immediate:true); store.toggleWindows(); return }
                 if w == .picker { popup.hide(immediate:true); DockColorPicker.pick(hub.shots); return }
-                let size = w == .terminal ? DockTerminal.size(store.options.preferences):w.popupSize
+                let size = w.popupSize(for:hub)
                 present(from:bar,at:i,size:size) {
                     DockWidgetPanel(hub:hub,store:store,entry:entry,widget:w,profile:profile.id,configure:configure,close:close)
                 }

@@ -115,15 +115,17 @@ private struct DockTileButton: View {
             } else { button }
         }
         .overlay(alignment:.trailing) {
-            if let entry = slot.entry, size.width >= u*1.77 {
-                if entry.widget == .water || entry.widget == .glass {
-                    shortcut(tr("Додати склянку","Add a glass","Добавить стакан"),width:u*0.81) { hub.widgets.day.water(1) }
-                } else if entry.widget == .focus || entry.widget == .waterTimer {
-                    shortcut(tr("Пуск або пауза","Start or pause","Запуск или пауза"),width:u*0.91) {
-                        hub.widgets.day.adjust(entry) { $0.toggle(Date()) }
+            if let entry = slot.entry, max(size.width,size.height) >= u*1.77 {
+                if entry.widget == .track || entry.widget == .player || entry.widget == .miniPlayer {
+                    DockMediaControls(player:hub.player,size:size,playerKeys:entry.widget != .track)
+                } else if size.width >= u*1.77 {
+                    if entry.widget == .water || entry.widget == .glass {
+                        shortcut(tr("Додати склянку","Add a glass","Добавить стакан"),width:u*0.81) { hub.widgets.day.water(1) }
+                    } else if entry.widget == .focus || entry.widget == .waterTimer {
+                        shortcut(tr("Пуск або пауза","Start or pause","Запуск или пауза"),width:u*0.91) {
+                            hub.widgets.day.adjust(entry) { $0.toggle(Date()) }
+                        }
                     }
-                } else if entry.widget == .track || entry.widget == .player || entry.widget == .miniPlayer {
-                    DockMediaControls(player:hub.player,unit:u,width:size.width,playerKeys:entry.widget != .track)
                 }
             }
         }
@@ -357,26 +359,35 @@ private struct DockSlotMenu: View {
 
 private struct DockMediaControls:View {
     @ObservedObject var player:Player
-    let unit:CGFloat
-    let width:CGFloat
+    let size:CGSize
+    var unit:CGFloat { min(size.width,size.height) }
     let playerKeys:Bool
     var body:some View {
         if !player.playing.isEmpty || player.song != nil || player.dockLocal {
             let label = player.isPlaying ? tr("Пауза","Pause","Пауза"):tr("Відтворити","Play","Воспроизвести")
-            if playerKeys && width >= unit*2.9 {
+            if size.height > size.width {
+                let keys = MediaKeyLayout(size:size,three:playerKeys)
+                ZStack {
+                    if playerKeys {
+                        key(tr("Назад","Previous","Назад"),keys.keyWidth,player.previous).position(keys.previous)
+                        key(tr("Далі","Next","Далее"),keys.keyWidth,player.next).position(keys.next)
+                    }
+                    key(label,keys.keyWidth,player.toggle).position(keys.play)
+                }.frame(width:size.width,height:size.height)
+            } else if playerKeys && size.width >= unit*2.9 {
                 HStack(spacing:0) {
                     key(tr("Назад","Previous","Назад"),unit*0.56,player.previous)
                     key(label,unit*0.56,player.toggle)
                     key(tr("Далі","Next","Далее"),unit*0.56,player.next)
                 }
-                .frame(width:max(1,width-unit*1.07),height:unit,alignment:.bottomLeading)
+                .frame(width:max(1,size.width-unit*1.07),height:unit,alignment:.bottomLeading)
             } else if !playerKeys {
                 key(label,unit*0.74,player.toggle)
             }
         }
     }
     private func key(_ title:String,_ width:CGFloat,_ action:@escaping ()->Void) -> some View {
-        Button(action:action) { Color.clear.frame(width:width,height:unit*(playerKeys ? 0.54:1)).contentShape(Rectangle()) }
+        Button(action:action) { Color.clear.frame(width:width,height:unit*(size.height > size.width ? 0.51:playerKeys ? 0.54:1)).contentShape(Rectangle()) }
             .buttonStyle(.plain).help(title).accessibilityLabel(title)
     }
 }

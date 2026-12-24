@@ -237,7 +237,9 @@ struct DockEntry: Codable, Identifiable, Equatable, Sendable {
     var units: CGFloat {
         if kind == .divider { return 0.24 }
         let span = widget?.span ?? (localID != nil ? CGFloat(Double(options["localWidth"] ?? "") ?? 2):1)
-        return min(4, max(0.75, (span.isFinite ? span:1) * width))
+        // Preserve three independent transport targets even at the narrowest setting.
+        let minimum: CGFloat = widget == .player || widget == .miniPlayer ? 2.95 : (widget == .track ? 2.24 : 0.75)
+        return min(4, max(minimum, (span.isFinite ? span:1) * width))
     }
     var pinKey: String? {
         switch kind {

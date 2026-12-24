@@ -148,6 +148,30 @@ private struct AudioBridge {
         }
     }
 
+    func order(changing change: PlaybackOrder.Change?) throws -> PlaybackOrder {
+        var order = PlaybackOrder(music:source == .music)
+        if let change {
+            let key: String, value: Descriptor
+            switch change {
+            case .shuffle(let on):
+                key = order.shuffleKey
+                value = Descriptor(boolean:on)
+            case .loop(let mode):
+                guard order.supported.contains(mode) else { return order }
+                key = order.loopKey
+                value = order.music ? Descriptor(enumCode:code(mode.rawValue)) : Descriptor(boolean:mode != .off)
+            }
+            _ = try send("core","setd",object:spec(key),value:value)
+        }
+        if let state = read(order.shuffleKey) { order.shuffle = state.booleanValue }
+        if let state = read(order.loopKey) {
+            if order.music {
+                order.loop = order.supported.first { code($0.rawValue) == state.enumCodeValue }
+            } else { order.loop = state.booleanValue ? .all : .off }
+        }
+        return order
+    }
+
     func snapshot(previous: String?) throws -> RemoteSong {
         let state = try send("core", "getd", object: spec("pPlS"))
         var song = RemoteSong(playing: state?.enumCodeValue == code("kPSP"))
@@ -267,6 +291,13 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     var picture: NSImage? { artwork ?? sourceIcon }
     var dockSource: String { sourceLabel }
     var dockLocal: Bool { bundle == local }
+    var dockBadge: NSImage? { dockMusic.source && artwork != nil ? sourceIcon : nil }
+    var dockClient: String? {
+        guard !denied, let id = bundle, AudioSource(rawValue:id) != nil, !title.isEmpty else { return nil }
+        return id
+    }
+    var dockFallback: String { artist.isEmpty ? (dockSource.isEmpty ? "Notchly" : dockSource) : artist }
+    @Published private(set) var dockMusic = MediaOptions.Tile()
     @Published var dockShuffle = false
     @Published var dockRepeat = false
     /// Where the song is at this very moment, between two looks at the player.
@@ -330,13 +361,18 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     /// Apply immediately, including the current track and the alternate-source menu.
     func configure(_ next: MediaOptions) {
-        guard !options.sameSources(as: next) else { return }
-        let sitesChanged = options.youtube != next.youtube || options.youtubeMusic != next.youtubeMusic || options.otherSites != next.otherSites
+        if dockMusic != next.dock { dockMusic = next.dock }
+        guard !options.sameSources(as: next) else { options = next; return }
+        let sitesChanged = options.playersOnly != next.playersOnly || options.youtube != next.youtube || options.youtubeMusic != next.youtubeMusic || options.otherSites != next.otherSites
         options = next
         snapshots = snapshots.filter { !sitesChanged && next.allows($0.key) }
         checks.removeAll()
-        if let id = bundle, id != local, !next.allows(id) || (sitesChanged && SourceSelection.browsers.contains(id)) {
-            clear()
+        if let id = bundle, id != local {
+            let browser = SourceSelection.browsers.contains(id)
+            let owner = app(id)
+            if (sitesChanged && browser) || !next.includes(id,browser:browser,name:owner?.localizedName,path:owner?.bundleURL?.path) {
+                clear()
+            }
         }
         detect(lastClients)
         refresh()
@@ -376,8 +412,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let enabled = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter {
             guard options.allows($0), let owner = app($0), owner.activationPolicy == .regular else { return false }
-            return options.otherApps || SourceSelection.browsers.contains($0)
-                || MusicPlayers.contains($0, name: owner.localizedName, path: owner.bundleURL?.path)
+            return options.includes($0,browser:SourceSelection.browsers.contains($0),name:owner.localizedName,path:owner.bundleURL?.path)
         }
         let browsers = options.hasSite ? enabled.intersection(SourceSelection.browsers) : []
         // Reclassify a browser after silence. Never reuse another tab's prior approval.
@@ -426,7 +461,10 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         else if idleSince == nil { idleSince = Date() }
         let idle = -(idleSince ?? Date()).timeIntervalSinceNow
         // Never keep a stale thumbnail for a closed tab indefinitely.
-        if idle > (SourceSelection.supported.contains(id) ? 300 : 5) { clear(); return }
+        let native = AudioSource(rawValue:id) != nil
+        if !options.keepIdle(idle, player:native, browser:SourceSelection.browsers.contains(id)) {
+            clear(); return
+        }
         if commandMessageUntil < Date(), notice != nil { notice = nil }
         let changing = Date() < changingUntil
         if !audible && isPlaying && !changing { isPlaying = false }
@@ -626,6 +664,36 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         guard length > 0 else { return }
         seek(seconds / length)
     }
+
+    /// Called only for a visible music card. Replies from an old client cannot
+    /// update the controls of the app that replaced it.
+    func readOrder(for id: String, changing change: PlaybackOrder.Change? = nil) async -> PlaybackOrder? {
+        guard dockClient == id, let source = AudioSource(rawValue:id),
+              let pid = app(id)?.processIdentifier, !Task.isCancelled else { return nil }
+        let value: PlaybackOrder? = await withCheckedContinuation { reply in
+            events.async {
+                guard NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == id else {
+                    reply.resume(returning:nil)
+                    return
+                }
+                reply.resume(returning:try? AudioBridge(source:source,pid:pid).order(changing:change))
+            }
+        }
+        guard !Task.isCancelled, dockClient == id, app(id)?.processIdentifier == pid else { return nil }
+        return value
+    }
+
+    #if NOTCHLY_TEST_FIXTURES
+    func dockFixture(_ track: Song?, current:Double = 0, playing:Bool = false, picture:NSImage? = nil) {
+        clear()
+        guard let track else { return }
+        bundle = "test.notchly.fixture"
+        sourceName = "Notchly"
+        apply(RemoteSong(playing:playing,title:track.title,artist:track.artist,length:track.length,elapsed:current),audible:playing)
+        artwork = picture
+        sourceIcon = NSImage(systemSymbolName:"music.note.list",accessibilityDescription:nil)
+    }
+    #endif
 
     enum DockAction { case toggle,previous,next }
 
