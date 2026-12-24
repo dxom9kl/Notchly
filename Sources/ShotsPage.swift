@@ -212,7 +212,15 @@ struct ShotCard: View {
                 .scaleEffect(done || still ? 1 : 0.8)
             VStack(alignment: .leading, spacing: 4) {
                 Text(news.title).font(.system(size: 14.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.85)
-                Text(verbatim: news.detail).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.66)).lineLimit(news.kind == .words ? 2 : 1)
+                Group {
+                    if news.kind == .picture {
+                        // The name of the folder stands there only if it fits.
+                        ViewThatFits(in: .horizontal) {
+                            Text(verbatim: news.detail)
+                            Text(verbatim: news.detail.components(separatedBy: "  ·  ")[0])
+                        }
+                    } else { Text(verbatim: news.detail) }
+                }.font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.66)).lineLimit(news.kind == .words ? 2 : 1)
             }
             Spacer(minLength: 4)
             if news.kind == .picture {
