@@ -20,6 +20,7 @@ final class FilmStudio {
         movies = FilmWindows(delivery)
         center.openMovie = { [weak self] in self?.open($0) }
         center.showRecordings = { [weak delivery] in delivery?.openFolder() }
+        center.discardMovie = { [weak self] in self?.discard($0) }
         Task(priority:.background) { [store=delivery.store] in await store.trimTemporary() }
     }
     func interrupt(_ command:StudioCommand) -> Bool {
@@ -38,10 +39,21 @@ final class FilmStudio {
         recorder.completion = { [weak self] raw,settings,error in
             guard let self else { return }
             self.recorder = nil
+            // The settings have no place for these two, so the choice stays for the next recording.
+            self.center.options.options["film.micID"] = settings.plan.micID
+            self.center.options.options["film.cameraID"] = settings.plan.cameraID
             if let raw { self.process(raw,settings,error) }
             else if let error { self.center.note(error.localizedDescription) }
         }
         recorder.prepare()
+    }
+    /// A recording goes into the Trash together with its camera and its edits, but never away from an open editor.
+    func discard(_ file:URL) {
+        guard !movies.items.values.contains(where:{ $0.doc.source.url.standardizedFileURL == file.standardizedFileURL }) else { return }
+        for part in [file,file.deletingPathExtension().appendingPathExtension("camera.mov")] {
+            try? FileManager.default.trashItem(at:part,resultingItemURL:nil)
+        }
+        Task { await store.forget(file) }
     }
     func open(_ file:URL) {
         let url = file.standardizedFileURL

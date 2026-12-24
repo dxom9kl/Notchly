@@ -285,13 +285,13 @@ struct FilmTracks:View {
                                     ScrollView(.vertical) {
                                         FilmRows(doc:doc,lanes:lanes,width:width).background(alignment:.top) {
                                             VStack(spacing:0) {
-                                                ForEach(lanes.rows.indices,id:\.self) { Color.clear.frame(height:FilmLanes.height).id($0) }
+                                                ForEach(lanes.rows.indices,id:\.self) { Color.clear.frame(height:FilmLanes.height).id("lane \($0)") }
                                             }
                                         }
                                     }.frame(height:lanes.shown)
                                         // A new block has to be in sight.
                                         .onChange(of:doc.selected,initial:true) { _,id in
-                                            if let row = lanes.rows.firstIndex(where:{ $0.blocks.contains { $0.id == id } }) { rows.scrollTo(row) }
+                                            if let row = lanes.rows.firstIndex(where:{ $0.blocks.contains { $0.id == id } }) { rows.scrollTo("lane \(row)") }
                                         }
                                 }
                             } else { FilmRows(doc:doc,lanes:lanes,width:width) }

@@ -95,7 +95,7 @@ final class FilmDocument:ObservableObject {
         let s = profile.unscaled(source.size,edit)
         return FilmExport.sides.filter { CGFloat($0) < max(s.width,s.height) }
     }
-    var filename:String { source.url.deletingPathExtension().lastPathComponent }
+    var filename:String { (original.file ?? source.url).deletingPathExtension().lastPathComponent }
     var snap:Double { min(duration,1/max(1,source.fps)) }
     var step:Double { min(duration,max(0.01,snap)) }
     var pending:Bool { dirty || busy }

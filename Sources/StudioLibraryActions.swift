@@ -103,11 +103,7 @@ extension StudioCenter {
                     if let item { try await self.vault.remove(item.id) }
                     else { try await self.vault.clear();await self.vault.cleanOrphans(before:.distantFuture) }
                     // As the question says, nothing of a recording stays with Notchly.
-                    for file in gone.filter(self.isOriginal).compactMap(\.external) {
-                        for part in [file,file.deletingPathExtension().appendingPathExtension("camera.mov")] {
-                            try? FileManager.default.trashItem(at:part,resultingItemURL:nil)
-                        }
-                    }
+                    gone.filter(self.isOriginal).compactMap(\.external).forEach(self.discardMovie)
                     self.reload()
                 } catch { self.report(error) }
             }

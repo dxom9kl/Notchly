@@ -36,6 +36,8 @@ final class StudioCenter:NSObject,ObservableObject {
     var onSave:(URL)->Void = { _ in }
     var openMovie:(URL)->Void = { _ in }
     var showRecordings:()->Void = {}
+    /// The original of a recording was removed from the history.
+    var discardMovie:(URL)->Void = { _ in }
     var pin:(CGImage)->Void = { _ in }
     var showPreview:(StudioSnapshot,StudioOutput,URL?)->Void = { _,_,_ in }
     var previewWindow:NSWindow?

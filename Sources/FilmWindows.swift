@@ -54,7 +54,7 @@ final class FilmWindow:NSObject,NSWindowDelegate {
     init(_ doc:FilmDocument) {
         self.doc = doc
         let visible = FilmEditor(doc:doc).ignoresSafeArea(.container,edges:.top)
-        window = StudioCenter.window(title:(doc.original.file?.deletingPathExtension().lastPathComponent ?? doc.filename)+" — Notchly Studio",preferred:.init(width:1260,height:827),
+        window = StudioCenter.window(title:doc.filename+" — Notchly Studio",preferred:.init(width:1260,height:827),
                                       minimum:.init(width:788,height:546),content:visible)
         super.init()
         window.styleMask.insert(.fullSizeContentView)
