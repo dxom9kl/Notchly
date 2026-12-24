@@ -61,7 +61,11 @@ struct MonitorTests {
 
     static func looksOnlyWhenNeeded() {
         let looks = Looks()
-        let monitor = SystemMonitor(measure: { looks.add($0) }, pace: 0.01)
+        let monitor = SystemMonitor(measure: { withApps in
+            let sample = looks.add(withApps)
+            await Task.yield()
+            return sample
+        }, pace: 0.01)
         wait(0.1)
         precondition(looks.all.isEmpty && monitor.load == nil)
 
@@ -85,9 +89,14 @@ struct MonitorTests {
         wait(0.2)
         precondition(looks.all.count == end)
         // After the pause the line starts again, and until then the old one stays.
-        let old = monitor.history.count
+        let old = monitor.history
         monitor.onPage = true
-        precondition(old > 3 && monitor.history.count == old && wait { looks.all.count > end } && monitor.history.count < old)
+        precondition(old.count > 3 && monitor.history == old)
+        // The sampler records a request before the main actor publishes its result.
+        // Wait for that result, then verify the resumed history contains only new data.
+        precondition(wait { (monitor.load?.processor ?? 0) > Double(end) })
+        precondition(looks.all.count > end && monitor.history.count < old.count)
+        precondition(monitor.history.first?.processor == Double(end+1) && monitor.history.last == monitor.load)
         monitor.onPage = false
     }
 
@@ -104,7 +113,10 @@ struct MonitorTests {
         precondition(monitor.active == .init(period:1.5,includeApps:true))
         monitor.dockInterval = 1
         precondition(monitor.active == .init(period:1,includeApps:true))
-        precondition(wait { observations.all.count > 5 })
+        precondition(wait {
+            let count = observations.all.count
+            return count > 5 && monitor.load?.processor == Double(count)
+        })
         let mark = observations.all.count
         for _ in 0..<200 { monitor.inMenuBar = false;monitor.inMenuBar = true }
         precondition(monitor.active == .init(period:1,includeApps:true))
