@@ -330,6 +330,71 @@ struct DockInterfaceTests {
         func running() -> Bool { active }
         func stop() { active = false }
     }
+    private actor CalendarFixture:AgendaProvider {
+        var canRead = true
+        var rejectWrite = false
+        func reject() { rejectWrite = true }
+        func authorize(reminders:Bool) async throws -> Bool { false }
+        func snapshot(from:Date,until:Date,events:Bool,reminders:Bool) async throws -> AgendaSnapshot {
+            let now = Date()
+            let books = [AgendaBook(id:"work",title:"Работа",writable:true,standard:true),
+                         AgendaBook(id:"share",title:"Команда",writable:false)]
+            let items = [
+                AgendaEvent(id:"1",title:"Обсудить макет",start:now+480,end:now+1800,place:"Студия",calendar:"work",tint:0xb7a3f8),
+                AgendaEvent(id:"2",title:"Проверить прототип",start:now+2700,end:now+4500,
+                            link:URL(string:"https://example.org/room"),calendar:"share",tint:0x85d9c6),
+                AgendaEvent(id:"3",title:"Выбрать тему",start:now+5300,end:now+6100,calendar:"work",tint:0xf0ae74)
+            ]
+            let jobs = [AgendaReminder(id:"1",title:"Подготовить заметки",calendar:"work"),
+                        AgendaReminder(id:"2",title:"Обзор сборки",calendar:"share")]
+            return .init(access:events,tasks:reminders,calendars:events ? books:[],lists:reminders ? books:[],
+                         events:events ? items:[],reminders:reminders ? jobs:[])
+        }
+        func save(_ action:AgendaAction) async throws {
+            if action.target != "work" || rejectWrite { throw AgendaStore.Failure.notWritable }
+        }
+    }
+    static func calendarChecks() throws {
+        func wait(_ ready:()->Bool) {
+            let end = Date()+3
+            while Date() < end && !ready() { turn(0.015) }
+            precondition(ready())
+        }
+        let mock = CalendarFixture()
+        let data = DockCalendar(source:mock)
+        data.use([.calendar,.week])
+        precondition(!data.busy && !data.access && !data.tasks)
+        data.use([.twoEvents,.tasks])
+        wait { !data.busy }
+        precondition(data.state.events.count == 3 && data.reminders("share").count == 1)
+        try render(DockCalendarPanel(data:data,entry:.widget(.agenda)),"events-panel",DockWidget.agenda.popupSize)
+        wait { !data.busy }
+        try render(DockCalendarPanel(data:data,entry:.widget(.tasks)).padding(16),"events-lists",.init(width:370,height:265))
+        wait { !data.busy }
+        try render(AgendaComposer(data:data,book:.constant("work"),cancel:{},start:Date()).padding(18),
+                   "events-create",.init(width:272,height:216))
+        var done = 0
+        data.commit(.remind(book:"share",title:"read only")) { done += 1 }
+        precondition(data.issue != nil && done == 0)
+        data.commit(.create(book:"work",title:"Example",start:Date(),end:Date()+1200)) { done += 1 }
+        wait { !data.busy && !data.saving }
+        precondition(data.issue == nil && done == 1)
+        var ready = false
+        Task { await mock.reject();ready = true }
+        wait { ready }
+        data.commit(.finish(book:"work",item:"1")) { done += 1 }
+        wait { !data.busy && !data.saving }
+        precondition(data.issue != nil && done == 1)
+        let first = data.present(reminders:false,dates:WidgetCalendars(.now).dates(month:true))
+        let second = data.present(reminders:true,dates:[])
+        data.dismiss(first)
+        data.use([])
+        wait { !data.busy }
+        precondition(data.tasks && !data.access && data.state.events.isEmpty && data.monthEvents.isEmpty)
+        data.dismiss(second)
+        precondition(data.state == AgendaSnapshot())
+        print("✓ Synthetic agenda, no live EventKit calls, read-only list, stale panel, rejected write and zero demand")
+    }
     static func terminalChecks(_ store:DockStore) throws {
         let prefs = ["terminal.cwd":output.path,"terminal.shell":"/bin/sh",
                      "terminal.meta":"1","terminal.size":"small","terminal.palette":"green"]
@@ -819,6 +884,7 @@ struct DockInterfaceTests {
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
+        try calendarChecks()
         try terminalChecks(store)
         try clipboardChecks()
         try mixerChecks()

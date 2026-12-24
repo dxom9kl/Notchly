@@ -4,7 +4,8 @@ import SwiftUI
 @MainActor
 final class WidgetServices {
     let day = WidgetDay()
-    let calendar = DockCalendar()
+    let calendar:DockCalendar
+    init(live:Bool = true) { calendar = DockCalendar(source:live ? AgendaStore():nil) }
     let people = DockPeople()
     let audio = DockAudio()
     let voice = VoiceNotes()
@@ -64,7 +65,7 @@ extension DockWidget {
         case .time,.world,.dial,.dayTime,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip:
             return .init(width:316,height:360)
         case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.nextEvent,.agenda,.twoEvents,.meeting:
-            return .init(width:518,height:246)
+            return .init(width:532,height:265)
         case .timer,.stopwatch: return .init(width:316,height:298)
         case .focus,.waterTimer: return .init(width:312,height:328)
         case .water,.waterMini,.glass: return .init(width:317,height:322)
@@ -181,7 +182,11 @@ struct DockWidgetPanel:View {
         case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip,.timer,.stopwatch:
             WidgetChronology(data:services.day,store:store,profile:profile,entry:entry)
         case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.tasks,.nextEvent,.agenda,.twoEvents,.meeting:
-            DockCalendarPanel(data:services.calendar,entry:entry)
+            DockCalendarPanel(data:services.calendar,entry:entry) { id in
+                store.edit(entry.id,profile:profile) { row in
+                    row.options[widget == .tasks ? "list":"calendar"] = id.isEmpty ? nil:id
+                }
+            }
         case .water,.glass,.waterMini,.note: WidgetDailyPanel(day:services.day,entry:entry)
         case .focus,.waterTimer: WidgetTimerPanel(data:services.day,entry:entry)
         case .mail,.contact,.favorites: DockPeoplePanel(data:services.people,store:store,profile:profile,initial:entry)

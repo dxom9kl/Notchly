@@ -81,3 +81,4 @@ run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sourc
 run QuotaChoiceTests Sources/AgentUsage.swift
 run AgentHookTests Sources/AgentHook.swift
 run MixerTests -I Sources/Realtime Sources/MixerPlan.swift Sources/MixerHardware.swift Sources/MixerEngine.swift Sources/OutputDevices.swift
+run AgendaTests Sources/Language.swift Sources/WidgetTime.swift Sources/AgendaModel.swift Sources/AgendaStore.swift

@@ -1,143 +1,5 @@
 import AppKit
 import SwiftUI
-import EventKit
-import Combine
-
-@MainActor
-final class DockCalendar: ObservableObject {
-    struct Event: Identifiable, Equatable {
-        var id: String
-        var title: String
-        var start,end: Date
-        var allDay: Bool
-        var place: String?
-        var link: URL?
-        var calendar: String
-        var color:Color = .blue
-        var status: String { allDay ? tr("Увесь день","All day"):start.formatted(date:.omitted,time:.shortened) }
-    }
-    struct Reminder: Identifiable,Equatable {
-        var id: String
-        var title: String
-        var due: Date?
-        var completed = false
-    }
-    @Published private(set) var events: [Event] = []
-    @Published private(set) var reminders: [Reminder] = []
-    @Published private(set) var calendars: [(String,String)] = []
-    @Published private(set) var access = EKEventStore.authorizationStatus(for:.event) == .fullAccess
-    @Published private(set) var tasks = EKEventStore.authorizationStatus(for:.reminder) == .fullAccess
-    @Published var issue: String?
-    private lazy var store = EKEventStore()
-    private var active = Set<DockWidget>()
-    private var next: Task<Void,Never>?
-    private var changes: AnyCancellable?
-    private var requestID: UUID?
-    private var fetching: Any?
-
-    func request(_ reminders:Bool) {
-        Task {
-            do {
-                let ok:Bool
-                if reminders { ok = try await store.requestFullAccessToReminders() }
-                else { ok = try await store.requestFullAccessToEvents() }
-                if !ok { issue = tr("Надай доступ у Системних параметрах.","Grant access in System Settings.") }
-                else { issue = nil }
-                refresh()
-            } catch { issue = error.localizedDescription }
-        }
-    }
-    func use(_ ids:Set<DockWidget>) {
-        let needed = ids.intersection([.nextEvent,.agenda,.twoEvents,.meeting,.calendar,.week,.tasks])
-        guard needed != active else { return }
-        active = needed
-        if active.isEmpty {
-            changes = nil; next?.cancel()
-            if let fetching { store.cancelFetchRequest(fetching) }
-            fetching = nil; requestID = nil
-            if !events.isEmpty { events.removeAll() }
-            if !reminders.isEmpty { reminders.removeAll() }
-            return
-        }
-        changes = NotificationCenter.default.publisher(for:.EKEventStoreChanged,object:store)
-            .debounce(for:.milliseconds(360),scheduler:DispatchQueue.main)
-            .sink { [weak self] _ in self?.refresh() }
-        refresh()
-    }
-    func refresh() {
-        next?.cancel()
-        access = EKEventStore.authorizationStatus(for:.event) == .fullAccess
-        tasks = EKEventStore.authorizationStatus(for:.reminder) == .fullAccess
-        if access && !active.subtracting([.tasks]).isEmpty {
-            let now = Date()
-            let all = store.calendars(for:.event)
-            calendars = all.map { ($0.calendarIdentifier,$0.title) }
-            let until = Calendar.current.date(byAdding:.day,value:14,to:now) ?? now+14*86400
-            events = query(start:Calendar.current.startOfDay(for:now),end:until,since:now,all:all,limit:150)
-            next = Task { [weak self] in
-                do { try await Task.sleep(for:.seconds(90),tolerance:.seconds(6)) } catch { return }
-                self?.refresh()
-            }
-        } else { events = []; calendars = [] }
-        if let fetching { store.cancelFetchRequest(fetching); self.fetching = nil }
-        requestID = nil
-        if tasks && active.contains(.tasks) {
-            let id = UUID(); requestID = id
-            let predicate = store.predicateForIncompleteReminders(withDueDateStarting:nil,ending:nil,calendars:nil)
-            fetching = store.fetchReminders(matching:predicate) { [weak self] result in
-                let list = (result ?? []).map { item in
-                    Reminder(id:item.calendarItemIdentifier,title:item.title ?? "",due:item.dueDateComponents?.date)
-                }.sorted { ($0.due ?? .distantFuture) < ($1.due ?? .distantFuture) }
-                Task { @MainActor in
-                    guard let self, self.requestID == id else { return }
-                    self.reminders = list; self.fetching = nil
-                }
-            }
-        } else { reminders = [] }
-    }
-    private func query(start:Date,end:Date,since:Date,all:[EKCalendar],limit:Int) -> [Event] {
-        guard !all.isEmpty, end > start else { return [] }
-        let predicate = store.predicateForEvents(withStart:start,end:end,calendars:all)
-        return store.events(matching:predicate).filter { $0.endDate > since && $0.status != .canceled }
-                .sorted { $0.startDate < $1.startDate }.prefix(limit).map { event in
-                    let link = [event.url,event.location.flatMap(URL.init(string:))].compactMap { $0 }.first {
-                        ["https","http"].contains($0.scheme?.lowercased() ?? "") && $0.host != nil
-                    }
-                    return Event(id:event.calendarItemIdentifier+"-"+String(event.startDate.timeIntervalSince1970),
-                                 title:event.title ?? "",start:event.startDate,end:event.endDate,allDay:event.isAllDay,
-                                 place:event.location,link:link,calendar:event.calendar.calendarIdentifier,
-                                 color:event.calendar.cgColor.map { Color(cgColor:$0) } ?? .blue)
-                }
-    }
-    func month(_ dates:[Date],entry:DockEntry) -> [Event] {
-        guard access,!active.isEmpty,let start = dates.first,let last = dates.last,
-              let end = Calendar.current.date(byAdding:.day,value:1,to:last) else { return [] }
-        let selected = entry.options["calendar"] ?? ""
-        let all = store.calendars(for:.event).filter { selected.isEmpty || $0.calendarIdentifier == selected }
-        return query(start:start,end:end,since:start,all:all,limit:1200).filter { entry.widget != .meeting || !$0.allDay }
-    }
-    func list(_ entry:DockEntry) -> [Event] {
-        let selected = entry.options["calendar"]
-        let items = events.filter { (selected == nil || selected == "" || selected == $0.calendar) && $0.end > Date() }
-        if entry.widget == .meeting { return items.filter { !$0.allDay } }
-        return items
-    }
-    @discardableResult
-    func add(_ title:String) -> Bool {
-        let name = title.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !name.isEmpty,tasks,let calendar = store.defaultCalendarForNewReminders() else { return false }
-        let item = EKReminder(eventStore:store)
-        item.calendar = calendar; item.title = name
-        do { try store.save(item,commit:true); issue = nil; refresh(); return true }
-        catch { issue = error.localizedDescription; return false }
-    }
-    func complete(_ id:String) {
-        guard tasks,let item = store.calendarItem(withIdentifier:id) as? EKReminder else { return }
-        item.isCompleted = true
-        do { try store.save(item,commit:true); issue = nil; refresh() }
-        catch { issue = error.localizedDescription }
-    }
-}
 
 struct DockCalendarFace: View {
     @ObservedObject var data: DockCalendar
@@ -151,7 +13,7 @@ struct DockCalendarFace: View {
             ZStack {
                 Image(systemName:"checklist").font(.system(size:unit*0.56))
                 if data.tasks {
-                    Text("\(data.reminders.count)").font(.system(size:unit*0.22,weight:.bold))
+                    Text("\(data.reminders(entry.options["list"] ?? "").count)").font(.system(size:unit*0.22,weight:.bold))
                         .padding(3).background(Color.blue,in:Capsule()).offset(x:unit*0.31,y:unit*0.24)
                 }
             }
@@ -172,10 +34,15 @@ struct DockCalendarFace: View {
                 else if w != .twoEvents { Image(systemName:entry.glyph).font(.system(size:unit*0.44)) }
                 VStack(alignment:.leading,spacing:2) {
                     if let event = list.first {
-                        Text(event.title).fontWeight(.semibold)
-                        if w == .twoEvents && list.count > 1 { Text(list[1].title).opacity(0.75) }
-                        else if w == .meeting,let place = event.place { Text(event.status+"  ·  "+place).opacity(0.7) }
-                        else { Text(event.status).opacity(0.7).monospacedDigit() }
+                        if w == .twoEvents {
+                            ForEach(list.prefix(2)) { next in
+                                Text(next.status+"  "+next.title).fontWeight(.semibold).monospacedDigit()
+                            }
+                        } else {
+                            Text(event.title).fontWeight(.semibold)
+                            if w == .meeting,let place = event.place { Text(event.status+"  ·  "+place).opacity(0.7) }
+                            else { Text(event.status).opacity(0.7).monospacedDigit() }
+                        }
                     } else {
                         Text(data.access ? tr("Вільно","Free"):tr("Календар","Calendar","Календарь")).fontWeight(.semibold)
                         if !data.access { Text(tr("Дати доступ","Allow access","Дать доступ")).opacity(0.64) }
@@ -193,15 +60,21 @@ struct DockCalendarPanel: View {
     @State private var text = ""
     @State private var chosen:Date?
     private var tasks:Bool { entry.widget == .tasks }
-    @State private var monthItems:[DockCalendar.Event] = []
+    var select:(String) -> Void = { _ in }
     @State private var hovered = false
-    private var dates: [Date] { WidgetCalendars(month).dates(month:true) }
+    @State private var composing = false
+    @State private var destination = ""
+    @State private var selected = ""
+    @State private var detail:String?
+    @State private var identifier:UUID?
+    private var dates:[Date] { WidgetCalendars(month).dates(month:true) }
     private var info:Date { chosen ?? .now }
-    private var rows: [DockCalendar.Event] {
-        if let chosen,let day = Calendar.current.dateInterval(of:.day,for:chosen) {
-            return monthItems.filter { $0.start < day.end && $0.end > day.start }
-        }
-        return data.list(entry)
+    private var monthItems:[AgendaEvent] {
+        data.monthEvents.filter { (selected.isEmpty || $0.calendar == selected) && (entry.widget != .meeting || !$0.allDay) }
+    }
+    private var rows:[AgendaEvent] {
+        if let chosen { return AgendaRules.day(monthItems,on:chosen) }
+        return data.state.events.filter { (selected.isEmpty || $0.calendar == selected) && (entry.widget != .meeting || !$0.allDay) }
     }
 
     var body: some View {
@@ -213,21 +86,24 @@ struct DockCalendarPanel: View {
                     calendar.frame(width:232)
                 }.padding(.horizontal,18).padding(.vertical,13)
             }
-        }.onAppear { data.refresh(); refreshMonth() }
-            .onChange(of:month) { _,_ in refreshMonth() }
-            .onChange(of:data.events) { _,_ in refreshMonth() }
-            .onChange(of:data.access) { _,_ in refreshMonth() }
+        }.onAppear {
+            selected = entry.options[tasks ? "list":"calendar"] ?? ""
+            identifier = data.present(reminders:tasks,dates:dates)
+        }.onDisappear { data.dismiss(identifier) }
+        .onChange(of:month) { data.updateMonth(dates,for:identifier) }
+        .onChange(of:data.zoneRevision) { data.updateMonth(dates,for:identifier) }
+        .onChange(of:selected) { _,value in
+            detail = nil
+            if value != entry.options[tasks ? "list":"calendar"] ?? "" { select(value) }
+        }
     }
 
-    private func refreshMonth() {
-        if !tasks { monthItems = data.month(dates,entry:entry) }
-    }
     private var agenda: some View {
         VStack(alignment:.leading,spacing:6) {
             if !tasks {
                 let now = WidgetCalendars(info)
                 HStack(spacing:5) {
-                    Button { month = Date(); chosen = nil } label: {
+                    Button { month = Date(); chosen = nil; composing = false } label: {
                         Text(now.format(.dateTime.weekday(.abbreviated)).uppercased()).foregroundStyle(.red)
                     }
                     Text(now.format(.dateTime.day()))
@@ -238,15 +114,30 @@ struct DockCalendarPanel: View {
                 }.font(.system(size:11,weight:.bold)).buttonStyle(.plain).frame(height:17)
             }
             if let issue = data.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
-            if tasks ? !data.tasks:!data.access {
+            if data.busy && !(tasks ? data.tasks:data.access) {
+                ProgressView().controlSize(.small).frame(maxWidth:.infinity,maxHeight:.infinity)
+            } else if tasks ? !data.tasks:!data.access {
                 WidgetAccess(icon:tasks ? "checklist":"calendar",name:tasks ? tr("Нагадування","Reminders","Напоминания"):tr("Календар","Calendar","Календарь"),
                              URLKey:tasks ? "Privacy_Reminders":"Privacy_Calendars") { data.request(tasks) }
             } else if tasks { taskList }
-            else { events }
+            else if composing {
+                AgendaComposer(data:data,book:$destination,cancel:{ composing = false },start:AgendaRules.initialTime(on:info))
+            } else {
+                if !data.calendars.isEmpty {
+                    HStack(spacing:6) {
+                        AgendaPicker(books:data.calendars,all:true,selected:$selected)
+                        if let id = AgendaRules.target(in:data.calendars,selected:selected) {
+                            Button { destination = id; composing = true } label:{ Image(systemName:"plus.circle.fill") }
+                                .buttonStyle(.plain).help(tr("Нова подія","New event","Новое событие"))
+                        }
+                    }
+                }
+                events
+            }
         }
     }
     private var calendar:some View {
-        let marked = Set(monthItems.map { Calendar.current.startOfDay(for:$0.start) })
+        let marked = AgendaRules.marked(monthItems,dates:dates)
         return VStack(spacing:6) {
             HStack(spacing:11) {
                 if hovered {
@@ -280,7 +171,7 @@ struct DockCalendarPanel: View {
                     }.buttonStyle(.plain)
                 }
             }
-        }.onHover { hovered = $0 }
+        }.onHover { hovered = $0 }.disabled(composing)
     }
     private func move(_ offset:Int) {
         let current = Calendar.current.dateInterval(of:.month,for:month)?.start ?? month
@@ -307,42 +198,57 @@ struct DockCalendarPanel: View {
                             Text(WidgetCalendars(event.start).format(.dateTime.weekday().month().day()).uppercased())
                                 .font(.system(size:10.5,weight:.semibold)).foregroundStyle(.secondary).padding(.top,3)
                         }
-                        HStack(spacing:6) {
-                            Capsule().fill(event.color).frame(width:3,height:25)
-                            VStack(alignment:.leading,spacing:1) {
-                                Text(event.title).font(.system(size:12.5,weight:.semibold))
-                                if event.allDay { Text(event.status).font(.caption) }
-                                else {
-                                    let start = WidgetCalendars(event.start).format(.dateTime.hour().minute())
-                                    let end = WidgetCalendars(event.end).format(.dateTime.hour().minute())
-                                    Text(start+" – "+end).font(.system(size:11,weight:.medium))
-                                }
-                            }.lineLimit(1)
-                            Spacer()
-                            if let url = event.link {
-                                Link(destination:url) { Image(systemName:"video.fill").padding(5) }.help(url.host ?? "")
-                            }
-                        }.padding(.horizontal,7).padding(.vertical,6)
-                            .foregroundStyle(event.color).background(event.color.opacity(0.18),in:RoundedRectangle(cornerRadius:7))
-                            .help(event.place ?? event.title)
+                        AgendaEventRow(event:event,details:detail == event.id) {
+                            detail = detail == event.id ? nil:event.id
+                        }
                     }
                 }
             }.scrollIndicators(.hidden)
         }
     }
     @ViewBuilder private var taskList:some View {
+        let book = AgendaRules.target(in:data.lists,selected:selected)
+        let tasks = data.reminders(selected)
         HStack {
-            TextField(tr("Нове нагадування","Add a reminder"),text:$text).textFieldStyle(.roundedBorder).onSubmit { add() }
-            Button(action:add) { Image(systemName:"plus") }.disabled(text.isEmpty)
+            AgendaPicker(books:data.lists,all:true,selected:$selected)
+            Button {
+                if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.reminders") {
+                    NSWorkspace.shared.open(app)
+                }
+            } label: { Image(systemName:"arrow.up.forward.app") }
+                .help(tr("Відкрити Нагадування","Open Reminders","Открыть Напоминания"))
+        }
+        if let book {
+            HStack {
+                TextField(tr("Нове нагадування","Add a reminder"),text:$text)
+                    .textFieldStyle(.roundedBorder).onSubmit { add(book) }
+                Button { add(book) } label: { Image(systemName:"plus") }
+                    .disabled(data.saving || text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+            }
+            if selected.isEmpty,let list = data.lists.first(where:{ $0.id == book }) {
+                Label(list.title,systemImage:"tray.and.arrow.down").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        } else {
+            Label(tr("Лише для читання","Read only","Только чтение"),systemImage:"lock").font(.caption).foregroundStyle(.secondary)
         }
         ScrollView {
-            ForEach(data.reminders) { item in
-                DockAction(title:item.title,symbol:"circle",detail:item.due?.formatted(date:.numeric,time:.omitted)) { data.complete(item.id) }
+            LazyVStack(alignment:.leading,spacing:7) {
+                ForEach(tasks) { item in
+                    let action = AgendaAction.finish(book:item.calendar,item:item.id)
+                    let mayEdit = action.valid(in:data.lists)
+                    DockAction(title:item.title,symbol:mayEdit ? "circle":"lock",detail:item.due?.formatted(date:.numeric,time:.omitted)) {
+                        data.commit(action) {}
+                    }.disabled(!mayEdit || data.saving)
+                }
+                if tasks.isEmpty && !data.busy { Text(tr("Усе виконано","All caught up")).foregroundStyle(.secondary) }
             }
-            if data.reminders.isEmpty { Text(tr("Усе виконано","All caught up")).foregroundStyle(.secondary) }
         }
     }
-    private func add() { if data.add(text) { text = "" } }
+    private func add(_ book:String) {
+        let title = text
+        guard !title.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return }
+        data.commit(.remind(book:book,title:title)) { if text == title { text = "" } }
+    }
 }
 
 struct WidgetAccess: View {

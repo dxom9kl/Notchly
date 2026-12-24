@@ -103,7 +103,9 @@ final class Hub: ObservableObject {
     let downloads = Downloads()
     let clipboard: Clipboard
     let studio: StudioCenter
+    private let liveWidgets:Bool
     init(monitor:Bool = true, pasteboard:NSPasteboard = .general) {
+        liveWidgets = monitor
         player = Player(monitor:monitor)
         clipboard = Clipboard(board:pasteboard)
         studio = StudioCenter(pasteboard:pasteboard)
@@ -112,7 +114,7 @@ final class Hub: ObservableObject {
     let pins = Pins()
     let apps = AppCatalog()
     let dock = DockStore()
-    lazy var widgets = WidgetServices()
+    lazy var widgets = WidgetServices(live:liveWidgets)
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()
