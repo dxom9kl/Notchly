@@ -199,15 +199,16 @@ final class DockStore: ObservableObject {
         updates.removeAll()
         trash.use(false)
         dismissed?.cancel()
+        message = nil
         images.removeAll()
         pending.removeAll()
     }
 
-    func notify(_ text: String) {
+    func notify(_ text: String,seconds:Double = 4) {
         message = text
         dismissed?.cancel()
         dismissed = Task { [weak self] in
-            do { try await Task.sleep(for:.seconds(4)) } catch { return }
+            do { try await Task.sleep(for:.seconds(seconds)) } catch { return }
             self?.message = nil
         }
     }

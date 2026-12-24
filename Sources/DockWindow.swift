@@ -95,6 +95,7 @@ struct DockFlyout<Content:View>: View {
             }
         }
         .environment(\.colorScheme,theme.bright ? .light:.dark)
+        .environment(\.locale,AppLanguage.current.locale)
         .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
         .onAppear { reveal.set(true) }
     }

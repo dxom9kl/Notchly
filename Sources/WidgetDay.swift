@@ -13,12 +13,25 @@ final class WidgetDay: ObservableObject {
         var snippets: [String] = []
         var links: [URL] = []
         var labels:[String:String]?
+        /// The tiles that had a note at the last look.
+        var noted:Set<UUID>?
     }
     @Published private(set) var state: Diary
     private let defaults: UserDefaults
     private let key = "dock.diary.v1"
     private var tick: Task<Void,Never>?
-    var suspended = false { didSet { if suspended { tick?.cancel() } else if running { advance() } } }
+    /// The display sleeps. Timers go on and ring, and the Dock says it when somebody is back.
+    var suspended = false {
+        didSet {
+            guard !suspended else { return }
+            if let text = late { late = nil;dock?.notify(text,seconds:Self.notice) }
+            if running { advance() }
+        }
+    }
+    private var late:String?
+    private static let notice = 10.0
+    /// Checks listen without a sound.
+    var ring:()->Void = { NSSound(named:"Glass")?.play() }
     private var saveJob: Task<Void,Never>?
     weak var dock: DockStore?
     var running = false
@@ -87,7 +100,15 @@ final class WidgetDay: ObservableObject {
             }
             map[profile.id] = tabs
         }
-        guard diary.clockTabs != map || !Set(diary.clocks.keys).isSubset(of:keys) else { return }
+        // A note outlives its tile: the next new one gets the text back.
+        let noted = Set(profiles.flatMap(\.items).filter { $0.widget == .note }.map(\.id))
+        for id in noted.subtracting(diary.noted ?? []) where diary.notes[id] == nil {
+            guard let lost = diary.notes.keys.first(where:{ !pinned.contains($0) }) else { break }
+            diary.notes[id] = diary.notes.removeValue(forKey:lost)
+        }
+        let changed = diary.noted != noted
+        diary.noted = noted
+        guard changed || diary.clockTabs != map || !Set(diary.clocks.keys).isSubset(of:keys) else { return }
         diary.clockTabs = map
         diary.clocks = diary.clocks.filter { keys.contains($0.key) }
         state = diary
@@ -95,7 +116,7 @@ final class WidgetDay: ObservableObject {
     }
     private func schedule() {
         tick?.cancel()
-        guard running,!suspended else { return }
+        guard running else { return }
         let deadlines = state.clocks.values.compactMap { clock -> Date? in
             guard let date = clock.alarm else { return nil }
             return clock.kind == .water ? quiet.delivery(date) : date
@@ -123,7 +144,10 @@ final class WidgetDay: ObservableObject {
             case .stopwatch: break
             }
         }
-        if let text { dock?.notify(text) }
+        if let text {
+            if running { ring() }
+            if suspended { late = text } else { dock?.notify(text,seconds:Self.notice) }
+        }
         if changed { save() }
         schedule()
     }
@@ -298,7 +322,7 @@ struct WidgetTimerPanel: View {
             if timer.kind == .water {
                 VStack(spacing:9) {
                     HStack(spacing:8) {
-                        Toggle(tr("Тиша","Quiet hours","Тихие часы"),isOn:quiet(\.enabled)).toggleStyle(.switch).controlSize(.small)
+                        Toggle(tr("Тиша","Quiet hours","Тихие часы"),isOn:quiet(\.enabled)).toggleStyle(.switch).controlSize(.small).fixedSize()
                         Spacer(minLength:0)
                         hour(quiet(\.from))
                         Text("–")
@@ -416,9 +440,9 @@ struct WidgetDailyPanel: View {
             VStack(spacing:18) {
                 WidgetDailyFace(day:day,entry:entry,unit:110)
                 HStack(spacing:25) {
-                    Button { day.water(-1) } label: { Image(systemName:"minus") }
+                    Button { day.water(-1) } label: { Image(systemName:"minus").frame(width:14,height:16) }
                     Text("\(day.state.water.value(.now)) / \(day.state.water.goal)").font(.title.bold()).monospacedDigit()
-                    Button { day.water(1) } label: { Image(systemName:"plus") }
+                    Button { day.water(1) } label: { Image(systemName:"plus").frame(width:14,height:16) }
                 }.buttonStyle(.bordered)
                 Stepper(tr("Мета на день","Daily goal")+" · \(day.state.water.goal)",
                         value:Binding(get:{ day.state.water.goal },set:day.goal),in:1...30)

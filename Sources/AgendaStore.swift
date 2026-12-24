@@ -38,10 +38,11 @@ actor AgendaStore:AgendaProvider {
             let predicate = store.predicateForEvents(withStart:from,end:until,calendars:nil)
             let rows = store.events(matching:predicate).compactMap { event -> AgendaEvent? in
                 guard let calendar = event.calendar,let start = event.startDate,let end = event.endDate,
-                      event.status != .canceled,end > from,start < until else { return nil }
+                      event.status != .canceled,end > from,start < until,
+                      event.attendees?.contains(where:{ $0.isCurrentUser && $0.participantStatus == .declined }) != true else { return nil }
                 let id = calendar.calendarIdentifier+"."+event.calendarItemIdentifier+"."+String(start.timeIntervalSince1970)
                 return AgendaEvent(id:id,title:event.title ?? "",start:start,end:end,allDay:event.isAllDay,place:event.location,
-                    link:AgendaRules.meetingURL(event.url,event.location),calendar:calendar.calendarIdentifier,tint:Self.tint(calendar.cgColor))
+                    link:AgendaRules.meetingURL(event.url,event.location,event.notes),calendar:calendar.calendarIdentifier,tint:Self.tint(calendar.cgColor))
             }
             var seen = Set<String>()
             summary.events = Array(AgendaRules.ordered(rows).filter { seen.insert($0.id).inserted }.prefix(2400))

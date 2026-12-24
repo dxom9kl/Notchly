@@ -108,11 +108,14 @@ struct WorldClockPanel: View {
             TimelineView(.periodic(from:Date(),by:1)) { instant in
                 let local = WidgetCalendars(instant.date,zone:zone)
                 VStack(alignment:.leading,spacing:7) {
+                    let time = local.format(.dateTime.hour().minute()), digits = time.prefix { $0.isNumber || $0 == ":" }
                     HStack(alignment:.firstTextBaseline,spacing:2) {
-                        Text(local.format(.dateTime.hour().minute()))
+                        Text(digits)
                             .font(.system(size:36,weight:.semibold,design:.rounded)).monospacedDigit()
                         Text(":"+local.digits.seconds)
                             .font(.system(size:16,weight:.medium,design:.rounded)).monospacedDigit().foregroundStyle(.secondary)
+                        Text(time.dropFirst(digits.count))
+                            .font(.system(size:16,weight:.medium,design:.rounded)).foregroundStyle(.secondary)
                     }.lineLimit(1).minimumScaleFactor(0.8)
                     HStack {
                         Text(local.format(.dateTime.year().month().day()))

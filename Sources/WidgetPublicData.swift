@@ -4,9 +4,11 @@ struct WeatherPlace: Decodable, Equatable, Identifiable, Sendable {
     var id: Int
     var name: String
     var country: String?
+    /// The region tells two towns of the same name apart.
+    var admin1: String?
     var latitude, longitude: Double
     var rounded:(lat:Double,lon:Double) { ((latitude*100).rounded()/100,(longitude*100).rounded()/100) }
-    var label: String { [name,country].compactMap { $0 }.joined(separator:", ") }
+    var label: String { [name,admin1 == name ? nil:admin1,country].compactMap { $0 }.joined(separator:", ") }
     struct Results: Decodable { let results:[WeatherPlace]? }
 }
 

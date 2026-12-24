@@ -35,7 +35,7 @@ struct WeatherDetails:View {
              .background(LinearGradient(colors:[tint.opacity(0.26),tint.opacity(0.05)],startPoint:.topLeading,endPoint:.bottomTrailing),
                          in:RoundedRectangle(cornerRadius:17))
             HStack(spacing:10) {
-                if let angle = w.direction { Image(systemName:"location.north.fill").rotationEffect(.degrees(angle)) }
+                if let angle = w.direction { Image(systemName:"location.north.fill").rotationEffect(.degrees(angle+180)) }
                 else { Image(systemName:"wind") }
                 Text(w.wind(mph:mph))
                 if w.current.wind_gusts_10m != nil {

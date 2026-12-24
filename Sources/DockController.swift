@@ -93,7 +93,7 @@ final class DockBarState: ObservableObject {
     private var mayConceal:Bool {
         guard let owner,shown else { return false }
         return presence.canConceal(automatic:owner.store.options.autoHide || fullScreen,inside:insideBar,
-                                   edge:isAtEdge,popup:owner.popup.display == layout.screen || owner.holdingIndicator(on:layout.screen),keyboard:keyboardApp != nil)
+                                   edge:isAtEdge,popup:owner.popup.display == layout.screen || owner.holdingIndicator(on:layout.screen) || owner.store.message != nil,keyboard:keyboardApp != nil)
     }
     weak var owner: DockController?
     private var conceal: Task<Void,Never>?
@@ -275,6 +275,8 @@ final class DockController {
     private var leave: Task<Void,Never>?
     private var screenCheck:Task<Void,Never>?
     private var covered = Set<String>()
+    /// Displays where an app has the whole Space, seen at the last look.
+    private var alone = Set<String>()
     private var checksFullScreen = false
     private var serving = false
     var resting = false { didSet { if oldValue != resting { update() } } }
@@ -364,6 +366,12 @@ final class DockController {
         hub.$language.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         store.$running.map { _ in () }.merge(with:store.$revision.map { _ in () },store.$trashFull.map { _ in () })
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
+        // A hidden Dock comes out to say something, and goes when it has said it.
+        store.$message.removeDuplicates().dropFirst().receive(on:DispatchQueue.main).sink { [weak self] text in
+            guard let self,serving else { return }
+            if text != nil { for bar in bars.values where !bar.shown { bar.show() } }
+            track()
+        }.store(in:&updates)
         store.$previewing.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         hub.power.$battery.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] power in
             guard let self,serving else { return }
@@ -428,7 +436,7 @@ final class DockController {
         clearance.release()
         switcher.stop()
         pendingLayout?.cancel()
-        screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); checksFullScreen = false
+        screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); alone.removeAll(); checksFullScreen = false
         leave?.cancel(); leave = nil
         popup.hide(immediate:true)
         for bar in bars.values { bar.hide(immediate:true) }
@@ -451,16 +459,25 @@ final class DockController {
         guard serving,checksFullScreen else { covered.removeAll();return }
         // Wait for the Space transition. Ordinary icon updates, pointer
         // movement and animation frames never query the window server.
+        // Some players and browsers fill the display without a Space of
+        // their own and tell nobody, so a look follows every two seconds.
+        // One costs a tenth of a millisecond.
         screenCheck = Task { [weak self] in
-            do { try await Task.sleep(for:.milliseconds(240)) } catch { return }
-            let screens = Dictionary(NSScreen.screens.map { ($0.dockKey,WindowSystem.display($0)) },
-                                     uniquingKeysWith:{ a,_ in a })
-            let next = await Task.detached(priority:.utility) {
-                DockPresence.covered(screens,by:DockPresence.visibleBounds())
-            }.value
-            guard !Task.isCancelled,let self,self.serving,next != self.covered else { return }
-            covered = next
-            update()
+            var pause = 240
+            while true {
+                do { try await Task.sleep(for:.milliseconds(pause),tolerance:.milliseconds(pause/4)) } catch { return }
+                pause = pause < 1000 ? pause+360:2000
+                let screens = Dictionary(NSScreen.screens.map { ($0.dockKey,WindowSystem.display($0)) },
+                                         uniquingKeysWith:{ a,_ in a })
+                let next = await Task.detached(priority:.utility) {
+                    (DockPresence.covered(screens,by:DockPresence.visibleBounds()),DockPresence.alone(DockPresence.spaces(),on:Set(screens.keys)))
+                }.value
+                guard !Task.isCancelled,let self,self.serving else { return }
+                if next != (covered,alone) {
+                    covered = next.0
+                    update()
+                }
+            }
         }
     }
     private func update() {
@@ -486,11 +503,12 @@ final class DockController {
         }
         store.updateEnergy()
         switcher.refreshBadges()
+        alone = options.hideInFullScreen ? DockPresence.alone(DockPresence.spaces(),on:Set(screens.map(\.dockKey))):[]
         var rendered = Set<String>()
         var reserved:[String:WindowClearance] = [:]
         for screen in targets {
             let key = screen.dockKey
-            let full = options.hideInFullScreen && (covered.contains(key) ||
+            let full = options.hideInFullScreen && (covered.contains(key) || alone.contains(key) ||
                 (screens.count == 1 && NSApp.currentSystemPresentationOptions.contains(.fullScreen)))
             rendered.insert(key)
             var profile = options.profile(on:key)
@@ -514,7 +532,7 @@ final class DockController {
             bar.fullScreen = full
             if entered {
                 if popup.display == key { popup.hide(immediate:true) }
-                bar.hide(immediate:true)
+                bar.hide(immediate:false)
             }
             else if (!options.autoHide && !full) || bar.shown || holdingIndicator(on:key) { bar.show() }
             if !options.autoHide && !full && options.flag("dock.reserve") {
@@ -586,6 +604,8 @@ final class DockController {
     }
     func track(_ event:NSEvent? = nil) {
         guard serving,!capturing else { return }
+        // The click may have been the one that fills the display.
+        if event?.type == .leftMouseUp { checkDisplays() }
         let point = NSEvent.mouseLocation
         for bar in bars.values {
             if event?.type == .leftMouseUp { bar.endDrag() }

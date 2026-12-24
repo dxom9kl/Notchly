@@ -12,9 +12,12 @@ final class DockPeople: ObservableObject {
         let phones:[String]
         var initials:String { name.split(separator:" ").prefix(2).compactMap(\.first).map(String.init).joined() }
         var addresses:[String] { phones + emails }
+        /// Copied numbers often have invisible marks for the direction of the text around them.
+        private static let hidden = CharacterSet.whitespacesAndNewlines.union(.controlCharacters)
         static func phone(_ input:String) -> String? {
-            let raw = input.trimmingCharacters(in:.whitespacesAndNewlines)
-            let digits = raw.compactMap { c -> String? in
+            let raw = input.trimmingCharacters(in:hidden)
+            // What follows in words is an extension, and no part of the number.
+            let digits = raw.prefix { $0.isNumber || $0.isWhitespace || "+()-‑–./".contains($0) }.compactMap { c -> String? in
                 guard c.isNumber,let digit = c.wholeNumberValue,digit < 10 else { return nil }
                 return String(digit)
             }.joined()
@@ -23,7 +26,7 @@ final class DockPeople: ObservableObject {
         }
         static func unique(_ values:[String]) -> [String] {
             var seen = Set<String>()
-            return values.map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }.filter {
+            return values.map { $0.trimmingCharacters(in:hidden) }.filter {
                 !$0.isEmpty && $0.count < 320 && !$0.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) &&
                     seen.insert($0).inserted
             }
@@ -201,14 +204,18 @@ struct DockPeopleFace:View {
         } else if list.isEmpty {
             Image(systemName:entry.glyph).font(.system(size:unit*0.56))
         } else {
-            HStack(spacing:-unit*0.24) {
-                ForEach(Array(list.prefix(3))) { person in
-                    Text(person.initials).font(.system(size:unit*(list.count > 1 ? 0.19:0.32),weight:.bold,design:.rounded))
-                        .frame(width:unit*(list.count > 1 ? 0.53:0.84),height:unit*(list.count > 1 ? 0.53:0.84))
-                        .foregroundStyle(.white).background(LinearGradient(colors:[.teal,.indigo],startPoint:.top,endPoint:.bottom),in:Circle())
-                        .overlay(Circle().stroke(.white.opacity(0.45)))
-                }
+            ViewThatFits(in:.horizontal) {
+                HStack(spacing:unit*0.05) { faces(list) }.padding(.horizontal,unit*0.1)
+                VStack(spacing:unit*0.05) { faces(list) }
             }
+        }
+    }
+    private func faces(_ list:[DockPeople.Person]) -> some View {
+        ForEach(Array(list.prefix(3))) { person in
+            Text(person.initials).font(.system(size:unit*(list.count > 1 ? 0.19:0.32),weight:.bold,design:.rounded))
+                .frame(width:unit*(list.count > 1 ? 0.53:0.84),height:unit*(list.count > 1 ? 0.53:0.84))
+                .foregroundStyle(.white).background(LinearGradient(colors:[.teal,.indigo],startPoint:.top,endPoint:.bottom),in:Circle())
+                .overlay(Circle().stroke(.white.opacity(0.45)))
         }
     }
 }

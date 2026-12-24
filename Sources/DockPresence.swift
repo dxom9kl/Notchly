@@ -32,6 +32,31 @@ struct DockPresence {
         }
         return result
     }
+    /// The displays where an app has a Space of its own, like a video in full screen.
+    /// Its window says nothing: on a MacBook with a camera it ends below the camera, where an enlarged window begins too.
+    /// AppKit says nothing either, it keeps the presentation options from an app without a Dock icon.
+    static func alone(_ displays:[[String:Any]],on screens:Set<String>) -> Set<String> {
+        var result = Set<String>()
+        for display in displays {
+            guard let space = display["Current Space"] as? [String:Any],space["type"] as? Int == 4,
+                  let name = display["Display Identifier"] as? String else { continue }
+            if screens.contains(name) { result.insert(name) }
+            // Displays without separate Spaces share one, and macOS turns the others black.
+            else if name == "Main" { result.formUnion(screens) }
+        }
+        return result
+    }
+    /// What the window server knows about the Spaces of every display. Empty if this macOS doesn't tell.
+    static func spaces() -> [[String:Any]] { server?() ?? [] }
+    private static let server:(()->[[String:Any]])? = {
+        typealias Connection = @convention(c) () -> Int32
+        typealias Copy = @convention(c) (Int32) -> Unmanaged<CFArray>?
+        guard let library = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",RTLD_LAZY),
+              let main = dlsym(library,"SLSMainConnectionID"),let copy = dlsym(library,"SLSCopyManagedDisplaySpaces") else { return nil }
+        let connection = unsafeBitCast(main,to:Connection.self),list = unsafeBitCast(copy,to:Copy.self)
+        return { list(connection())?.takeRetainedValue() as? [[String:Any]] ?? [] }
+    }()
+
     static func visibleBounds() -> [CGRect] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
         return list.compactMap { record in

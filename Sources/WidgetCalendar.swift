@@ -36,19 +36,19 @@ struct DockCalendarFace: View {
                     if let event = list.first {
                         if w == .twoEvents {
                             ForEach(list.prefix(2)) { next in
-                                Text(next.status+"  "+next.title).fontWeight(.semibold).monospacedDigit()
+                                Text(next.when()+"  "+next.title).fontWeight(.semibold).monospacedDigit()
                             }
                         } else {
                             Text(event.title).fontWeight(.semibold)
-                            if w == .meeting,let place = event.place { Text(event.status+"  ·  "+place).opacity(0.7) }
-                            else { Text(event.status).opacity(0.7).monospacedDigit() }
+                            if w == .meeting,let place = event.place { Text(event.when()+"  ·  "+place).opacity(0.7) }
+                            else { Text(event.when()).opacity(0.7).monospacedDigit() }
                         }
                     } else {
                         Text(data.access ? tr("Вільно","Free"):tr("Календар","Calendar","Календарь")).fontWeight(.semibold)
                         if !data.access { Text(tr("Дати доступ","Allow access","Дать доступ")).opacity(0.64) }
                     }
                 }.font(.system(size:unit*0.24)).lineLimit(1).minimumScaleFactor(0.63)
-            }
+            }.padding(.horizontal,unit*(horizontal ? 0.14:0.07))
         }
     }
 }
@@ -179,7 +179,7 @@ struct DockCalendarPanel: View {
         chosen = month
     }
     private func openCalendar() {
-        if let url = URL(string:"calshow:\(Int(info.timeIntervalSinceReferenceDate))") { NSWorkspace.shared.open(url) }
+        if let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple.iCal") { NSWorkspace.shared.open(app) }
     }
     @ViewBuilder private var events: some View {
         let list = rows
@@ -235,10 +235,10 @@ struct DockCalendarPanel: View {
             LazyVStack(alignment:.leading,spacing:7) {
                 ForEach(tasks) { item in
                     let action = AgendaAction.finish(book:item.calendar,item:item.id)
-                    let mayEdit = action.valid(in:data.lists)
-                    DockAction(title:item.title,symbol:mayEdit ? "circle":"lock",detail:item.due?.formatted(date:.numeric,time:.omitted)) {
-                        data.commit(action) {}
-                    }.disabled(!mayEdit || data.saving)
+                    let mayEdit = action.valid(in:data.lists),ticked = data.finished[item.id] != nil
+                    DockAction(title:item.title,symbol:ticked ? "checkmark.circle.fill":mayEdit ? "circle":"lock",detail:item.due?.formatted(date:.numeric,time:.omitted)) {
+                        data.finish(item)
+                    }.disabled(!mayEdit || data.saving || ticked).help(item.title)
                 }
                 if tasks.isEmpty && !data.busy { Text(tr("Усе виконано","All caught up")).foregroundStyle(.secondary) }
             }

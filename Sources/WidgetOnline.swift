@@ -48,7 +48,7 @@ final class DockOnline: ObservableObject {
         guard let source,visible.contains(url) || readers.values.contains(url) else { return }
         jobs[url]?.cancel()
         jobs[url] = Task { [weak self] in
-            var manual = force
+            var manual = force,misses = 0
             if let (stamp,last) = await source.cached(url),!Task.isCancelled,self?.data[url] == nil {
                 self?.updated[url] = stamp
                 self?.data[url] = last
@@ -63,16 +63,20 @@ final class DockOnline: ObservableObject {
                     updated[url] = stored ?? .now
                     failure[url] = nil
                     error.remove(url)
+                    misses = 0
                 } catch {
                     guard !Task.isCancelled else { return }
+                    misses += 1
                     self?.error.insert(url)
                     self?.failure[url] = error as? DockPublicData.Failure ?? .unavailable
                 }
                 manual = false
                 self?.loading.remove(url)
-                let period:Double = url.host == "github.com" ? 3600:1200
-                let slow = self?.savingEnergy == true
-                do { try await Task.sleep(for:.seconds(period*(slow ? 2:1)),tolerance:.seconds(slow ? 180:60)) } catch { return }
+                // At login and after sleep the network comes a few seconds later than the Dock.
+                let soon = misses > 0 && self?.failure[url] == .unavailable
+                let slow = !soon && self?.savingEnergy == true
+                let period:Double = soon ? min(1200,10*pow(2,Double(misses-1))):url.host == "github.com" ? 3600:1200
+                do { try await Task.sleep(for:.seconds(period*(slow ? 2:1)),tolerance:.seconds(soon ? 2:slow ? 180:60)) } catch { return }
             }
         }
     }
@@ -84,12 +88,18 @@ struct DockOnlineFace: View {
     let entry:DockEntry
     let size:CGSize
     let widget:DockWidget
+    @Environment(\.colorScheme) private var scheme
     var u:CGFloat { min(size.width,size.height) }
+    /// White clouds and snow need a dark tile.
+    private var paint:SymbolRenderingMode { scheme == .light ? .hierarchical:.multicolor }
     private var f:Bool { entry.options["fahrenheit"] == "1" }
     var body:some View {
         if let url = entry.publicSource,let result = data.data[url] {
             switch result {
-            case .weather(let w): TimelineView(.everyMinute) { forecast(w,at:$0.date) }
+            case .weather(let w): TimelineView(.everyMinute) { moment in
+                // Old values fade, so nobody takes them for the weather of now.
+                forecast(w,at:moment.date).opacity(moment.date.timeIntervalSince(w.observed) > 7200 ? 0.45:1)
+            }
             case .contributions(let g):
                 if entry.options["year"] == "1" {
                     ContributionCells(grid:g,columns:max(6,min(53,Int(size.width/3.5))))
@@ -98,7 +108,7 @@ struct DockOnlineFace: View {
             case .cities: EmptyView()
             }
         } else {
-            Image(systemName:entry.glyph).symbolRenderingMode(.multicolor)
+            Image(systemName:entry.glyph).symbolRenderingMode(paint)
                 .font(.system(size:u*0.51,weight:.medium))
                 .overlay(alignment:.bottomTrailing) {
                     if let url = entry.publicSource,data.error.contains(url) { Image(systemName:"exclamationmark.circle.fill").foregroundStyle(.orange) }
@@ -114,13 +124,14 @@ struct DockOnlineFace: View {
             case .wind:
                 layout {
                     if let angle = w.direction {
-                        Image(systemName:"location.north.fill").rotationEffect(.degrees(angle))
+                        // The number says where the wind comes from, and the arrow shows where it goes.
+                        Image(systemName:"location.north.fill").rotationEffect(.degrees(angle+180))
                     } else { Image(systemName:"wind") }
                     Text(w.wind(mph:entry.options["mph"] == "1"))
                 }
             case .sun:
                 if let sun = w.nextSun(at:date) {
-                    HStack(spacing:6) {
+                    layout {
                         Image(systemName:sun.symbol).foregroundStyle(Color(dock:0xffbc68)).font(.system(size:u*0.42))
                         VStack(alignment:.leading,spacing:1) {
                             Text(w.local(sun.date,.dateTime.hour().minute())).fontWeight(.semibold)
@@ -131,27 +142,28 @@ struct DockOnlineFace: View {
             case .hours,.days:
                 let hours = widget == .hours
                 let indices = Array((hours ? w.nextHours(at:date):today).prefix(3))
-                HStack(spacing:6) {
+                let columns = size.height > u*1.25 ? AnyLayout(VStackLayout(spacing:u*0.08)):AnyLayout(HStackLayout(spacing:6))
+                columns {
                     ForEach(indices,id:\.self) { i in
                         VStack(spacing:1) {
                             Text(hours ? w.local(w.hour(i),.dateTime.hour(.twoDigits(amPM:.omitted))):w.local(w.day(i),.dateTime.weekday(.abbreviated)))
                                 .font(.system(size:u*0.17)).opacity(0.78)
-                            Image(systemName:hours ? w.hourlySymbol(i):w.dailySymbol(i)).symbolRenderingMode(.multicolor)
+                            Image(systemName:hours ? w.hourlySymbol(i):w.dailySymbol(i)).symbolRenderingMode(paint).frame(height:u*0.3)
                             Text(w.temperature(hours ? w.hourlyValue(i):w.high(i),fahrenheit:f))
                         }
                     }
                     if indices.isEmpty { Text("–") }
                 }
             case .forecast:
-                HStack(spacing:5) {
+                layout {
                     VStack(spacing:1) {
-                        Image(systemName:w.symbol).symbolRenderingMode(.multicolor).font(.system(size:u*0.4))
+                        Image(systemName:w.symbol).symbolRenderingMode(paint).font(.system(size:u*0.4))
                         if let day = today.first,let rain = WidgetForecast.percent(w.rain(day)) {
                             Text(rain).font(.system(size:u*0.19,weight:.bold))
                         }
                     }
                     if let day = today.first {
-                        VStack(alignment:.trailing,spacing:0) {
+                        VStack(alignment:size.height > u*1.25 ? .center:.trailing,spacing:0) {
                             Text(w.temperature(w.high(day),fahrenheit:f)).font(.system(size:u*0.36,weight:.semibold))
                             Text(w.temperature(w.low(day),fahrenheit:f)).opacity(0.7)
                         }
@@ -159,7 +171,7 @@ struct DockOnlineFace: View {
                 }
             default:
                 layout {
-                    Image(systemName:w.symbol).symbolRenderingMode(.multicolor).font(.system(size:u*0.4))
+                    Image(systemName:w.symbol).symbolRenderingMode(paint).font(.system(size:u*0.4))
                     VStack(spacing:1) {
                         if widget == .dateWeather { Text(w.local(date,.dateTime.day().month(.abbreviated))).font(.system(size:u*0.20)) }
                         else if widget == .city {
@@ -346,7 +358,10 @@ struct DockOnlinePanel:View {
                     guard !Task.isCancelled else { return }
                     cities = choices.filter { WidgetForecast.url($0.latitude,$0.longitude) != nil }
                     if cities.isEmpty { message = tr("Місто не знайдено.","No matching city.") }
-                } catch { if !Task.isCancelled { message = error.localizedDescription } }
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    message = error is DockPublicData.Failure ? tr("Пошук не відповідає. Спробуй пізніше.","The search doesn’t answer. Try again later.","Поиск не отвечает. Попробуй позже."):error.localizedDescription
+                }
             }
         }
     }
