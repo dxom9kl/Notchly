@@ -97,7 +97,7 @@ struct StudioLibrary:View {
     }
 }
 
-private struct StudioShortcutCard:View {
+struct StudioShortcutCard:View {
     let command:StudioCommand
     let perform:(StudioCommand)->Void
     @State private var inside = false

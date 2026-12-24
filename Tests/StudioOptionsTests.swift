@@ -4,7 +4,23 @@ import AppKit
 @main
 struct StudioOptionsTests {
     static func main() throws {
+        func route(_ path:String) -> StudioRoute? {
+            URL(string:"notchly-studio://"+path).flatMap { StudioRoute($0,enabled:true,scheme:"notchly-studio") }
+        }
+        precondition(route("quick") == .command(.quick))
+        precondition(route("record-screen") == .command(.recordScreen))
+        precondition(route("translate?to=zh-Hans") == .translate("zh-Hans"))
+        precondition(route("open?path=%2Ftmp%2Ftwo%20words.png") == .file("/tmp/two words.png"))
+        for path in ["open?path=relative","open?path=//server","open?path=/tmp/x&path=/tmp/y",
+                     "record?start=1","pin/abc","clear","foo@example.com","edit?id=missing","quick#x"] {
+            precondition(route(path) == nil)
+        }
+        precondition(StudioRoute(URL(string:"notchly-studio://quick")!,enabled:false) == nil)
         var options = StudioOptions()
+        for (i,name) in StudioSkin.names.enumerated() {
+            options.options["skin"] = name
+            precondition(options.skin == StudioSkin.presets[i])
+        }
         precondition(StudioCommand.allCases.count == 13 && Set(StudioCommand.allCases.map(\.binding)).count == 13)
         precondition(options.commands.count == 6 && options.bindings.count == 3)
         options.assign(KeyCombo(1,2048),to:.history)

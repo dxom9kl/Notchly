@@ -461,7 +461,7 @@ struct SettingsView: SettingsPart {
         case .dock,.dockThemes,.windows,.dockDisplays,.dockMotion,.dockPets,.dockWorkshop: hub.dock.reset(page)
         case .access,.dockWidgets,.dockSpaces,.dockClock,.dockCalendar,.dockWeather,.dockDeveloper,.dockTerminal,.dockMetrics,.dockPaste: break
         case .media: hub.options.media = .init()
-        case .shots: hub.options.shots = .init()
+        case .shots: hub.options.shots = .init();hub.studio.options = .init();hub.studio.defaults.removeObject(forKey:"studio.film.folder")
         case .bubble: hub.options.bubble = .init()
         case .agents: hub.options.agents = .init()
         case .menuBar:

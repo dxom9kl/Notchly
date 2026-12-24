@@ -104,6 +104,7 @@ final class IslandController: NSObject {
     private lazy var settings = SettingsController(hub: hub)
     private(set) var session: CaptureSession?
     private var freezing = false
+    let studioOperation = StudioOperation()
     private let guide = AccessibilityGuide()
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
@@ -228,6 +229,7 @@ final class IslandController: NSObject {
         hub.shots.pinUp = { [weak self] in self?.hub.pins.add($0, frame: $1) }
         hub.pins.copy = { [weak self] in self?.hub.shots.copy($0) }
         hub.shots.ask = { [weak self] in self?.askForScreen() }
+        connectStudio()
         hub.airpods.announce = { [weak self] in self?.showAirPods() }
         hub.power.announce = { [weak self] in self?.show(.power($0)) }
         hub.power.$state.dropFirst().sink { [weak self] state in
@@ -740,7 +742,10 @@ final class IslandController: NSObject {
     // MARK: Pictures of the screen
 
     /// Freezes all displays, so that people can choose a part of them without a hurry.
-    func capture(_ start: CaptureKind, leaving: Bool = false) {
+    func capture(_ start:CaptureKind,leaving:Bool = false) {
+        performStudio(start == .screen ? .display:start == .words ? .recognition:.region,leaving:leaving)
+    }
+    func freezeStudio(_ start:CaptureKind,command:StudioCommand,leaving:Bool,target:String?) {
         session?.hurry()
         guard session == nil, !freezing else { return }
         guard hub.shots.source.allowed() else { return askForScreen() }
@@ -760,14 +765,30 @@ final class IslandController: NSObject {
             // Keep the closed notch and question text out of our own captures.
             let includePanel = (hub.open || hub.card != nil) && hub.card?.kind != .question
             let hidden = includePanel ? [] : [CGWindowID(max(0, panel.windowNumber))]
-            guard let screens = try? await hub.shots.source.freeze(Set(hidden)), !screens.isEmpty else { return askForScreen() }
-            begin().begin(screens, start: start, mouse: mouse, level: captureLevel)
+            let exclusions = Set(hidden).union(hub.pins.windowNumbers).union(studioOperation.ignore())
+            let source = hub.shots.source
+            let shots = hub.studio.options
+            let screens:[FrozenScreen]?
+            if let configured = source.configured,shots.flag("cursor") || shots.flag("noDesktop") {
+                screens = try? await configured(exclusions,shots.flag("cursor"),!shots.flag("noDesktop"))
+            } else {
+                screens = try? await source.freeze(exclusions)
+            }
+            guard let screens,!screens.isEmpty else {
+                if !source.allowed() { askForScreen() }
+                else { hub.studio.note(tr("Не вдалося зняти екран. Спробуй ще раз.","Capture failed. Try again.","Не удалось снять экран. Попробуй ещё раз.")) }
+                return
+            }
+            let session = begin()
+            prepare(session,for:command,target:target)
+            session.begin(screens, start: start, mouse: mouse, level: captureLevel)
         }
     }
     /// Checks put it under the wallpaper.
     var captureLevel = NSWindow.Level.screenSaver
 
     private func edit(_ shot: Shot) {
+        if hub.studio.options.captureEditor { collapse();hub.studio.open(shot.url);return }
         guard session == nil, !freezing, let image = Shots.picture(shot.url),
               let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return hub.shots.look() }
         collapse()

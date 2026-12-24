@@ -48,6 +48,8 @@ if [[ "${NOTCHLY_PREVIEW:-0}" == 1 ]]; then
     plutil -replace CFBundleIdentifier -string "ua.obriy.notch.preview2" "$DEST/Info.plist"
     plutil -replace SUEnableAutomaticChecks -bool NO "$DEST/Info.plist"
     plutil -insert NotchlyPreview -bool YES "$DEST/Info.plist"
+    plutil -replace CFBundleURLTypes.0.CFBundleURLSchemes.0 -string notchly-studio-preview "$DEST/Info.plist"
+    plutil -replace CFBundleDocumentTypes.2.LSHandlerRank -string Alternate "$DEST/Info.plist"
 fi
 ARCHS="${ARCHS:-$(uname -m)}"
 parts=()

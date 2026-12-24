@@ -94,9 +94,11 @@ final class Hub: ObservableObject {
     let power = Power()
     let downloads = Downloads()
     let clipboard: Clipboard
+    let studio: StudioCenter
     init(monitor:Bool = true, pasteboard:NSPasteboard = .general) {
         player = Player(monitor:monitor)
         clipboard = Clipboard(board:pasteboard)
+        studio = StudioCenter(pasteboard:pasteboard)
     }
     let shots = Shots()
     let pins = Pins()

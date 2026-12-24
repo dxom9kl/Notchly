@@ -10,6 +10,9 @@ struct ShotsPage: View {
     var body: some View {
         VStack(spacing: 8) {
             PageHeader(symbol: SectionID.shots.glyph, title: SectionID.shots.title) {
+                Button { hub.dock.showStudio() } label: {
+                    Image(systemName:"rectangle.stack.fill").frame(width:24,height:22).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(tr("Студія","Studio","Студия")).accessibilityLabel(tr("Студія","Studio","Студия"))
                 start(.area, "viewfinder", tr("Область", "Area"), hub.options.shots.area)
                 start(.screen, "display", tr("Екран", "Screen"), hub.options.shots.screen)
                 start(.words, "text.viewfinder", tr("Текст", "Text"), hub.options.shots.words)
@@ -137,7 +140,7 @@ private struct ShotCell: View {
     private static func age(_ date: Date) -> String {
         let minutes = Int(Date().timeIntervalSince(date) / 60)
         if minutes < 1 { return tr("Щойно", "Just now") }
-        if minutes < 60 { return tr("\(minutes) хв тому", "\(minutes) min ago") }
+        if minutes < 60 { return tr("\(minutes) хв тому", "\(minutes) min ago", "\(minutes) мин назад") }
         let locale = AppLanguage.current.locale
         return Calendar.current.isDateInToday(date) ? date.formatted(.dateTime.hour().minute().locale(locale)) : date.formatted(.dateTime.day().month(.abbreviated).locale(locale))
     }
@@ -269,75 +272,6 @@ struct ShotSample: View {
 }
 
 /// How to take pictures and what happens to them.
-struct ShotSettings: SettingsPart {
-    @ObservedObject var hub: Hub
-    @ObservedObject var shots: Shots
-    @StateObject private var listener = KeyListener()
-
-    var body: some View {
-        ShotLesson()
-        if !shots.allowed {
-            group {
-                row(tr("Запис екрана", "Screen Recording"), tr("Без цього дозволу macOS не дає знімати екран. Після нього Notchly перезапуститься.",
-                                                                "macOS lets nobody capture the screen without it. Notchly restarts afterwards.")) {
-                    Button(tr("Дозволити…", "Allow…"), action: shots.ask)
-                }
-            }
-        }
-        heading(tr("Гарячі клавіші", "Shortcuts"))
-        group {
-            shortcut(tr("Область або вікно", "Area or window"), tr("Екран завмирає, і ти вибираєш, що зняти.", "The screen freezes and you choose what to capture."), .area, \.area)
-            divider
-            shortcut(tr("Весь екран", "Whole screen"), nil, .screen, \.screen)
-            divider
-            shortcut(tr("Текст з екрана", "Text on the screen"), tr("Копіює слова з картинки, відео чи вікна.", "Copies words out of a picture, a video or a window."), .words, \.words)
-        }
-        heading(tr("Після знімка", "Afterwards"))
-        group {
-            toggle(tr("Малювати на знімку", "Draw on it"), $hub.options.shots.draws,
-                   tr("Стрілки, текст, маркер і приховування. Без цього знімок готовий, щойно відпустиш мишку.",
-                      "Arrows, text, a highlighter and hidden details. Without it a screenshot is ready when you release the mouse."))
-            divider
-            toggle(tr("Копіювати в буфер", "Copy to the clipboard"), $hub.options.shots.copies).disabled(!hub.options.shots.saves)
-            divider
-            toggle(tr("Зберігати файл", "Save a file"), $hub.options.shots.saves).disabled(!hub.options.shots.copies)
-            if hub.options.shots.saves {
-                divider
-                row(tr("Папка", "Folder"), (shots.folder.path as NSString).abbreviatingWithTildeInPath) {
-                    Button(tr("Показати", "Show")) { show() }
-                    Button(tr("Вибрати…", "Choose…"), action: choose)
-                }
-            }
-            divider
-            toggle(tr("Показувати картку в чолці", "Show a card in the notch"), $hub.options.shots.card)
-        }
-        .onAppear(perform: shots.look)
-    }
-
-    private func shortcut(_ title: String, _ detail: String?, _ name: HotKeys.Name, _ path: WritableKeyPath<PanelOptions.Shots, KeyCombo>) -> some View {
-        let combo = hub.options.shots[keyPath: path], taken = combo.belongsToSystem || hub.refusedKeys.contains(name)
-        return row(title, taken ? tr("Цю комбінацію вже займає macOS або інша програма.", "macOS or another app already uses these keys.") : detail) {
-            KeyRecorder(combo: Binding(get: { combo }, set: { new in
-                // The same keys can't do two things.
-                for other in [\PanelOptions.Shots.area, \.screen, \.words] where other != path && new.isSet && hub.options.shots[keyPath: other] == new { hub.options.shots[keyPath: other] = .none }
-                hub.options.shots[keyPath: path] = new
-            }), name: name, listener: listener)
-        }
-    }
-    private func show() {
-        try? FileManager.default.createDirectory(at: shots.folder, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(shots.folder)
-    }
-    private func choose() {
-        let dialog = NSOpenPanel()
-        dialog.canChooseDirectories = true
-        dialog.canChooseFiles = false
-        dialog.canCreateDirectories = true
-        dialog.prompt = tr("Вибрати", "Choose")
-        if dialog.runModal() == .OK, let url = dialog.url { hub.options.shots.folder = url.path }
-    }
-}
-
 /// Hears the next shortcut. Meanwhile the old ones rest, otherwise they would work instead of being heard.
 /// It lets the keys go by itself when its window is closed, or nothing would reach Notchly any more.
 @MainActor

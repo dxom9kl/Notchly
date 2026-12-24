@@ -9,6 +9,8 @@ struct FrozenScreen {
         /// In points from the upper left corner of the display.
         let frame: CGRect
         let app: String
+        var pid:pid_t = 0
+        var clipped = false
     }
     let image: CGImage
     /// Where the display is, in the coordinates of AppKit.
@@ -17,6 +19,7 @@ struct FrozenScreen {
     var windows: [Window] = []
     /// The size of the camera cutout, zero without one.
     var camera = CGSize.zero
+    var displayID:CGDirectDisplayID = 0
 }
 
 /// Where pictures of the screen come from. Checks bring their own.
@@ -25,6 +28,7 @@ struct ShotSource {
     /// Asks macOS for the permission. The first time a dialog appears, later nothing does.
     var ask: () -> Bool = CGRequestScreenCaptureAccess
     var freeze: @MainActor (_ without: Set<CGWindowID>) async throws -> [FrozenScreen] = ScreenShooter.freeze
+    var configured: (@MainActor (Set<CGWindowID>,Bool,Bool) async throws -> [FrozenScreen])?
     /// One window alone, with its round corners and without anything that lies above it.
     var window: (CGWindowID) async -> CGImage? = ScreenShooter.window
     var words: (CGImage) async -> String = TextReader.words
@@ -33,25 +37,34 @@ struct ShotSource {
 /// Takes pictures with ScreenCaptureKit. They stay in the memory of Notchly until somebody keeps one.
 enum ScreenShooter {
     @MainActor static func freeze(without hidden: Set<CGWindowID>) async throws -> [FrozenScreen] {
+        try await freeze(without:hidden,cursor:false,desktop:true)
+    }
+
+    @MainActor static func freeze(without hidden:Set<CGWindowID>,cursor:Bool,desktop:Bool) async throws -> [FrozenScreen] {
         let windows = windowList(CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? [])
         let screens = NSScreen.screens, top = screens.first?.frame.maxY ?? 0
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-        let left = content.windows.filter { hidden.contains($0.windowID) }
+        let left = content.windows.filter { window in
+            if hidden.contains(window.windowID) { return true }
+            return !desktop && window.owningApplication?.bundleIdentifier == "com.apple.finder" && window.windowLayer < 0
+        }
         return try await withThrowingTaskGroup(of: (Int, FrozenScreen).self) { group in
             for (index, screen) in screens.enumerated() {
                 guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
                       let display = content.displays.first(where: { $0.displayID == id }) else { continue }
                 let frame = screen.frame, area = CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
                 let near = windows.filter { $0.frame.intersects(area) }
-                    .map { FrozenScreen.Window(id: $0.id, frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY).intersection(CGRect(origin: .zero, size: area.size)), app: $0.app) }
+                    .map { FrozenScreen.Window(id: $0.id, frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY).intersection(CGRect(origin: .zero, size: area.size)), app: $0.app,pid:$0.pid,clipped:!area.contains($0.frame)) }
                 var camera = CGSize.zero
                 if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
                     camera = CGSize(width: right.minX - left.maxX, height: screen.safeAreaInsets.top)
                 }
                 let filter = SCContentFilter(display: display, excludingWindows: left)
                 group.addTask { [camera] in
-                    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: setup(filter, frame.size))
-                    return (index, FrozenScreen(image: image, frame: frame, windows: near, camera: camera))
+                    let config = setup(filter,frame.size)
+                    config.showsCursor = cursor
+                    let image = try await SCScreenshotManager.captureImage(contentFilter:filter,configuration:config)
+                    return (index, FrozenScreen(image: image, frame: frame, windows: near, camera: camera,displayID:id))
                 }
             }
             var result: [(Int, FrozenScreen)] = []
@@ -90,7 +103,7 @@ enum ScreenShooter {
                   window[kCGWindowAlpha as String] as? Double ?? 1 > 0.1,
                   let frame = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
                   frame.width >= 40, frame.height >= 24 else { return nil }
-            return FrozenScreen.Window(id: id, frame: frame, app: window[kCGWindowOwnerName as String] as? String ?? "")
+            return FrozenScreen.Window(id: id, frame: frame, app: window[kCGWindowOwnerName as String] as? String ?? "",pid:window[kCGWindowOwnerPID as String] as? pid_t ?? 0)
         }
     }
 

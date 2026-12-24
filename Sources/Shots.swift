@@ -85,6 +85,7 @@ final class Shots: ObservableObject {
         let paths = defaults.stringArray(forKey: Self.key) ?? []
         Task {
             let found = await Task.detached(priority: .userInitiated) { paths.compactMap(Self.read) }.value
+            guard (defaults.stringArray(forKey: Self.key) ?? []) == paths else { return }
             if found != items { items = found }
         }
     }
@@ -94,6 +95,13 @@ final class Shots: ObservableObject {
               let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int else { return nil }
         let date = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
         return Shot(url: url, date: date, size: CGSize(width: width, height: height))
+    }
+    func register(_ url: URL) {
+        Task {
+            if let item = await Task.detached(priority:.utility,operation:{ Self.read(url.path) }).value {
+                remember(item)
+            }
+        }
     }
     private func remember(_ shot: Shot) {
         items = Array(([shot] + items.filter { $0.url != shot.url }).prefix(Self.limit))
@@ -175,6 +183,10 @@ final class Shots: ObservableObject {
         Task { if let data = await Self.png(image, scale: 2) { copyPicture(data) } }
     }
     func copy(_ shot: Shot) {
+        if shot.url.pathExtension.lowercased() != "png" {
+            guard let image = Self.picture(shot.url) else { return look() }
+            return copy(image)
+        }
         guard let data = try? Data(contentsOf: shot.url) else { return look() }
         copyPicture(data)
     }

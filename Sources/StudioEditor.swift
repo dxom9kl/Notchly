@@ -13,10 +13,21 @@ enum StudioInk {
     }
 }
 
+private struct StudioSkinKey:EnvironmentKey {
+    static let defaultValue = StudioSkin.standard
+}
+extension EnvironmentValues {
+    var studioSkin:StudioSkin {
+        get { self[StudioSkinKey.self] }
+        set { self[StudioSkinKey.self] = newValue }
+    }
+}
+
 struct StudioPlate:ViewModifier {
+    @Environment(\.studioSkin) private var skin
     var margin:CGFloat = 4
     func body(content:Content) -> some View {
-        content.padding(margin).background(StudioInk.panel,in:.rect(cornerRadius:8))
+        content.padding(margin).background(StudioInk.rgb(skin.panel),in:.rect(cornerRadius:8))
             .overlay(RoundedRectangle(cornerRadius:8).strokeBorder(StudioInk.stroke))
     }
 }
@@ -30,13 +41,14 @@ struct StudioButton:View {
     var size:CGFloat = 14
     let action:()->Void
     @State private var hot = false
+    @Environment(\.studioSkin) private var skin
     @Environment(\.isEnabled) private var enabled
     var body:some View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:size,weight:.medium))
                 .foregroundStyle(chosen ? .white:tint)
                 .frame(width:edge,height:edge)
-                .background(chosen ? StudioInk.blue:Color.white.opacity(hot && enabled ? 0.12:0),in:.rect(cornerRadius:6))
+                .background(chosen ? StudioInk.rgb(skin.accent):Color.white.opacity(hot && enabled ? 0.12:0),in:.rect(cornerRadius:6))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(title).accessibilityLabel(title).opacity(enabled ? 1:0.32)
             .onHover { hot = $0 }.accessibilityAddTraits(chosen ? .isSelected:[])
@@ -81,9 +93,10 @@ struct StudioEditor:View {
                 }.padding(.bottom,8)
             }
         }
-        .background(Color(white:0.106))
+        .background(StudioInk.rgb(doc.skin.canvas))
         .preferredColorScheme(.dark).environment(\.colorScheme,.dark)
-        .tint(StudioInk.blue)
+        .environment(\.studioSkin,doc.skin)
+        .tint(StudioInk.rgb(doc.skin.accent))
         .animation(reduce ? nil:.easeOut(duration:0.13),value:doc.current)
     }
 
@@ -129,7 +142,7 @@ struct StudioEditor:View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help(tr("Дії","Actions","Действия"))
         }.padding(.leading,86).padding(.trailing,12).frame(height:36)
-            .background(Color(white:0.153))
+            .background(StudioInk.rgb(doc.skin.panel))
     }
     private func zoom(_ factor:CGFloat) {
         doc.zoomBy?(factor)

@@ -70,6 +70,43 @@ enum StudioTextResult:String,CaseIterable,Codable {
     }
 }
 
+/// All actions from a link are parsed first. File access and screen capture are
+/// initiated by the receiving app only after foreground confirmation.
+enum StudioRoute:Equatable {
+    case command(StudioCommand), file(String), record(UUID), translate(String), settings
+    static var scheme:String {
+        Bundle.main.object(forInfoDictionaryKey:"NotchlyPreview") as? Bool == true ? "notchly-studio-preview":"notchly-studio"
+    }
+    init?(_ url:URL,enabled:Bool,scheme:String = Self.scheme) {
+        guard enabled,url.absoluteString.utf8.count < 8192,url.scheme == scheme,
+              let route = url.host,url.user == nil,url.password == nil,url.port == nil,
+              url.fragment == nil,url.path == "" || url.path == "/",
+              let parts = URLComponents(url:url,resolvingAgainstBaseURL:false) else { return nil }
+        let pairs = parts.queryItems ?? []
+        if let action = ["capture":StudioCommand.region,"screen":.display,"ocr":.recognition,"quick":.quick,
+                         "last":.previous,"scroll":.scroll,"history":.history,"paste":.editPaste,"pin":.pinPaste,
+                         "record":.recordArea,"record-screen":.recordScreen,"gif":.gif][route],pairs.isEmpty {
+            self = .command(action)
+        } else if route == "settings",pairs.isEmpty {
+            self = .settings
+        } else if pairs.count == 1,let arg = pairs.first,let value = arg.value,!value.isEmpty {
+            switch (route,arg.name) {
+            case ("open","path"):
+                guard value.hasPrefix("/"),!value.hasPrefix("//"),!value.hasPrefix("/net/"),
+                      !value.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else { return nil }
+                self = .file(value)
+            case ("edit","id"):
+                guard let id = UUID(uuidString:value) else { return nil }
+                self = .record(id)
+            case ("translate","to"):
+                guard value.utf8.count <= 12,value.allSatisfy({ $0.isASCII && ($0.isLetter || $0 == "-") }) else { return nil }
+                self = .translate(value)
+            default:return nil
+            }
+        } else { return nil }
+    }
+}
+
 struct StudioOptions:Codable,Equatable {
     static let key = "studio.options.2"
     var version = 1
@@ -155,7 +192,19 @@ struct StudioOptions:Codable,Equatable {
         return next
     }
 
-    static let portable:Set<String> = ["aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
+    var skin:StudioSkin {
+        let choice = options["skin"] ?? ""
+        if choice != "custom" { return StudioSkin.presets[StudioSkin.names.firstIndex(of:choice) ?? 0] }
+        func color(_ field:String,_ standard:UInt32) -> UInt32 {
+            guard let hex = options["skin."+field],let rgb = UInt32(hex,radix:16),rgb <= 0xffffff else { return standard }
+            return rgb
+        }
+        let base = StudioSkin.standard
+        return .init(accent:color("accent",base.accent),panel:color("panel",base.panel),canvas:color("canvas",base.canvas))
+    }
+    var undoIndex:Int { StudioSkin.undoLetters.firstIndex(of:options["undo"] ?? "") ?? 0 }
+
+    static let portable:Set<String> = ["undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
         "snap","guide","shade","thumb.corner","thumb.size","thumb.seconds","thumb.stack","thumb.fit","thumb.show",
         "scroll.auto","scroll.speed","scroll.maximum","film.fps","film.count","film.cursor","film.click","film.scale",
         "film.keystrokeStyle","film.codec","film.quality","film.start","skin","skin.accent","skin.canvas","skin.panel"]

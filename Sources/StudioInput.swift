@@ -106,8 +106,11 @@ extension StudioBoardView {
         let flags = event.modifierFlags,shift = flags.contains(.shift)
         let key = event.charactersIgnoringModifiers?.lowercased() ?? ""
         if flags.contains(.command) {
+            if event.keyCode == doc.undoKey {
+                if shift { doc.redo() } else { doc.undo() }
+                return true
+            }
             switch event.keyCode {
-            case 6: if shift { doc.redo() } else { doc.undo() }
             case 1: doc.command(shift ? .project:.save)
             case 8:
                 if !shift && !doc.selection.isEmpty { doc.copyLayers() }

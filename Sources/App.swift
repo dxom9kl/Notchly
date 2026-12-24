@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 @MainActor
 final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var controller: IslandController!
     private lazy var hotKeys = HotKeys()
     private var menuBar: MenuBar!
-    private var pendingAudio: [URL] = []
+    private var pendingFiles: [URL] = []
     private let quickMenu = NSMenu()
     private let appsPopover = NSPopover()
     private var observations = Set<AnyCancellable>()
@@ -34,12 +35,12 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppUpdates.shared.start()
         makeMenu()
         setupHotKeys()
-        if pendingAudio.isEmpty {
+        if pendingFiles.isEmpty {
             controller.expand(nil, for: 8)
         } else {
-            controller.hub.player.openLocal(pendingAudio)
-            pendingAudio.removeAll()
-            controller.expand(.music,for:5)
+            let batch = pendingFiles
+            pendingFiles.removeAll()
+            application(NSApp,open:batch)
         }
     }
 
@@ -85,13 +86,28 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if !rests { hub.dock.utilityConflicts = conflicts }
         }.store(in:&observations)
-        shots.combineLatest(resting).receive(on: DispatchQueue.main).sink { [weak self] options, rests in
+        let extras = hub.studio.$options.map(\.bindings).removeDuplicates()
+        shots.combineLatest(extras,resting).receive(on: DispatchQueue.main).sink { [weak self] options, keys, rests in
             guard let self else { return }
-            var refused = Set<HotKeys.Name>()
-            for (name, combo, start) in [(HotKeys.Name.area, options.area, CaptureKind.area), (.screen, options.screen, .screen), (.words, options.words, .words)] {
-                if !hotKeys.set(name, rests ? .none : combo, act: { [weak self] in self?.controller.capture(start) }) { refused.insert(name) }
+            var refused = Set<HotKeys.Name>(),extra = Set<StudioCommand>()
+            // Release the whole set before installing swaps, even during import.
+            StudioCommand.allCases.forEach { self.hotKeys.remove($0.binding) }
+            if rests { return }
+            for command in StudioCommand.allCases {
+                let combo:KeyCombo
+                switch command {
+                case .region:combo = options.area
+                case .display:combo = options.screen
+                case .recognition:combo = options.words
+                default:combo = keys[command.rawValue] ?? .none
+                }
+                if !hotKeys.set(command.binding,combo,act:{ [weak self] in self?.controller.performStudio(command) }) {
+                    refused.insert(command.binding)
+                    extra.insert(command)
+                }
             }
-            if !rests { hub.refusedKeys = refused }
+            hub.refusedKeys = refused
+            hub.studio.refused = extra
             refreshMenus()
         }.store(in: &observations)
     }
@@ -103,12 +119,22 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !urls.isEmpty else { return }
-        guard let controller else { pendingAudio += urls; return }
-        controller.hub.player.openLocal(urls)
-        controller.expand(.music,for:5)
+        guard let controller else { pendingFiles += urls; return }
+        let center = controller.hub.studio
+        var audio = [URL]()
+        for url in urls {
+            if !url.isFileURL {
+                if let route = StudioRoute(url,enabled:center.options.urls) { controller.acceptStudio(route) }
+            } else if let type = UTType(filenameExtension:url.pathExtension),type.conforms(to:.audio) {
+                audio.append(url)
+            } else { center.open(url) }
+        }
+        if !audio.isEmpty { controller.hub.player.openLocal(audio);controller.expand(.music,for:5) }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.studioOperation.shutdown()
+        controller?.hub.studio.shutdown()
         controller?.dock.shutdown()
         controller?.hub.tray.stop()
         hotKeys.stop()
@@ -126,6 +152,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshMenus()
         // @Published emits before didSet persists the selected language.
         hub.$language.removeDuplicates().dropFirst().map { _ in }
+            .merge(with: hub.studio.$options.map(\.commands).removeDuplicates().dropFirst().map { _ in })
             .merge(with: AppUpdates.shared.$available.removeDuplicates().dropFirst().map { _ in })
             .merge(with: hub.$options.map(\.tabs.visible).removeDuplicates().dropFirst().map { _ in })
             .receive(on: DispatchQueue.main)
@@ -196,6 +223,23 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         shot.target = self
         shot.image = NSImage(systemSymbolName: SectionID.shots.glyph, accessibilityDescription: nil)
         if let (key, flags) = controller.hub.options.shots.area.menuKey { (shot.keyEquivalent, shot.keyEquivalentModifierMask) = (key, flags) }
+        let item = quickMenu.addItem(withTitle:tr("Студія","Studio","Студия"),action:nil,keyEquivalent:"")
+        item.image = NSImage(systemSymbolName:"rectangle.stack.fill",accessibilityDescription:nil)
+        let menu = NSMenu()
+        let hub = controller.hub
+        for group in [hub.studio.options.commands,[.recordArea,.recordScreen,.gif],[.history,.editPaste,.pinPaste,.clear]] {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group {
+                let entry = menu.addItem(withTitle:command.title,action:#selector(studioCommand(_:)),keyEquivalent:"")
+                entry.representedObject = command.rawValue
+                entry.target = self
+                entry.image = NSImage(systemSymbolName:command.symbol,accessibilityDescription:nil)
+                if !hub.studio.refused.contains(command),let (key,flags) = hub.combo(command).menuKey {
+                    (entry.keyEquivalent,entry.keyEquivalentModifierMask) = (key,flags)
+                }
+            }
+        }
+        item.submenu = menu
         let apps = quickMenu.addItem(withTitle: tr("Приховані значки", "Hidden icons"), action: #selector(showApps), keyEquivalent: "")
         apps.target = self
         apps.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
@@ -217,6 +261,11 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func advanced() { controller.hub.openSettings() }
+    @objc private func studioCommand(_ item:NSMenuItem) {
+        if let name = item.representedObject as? String,let action = StudioCommand(rawValue:name) {
+            controller.performStudio(action,leaving:true)
+        }
+    }
     @objc private func captureArea() { controller.capture(.area) }
 
     @objc private func showApps() { presentApps(atNotch: false) }

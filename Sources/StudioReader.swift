@@ -41,13 +41,13 @@ extension StudioCenter {
         }
     }
 
-    func quickRead(_ image:CGImage,scale:CGFloat = 1,fast:Bool? = nil) {
+    func quickRead(_ image:CGImage,scale:CGFloat = 1,fast:Bool? = nil,target:String? = nil) {
         readerJob?.cancel()
         let token = UUID()
         readerToken = token
         busy = true
         let speed = fast ?? options.fast
-        let preference = options.text
+        let preference = target == nil ? options.text:.window
         let scene = StudioSnapshot(page:.init(image.studioSize,scale:scale),source:.init(image:image),
                                    name:tr("Знімок","Screenshot"))
         if preference != .copy {
@@ -72,7 +72,7 @@ extension StudioCenter {
                 guard let self,!Task.isCancelled else { return }
                 if preference != .copy {
                     guard reader?.isVisible == true else { return }
-                    present(result,scene:scene,mode:.text)
+                    present(result,scene:scene,mode:target == nil ? .text:.translation,target:target)
                 }
                 if preference != .window,!result.combined.isEmpty { copyText(result.combined) }
                 if preference == .copy && result.combined.isEmpty {
@@ -86,7 +86,7 @@ extension StudioCenter {
     }
 
     func present(_ reading:StudioReading,scene:StudioSnapshot,mode:StudioReadMode,
-                 editor:StudioEditorWindow? = nil,stamp:Int = 0) {
+                 editor:StudioEditorWindow? = nil,stamp:Int = 0,target:String? = nil) {
         reader?.orderOut(nil)
         let requiresEditor = editor != nil
         let root = StudioReadingPanel(reading:reading,page:scene.page,online:options.online,
@@ -110,9 +110,9 @@ extension StudioCenter {
             retry:{ [weak self,weak editor] quick in
                 self?.reader?.orderOut(nil)
                 if let editor { self?.scan(editor,mode:mode,fast:quick) }
-                else if !requiresEditor { self?.quickRead(scene.source.image,scale:scene.page.scale,fast:quick) }
+                else if !requiresEditor { self?.quickRead(scene.source.image,scale:scene.page.scale,fast:quick,target:target) }
             },
-            close:{ [weak self] in self?.reader?.close();self?.reader = nil },mode:mode)
+            close:{ [weak self] in self?.reader?.close();self?.reader = nil },mode:mode,target:target ?? AppLanguage.current.rawValue)
         reader = Self.window(title:"Notchly  ·  "+tr("Текст і QR","Text and QR","Текст и QR"),
                              preferred:.init(width:590,height:500),minimum:.init(width:490,height:402),content:root)
         bring(reader)

@@ -38,6 +38,64 @@ struct DockInterfaceTests {
         win.close()
         turn(0.015)
     }
+    static func studioChecks(_ hub:Hub) throws {
+        let name = "StudioTest."+UUID().uuidString
+        let defaults = UserDefaults(suiteName:name)!
+        defer { defaults.removePersistentDomain(forName:name) }
+        let testBoard = NSPasteboard.withUniqueName()
+        defer { testBoard.releaseGlobally() }
+        let center = StudioCenter(defaults:defaults,pasteboard:testBoard)
+        let shots = Shots()
+        shots.source.allowed = { true }
+        shots.source.ask = { fatalError("No real permissions for a test") }
+        shots.source.freeze = { _ in fatalError("Cannot read the display") }
+        shots.source.window = { _ in fatalError("Cannot capture windows") }
+        for section in StudioSection.allCases {
+            let controls = StudioSettings(hub:hub,shots:shots,center:center,section:section)
+            try render(ScrollView { controls.padding(24) },"studio-preferences-\(section.id)",.init(width:842,height:780))
+        }
+        let frame = CGRect(x:0,y:0,width:760,height:512)
+        let cg = StudioRaster.context(frame.size)!
+        cg.setFillColor(StudioRaster.color(0x182442));cg.fill(frame)
+        cg.setFillColor(StudioRaster.color(0xb172a5));cg.fill(CGRect(x:40,y:88,width:544,height:344))
+        let photo = cg.makeImage()!
+        let screen = FrozenScreen(image:photo,frame:frame,windows:[.init(id:1,frame:.init(x:40,y:80,width:544,height:344),app:"Test")],displayID:99)
+        let part = CGRect(x:30,y:90,width:365,height:183)
+        let last = StudioLastArea(display:screen.display,area:part)
+        for command in StudioCommand.capture + [.recordScreen,.gif,.recordArea] {
+            let session = CaptureSession(options:.init(),source:shots.source,still:true)
+            session.presentsWindows = false
+            var result = [StudioSelection](),done = 0
+            session.ended = { done += 1 }
+            session.selected = { result.append($0) }
+            session.prepare(command,options:.init(),previous:last)
+            let start:CaptureKind = command == .recognition ? .words:command == .display || command == .recordScreen ? .screen:.area
+            session.begin([screen],start:start,mouse:CGPoint(x:218,y:139))
+            if ![.display,.recordScreen,.previous].contains(command) { session.views.first!.choose(part) }
+            session.act(.done)
+            precondition(done == 1 && result.count == 1 && result[0].command == command && session.panels.isEmpty)
+            let size = start == .screen ? frame.size:part.size
+            precondition(result[0].image.studioSize == size)
+        }
+        let session = CaptureSession(options:.init(),source:shots.source,still:true)
+        session.presentsWindows = false
+        var options = StudioOptions()
+        options.setFlag("confirm",true)
+        session.prepare(.region,options:options,previous:nil)
+        session.selected = { _ in fatalError("No result after cancellation") }
+        session.begin([screen],start:.area,mouse:.init(x:90,y:80))
+        try render(CaptureBar(model:session.model,camera:.zero,still:true),"capture-bar",.init(width:570,height:87))
+        session.views.first!.choose(part)
+        precondition(session.model.phase == .editing)
+        session.model.sizeSelection(.init(width:390,height:301))
+        precondition(session.views.first!.area?.size == CGSize(width:390,height:301))
+        session.model.sizeSelection(.init(width:1920,height:1080))
+        precondition(session.views.first!.area?.size == CGSize(width:390,height:301))
+        try render(StudioConfirmBar(model:session.model),"capture-confirm",.init(width:372,height:65))
+        session.act(.cancel)
+        precondition(session.views.isEmpty)
+        print("✓ Nine synthetic capture modes, repeat area, exact size, cancel and no duplicate deliveries")
+    }
     static func checkClocks() throws {
         let name = "NotchlyTest."+UUID().uuidString
         let defaults = UserDefaults(suiteName:name)!
@@ -205,14 +263,14 @@ struct DockInterfaceTests {
             precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
             bar.hide(immediate:true)
         }
-        for page in [SettingsPage.dock,.dockThemes,.dockWidgets,.windows] {
+        for page in [SettingsPage.dock,.dockThemes,.dockWidgets,.windows,.shots] {
             hub.settingsPage = page
             try render(SettingsView(hub:hub,tray:hub.tray),"settings-"+String(describing:page),.init(width:960,height:740),settle:0.22)
             try render(SettingsView(hub:hub,tray:hub.tray),"compact-"+String(describing:page),.init(width:760,height:548),settle:0.15,dark:false)
         }
         let lang = hub.language
         hub.language = .ru
-        let reference:[SettingsPage] = [.dockThemes,.dockWidgets,.windows,.dockSpaces,.dockMotion,.dockWorkshop,.dockPets,.dock,.dockDisplays,.dockClock,.popups]
+        let reference:[SettingsPage] = [.dockThemes,.dockWidgets,.windows,.dockSpaces,.dockMotion,.dockWorkshop,.dockPets,.dock,.dockDisplays,.dockClock,.popups,.shots]
         for page in reference {
             hub.settingsPage = page
             let size = CGSize(width:1180,height:800)
@@ -322,6 +380,7 @@ struct DockInterfaceTests {
             }
         }
         try checkClocks()
+        try studioChecks(hub)
         try revealSamples(hub,owner:owner)
         for w in [DockWidget.dial,.track,.timer,.focus,.stopwatch,.calendar,.note,.water,.web,.units,.emoji,.agents,.clipboard,.links,.shelf,.windows,.github,.cpu,.weather] {
             let item = DockEntry.widget(w)

@@ -198,6 +198,13 @@ final class Clipboard: ObservableObject {
         if recording { insert(Clip(text: text, picture: picture, app: Bundle.main.bundlePath)) }
     }
 
+    /// The editor already placed several representations. Keep those intact.
+    func recordedImage(_ png: Data) {
+        lastChange = board.changeCount
+        guard recording, policy.images,!policy.exclusions.contains(Bundle.main.bundlePath) else { return }
+        insert(Clip(picture:png,app:Bundle.main.bundlePath))
+    }
+
     func togglePin(_ clip: Clip) {
         guard clip.picture == nil, let index = clips.firstIndex(where: { $0.id == clip.id }) else { return }
         var item = clips.remove(at: index)

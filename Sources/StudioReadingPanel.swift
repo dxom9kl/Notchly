@@ -14,7 +14,7 @@ struct StudioReadingPanel:View {
 
     @State var mode:StudioReadMode
     @State private var selected = StudioPrivacy.normal
-    @State private var target = AppLanguage.current.rawValue
+    @State var target = AppLanguage.current.rawValue
     @State private var translated:[String]?
     @State private var original = true
     @State private var translating = false

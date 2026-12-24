@@ -88,7 +88,7 @@ final class StudioBoardView:NSView {
         if let range { page.layers.append(range) }
         c.saveGState()
         c.clip(to:bounds)
-        c.setFillColor(CGColor(gray:0.106,alpha:1));c.fill(bounds)
+        c.setFillColor(StudioRaster.color(doc.skin.canvas));c.fill(bounds)
         let box = area.image
         c.saveGState()
         c.setShadow(offset:.init(width:0,height:-3),blur:11,color:CGColor(gray:0,alpha:0.36))
@@ -112,7 +112,7 @@ final class StudioBoardView:NSView {
         c.interpolationQuality = area.scale >= 5 ? .none:.high
         doc.prepared.draw(page,in:c)
         c.restoreGState()
-        let blue = StudioRaster.color(0x2097ff)
+        let blue = StudioRaster.color(doc.skin.accent)
         let chosen = gesture?.selection ?? doc.selection
         if writing == nil && (gesture?.mode != .create || doc.tool == .select) {
             for layer in page.layers where chosen.contains(layer.id) && !layer.hidden {
@@ -161,7 +161,7 @@ final class StudioBoardView:NSView {
 
     private func selection(_ layer:StudioLayer,in c:CGContext,area:StudioViewport,controls:Bool) {
         let points = StudioHandle.positions(layer,zoom:area.scale)
-        let blue = StudioRaster.color(0x0b8eff)
+        let blue = StudioRaster.color(doc.skin.accent)
         c.saveGState()
         defer { c.restoreGState() }
         c.setLineWidth(1);c.setStrokeColor(blue)

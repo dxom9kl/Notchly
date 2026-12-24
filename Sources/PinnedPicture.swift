@@ -6,6 +6,7 @@ import SwiftUI
 final class Pins {
     private var pins: [PinnedPicture] = []
     var copy: (CGImage) -> Void = { _ in }
+    var windowNumbers:Set<CGWindowID> { Set(pins.filter(\.isVisible).map { CGWindowID(max(0,$0.windowNumber)) }) }
 
     func add(_ image: CGImage, frame: CGRect) {
         let pin = PinnedPicture(image, frame: frame)

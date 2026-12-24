@@ -42,6 +42,22 @@ enum StudioAction:String,Identifiable,CaseIterable,Codable {
     }
 }
 
+struct StudioSkin:Equatable {
+    var accent:UInt32
+    var panel:UInt32
+    var canvas:UInt32
+    static let standard = StudioSkin(accent:0x0687fa,panel:0x252526,canvas:0x1b1b1c)
+    static let names = ["Graphite","Lagoon","Plum","Sage","Terracotta","Midnight"]
+    static let presets:[Self] = [.standard,
+        .init(accent:0x008fba,panel:0x172f3b,canvas:0x10212b),
+        .init(accent:0x905af4,panel:0x312643,canvas:0x1f1829),
+        .init(accent:0x15876c,panel:0x26382e,canvas:0x17241d),
+        .init(accent:0xc54d38,panel:0x422d28,canvas:0x281c19),
+        .init(accent:0x535dde,panel:0x202139,canvas:0x111222)]
+    static let undoKeys:[UInt16] = [6,16,32,38,37,40]
+    static let undoLetters = ["Z","Y","U","J","L","K"]
+}
+
 /// A private per-window document. Geometry is always in physical source pixels.
 /// Only expensive raster preparations (Vision, blur, color) run asynchronously.
 @MainActor
@@ -69,6 +85,8 @@ final class StudioDocument:ObservableObject,Identifiable {
     @Published var tools = StudioTool.allCases
     @Published var actions = StudioAction.allCases
     @Published var keys = [StudioTool:String]()
+    @Published var skin = StudioSkin.standard
+    var undoKey:UInt16 = 6
     @Published var styles = [StudioTool:StudioStyle]()
     @Published var stamp = "👍"
     @Published var countFrom:Int?

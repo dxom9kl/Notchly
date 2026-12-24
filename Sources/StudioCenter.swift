@@ -114,6 +114,7 @@ final class StudioCenter:NSObject,ObservableObject {
     }
     func configure(_ doc:StudioDocument) {
         doc.doubleCopies = options.doubleClick
+        doc.skin = options.skin;doc.undoKey = StudioSkin.undoKeys[options.undoIndex]
         doc.tools = options.tools
         doc.actions = options.actions
         doc.keys = Dictionary(uniqueKeysWithValues:StudioTool.allCases.map { ($0,options.letter($0)) })

@@ -42,7 +42,8 @@ private struct StudioSaveOptions:View {
 extension StudioCenter {
     private func stem(_ scene:StudioSnapshot) -> String {
         let name = scene.name.trimmingCharacters(in:.whitespacesAndNewlines)
-        return StudioNaming.base(options.stillName,name:name.isEmpty ? tr("Знімок","Screenshot"):name,size:scene.page.map.size)
+        return StudioNaming.base(options.stillName,name:name.isEmpty ? tr("Знімок","Screenshot"):name,app:name,
+                                size:scene.page.map.size,includeApp:options.showApp)
     }
     func save(_ window:StudioEditorWindow,thenClose:Bool = false) {
         let doc = window.doc
@@ -150,7 +151,7 @@ extension StudioCenter {
             if let editor { editor.doc.note(message) } else { warning = message }
         }
     }
-    func finish(_ scene:StudioSnapshot,save:Bool,copy:Bool) {
+    func finish(_ scene:StudioSnapshot,save:Bool,copy:Bool,path:Bool = false) {
         if options.ask && save {
             let window = edit(scene)
             self.save(window)
@@ -178,7 +179,7 @@ extension StudioCenter {
                     }.value
                     if let file {
                         self.onSave(file)
-                        if settings.copyPath && !copy { self.copyText(file.path) }
+                        if (settings.copyPath || path) && !copy { self.copyText(file.path) }
                     }
                 }
                 self.showPreview(scene,result,file)
