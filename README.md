@@ -18,6 +18,46 @@
   <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
+## Notchly 2.0 Preview
+
+The download button points to the latest **stable** version. This branch adds a separate, locally built Preview with English, Ukrainian and Russian interfaces.
+
+- Place the Dock on three edges, assign layouts to displays, browse 21 themes and 80 widget variants, or switch windows with ⌥Tab. Choose one location for each volume, brightness and agent indicator.
+- Open Studio to annotate images, recognize text, stitch scrolling screenshots, edit recordings and export MP4 or GIF.
+- Keep Preview on a test Mac for now. In an earlier build, clicks and keystrokes stopped working after Accessibility was revoked. Preview now starts with system key interception and Dock replacement off. The recovery logic has automated coverage. The original failure still needs a hardware test.
+
+[Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
+
+<details>
+<summary>Watch the 2.0 Preview demos</summary>
+
+These silent clips use sample data. The first three show the Dock. The fourth is a short export from Studio.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/demos/v2/dock.gif" width="100%" alt="A five-minute timer opens from its Dock tile and folds back into the panel">
+      <a href="docs/demos/v2/dock.mp4">Open the timer · MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/demos/v2/nova.gif" width="100%" alt="The hamster walks along the Dock, eats an apple and falls asleep">
+      <a href="docs/demos/v2/nova.mp4">Meet Nova · MP4</a>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/demos/v2/indicators.gif" width="100%" alt="Volume and brightness appear at the bottom, followed by a running agent, a question and a completion check">
+      <a href="docs/demos/v2/indicators.mp4">See the indicators · MP4</a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/demos/v2/studio.gif" width="100%" alt="An exported sample clip zooms in on the pointer and shows a title">
+      <a href="docs/demos/v2/studio.mp4">Watch a Studio export · MP4</a>
+    </td>
+  </tr>
+</table>
+
+</details>
+
 ## Features
 
 The short demos use sample data. Open an MP4 to pause or replay a step.
@@ -205,33 +245,27 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 ## Privacy
 
 - **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
-- **Screenshots.** Notchly captures the screen only when you press a shortcut or a button for it, and macOS asks for the Screen Recording permission first. Pictures are saved in your Pictures folder. Text is recognized on your Mac. Nothing is uploaded.
+- **Screenshots and recordings.** Screen capture uses the macOS Screen Recording permission. Studio can also open local files. Text recognition runs on your Mac. Choosing Google translation sends the selected text to Google. An optional upload sends the chosen file to your configured service after confirmation. Layered projects can retain the original image under a mask. Review an exported copy before sharing it.
 - **Agents.** Activity is opt-in. When enabled, Notchly reads local session events and keeps pending question previews in memory. Choose **Badge only** before sharing your screen. Notchly does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
-- **Permissions.** Accessibility lets Notchly find and open menu bar icons and handle supported media keys. The key listener receives system-defined events only. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
-- **Network use.** Update checks contact GitHub. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
+- **Permissions.** Accessibility supports menu bar items, window actions, optional media keys and optional ⌘Tab handling. ⌥Tab uses a registered shortcut. Recording shortcut labels is a separate option that checks key codes and modifiers. Camera and microphone access depend on the chosen recording inputs. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
+- **Network use.** Preview skips update checks. Stable update checks contact GitHub. Weather widgets use Open-Meteo for the specified location, and the contributions widget requests the chosen public GitHub profile. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
 
 ## Build
 
 [![CI](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml/badge.svg)](https://github.com/dxom9kl/Notchly/actions/workflows/ci.yml)
 
-With Xcode Command Line Tools and the macOS 26 SDK installed, run the following from the repository root. The build script downloads Sparkle 2.11.0 and verifies its SHA-256 checksum.
+Install Xcode Command Line Tools and the macOS 26 SDK. The build uses pinned, checksum-verified archives of Sparkle 2.11.0, SwiftTerm 1.21.0 and libwebp 1.6.0. Keep build products outside cloud-synced folders to prevent changes to Finder metadata during signing.
 
-```sh
-./test.sh
-./build.sh
-open .build/Notchly.app
-```
-
-If the checkout is in a folder synced by iCloud or another file provider, it can reattach Finder metadata while the app is being signed. Keep the build products in a local directory to avoid a “resource fork, Finder information” error.
+For a local Preview, run the following in the repository root. This builds and verifies an ad hoc universal ZIP without opening the app or starting an update. The output directory must be new.
 
 ```sh
 export BUILD_DIR="$(mktemp -d "${TMPDIR%/}/Notchly.XXXXXXXX")"
 ./test.sh
-./build.sh
-open "$BUILD_DIR/Notchly.app"
+NOTCHLY_PREVIEW=1 ARCHS="arm64 x86_64" ./build.sh "$BUILD_DIR/Notchly Preview.app"
+bash scripts/preview-package.sh "$BUILD_DIR/Notchly Preview.app" "$BUILD_DIR/preview"
 ```
 
-For a universal binary, run `ARCHS="arm64 x86_64" ./build.sh`. `./installer.sh` puts the built app into a disk image. Maintainers use `./package.sh` with the release signing key in macOS Keychain to prepare the image, the ZIP and the signed feed.
+The normal build uses `./build.sh`. For a universal build of the stable channel use `ARCHS="arm64 x86_64" ./build.sh`. Maintainers use `./installer.sh` for a disk image and `./package.sh` with the release signing identity and Sparkle key to prepare distribution artifacts.
 
 <p align="center">
   Built by <b>xom9k</b> with SwiftUI and AppKit.
