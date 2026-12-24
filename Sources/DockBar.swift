@@ -33,8 +33,8 @@ struct DockBarView: View {
         let tail = spec.slots.count > 1 ? (g.widths.last ?? 0)*(tiles.last?.scale ?? 1) + g.gap : 0
         return ZStack(alignment:.topLeading) {
             DockSurface(theme:theme,animate:animating,vertical:v,reaction:state.reaction,point:state.impact,
-                        glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail,
-                        decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor())
+                        glass:spec.wallpaper,focus:scenic ? 0.5:position,orientation:g.edge,detached:scenic ? 0:tail,
+                        decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor()).equatable()
                 // A drawn scene is stretched, because drawing it for every width would make its trees and houses jump.
                 .frame(width:v || scenic ? box.width:ground.length,height:v && !scenic ? ground.length:box.height)
                 .scaleEffect(x:scenic && !v ? ground.length/box.width:1,y:scenic && v ? ground.length/box.height:1,anchor:.topLeading)
@@ -51,13 +51,19 @@ struct DockBarView: View {
                     if let app = slot.app { mark(app,tiles[index]) }
                 }
             }
-            // The strip between the Dock and the edge of the display clicks the icon beside it.
-            Color.clear.contentShape(Rectangle()).frame(width:v ? 6:box.width,height:v ? box.height:6)
+            // Everything below an icon, down to the edge of the display, clicks it. The icons grow away from there.
+            let deep = g.pad+6
+            Color.clear.contentShape(Rectangle()).frame(width:v ? deep:box.width,height:v ? box.height:deep)
                 .onTapGesture { p in
-                    if let i = g.hit(v ? p.y:p.x),spec.slots.indices.contains(i),!spec.slots[i].divider { state.owner?.activate(spec.slots[i],at:i,in:state) }
+                    let along = v ? p.y:p.x
+                    if let i = g.hit(along),spec.slots.indices.contains(i) { state.owner?.activate(spec.slots[i],at:i,in:state) }
+                    else { state.react(at:along/g.span) }
                 }
                 .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
-                .offset(x:g.edge == .left ? o.x-6:g.edge == .right ? o.x+box.width:o.x,y:v ? o.y:o.y+box.height)
+                .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
+                    DockTransfer.receive(providers,store:store,profile:spec.profile.id)
+                }
+                .offset(x:g.edge == .left ? o.x-6:g.edge == .right ? o.x+box.width-g.pad:o.x,y:v ? o.y:o.y+box.height-g.pad)
                 .accessibilityHidden(true)
             if state.mascot != .off && state.shown && !v {
                 DockWalk(state:state,care:store.care,kind:state.mascot,store:store,motion:motion)
@@ -212,8 +218,9 @@ private struct DockTileButton: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .contentShape(Rectangle())
-        }.buttonStyle(DockPressStyle()).accessibilityLabel(slot.name)
+                // The button itself reaches the middle of the gaps, so no click gets lost between two icons.
+                .padding(g.gap/2).contentShape(Rectangle())
+        }.buttonStyle(DockPressStyle()).accessibilityLabel(slot.name).padding(-g.gap/2)
     }
 
     @ViewBuilder private var artwork: some View {

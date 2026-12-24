@@ -224,6 +224,14 @@ struct DockSurface: View {
     }
 }
 
+/// The row changes in every frame while the pointer moves along it. A drawn scene doesn't, and is only drawn anew when something in it is different.
+extension DockSurface: Equatable {
+    nonisolated static func == (a:DockSurface,b:DockSurface) -> Bool {
+        a.theme.scenic && a.theme == b.theme && a.animate == b.animate && a.vertical == b.vertical && a.backdrop == b.backdrop &&
+            a.reaction == b.reaction && a.point == b.point && a.focus == b.focus && a.orientation == b.orientation && a.detached == b.detached && a.decor == b.decor
+    }
+}
+
 private enum DockLandscape {
     static func draw(_ theme: DockTheme, _ c: inout GraphicsContext, _ w: CGFloat, _ h: CGFloat, _ frame:DockSceneFrame, x:CGFloat, decor:DockDecor) {
         guard min(w,h) > 0 else { return }
