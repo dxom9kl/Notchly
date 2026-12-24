@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 final class StudioCenter:NSObject,ObservableObject {
     let defaults:UserDefaults
     let vault:StudioVault
+    let cloud:CloudDesk
+    @Published var revealCloud = false
     let pasteboard:NSPasteboard
     @Published var options:StudioOptions {
         didSet {
@@ -47,10 +49,19 @@ final class StudioCenter:NSObject,ObservableObject {
 
     init(defaults:UserDefaults = .standard,pasteboard:NSPasteboard = .general,vault:StudioVault = StudioVault()) {
         self.defaults = defaults;self.pasteboard = pasteboard;self.vault = vault
+        self.cloud = CloudDesk(defaults)
         self.options = StudioOptions.read(defaults.data(forKey:StudioOptions.key)) ?? StudioOptions()
         super.init()
+        cloud.writeLink = { [weak self] link in self?.copyText(link) }
+        cloud.settings = { [weak self] in self?.revealCloud = true;self?.openSettings() }
+        cloud.optionsChanged = { [weak self] in
+            guard let self else { return }
+            for window in self.documents.values { self.configure(window.doc) }
+            self.objectWillChange.send()
+        }
     }
     func shutdown() {
+        cloud.shutdown()
         libraryTask?.cancel();readerJob?.cancel()
         for task in activeReads.values { task.cancel() }
         library?.orderOut(nil);reader?.orderOut(nil)
@@ -117,7 +128,7 @@ final class StudioCenter:NSObject,ObservableObject {
         doc.doubleCopies = options.doubleClick
         doc.skin = options.skin;doc.undoKey = StudioSkin.undoKeys[options.undoIndex]
         doc.tools = options.tools
-        doc.actions = options.actions
+        doc.actions = options.actions.filter { $0 != .upload || cloud.active }
         doc.keys = Dictionary(uniqueKeysWithValues:StudioTool.allCases.map { ($0,options.letter($0)) })
         if !doc.tools.contains(doc.tool) { doc.choose(.select) }
     }

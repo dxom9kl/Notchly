@@ -53,7 +53,6 @@ final class FilmDocument:ObservableObject {
     }
     var workID = UUID()
     var shareFile:(URL)->Void = { _ in }
-    var uploadFile:(URL)->Void = { _ in }
     var cancelWork:()->Void = {}
     var job:Task<Void,Never>?
     var speechJob:Task<Void,Never>?

@@ -31,7 +31,7 @@ struct FilmJob {
     }
     /// Work on a sibling file until all encoders and media checks finish.
     /// A cancellation or error leaves an existing destination unchanged.
-    func write(to destination:URL,replace:Bool = false,progress:@escaping @Sendable (Double)->Void = { _ in }) async throws {
+    func write(to destination:URL,replace:Bool = false,allowPassThrough:Bool = true,progress:@escaping @Sendable (Double)->Void = { _ in }) async throws {
         try validate();try Task.checkCancellation()
         let fm = FileManager.default,dir = destination.deletingLastPathComponent()
         let url = destination.resolvingSymlinksInPath().standardizedFileURL
@@ -42,7 +42,7 @@ struct FilmJob {
         let temp = dir.appendingPathComponent(".notchly-"+UUID().uuidString+"."+profile.format.rawValue)
         defer { try? fm.removeItem(at:temp) }
         progress(0)
-        if canCopy {
+        if allowPassThrough && canCopy {
             try fm.copyItem(at:source.url,to:temp)
         } else {
             let frames = try FilmFrameStream(self)

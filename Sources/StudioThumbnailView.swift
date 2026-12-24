@@ -77,6 +77,9 @@ struct StudioThumbnailView:View {
         Button(tr("Віддзеркалити горизонтально","Flip horizontally","Отразить по горизонтали")) { item.change(flipX:true) }
         Button(tr("Віддзеркалити вертикально","Flip vertically","Отразить по вертикали")) { item.change(flipY:true) }
         Divider()
+        if let cloud = item.center?.cloud,cloud.active {
+            Button(StudioAction.upload.title) { cloud.offer(item.output) }
+        }
         Button(StudioAction.share.title,action:item.share)
         if item.file != nil { Button(tr("До Смітника","Move to Trash"),role:.destructive,action:item.trash) }
         Button(tr("Закрити","Close"),action:item.dismiss)

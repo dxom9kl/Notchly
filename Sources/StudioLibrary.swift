@@ -170,6 +170,9 @@ private struct StudioHistoryTile:View {
                 Button(tr("Скопіювати","Copy")) { center.copyRecord(item) }
                 Button(StudioAction.save.title) { center.exportRecord(item) }
                 if item.kind == .photo {
+                    if center.cloud.active {
+                        Button(StudioAction.upload.title) { center.flatRecord(item) { center.cloud.offer(StudioOutput(image:$0,scale:1)) } }
+                    }
                     Button(StudioAction.pin.title) { center.flatRecord(item) { center.pin($0) } }
                     Button(StudioAction.recognize.title) { center.flatRecord(item) { center.quickRead($0) } }
                 }

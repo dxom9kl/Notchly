@@ -50,7 +50,7 @@ struct FilmEditor:View {
             VStack(spacing:3) {
                 FilmRuler(doc:doc,player:doc.transport)
                 FilmTracks(doc:doc).padding(.horizontal,-3)
-                FilmFooter(doc:doc,player:doc.transport).padding(.top,3)
+                FilmFooter(doc:doc,player:doc.transport,cloud:doc.delivery.center.cloud).padding(.top,3)
             }.padding(.horizontal,17).padding(.top,8).padding(.bottom,13).disabled(doc.busy)
                 .background(StudioInk.rgb(skin.canvas))
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -142,6 +142,7 @@ private struct FilmRuler:View {
 private struct FilmFooter:View {
     @ObservedObject var doc:FilmDocument
     @ObservedObject var player:FilmTransport
+    @ObservedObject var cloud:CloudDesk
     @Environment(\.studioSkin) private var skin
     var body:some View {
         ViewThatFits(in:.horizontal) {
@@ -178,7 +179,11 @@ private struct FilmFooter:View {
                 } label:{ Image(systemName:"chevron.down").font(.system(size:9,weight:.semibold)) }
                     .menuIndicator(.hidden).menuStyle(.borderlessButton).frame(width:24)
             }.background(.white.opacity(0.105),in:RoundedRectangle(cornerRadius:7))
-            action(tr("Поділитися","Share","Поделиться"),"square.and.arrow.up",wide) { doc.render(.share) }
+            if cloud.canSendMovies {
+                action(tr("Надіслати","Upload","Отправить"),"icloud.and.arrow.up",wide) { doc.upload() }
+                    .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:7))
+            }
+            action(tr("Поділитися","Share","Поделиться"),"square.and.arrow.up",wide && !cloud.canSendMovies) { doc.render(.share) }
                 .background(.white.opacity(0.1),in:RoundedRectangle(cornerRadius:7))
             FilmButton(icon:"folder",label:tr("Показати у Finder","Show in Finder"),width:36,height:32,filled:true) { doc.reveal() }
             action(tr("Скопіювати","Copy"),"doc.on.doc",true) { doc.render(.copy) }

@@ -60,7 +60,7 @@ extension StudioSettings {
         heading(tr("Дії","Actions","Действия"))
         group {
             LazyVGrid(columns:[GridItem(.adaptive(minimum:205),spacing:24)],alignment:.leading,spacing:14) {
-                ForEach(StudioAction.allCases) { action in
+                ForEach(StudioAction.allCases.filter { $0 != .upload || center.cloud.active }) { action in
                     HStack {
                         Image(systemName:action.symbol).frame(width:20)
                         Text(action.title).lineLimit(1)
@@ -76,6 +76,7 @@ extension StudioSettings {
         .init(get:{ center.options[keyPath:path].contains(item) },set:{ on in
             var visible = Set(center.options[keyPath:path])
             if on { visible.insert(item) } else { visible.remove(item) }
+            if (item as? StudioAction) == .upload { center.options.options["upload.hidden"] = on ? nil:"1" }
             center.options[keyPath:path] = T.allCases.filter(visible.contains)
         })
     }

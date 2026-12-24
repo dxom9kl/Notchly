@@ -2,7 +2,7 @@ import AppKit
 import Combine
 
 enum StudioAction:String,Identifiable,CaseIterable,Codable {
-    case close,open,paste,copy,save,project,share,pin,recognize,translate,redact,addImage,backdrop,history
+    case close,open,paste,copy,save,project,share,pin,recognize,translate,redact,addImage,backdrop,history,upload
     var id:Self { self }
     var symbol:String {
         switch self {
@@ -13,6 +13,7 @@ enum StudioAction:String,Identifiable,CaseIterable,Codable {
         case .save: "square.and.arrow.down.fill"
         case .project: "square.stack.3d.up"
         case .share: "square.and.arrow.up"
+        case .upload: "icloud.and.arrow.up"
         case .pin: "pin.fill"
         case .recognize: "text.viewfinder"
         case .translate: "character.bubble"
@@ -31,6 +32,7 @@ enum StudioAction:String,Identifiable,CaseIterable,Codable {
         case .save: tr("Зберегти як…","Save as…","Сохранить как…")
         case .project: tr("Зберегти проєкт із шарами…","Save layered project…","Сохранить проект со слоями…")
         case .share: tr("Поділитися","Share")
+        case .upload: tr("Надіслати…","Upload…","Отправить…")
         case .pin: tr("Закріпити","Pin")
         case .recognize: tr("Текст і QR","Text and QR","Текст и QR")
         case .translate: tr("Перекласти","Translate","Перевести")
@@ -83,7 +85,7 @@ final class StudioDocument:ObservableObject,Identifiable {
     @Published var selection = Set<UUID>()
     @Published var tool:StudioTool = .arrow
     @Published var tools = StudioTool.allCases
-    @Published var actions = StudioAction.allCases
+    @Published var actions = StudioAction.allCases.filter { $0 != .upload }
     @Published var keys = [StudioTool:String]()
     @Published var skin = StudioSkin.standard
     var undoKey:UInt16 = 6

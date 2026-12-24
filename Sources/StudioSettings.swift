@@ -3,7 +3,7 @@ import UniformTypeIdentifiers
 import AppKit
 
 enum StudioSection:Int,CaseIterable,Identifiable {
-    case capture,keys,editor,files,recorder,advanced
+    case capture,keys,editor,files,recorder,advanced,cloud
     var id:Int { rawValue }
     var title:String {
         switch self {
@@ -13,6 +13,7 @@ enum StudioSection:Int,CaseIterable,Identifiable {
         case .files:tr("Файли","Files","Файлы")
         case .recorder:tr("Запис","Record","Запись")
         case .advanced:tr("Ще","More","Ещё")
+        case .cloud:tr("Хмара","Cloud","Облако")
         }
     }
 }
@@ -54,9 +55,13 @@ struct StudioSettings:SettingsPart {
             case .files:files
             case .recorder:recording
             case .advanced:advanced
+            case .cloud:CloudPreferences(desk:center.cloud)
             }
         }
         .onAppear { shots.look() }
+        .onChange(of:center.revealCloud,initial:true) { _,requested in
+            if requested { section = .cloud;center.revealCloud = false }
+        }
         .onChange(of:section) { _,_ in listener.stop();message = nil }
         .onDisappear { listener.stop() }
     }

@@ -135,6 +135,14 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
         guard let controller else { return .terminateNow }
         let studio = controller.hub.studio
+        if studio.cloud.phase == .sending {
+            let ask = NSAlert()
+            ask.messageText = tr("Зупинити надсилання та вийти?","Cancel the upload and quit?","Прервать отправку и выйти?")
+            ask.addButton(withTitle:tr("Продовжити надсилання","Continue upload","Продолжить отправку"))
+            ask.addButton(withTitle:tr("Вийти","Quit","Выйти"))
+            guard ask.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+            studio.cloud.cancel()
+        }
         let films = controller.studioOperation.films
         guard !studio.fileJobs.isEmpty || films?.pending == true || !studio.documents.isEmpty else { return .terminateNow }
         Task { @MainActor in

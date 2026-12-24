@@ -259,6 +259,87 @@ struct FilmInterfaceTests {
         book.shutdown()
         precondition(book.items.isEmpty)
     }
+    private actor Replies {
+        var count = 0
+        func get() async throws -> CloudResponse {
+            count += 1
+            try await Task.sleep(for:.milliseconds(count>2 ? 1100:180))
+            if count == 1 { return CloudResponse(status:429) }
+            return CloudResponse(status:200,data:Data(#"{"success":true,"data":{"url":"https://i.ibb.co/fake/frame.png"}}"#.utf8))
+        }
+    }
+
+    static func sharing(_ source:FilmSource,center:StudioCenter) async throws {
+        let feed = Replies()
+        let desk = CloudDesk(center.defaults,http:.init { request,_,report in
+            precondition(request.url?.host == "api.imgbb.com")
+            report(0.42)
+            return try await feed.get()
+        })
+        var links = [String]()
+        desk.writeLink = { links.append($0) }
+        func settle() async throws {
+            for _ in 0..<250 {
+                if !desk.pending { return }
+                try await Task.sleep(for:.milliseconds(25))
+            }
+            preconditionFailure("unfinished transfer")
+        }
+        let image = try await source.preview(at:0.2)
+        let output = StudioOutput(image:image,scale:1)
+        desk.offer(output)
+        precondition(desk.phase == .idle)
+        desk.change { $0.active = true;$0.host = .imgbb }
+        desk.auth.imageKey = "synthetic-test-only"
+        desk.offer(output)
+        try await settle()
+        let requestCount = await feed.count
+        precondition(desk.phase == .review && requestCount == 0)
+        let draft = desk.draft!
+        precondition(StudioRaster.image(draft.file.file)!.studioSize == image.studioSize)
+        try render(CloudReview(desk:desk,draft:draft),key:"upload-check",width:CloudReview.size.width,height:CloudReview.size.height)
+        desk.approve()
+        try await settle()
+        guard case .failed = desk.phase else { preconditionFailure("missing error") }
+        precondition(links.isEmpty && desk.entries.isEmpty)
+        try render(CloudStatus(desk:desk),key:"upload-error",width:CloudStatus.size.width,height:CloudStatus.size.height)
+        desk.retry();precondition(desk.phase == .review)
+        desk.approve();try await settle()
+        precondition(links.count == 1 && desk.entries.count == 1)
+        precondition(!FileManager.default.fileExists(atPath:draft.file.file.path))
+        try render(CloudStatus(desk:desk),key:"upload-complete",width:CloudStatus.size.width,height:CloudStatus.size.height)
+        try render(CloudPreferences(desk:desk).padding(20),key:"upload-host",width:766,height:704)
+        desk.clearLog();desk.cancel()
+        desk.offer(output);try await settle()
+        desk.approve();try await Task.sleep(for:.milliseconds(100))
+        precondition(desk.phase == .sending && desk.progress>0.27 && desk.progress<0.7)
+        try render(CloudStatus(desk:desk),key:"upload-progress",width:CloudStatus.size.width,height:CloudStatus.size.height)
+        desk.change { $0.host = .drive }
+        precondition(desk.phase == .idle && desk.entries.isEmpty)
+        try render(CloudPreferences(desk:desk).padding(20),key:"upload-drive",width:735,height:719)
+        desk.change { $0.host = .s3 }
+        try render(CloudPreferences(desk:desk).padding(20),key:"upload-s3",width:745,height:955)
+        let options = try center.options.backup()
+        let defaults = center.defaults.data(forKey:CloudOptions.key)!
+        for data in [options,defaults] { precondition(!String(decoding:data,as:UTF8.self).contains(desk.auth.imageKey)) }
+        precondition(links.count == 1 && CloudLog.load(center.defaults.data(forKey:CloudLog.key)).isEmpty)
+        desk.shutdown()
+        // The movie branch must stage a new flattened file, no data sent.
+        let movie = FilmOpened(source:source,camera:nil,project:FilmProject(source))
+        let doc = FilmDocument(movie,delivery:FilmDelivery(center),revision:0)
+        center.cloud.change { $0.host = .drive;$0.active = true }
+        doc.upload()
+        for _ in 0..<360 where center.cloud.pending { try await Task.sleep(for:.milliseconds(30)) }
+        precondition(center.cloud.phase == .review)
+        let video = center.cloud.draft!.file.file
+        precondition(video != source.url && video.pathExtension == "mp4")
+        center.cloud.cancel()
+        precondition(FileManager.default.fileExists(atPath:source.url.path) && !FileManager.default.fileExists(atPath:video.path))
+        center.cloud.change { $0.active = false }
+        doc.close()
+        print("Transfer UI verified: local staging, consent, errors, retry, cancel on account change, no stale links or files")
+    }
+
     static func main() async throws {
         NSApplication.shared.setActivationPolicy(.prohibited)
         UserDefaults.standard.register(defaults:["interfaceLanguage":language])
@@ -280,6 +361,7 @@ struct FilmInterfaceTests {
         try await delivery(source,center:center)
         try await playback(source,center:center)
         try await editor(source,center:center)
+        try await sharing(source,center:center)
         print("FilmInterfaceTests passed. \(count) views in \(language)")
     }
 }

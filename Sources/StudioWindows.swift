@@ -131,6 +131,7 @@ extension StudioCenter {
         case .save:save(target)
         case .project:saveProject(target)
         case .copy,.share,.pin:deliver(target,action:action)
+        case .upload:cloud.offer(StudioSnapshot(doc))
         case .recognize:scan(target,mode:.text)
         case .translate:scan(target,mode:.translation)
         case .redact:scan(target,mode:.privacy)

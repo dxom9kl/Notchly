@@ -2,7 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 enum FilmOutput {
-    case save,saveAs,copy,share,upload
+    case save,saveAs,copy,share
 }
 
 extension FilmDocument {
@@ -81,6 +81,22 @@ extension FilmDocument {
             }
         }
     }
+    func upload() {
+        let desk = delivery.center.cloud
+        guard desk.canSendMovies,!busy else { return }
+        transport.stop()
+        let job = current.job
+        desk.stage { options,folder in
+            let file = folder.appendingPathComponent("Prepared."+job.profile.format.rawValue)
+            // Re-render even when the original could otherwise pass through.
+            // Only the selected result, without camera or editing sidecars,
+            // can reach the confirmation panel.
+            try await job.write(to:file,allowPassThrough:false)
+            let media = try CloudPayload(file,type:job.profile.format == .gif ? .gif:.mp4)
+            let poster = try await job.poster()
+            return CloudDraft(file:media,preview:poster,dimensions:job.size,settings:options,staging:folder)
+        }
+    }
     func render(_ mode:FilmOutput) {
         guard !busy else { return }
         if mode == .saveAs || (mode == .save && privateDestination == nil) {
@@ -103,7 +119,6 @@ extension FilmDocument {
             try delivery.copy(file)
             note(tr("Скопійовано","Copied","Скопировано"))
         case .share:shareFile(file)
-        case .upload:uploadFile(file)
         default:note(file.lastPathComponent)
         }
     }

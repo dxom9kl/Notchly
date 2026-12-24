@@ -179,6 +179,7 @@ struct StudioOptions:Codable,Equatable {
         if !seenTools.contains(.select) { next.tools.insert(.select,at:0) }
         next.actions = next.actions.filter { seenActions.insert($0).inserted }
         if !seenActions.contains(.save) { next.actions.append(.save) }
+        if !seenActions.contains(.upload) && next.options["upload.hidden"] == nil { next.actions.append(.upload) }
         let requested = next.bindings
         next.bindings.removeAll()
         for slot in StudioCommand.extra {
@@ -204,7 +205,7 @@ struct StudioOptions:Codable,Equatable {
     }
     var undoIndex:Int { StudioSkin.undoLetters.firstIndex(of:options["undo"] ?? "") ?? 0 }
 
-    static let portable:Set<String> = ["undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
+    static let portable:Set<String> = ["upload.hidden","undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
         "snap","guide","shade","thumb.corner","thumb.size","thumb.seconds","thumb.stack","thumb.fit","thumb.show",
         "scroll.auto","scroll.speed","scroll.maximum","film.fps","film.count","film.cursor","film.click","film.scale",
         "film.keystrokeStyle","film.codec","film.quality","film.start","skin","skin.accent","skin.canvas","skin.panel"]

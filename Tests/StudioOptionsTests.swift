@@ -41,7 +41,16 @@ struct StudioOptionsTests {
         precondition(!fresh.online && !fresh.editable && !fresh.urls)
         precondition(!String(decoding:portable,as:UTF8.self).contains("/tmp/"))
         precondition(fresh.options["film.fps"] == "60" && fresh.commands.prefix(2) == [.quick,.scroll])
-        precondition(fresh.commands.count == 6 && fresh.actions == [.open,.save] && fresh.tools == [.select,.arrow,.pen])
+        precondition(fresh.commands.count == 6 && fresh.actions == [.open,.save,.upload] && fresh.tools == [.select,.arrow,.pen])
+        // Older backups acquire the new action once. An explicit decision to
+        // hide that action must survive export and the next relaunch.
+        options.options["upload.hidden"] = "1"
+        let hidden = try options.backup()
+        let restored = fresh.importing(hidden)!
+        precondition(restored.actions == [.open,.save])
+        let again = try restored.backup()
+        precondition(fresh.importing(again)?.actions == restored.actions)
+        precondition(!restored.online && !restored.editable && !restored.urls)
         precondition(fresh.letter(.stamp) == "p" && fresh.letter(.arrow) == "e" && fresh.letter(.pen) == "a")
         precondition(fresh.importing(Data("invalid".utf8)) == nil)
         options.version = 9

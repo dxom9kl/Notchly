@@ -39,6 +39,7 @@ final class StudioOperation {
     var busy:Bool { panel != nil }
     var scrolling:StudioLongCapture?
     var thumbnails:StudioThumbnails?
+    var cloud:CloudPresenter?
     var films:FilmStudio?
     var ignore:()->Set<CGWindowID> = { [] }
 
@@ -87,7 +88,7 @@ final class StudioOperation {
     func shutdown() {
         stop()
         scrolling?.cancel();scrolling = nil;thumbnails?.shutdown();thumbnails = nil
-        films?.shutdown();films = nil
+        films?.shutdown();films = nil;cloud?.dismiss();cloud = nil
     }
 }
 
@@ -112,7 +113,13 @@ extension IslandController {
         studioOperation.films = FilmStudio(hub.studio)
         let thumbnails = StudioThumbnails(hub.studio)
         studioOperation.thumbnails = thumbnails
-        studioOperation.ignore = { [weak thumbnails] in thumbnails?.ids ?? [] }
+        let transfer = CloudPresenter(hub.studio.cloud)
+        studioOperation.cloud = transfer
+        studioOperation.ignore = { [weak thumbnails,weak transfer] in
+            var ids = thumbnails?.ids ?? []
+            if let panel = transfer?.id { ids.insert(panel) }
+            return ids
+        }
         hub.pins.edit = { [weak hub] image in hub?.studio.edit(image,name:tr("Знімок","Screenshot")) }
         hub.pins.save = { [weak hub] image in hub?.studio.export(.init(image:image,scale:1),ask:true) }
         hub.studio.showPreview = { [weak hub,weak thumbnails] _,output,file in
