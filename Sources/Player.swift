@@ -781,7 +781,7 @@ private struct PlayerCover: View {
     var body: some View {
         ZStack {
             if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                Image(nsImage: image).filling()
             } else {
                 let dusk = [Color(red: 0.53, green: 0.35, blue: 1), Color(red: 0.98, green: 0.55, blue: 0.71), Color(red: 1, green: 0.80, blue: 0.56)]
                 LinearGradient(colors: dusk, startPoint: .topLeading, endPoint: .bottomTrailing)

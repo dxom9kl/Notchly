@@ -79,8 +79,8 @@ private struct ShotCell: View {
         let done = copied == shot.id, picture = Self.ready.object(forKey: shot.id as NSString) ?? image
         VStack(alignment: .leading, spacing: 0) {
             Color.black.opacity(0.25)
-                .overlay { if let picture { Image(decorative: picture, scale: 2).resizable().interpolation(.high).scaledToFill() } }
-                .frame(width: Self.width, height: 114).clipped()
+                .overlay { if let picture { Image(decorative: picture, scale: 2).interpolation(.high).filling() } }
+                .frame(width: Self.width, height: 114)
             HStack(spacing: 5) {
                 Text(Self.age(shot.date))
                 Spacer(minLength: 2)
@@ -242,7 +242,7 @@ struct ShotSample: View {
             switch news.kind {
             case .picture:
                 Color.white.opacity(0.08)
-                if let image = news.image { Image(nsImage: image).resizable().interpolation(.high).scaledToFill() }
+                if let image = news.image { Image(nsImage: image).interpolation(.high).filling() }
             case .color: Color(nsColor: Self.color(news.detail))
             case .words:
                 obLilac.opacity(0.16)

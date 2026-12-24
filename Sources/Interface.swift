@@ -518,7 +518,7 @@ struct CompactStrip: View {
                     if hub.activity.codex.visible {
                         AgentBadge(agent: .codex, status: hub.activity.codex, showsQuota: codexInline, moves: hub.options.behavior.animations && !reduced)
                     } else if playing, let art = player.picture {
-                        Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
+                        Image(nsImage: art).filling().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)
