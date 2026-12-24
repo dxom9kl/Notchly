@@ -206,20 +206,25 @@ struct DockTests {
                     let first = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.maxY) : CGPoint(x:g.box.minX,y:g.box.midY)
                     let last = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.minY) : CGPoint(x:g.box.maxX,y:g.box.midY)
                     precondition(g.contains(first) && !g.contains(last))
+                    // With magnification the gap grows with its icon, and a divider gets the room without growing itself.
+                    func half(_ i:Int,of tiles:[DockGeometry.Tile]) -> CGFloat {
+                        guard g.hover == .magnify && g.amplification > 0 else { return g.widths[i]*tiles[i].scale/2+g.gap/2 }
+                        return g.widths[i] < g.unit*0.55 ? (g.widths[i]+g.gap)*(1+g.amplification)/2:(g.widths[i]+g.gap)*tiles[i].scale/2
+                    }
                     // Whoever points at a grown icon also hits it, from one end to the other, and the ground covers the whole row.
-                    let steps = 160, room = (g.amplification*g.unit*1.9).rounded(.up)+8
+                    let steps = 160, room = g.overhang
                     for step in 0...steps {
                         let place = g.span*CGFloat(step)/CGFloat(steps), tiles = g.tiles(pointer:place), ground = g.extent(tiles)
                         if let i = g.hit(place) {
-                            precondition(abs(place-tiles[i].center) <= g.widths[i]*tiles[i].scale/2+g.gap/2+0.01)
+                            precondition(abs(place-tiles[i].center) <= half(i,of:tiles)+0.01)
                         }
                         precondition(ground.start <= 0.01 && ground.start+ground.length >= g.span-0.01)
                         precondition(ground.start >= -room && ground.start+ground.length <= g.span+room)
                         // On the way the same icon stays below the pointer.
-                        let half = g.tiles(g.pulls(pointer:place).map { $0/2 },around:place), none = g.tiles(g.widths.map { _ in 0 },around:place)
+                        let middle = g.tiles(g.pulls(pointer:place).map { $0/2 },around:place), none = g.tiles(g.widths.map { _ in 0 },around:place)
                         precondition(none.indices.allSatisfy { abs(none[$0].center-g.center($0)) < 0.01 && none[$0].scale == 1 && none[$0].lift == 0 })
-                        precondition(half.indices.allSatisfy { half[$0].scale <= tiles[$0].scale+0.0001 && half[$0].lift <= tiles[$0].lift+0.0001 })
-                        if let i = g.hit(place) { precondition(abs(place-half[i].center) <= g.widths[i]*half[i].scale/2+g.gap/2+0.01) }
+                        precondition(middle.indices.allSatisfy { middle[$0].scale <= tiles[$0].scale+0.0001 && middle[$0].lift <= tiles[$0].lift+0.0001 })
+                        if let i = g.hit(place) { precondition(abs(place-middle[i].center) <= half(i,of:middle)+0.01) }
                     }
                     for i in g.widths.indices {
                         precondition(g.hit(g.center(i)) == i)
@@ -255,6 +260,22 @@ struct DockTests {
             sizes = next
         }
         precondition(sizes == goal && (12...45).contains(frames))
+        // Like in macOS: the icons rise once without a jump, and from then on they are where the pointer is.
+        let close = DockSwell()
+        _ = close.follow([0,0],touched:false,at:0,softly:true,closely:true)
+        var step = close.follow([36,18],touched:true,at:50,softly:true,closely:true),time = 50.0,largest:CGFloat = 0
+        while !close.resting && time < 51 {
+            time += 1.0/60
+            let next = close.follow([36,18],touched:true,at:time,softly:true,closely:true)
+            largest = max(largest,next[0]-step[0]);step = next
+        }
+        precondition(step == [36,18] && largest < 7 && (50.15...50.35).contains(time),"\(largest) \(time)")
+        for place in 0..<20 {
+            let goal = [36-CGFloat(place),18+CGFloat(place)]
+            precondition(close.follow(goal,touched:true,at:time+Double(place)/60,softly:true,closely:true) == goal)
+        }
+        let left = close.follow([0,0],touched:false,at:60,softly:true,closely:true)
+        precondition(left == [17,37] && !close.resting,"Leaving is soft again")
         precondition(swell.follow([1,2],touched:true,at:9,softly:true) == [1,2] && swell.follow([5,0],touched:true,at:10,softly:false) == [5,0])
         // The place of the hidden Dock of macOS belongs to the one that replaces it, also while macOS still keeps it free.
         let display = CGRect(x:0,y:0,width:1470,height:956)

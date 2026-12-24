@@ -111,7 +111,7 @@ enum DockHover: String, CaseIterable, Codable, Sendable {
         }
     }
     /// How much longer the row gets while icons grow, in icons.
-    var stretch: Double { self == .magnify ? 2.8:self == .single ? 1.1:0 }
+    var stretch: Double { self == .magnify ? 4.2:self == .single ? 1.1:0 }
 }
 
 enum DockPopupStyle: String, CaseIterable, Codable, Sendable {

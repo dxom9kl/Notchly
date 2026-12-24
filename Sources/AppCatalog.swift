@@ -58,13 +58,12 @@ final class AppCatalog: ObservableObject {
     }
 
     /// Draws an icon once in the background. A page full of icon files would open with a hitch.
-    nonisolated static func picture(_ path: String) -> NSImage {
+    nonisolated static func picture(_ path: String, side: Int = 96) -> NSImage {
         // Safari is a link into the system. The icon of a link itself has an arrow.
-        drawn(NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path))
+        drawn(NSWorkspace.shared.icon(forFile: URL(fileURLWithPath: path).resolvingSymlinksInPath().path), side: side)
     }
 
-    nonisolated static func drawn(_ icon: NSImage) -> NSImage {
-        let side = 96
+    nonisolated static func drawn(_ icon: NSImage, side: Int = 96) -> NSImage {
         guard let space = CGColorSpace(name: CGColorSpace.displayP3),
               let context = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return icon }

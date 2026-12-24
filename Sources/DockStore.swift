@@ -105,6 +105,7 @@ final class DockStore: ObservableObject {
     private var images = [String:NSImage]()
     private var identifiers = [String:String]()
     private var pending = Set<String>()
+    private var fineness = 0
     private var stack: [pid_t] = []
     private var accessoryWindows = Set<pid_t>()
     private let defaults: UserDefaults
@@ -266,7 +267,7 @@ final class DockStore: ObservableObject {
             let path = Self.finderPath
             pinned.insert(path)
             slots.append(.init(id:"finder",role:.finder,name:"Finder",glyph:"face.smiling",entry:.app(path),
-                               app:byPath[path],image:catalog.icons[path] ?? byPath[path]?.icon ?? icon(path,load:allowLoading)))
+                               app:byPath[path],image:icon(path,load:allowLoading) ?? catalog.icons[path] ?? byPath[path]?.icon))
         }
         for item in profile.items {
             let app = item.kind == .application ? instance(item.value) : nil
@@ -274,7 +275,7 @@ final class DockStore: ObservableObject {
             if !originals,let custom = options.customIcons[item.value] { image = icon(custom,load:allowLoading,custom:true) }
             if image == nil {
                 switch item.kind {
-                case .application: image = catalog.icons[item.value] ?? app?.icon ?? icon(item.value,load:allowLoading)
+                case .application: image = icon(item.value,load:allowLoading) ?? catalog.icons[item.value] ?? app?.icon
                 case .file,.folder: image = icon(item.value,load:allowLoading)
                 default: break
                 }
@@ -298,7 +299,7 @@ final class DockStore: ObservableObject {
                 }
                 let custom = originals ? nil : options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
                 slots.append(.init(id:"run."+path,role:.running,name:app.localizedName ?? URL(fileURLWithPath:path).lastPathComponent,
-                                   glyph:"app",entry:.app(path),app:app,image:custom ?? catalog.icons[path] ?? app.icon))
+                                   glyph:"app",entry:.app(path),app:app,image:custom ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? app.icon))
             }
         }
         if !tools.isEmpty {
@@ -318,7 +319,7 @@ final class DockStore: ObservableObject {
                 let slot = slots[i]
                 guard let path = slot.appPath,let stamp = icons.stamp(path,profile:profile,app:slot.app) else { continue }
                 slots[i].stamp = stamp
-                slots[i].image = icons.photo(stamp) ?? catalog.icons[path] ?? slot.app?.icon ?? icon(path,load:allowLoading)
+                slots[i].image = icons.photo(stamp) ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? slot.app?.icon
             }
         }
         return slots
@@ -331,16 +332,23 @@ final class DockStore: ObservableObject {
         identifiers[path] = id ?? ""
         return id
     }
+    /// Pictures here are as fine as the largest icon that the Dock shows. The ones of the other pages would be blurred.
+    private var detail:Int {
+        let largest = options.size*(1+(options.hover == .wave ? 0:options.magnification))
+        return min(384,max(96,Int((largest*2/32).rounded(.up))*32))
+    }
     private func icon(_ path: String, load: Bool, custom: Bool = false) -> NSImage? {
+        let side = detail
+        if side != fineness { fineness = side;images.removeAll();pending.removeAll() }
         let key = custom ? "custom:"+path : path
         if let cached = images[key] { return cached }
         guard load, pending.insert(key).inserted else { return nil }
         Task { [weak self] in
             let image = await Task.detached(priority:.utility) {
-                if custom, let image = NSImage(contentsOfFile:path) { return AppCatalog.drawn(image) }
-                return AppCatalog.picture(path)
+                if custom, let image = NSImage(contentsOfFile:path) { return AppCatalog.drawn(image,side:side) }
+                return AppCatalog.picture(path,side:side)
             }.value
-            guard let self, pending.remove(key) != nil else { return }
+            guard let self,side == fineness,pending.remove(key) != nil else { return }
             if images.count >= 512 { images.removeAll(keepingCapacity:true) }
             images[key] = image
             revision &+= 1

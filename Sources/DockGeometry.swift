@@ -24,7 +24,7 @@ struct DockGeometry: Equatable {
         return CGRect(x:display.minX,y:display.minY,width:display.width,height:max(1,free.maxY-display.minY))
     }
     static func reserve(_ limit: CGFloat, size: CGFloat, zoom: CGFloat, hover: DockHover) -> CGFloat {
-        min(limit * 0.18, size * zoom * hover.stretch)
+        min(limit * (hover == .magnify ? 0.26:0.18), size * zoom * hover.stretch)
     }
 
     init(area: CGRect, edge: DockEdge, size: CGFloat, length: CGFloat, zoom: CGFloat, hover: DockHover = .magnify, spans: [CGFloat]) {
@@ -91,9 +91,27 @@ struct DockGeometry: Equatable {
     }
     struct Tile: Equatable {
         let center, scale, lift: CGFloat
+        /// The length that belongs to it along the bar, together with half of the gap on both sides.
+        var room: CGFloat = 0
     }
-    /// How far every icon is drawn out by a pointer, in points.
+    /// Icons grow the way they do in the Dock of macOS, which Apple describes in the patent US 7434177. Both edges of an icon
+    /// move away from the pointer by S · sin(π/2 · d/W), where d is their distance, and beyond W by all of S.
+    /// So the icon below the pointer gets its full size, and three neighbors on both sides follow in a bow.
+    private var cell: CGFloat { unit + gap }
+    private var reach: CGFloat { 3 * cell }
+    private var push: CGFloat { amplification * cell / 2 / sin(.pi/2 * cell/2 / reach) }
+    /// How far the row can leave its place at each end.
+    var overhang: CGFloat { (hover == .magnify ? push:amplification * unit * 1.9).rounded(.up) + 8 }
+    private func magnified(_ i: Int, _ pointer: CGFloat) -> CGFloat {
+        func moved(_ distance: CGFloat) -> CGFloat { push * sin(.pi/2 * min(1, max(-1, distance/reach))) }
+        let left = starts[i] - gap/2 - pointer, width = widths[i] + gap
+        // Widgets are wider than any icon and would become huge. They grow by as much as an icon.
+        return (moved(left + width) - moved(left)) * min(1, cell/width)
+    }
+
+    /// How far every icon is drawn out by a pointer, in points. With magnification the gap around it grows too.
     func pulls(pointer: CGFloat?) -> [CGFloat] {
+        if hover == .magnify && amplification > 0 { return widths.indices.map { i in pointer.map { magnified(i, $0) } ?? 0 } }
         let target = pointer.flatMap(hit), most = amplification * unit
         return widths.indices.map { i in
             guard let pointer, widths[i] >= unit * 0.55 else { return 0 }
@@ -110,10 +128,24 @@ struct DockGeometry: Equatable {
     /// The row while icons are drawn out. What lies below the pointer stays there and everything else moves aside,
     /// so people always hit what they see, also at both ends and on the way.
     func tiles(_ pulls: [CGFloat], around pointer: CGFloat?) -> [Tile] {
-        guard pulls.count == widths.count else { return widths.indices.map { Tile(center:center($0),scale:1,lift:0) } }
+        guard pulls.count == widths.count else { return widths.indices.map { Tile(center:center($0),scale:1,lift:0,room:widths[$0] + gap) } }
         if amplification == 0 || hover == .wave {
             // The words of a wide widget are made for the ground of the Dock and stay on it.
-            return widths.indices.map { Tile(center: center($0), scale: 1, lift: widths[$0] > unit*1.3 ? min(pulls[$0], pad*0.6):pulls[$0]) }
+            return widths.indices.map { Tile(center: center($0), scale: 1, lift: widths[$0] > unit*1.3 ? min(pulls[$0], pad*0.6):pulls[$0], room: widths[$0] + gap) }
+        }
+        if hover == .magnify {
+            var edges = [starts.first.map { $0 - gap/2 } ?? 0]
+            for i in widths.indices { edges.append(edges[i] + widths[i] + gap + pulls[i]) }
+            var back: CGFloat = 0
+            if let pointer, let i = widths.indices.last(where: { pointer >= starts[$0] - gap/2 }) ?? widths.indices.first {
+                let from = starts[i] - gap/2, inside = min(1, max(0, (pointer - from) / (widths[i] + gap)))
+                back = from + inside * (widths[i] + gap) - edges[i] - inside * (widths[i] + gap + pulls[i])
+            }
+            return widths.indices.map { i in
+                // A divider gets more room, but stays a thin line.
+                let scale = widths[i] < unit * 0.55 ? 1:1 + pulls[i]/(widths[i] + gap)
+                return Tile(center: (edges[i] + edges[i+1])/2 + back, scale: scale, lift: (scale - 1) * unit/2, room: edges[i+1] - edges[i])
+            }
         }
         var moved: [CGFloat] = [], advance: CGFloat = 0
         for i in widths.indices { moved.append(starts[i] + advance); advance += pulls[i] }
@@ -126,14 +158,14 @@ struct DockGeometry: Equatable {
         return widths.indices.map { i in
             let scale = 1 + pulls[i]/widths[i]
             // The lower edge stays on its line, as an icon grows from there.
-            return Tile(center: moved[i] + back + (widths[i] + pulls[i])/2, scale: scale, lift: (scale - 1) * unit/2)
+            return Tile(center: moved[i] + back + (widths[i] + pulls[i])/2, scale: scale, lift: (scale - 1) * unit/2, room: widths[i] + pulls[i] + gap)
         }
     }
     /// What the ground has to cover, along the bar.
     func extent(_ tiles: [Tile]) -> (start: CGFloat, length: CGFloat) {
         guard let first = tiles.first, let last = tiles.last, tiles.count == widths.count else { return (0, span) }
-        let start = first.center - widths[0]*first.scale/2 - starts[0]
-        let end = last.center + widths[widths.count-1]*last.scale/2 + (span - starts[starts.count-1] - widths[widths.count-1])
+        let start = first.center - first.room/2 - (starts[0] - gap/2)
+        let end = last.center + last.room/2 + (span - starts[starts.count-1] - widths[widths.count-1] - gap/2)
         return (start, max(1, end - start))
     }
     static func popover(size: CGSize, from anchor: CGRect, edge: DockEdge, area: CGRect, gap: CGFloat = 10, tray: CGRect? = nil) -> CGRect {
@@ -173,12 +205,14 @@ private extension CGRect {
 /// when the pointer arrives nor trembles while it moves along.
 final class DockSwell {
     private var sizes: [CGFloat] = [], speeds: [CGFloat] = [], last: TimeInterval?
-    private var begun: TimeInterval = 0, touched = false
+    private var elapsed: TimeInterval = 0, touched = false
     private(set) var resting = true
+    private static let rise = 0.26
 
     /// `touched` says whether something points at the row. Arriving and leaving take a little longer than moving along.
-    func follow(_ wanted: [CGFloat], touched: Bool, at now: TimeInterval, softly: Bool) -> [CGFloat] {
-        if touched != self.touched { self.touched = touched; begun = now }
+    /// `closely` is the way of macOS: the icons rise once, and from then on they stay at the pointer without any delay.
+    func follow(_ wanted: [CGFloat], touched: Bool, at now: TimeInterval, softly: Bool, closely: Bool = false) -> [CGFloat] {
+        if touched != self.touched { self.touched = touched; elapsed = 0 }
         guard softly, sizes.count == wanted.count else {
             sizes = wanted; speeds = wanted.map { _ in 0 }; last = now; resting = true
             return sizes
@@ -186,10 +220,16 @@ final class DockSwell {
         // After a pause the first step is a short one.
         let time = min(1.0/30, max(0, now - (last ?? now)))
         last = resting ? now:last.map { max($0, now) } ?? now
+        elapsed += time
+        if closely && touched && elapsed >= Self.rise {
+            sizes = wanted; speeds = wanted.map { _ in 0 }; resting = true
+            return sizes
+        }
         if resting && zip(sizes, wanted).allSatisfy({ abs($0 - $1) < 0.05 }) { return sizes }
         if resting { resting = false; return sizes }
         guard time > 0 else { return sizes }
-        let pace: CGFloat = touched && now - begun > 0.28 ? 27:17
+        // The springs get harder on the way up, so the moment when they let go can't be seen.
+        let pace: CGFloat = !touched ? 19:closely ? 17 + 220 * pow(elapsed/Self.rise, 3):elapsed > 0.28 ? 27:17
         var quiet = true
         let fade = exp(-pace * time)
         for i in sizes.indices {

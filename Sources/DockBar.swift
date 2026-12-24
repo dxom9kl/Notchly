@@ -17,8 +17,8 @@ struct DockBarView: View {
     var body: some View {
         let place = reduce ? nil:focusPoint, wanted = g.pulls(pointer:place)
         TimelineView(.animation(paused:!state.gliding)) { time in
-            row(state.swell.follow(wanted,touched:place != nil,at:time.date.timeIntervalSinceReferenceDate,softly:motion),place ?? state.lastPointer)
-                .onChange(of:time.date) { if state.swell.resting { state.gliding = false } }
+            row(state.swell.follow(wanted,touched:place != nil,at:time.date.timeIntervalSinceReferenceDate,softly:motion,closely:g.hover == .magnify),place ?? state.lastPointer)
+                .onChange(of:time.date) { state.frame() }
         }
     }
 
@@ -46,6 +46,7 @@ struct DockBarView: View {
             ForEach(Array(spec.slots.enumerated()),id:\.element.id) { index,slot in
                 if tiles.indices.contains(index) {
                     tile(slot,index,tiles[index])
+                    if let app = slot.app { mark(app,tiles[index]) }
                 }
             }
             if state.mascot != .off && state.shown && !v {
@@ -85,6 +86,18 @@ struct DockBarView: View {
             .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(.white.opacity(0.17)))
             .frame(width:maxWidth,alignment:v ? (g.edge == .left ? .leading:.trailing):.center)
             .position(x:x,y:max(14,y)).allowsHitTesting(false).zIndex(4)
+    }
+
+    /// The mark of a running app belongs to the ground. It moves along with its icon, but it neither grows nor rises.
+    private func mark(_ app:NSRunningApplication,_ t:DockGeometry.Tile) -> some View {
+        let o = spec.origin,v = g.edge.vertical,away = g.unit*0.5+2.5
+        let color = store.options.tint(in:spec.profile).flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
+        let across = g.cross/2+(g.edge == .left ? -away:away)
+        return DockRunningMark(marker:store.options.marker(in:spec.profile),theme:theme,color:color,
+                               windows:store.windowCounts[app.processIdentifier] ?? 1,
+                               selected:app.processIdentifier == store.activePID,vertical:v)
+            .position(x:o.x+(v ? across:t.center),y:o.y+(v ? t.center:across))
+            .allowsHitTesting(false).zIndex(3).transition(.opacity)
     }
 
     private func tile(_ slot:DockSlot,_ index:Int,_ t:DockGeometry.Tile) -> some View {
@@ -185,16 +198,6 @@ private struct DockTileButton: View {
                             .overlay { Capsule().stroke(.white.opacity(0.85),lineWidth:0.7) }
                             .shadow(color:.black.opacity(0.45),radius:1.1,y:0.5)
                             .allowsHitTesting(false)
-                    }
-                }
-                .overlay {
-                    if let app = slot.app {
-                        let sign: CGFloat = g.edge == .right ? 1:-1
-                        let color = store.options.tint(in:spec.profile).flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
-                        DockRunningMark(marker:store.options.marker(in:spec.profile),theme:theme,color:color,
-                                        windows:store.windowCounts[app.processIdentifier] ?? 1,
-                                        selected:selected,vertical:g.edge.vertical)
-                            .offset(x:g.edge.vertical ? (u*0.5+2.5)*sign:0,y:g.edge.vertical ? 0:u*0.5+2.5)
                     }
                 }
                 .contentShape(Rectangle())

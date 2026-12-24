@@ -12,7 +12,7 @@ struct DockLayout {
     var wallpaper:DockBackdrop?
     var frame: CGRect {
         let g = geometry
-        let extra = (g.amplification*g.unit*1.9).rounded(.up)+8
+        let extra = g.overhang
         let cross = (g.amplification*g.unit*1.16).rounded(.up)+(g.edge.vertical ? 174:45)
         let x = g.edge == .bottom ? extra : g.edge == .right ? cross:6
         let y = g.edge.vertical ? extra:6
@@ -49,7 +49,9 @@ final class DockBarState: ObservableObject {
     @Published var pointer: CGFloat? {
         didSet {
             if let pointer { lastPointer = pointer }
-            if pointer != oldValue { gliding = true }
+            guard pointer != oldValue else { return }
+            moved = ProcessInfo.processInfo.systemUptime
+            if !gliding { gliding = true }
         }
     }
     /// The row shrinks around the place where the pointer has left it.
@@ -57,6 +59,12 @@ final class DockBarState: ObservableObject {
     @Published var keyboardApp:pid_t? { didSet { gliding = true } }
     /// Icons are on their way to another size. Only then the row is drawn all the time.
     @Published var gliding = false
+    private var moved: TimeInterval = 0
+    /// Once in every frame while something moves. The mouse reports itself unevenly, and the row would follow in little jumps.
+    func frame() {
+        if pointer != nil { owner?.track() }
+        if swell.resting,ProcessInfo.processInfo.systemUptime-moved > 0.25 { gliding = false }
+    }
     /// Counts closed menus, so that the next one is up to date.
     @Published private var menus = 0
     let swell = DockSwell()
