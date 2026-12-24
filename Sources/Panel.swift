@@ -475,6 +475,7 @@ final class IslandController: NSObject {
         let wanted = hub.open || hub.card != nil || hub.activity.visible || hub.options.behavior.showsIdleNotch
         if wanted {
             if !panel.isVisible { panel.orderFrontRegardless() }
+            panel.joinDesktops()
         } else {
             hoverTask?.cancel()
             if panel.isVisible { panel.orderOut(nil) }

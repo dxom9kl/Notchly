@@ -38,6 +38,7 @@ final class DockPanel: NSPanel {
             contentView = host
         }
         if !isVisible { orderFrontRegardless() }
+        joinDesktops()
     }
     func clear() {
         orderOut(nil)

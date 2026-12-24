@@ -41,6 +41,11 @@ struct DockPresenceTests {
         precondition(DockPresence.alone([display("A",0),display("B",0)],on:both).isEmpty,"A full screen that nobody looks at hides nothing")
         precondition(DockPresence.alone([display("Main",4)],on:both) == both,"Without separate Spaces an app takes all displays")
         precondition(DockPresence.alone([display("C",4)],on:both).isEmpty && DockPresence.alone([],on:both).isEmpty)
+        // A window that macOS forgot on some desktops gets exactly those back, and only on its own display.
+        func desks(_ ids:[Int]) -> [String:Any] { ["Spaces":ids.map { ["ManagedSpaceID":$0,"type":0] }] }
+        precondition(Desktops.missing([1],from:[desks([1,2,3]),desks([7,8])]) == [2,3])
+        precondition(Desktops.missing([1,2,3],from:[desks([1,2,3]),desks([7,8])]).isEmpty)
+        precondition(Desktops.missing([],from:[desks([1,2])]).isEmpty && Desktops.missing([1],from:[]).isEmpty)
         precondition(DockPresence.alone([["Display Identifier":"A"],["Current Space":["type":4]]],on:both).isEmpty,"Half an answer is none")
         print("Dock presence passed. Nested menus, drag, popover, keyboard, 32 visibility combinations, full-screen on one of two displays")
     }

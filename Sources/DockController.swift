@@ -367,6 +367,7 @@ final class DockController {
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 self?.popup.hide(immediate:true)
                 self?.switcher.end(immediate:true)
+                self?.joinDesktops()
                 self?.update()
                 self?.checkDisplays()
             }.store(in:&updates)
@@ -464,6 +465,15 @@ final class DockController {
             self?.update()
         }
     }
+    /// The Dock belongs on every desktop. If macOS keeps it on another one, a new window takes its place.
+    private func joinDesktops() {
+        for (key,bar) in bars where bar.panel.isVisible {
+            bar.panel.joinDesktops()
+            guard !bar.panel.isOnActiveSpace else { continue }
+            bar.hide(immediate:true)
+            bars[key] = nil
+        }
+    }
     private func checkDisplays() {
         screenCheck?.cancel()
         guard serving,checksFullScreen else { covered.removeAll();return }
@@ -487,6 +497,7 @@ final class DockController {
                     covered = next.0
                     update()
                 }
+                for bar in bars.values { bar.panel.joinDesktops() }
             }
         }
     }

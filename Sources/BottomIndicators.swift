@@ -253,6 +253,7 @@ final class BottomIndicators {
                 panel.ignoresMouseEvents = true
             }
             if !panel.isVisible { panel.orderFrontRegardless() }
+            panel.joinDesktops()
             // Switching between live cards can reuse the NSHostingView, in
             // which case onAppear is not delivered a second time.
             if !phase.open {

@@ -105,7 +105,7 @@ run IconPackTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockM
 run BrowserPinTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/BrowserPins.swift
 run DirectoryTests Sources/DockDirectory.swift
 run SpaceBindingsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/KeyCombo.swift Sources/SpaceBindings.swift
-run DockPresenceTests Sources/DockPresence.swift
+run DockPresenceTests Sources/DockPresence.swift Sources/Desktops.swift
 run TrashTests Sources/TrashWatch.swift
 run InputSafetyTests Sources/InputSafety.swift
 run InputPortTests Sources/InputSafety.swift

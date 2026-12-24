@@ -27,7 +27,8 @@ final class SystemDock {
         }
         let hidden = try value("autohide")
         guard hidden == nil || hidden == 0 || hidden == 1 else { throw DockLease.Failure.unknownValue }
-        return DockAutohide(hidden:hidden?.boolValue,delay:try value("autohide-delay")?.doubleValue)
+        return DockAutohide(hidden:hidden?.boolValue,delay:try value("autohide-delay")?.doubleValue,
+                            size:try value("tilesize")?.doubleValue,magnified:try value("magnification")?.boolValue)
     }
     private static func write(_ value:DockAutohide,changes:DockAutohide.Change) throws {
         if changes.hidden {
@@ -36,6 +37,14 @@ final class SystemDock {
         }
         if changes.delay {
             CFPreferencesSetValue("autohide-delay" as CFString,value.delay.map(NSNumber.init(value:)),
+                                  domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+        }
+        if changes.size {
+            CFPreferencesSetValue("tilesize" as CFString,value.size.map(NSNumber.init(value:)),
+                                  domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+        }
+        if changes.magnified {
+            CFPreferencesSetValue("magnification" as CFString,value.magnified.map(NSNumber.init(value:)),
                                   domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
         }
         guard sync() else { throw DockLease.Failure.save }
@@ -93,7 +102,7 @@ final class SystemDock {
                 return
             }
             if session != nil {
-                if try Self.read() != .suppressed {
+                if try !Self.read().isOurs {
                     try stop()
                     store.options.setFlag(Self.key,false)
                     store.notify(tr("Збережено зовнішні зміни Dock.","Kept your changes to the macOS Dock.","Изменения системного Dock сохранены."))

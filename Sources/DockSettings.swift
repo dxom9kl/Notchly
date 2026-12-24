@@ -83,9 +83,9 @@ struct DockSettings: SettingsPart {
             Button(tr("Скасувати","Cancel","Отмена"),role:.cancel) {}
             Button(tr("Сховати","Hide","Скрыть")) { store.options.setFlag("dock.system",true) }
         } message: {
-            Text(tr("Notchly тимчасово змінить автоприховування та затримку й перезапустить Dock. Закріплені програми залишаться.",
-                    "Notchly temporarily changes auto-hide and its delay, then restarts the macOS Dock. Pinned apps stay in place.",
-                    "Notchly временно изменит автоскрытие и задержку появления, затем перезапустит системный Dock. Закреплённые приложения останутся на месте."))
+            Text(tr("Notchly тимчасово змінить автоприховування, затримку й розмір значків, а потім перезапустить Dock. Закріплені програми залишаться на місці.",
+                    "Notchly temporarily changes auto-hide, its delay and the icon size, then restarts the macOS Dock. Pinned apps stay in place.",
+                    "Notchly временно изменит автоскрытие, задержку появления и размер значков, затем перезапустит системный Dock. Закреплённые приложения останутся на месте."))
         }
     }
 

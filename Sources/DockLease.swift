@@ -1,26 +1,49 @@
 import Foundation
 
-/// Only two keys may be written. The user's Dock contents do not pass
+/// Only four keys may be written. The user's Dock contents do not pass
 /// through this type, even temporarily. A missing preference is distinct
 /// from an explicit false or zero and must be restored by removal.
 struct DockAutohide: Codable, Equatable {
     var hidden:Bool?
     var delay:Double?
-    static let suppressed = DockAutohide(hidden:true,delay:3600)
+    /// Mission Control shows the Dock of macOS although it is hidden, right on top of the one of Notchly.
+    /// It can't be kept away from there, but with icons of a single point nobody sees it.
+    var size:Double?
+    var magnified:Bool?
+    static let suppressed = DockAutohide(hidden:true,delay:3600,size:1,magnified:false)
+    /// The smallest size that the settings of macOS offer. The Dock itself may correct a smaller one.
+    static let smallest = 16.0
 
     struct Change:Equatable {
         var hidden = false
         var delay = false
-        var hasChanges:Bool { hidden || delay }
+        var size = false
+        var magnified = false
+        var hasChanges:Bool { hidden || delay || size || magnified }
         init(_ from:DockAutohide,_ to:DockAutohide) {
             hidden = from.hidden != to.hidden
             delay = from.delay != to.delay
+            size = from.size != to.size
+            magnified = from.magnified != to.magnified
         }
     }
 
+    /// Whether nobody else has decided about the Dock in the meantime.
+    var isOurs:Bool { hidden == Self.suppressed.hidden && delay == Self.suppressed.delay }
+
     func restoring(_ original:Self) -> Self {
-        Self(hidden:hidden == Self.suppressed.hidden ? original.hidden:hidden,
-             delay:delay == Self.suppressed.delay ? original.delay:delay)
+        var result = restoringLook(original)
+        if hidden == Self.suppressed.hidden { result.hidden = original.hidden }
+        if delay == Self.suppressed.delay { result.delay = original.delay }
+        return result
+    }
+    /// Only the size. It is given back even if another app has hidden the Dock since then.
+    func restoringLook(_ original:Self) -> Self {
+        var result = self
+        guard let size,size <= Self.smallest else { return result }
+        result.size = original.size
+        if magnified == Self.suppressed.magnified { result.magnified = original.magnified }
+        return result
     }
 }
 
@@ -66,7 +89,13 @@ struct DockLease {
         guard try ticket()?.session == id else { return .missing }
         let current = try read()
         if current.delay != DockAutohide.suppressed.delay {
-            guard try ticket()?.session == id else { return .missing }
+            guard let receipt = try ticket(),receipt.session == id else { return .missing }
+            let result = current.restoringLook(receipt.saved),edits = DockAutohide.Change(current,result)
+            if edits.hasChanges {
+                try write(result,edits)
+                guard try read() == result else { throw Failure.save }
+                if !reload() { throw Failure.reload }
+            }
             try FileManager.default.removeItem(at:url)
             return .superseded
         }
