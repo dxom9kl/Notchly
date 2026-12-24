@@ -98,6 +98,7 @@ final class IslandController: NSObject {
     let panel = EdgePanel(contentRect: NSRect(x:0,y:0,width:280,height:32),
                           styleMask: [.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
     let surface = DropSurface()
+    private lazy var bottom = BottomIndicators(hub: hub)
     let bubble = BubbleController()
     private lazy var settings = SettingsController(hub: hub)
     private(set) var session: CaptureSession?
@@ -203,6 +204,11 @@ final class IslandController: NSObject {
             .dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateSize() }.store(in: &observations)
         let activity = AgentActivityMonitor.shared
+        bottom.openAgents = { [weak self] in
+            guard let self else { return }
+            if hub.options.tabs.hidden.contains(.agents) { hub.showActivity() }
+            else { expand(.agents) }
+        }
         activity.$snapshot.sink { [weak self] in self?.refreshActivity($0) }.store(in: &observations)
         hub.previewQuestion = { [weak self] in self?.previewQuestion() }
         activity.onFinished = { [weak self] in self?.finished($0) }
@@ -238,7 +244,7 @@ final class IslandController: NSObject {
         hub.volume.transport = { [weak self] in self?.show(.media($0)) }
         hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.hub.agentsChanged()
-            if self?.hub.activity.visible == true { self?.changeActivity { _ in } }
+            if self?.hub.liveActivity.visible == true { self?.changeActivity { _ in } }
         }.store(in: &observations)
         hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.hub.devicesChanged() }.store(in: &observations)
@@ -328,20 +334,23 @@ final class IslandController: NSObject {
     }
 
     private func orderedQuestions(_ preferred: Agent) -> [AgentQuestion] {
-        let activity = hub.activity
+        let activity = hub.liveActivity
         return preferred == .claude ? activity.claude.questions + activity.codex.questions : activity.questions
     }
 
     private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
-        var activity = hub.activity
+        var activity = hub.liveActivity
         edit(&activity)
         activity.showLimits(hub.agents.usage)
-        guard activity != hub.activity else { return }
+        guard activity != hub.liveActivity else { return }
         // The window makes room before the badges appear. The volume may have to go below them, or back beside the camera.
         let old = hub.size
-        makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
-        hub.activity = activity
-        hub.agents.inNotch = activity.visible
+        if hub.options.popups.agentEdge == .top {
+            makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
+        }
+        hub.liveActivity = activity
+        hub.agents.hasLiveBadge = activity.visible
+        bottom.refresh()
         updateSize()
         if !hub.open, hub.card != nil, hub.size != old { settleCard() }
     }
@@ -375,7 +384,8 @@ final class IslandController: NSObject {
         session?.act(.cancel)
         pendingShrink?.cancel()
         pendingShrink = nil
-        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
+        bottom.refresh()
+        guard let screen = NSScreen.notchlyDisplay else { return }
         hub.volume.brightness.reconnect()
         let height = screen.safeAreaInsets.top
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, height > 0 {
@@ -394,6 +404,7 @@ final class IslandController: NSObject {
 
     @objc private func rest() {
         hub.volume.rests = true
+        bottom.refresh()
         if hub.card?.kind == .question { hideCard() }
     }
     @objc private func wake() {
@@ -418,7 +429,9 @@ final class IslandController: NSObject {
 
     private func applyPreferences() {
         if !hub.options.behavior.hover { hoverTask?.cancel() }
+        if let card = hub.card, card.kind.edge(in: hub.options.popups) != .top { hideCard() }
         startSources()
+        bottom.refresh()
         updateSize()
         if hub.open || hub.card != nil {
             pendingShrink?.cancel()
@@ -573,6 +586,10 @@ final class IslandController: NSObject {
     private func show(_ card: NotchCard, untilExit: Bool = false) {
         guard !hub.volume.rests else { return }
         if card.kind == .question, freezing || session != nil { return }
+        if card.kind.edge(in: hub.options.popups) == .bottom {
+            bottom.show(card, untilExit: untilExit)
+            return
+        }
         questionExit?.cancel()
         cardTask?.cancel()
         if !untilExit {
@@ -722,8 +739,12 @@ final class IslandController: NSObject {
         guard session == nil, !freezing else { return }
         guard hub.shots.source.allowed() else { return askForScreen() }
         freezing = true
+        bottom.capturing = true
         Task {
-            defer { freezing = false }
+            defer {
+                freezing = false
+                if session == nil { bottom.capturing = false }
+            }
             if leaving, hub.open {
                 // The panel only brought people here.
                 collapse()
@@ -748,6 +769,7 @@ final class IslandController: NSObject {
     }
 
     private func begin() -> CaptureSession {
+        bottom.capturing = true
         let session = CaptureSession(options: hub.options.shots, source: hub.shots.source, still: reduceMotion)
         self.session = session
         // The panel neither opens nor closes below the frozen screen.
@@ -761,6 +783,7 @@ final class IslandController: NSObject {
             (options.ink, options.markerInk, options.size) = (model.ink, model.markerInk, model.size)
             if options != hub.options.shots { hub.options.shots = options }
             self.session = nil
+            bottom.capturing = false
             menuEnded()
         }
         return session
@@ -886,6 +909,7 @@ final class IslandController: NSObject {
     }
 
     @objc func collapse() {
+        if bottom.card?.kind == .question { bottom.dismiss() }
         if !hub.open, hub.card?.kind == .question { hideCard(); return }
         guard hub.open else { return }
         cardTask?.cancel()

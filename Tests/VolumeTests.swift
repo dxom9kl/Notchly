@@ -31,6 +31,14 @@ struct VolumeTests {
     }
 
     static func routing() {
+        let old = VolumeLevel(share: 0.5), muted = VolumeLevel(share: 0.5, muted: true)
+        let louder = VolumeLevel(share: 0.7)
+        precondition(!VolumeKeys.Wanted().presentsChange(from: old, to: louder))
+        precondition(!VolumeKeys.Wanted(steps: true).presentsChange(from: old, to: muted))
+        precondition(VolumeKeys.Wanted(mute: true).presentsChange(from: old, to: muted))
+        precondition(VolumeKeys.Wanted(steps: true).presentsChange(from: old, to: louder))
+        precondition(!VolumeKeys.Wanted(steps: true).presentsChange(from: nil, to: louder))
+        precondition(!VolumeKeys.Wanted(steps: true).presentsChange(from: louder, to: louder))
         let all = VolumeKeys.Wanted(steps: true, mute: true, display: true, keyboard: true, transport: true)
         func key(_ code: Int, _ flags: CGEventFlags = [], on: VolumeKeys.Wanted? = nil,
                  phase: Int = 10, repeating: Bool = false) -> VolumeKeys.Press? {

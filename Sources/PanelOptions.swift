@@ -131,6 +131,20 @@ struct PanelOptions: Equatable {
     }
 
     struct Popups: Codable, Equatable {
+        /// One destination per source. The two edges never subscribe separately.
+        enum Edge: String, CaseIterable, Codable { case top, bottom }
+        enum Kind: CaseIterable {
+            case volume, display, keyboard, media, input, airpods, power, download, shot, agent, question
+
+            func edge(in options: Popups) -> Edge {
+                switch self {
+                case .volume: options.volumeEdge
+                case .display, .keyboard: options.brightnessEdge
+                case .agent, .question: options.agentEdge
+                case .media, .input, .airpods, .power, .download, .shot: .top
+                }
+            }
+        }
         enum Style: String, CaseIterable, Codable { case pixels, smooth, ring }
         enum Duration: String, CaseIterable, Codable {
             case brief, regular, long
@@ -147,6 +161,9 @@ struct PanelOptions: Equatable {
         var inputSource = false
         /// The big cards with the hamster and the volume beside the camera.
         var illustrations = true
+        var volumeEdge = Edge.top
+        var brightnessEdge = Edge.top
+        var agentEdge = Edge.top
     }
 
     struct MenuBar: Codable, Equatable {
@@ -338,6 +355,9 @@ extension PanelOptions.Popups {
         if let saved = try? values.decode(Bool.self, forKey: .transport) { transport = saved }
         if let saved = try? values.decode(Bool.self, forKey: .inputSource) { inputSource = saved }
         if let saved = try? values.decode(Bool.self, forKey: .illustrations) { illustrations = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .volumeEdge) { volumeEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .brightnessEdge) { brightnessEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .agentEdge) { agentEdge = saved }
     }
 }
 

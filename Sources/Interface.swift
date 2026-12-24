@@ -83,7 +83,10 @@ final class Hub: ObservableObject {
     @Published var refusedKeys = Set<HotKeys.Name>()
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
-    @Published var activity = AgentActivity()
+    /// The monitor updates one snapshot, even when the notch has no badges.
+    @Published var liveActivity = AgentActivity()
+    var activity: AgentActivity { options.popups.agentEdge == .top ? liveActivity : AgentActivity() }
+    var bottomActivity: AgentActivity { options.popups.agentEdge == .bottom ? liveActivity : AgentActivity() }
     var previewQuestion: () -> Void = {}
     let player = Player()
     let shelf = Shelf()
@@ -391,6 +394,11 @@ struct IslandRoot: View {
         .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
         .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
         .animation(lowMotion ? nil : Motion.status, value: hub.activity)
+        // An edge change is a transfer. Do not fade out a copy on the old edge.
+        .transaction(value: hub.options.popups.agentEdge) {
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)

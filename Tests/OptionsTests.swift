@@ -141,7 +141,8 @@ struct OptionsTests {
         options.compact.volume = false
         options.compact.liveHamster = false
         options.popups = .init(style: .ring, duration: .long, display: false, keyboard: false,
-                               transport: true, inputSource: true, illustrations: true)
+                               transport: true, inputSource: true, illustrations: true,
+                               volumeEdge: .bottom, brightnessEdge: .top, agentEdge: .bottom)
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true,
@@ -151,6 +152,28 @@ struct OptionsTests {
         precondition(PanelOptions.load(defaults) == options)
         // Whoever updates keeps the cards with the hamster, the volume beside the camera and the keys of macOS.
         let fresh = PanelOptions()
+        precondition(fresh.popups.volumeEdge == .top && fresh.popups.brightnessEdge == .top && fresh.popups.agentEdge == .top)
+        // A missing or unknown destination cannot reset the other choices.
+        let mixed = Data(#"{"brightnessEdge":"bottom","agentEdge":"left","duration":"long"}"#.utf8)
+        let decoded = try! JSONDecoder().decode(PanelOptions.Popups.self, from: mixed)
+        precondition(decoded == .init(duration: .long, brightnessEdge: .bottom))
+        // Each of the eight layouts has a single destination for every card,
+        // and the settings survive a relaunch independently of feature switches.
+        for mask in 0..<8 {
+            typealias Popups = PanelOptions.Popups
+            let positions = Popups(volumeEdge: mask & 1 != 0 ? .bottom : .top,
+                                   brightnessEdge: mask & 2 != 0 ? .bottom : .top,
+                                   agentEdge: mask & 4 != 0 ? .bottom : .top)
+            let data = try! JSONEncoder().encode(positions)
+            let roundTrip = try! JSONDecoder().decode(Popups.self, from: data)
+            precondition(roundTrip == positions)
+            for kind in Popups.Kind.allCases {
+                let atBottom = (mask & 1 != 0 && kind == .volume)
+                    || (mask & 2 != 0 && [.display, .keyboard].contains(kind))
+                    || (mask & 4 != 0 && [.agent, .question].contains(kind))
+                precondition(kind.edge(in: roundTrip) == (atBottom ? .bottom : .top))
+            }
+        }
         precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
         precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
         precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)

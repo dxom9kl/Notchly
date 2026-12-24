@@ -422,7 +422,7 @@ private struct SettingsView: SettingsPart {
                           "The progress stays beside the camera. The last six files appear in Files by themselves."))
                 divider
                 row(tr("Гучність, яскравість і картки", "Volume, brightness and cards"),
-                    tr("Стиль і тривалість сповіщень під камерою.", "Style and duration of popups below the camera.")) {
+                    tr("Де та як показувати індикатори, стиль і тривалість карток.", "Choose the screen edge, style and duration for indicators.")) {
                     Button(tr("Налаштувати…", "Customize…")) { hub.settingsPage = .popups }
                 }
             }

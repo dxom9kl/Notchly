@@ -35,9 +35,16 @@ struct AgentActivitySettings: SettingsPart {
                 }
         }
         group {
-            provider(.codex, $hub.options.agents.codexActivity, hub.activity.codex)
+            provider(.codex, $hub.options.agents.codexActivity, hub.liveActivity.codex)
             divider
-            provider(.claude, $hub.options.agents.claudeActivity, hub.activity.claude)
+            provider(.claude, $hub.options.agents.claudeActivity, hub.liveActivity.claude)
+            divider
+            row(tr("Де показувати агентів", "Agent placement")) {
+                Picker(tr("Агенти", "Agents"), selection: $hub.options.popups.agentEdge) {
+                    Text(tr("Угорі", "Top")).tag(PanelOptions.Popups.Edge.top)
+                    Text(tr("Унизу", "Bottom")).tag(PanelOptions.Popups.Edge.bottom)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 152)
+            }
             divider
             row(tr("Запитання агентів", "Agent questions"),
                 tr("Наведи на піксельний знак питання або натисни на нього. Під час показу екрана можна приховати текст.",
@@ -87,8 +94,13 @@ struct AgentActivitySettings: SettingsPart {
             RadialGradient(colors: [AgentPixels.color(.codex).opacity(0.46), .clear], center: .init(x: 0.22, y: 0.1), startRadius: 0, endRadius: 260)
             RadialGradient(colors: [AgentPixels.color(.claude).opacity(0.36), .clear], center: .init(x: 0.84, y: 1.1), startRadius: 0, endRadius: 240)
             VStack(spacing: 19) {
-                AgentStrip(activity: activity, camera: 139, side: 86, moves: moves && playing)
-                    .frame(width: 333, height: 38).background(.black, in: Island(radius: 15))
+                let bottom = hub.options.popups.agentEdge == .bottom
+                AgentStrip(activity: activity, camera: bottom ? 0 : 139, side: 86, moves: moves && playing)
+                    .frame(width: bottom ? 190 : 333, height: 38)
+                    .background {
+                        if bottom { Capsule().fill(.black) }
+                        else { Island(radius: 15).fill(.black) }
+                    }
                     .animation(moves ? Motion.page : nil, value: done)
                 HStack(spacing: 9) {
                     Button { replay += 1 } label: {
@@ -101,7 +113,8 @@ struct AgentActivitySettings: SettingsPart {
                     } label: {
                         HStack(spacing: 6) {
                             PixelQuestion(agent: .claude).frame(width: 13, height: 14)
-                            Text(tryingQuestion ? tr("Наведи на знак у чолці", "Hover over ? in the notch") :
+                            Text(tryingQuestion ? (bottom ? tr("Наведи на знак унизу", "Hover over ? at the bottom") :
+                                                        tr("Наведи на знак угорі", "Hover over ? at the top")) :
                                     tr("Приклад запитання", "Try a question"))
                         }.padding(.horizontal, 13).frame(height: 28).background(.white.opacity(0.13), in: Capsule())
                     }.task(id: tryingQuestion) {

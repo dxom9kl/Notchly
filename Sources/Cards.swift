@@ -2,14 +2,13 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// News and controls always have a dedicated row below the camera. The
-/// current agent badges can remain in the wings while a card is visible.
+/// One event feeds one card, including when it comes from the settings preview.
 enum NotchCard: Equatable {
     case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), shot(ShotNews)
     case volume(VolumeLevel), brightness(LightSource, Int), media(MediaCommand), input(String)
     case question([AgentQuestion])
 
-    enum Kind: CaseIterable { case volume, display, keyboard, media, input, airpods, power, download, shot, agent, question }
+    typealias Kind = PanelOptions.Popups.Kind
     var kind: Kind {
         switch self {
         case .airpods: .airpods

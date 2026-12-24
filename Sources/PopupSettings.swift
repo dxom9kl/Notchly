@@ -56,6 +56,16 @@ struct PopupSettings: SettingsPart {
 
     var body: some View {
         preview
+        heading(tr("Де показувати", "Placement"))
+        group {
+            placement(tr("Гучність і тиша", "Volume and mute"), .volume, $hub.options.popups.volumeEdge)
+            divider
+            placement(tr("Яскравість екрана та клавіатури", "Display and keyboard brightness"), .display, $hub.options.popups.brightnessEdge)
+            divider
+            placement(tr("Агенти", "Agents"), .question, $hub.options.popups.agentEdge,
+                      tr("Активність, запитання, завершення й ліміти.", "Activity, questions, completions and limits."))
+        }
+        heading(tr("Вигляд карток", "Card style"))
         HStack(spacing: 9) {
             ForEach(PanelOptions.Popups.Style.allCases, id: \.self) { style in
                 StyleTile(title: style.title, selected: !options.illustrations && options.style == style) {
@@ -77,8 +87,8 @@ struct PopupSettings: SettingsPart {
             }
             divider
             toggle(tr("Картки з ілюстраціями", "Detailed cards"), $hub.options.popups.illustrations,
-                   tr("Великі картки з хом’яком для AirPods, живлення, завантажень і лімітів, а гучність обабіч камери.",
-                      "Big cards with the hamster for AirPods, charging, downloads and limits, and the volume beside the camera."))
+                   tr("Великі картки з хом’яком для AirPods, живлення, завантажень і лімітів. Угорі гучність видно обабіч камери.",
+                      "Large illustrated cards for AirPods, charging, downloads and limits. At the top, volume wraps around the camera."))
         }
         heading(tr("Системні індикатори", "System indicators"))
         group {
@@ -99,8 +109,8 @@ struct PopupSettings: SettingsPart {
         .onAppear { tray.checkAccess() }
         if !tray.allowed && (options.display || options.keyboard || options.transport || hub.options.compact.volume) {
             accessibilityRequest(tray, detail:
-                tr("Без нього гучність видно двічі, а яскравість і клавіші плеєра в чолці не з’являються.",
-                   "Without it the volume shows up twice, and the brightness and playback keys don’t appear in the notch."))
+                tr("Дозволь Notchly обробляти клавіші гучності, яскравості й плеєра. До цього індикатори показує macOS.",
+                   "Allow Notchly to handle volume, brightness and playback keys. Until then, macOS handles the indicators."))
         }
         heading(tr("Картки Notchly", "Notchly cards"))
         group {
@@ -118,17 +128,39 @@ struct PopupSettings: SettingsPart {
         }
     }
 
+    private func placement(_ title: String, _ kind: NotchCard.Kind, _ edge: Binding<PanelOptions.Popups.Edge>,
+                           _ detail: String? = nil) -> some View {
+        row(title, detail) {
+            Picker(title, selection: edge) {
+                Text(tr("Угорі", "Top")).tag(PanelOptions.Popups.Edge.top)
+                Text(tr("Унизу", "Bottom")).tag(PanelOptions.Popups.Edge.bottom)
+            }.labelsHidden().pickerStyle(.segmented).frame(width: 152)
+            Button {
+                selected = kind
+                hub.showCard(kind.example)
+            } label: {
+                Image(systemName: "play.fill")
+            }.controlSize(.small).accessibilityLabel(tr("Показати приклад", "Preview") + " · " + title)
+                .help(tr("Показати приклад", "Preview"))
+        }
+    }
+
     private var preview: some View {
         let card = selected.example
+        let bottom = selected.edge(in: options) == .bottom
         return VStack(spacing: 14) {
             Group {
-                if case .volume(let level) = card, options.illustrations {
+                if bottom {
+                    NotchCardView(card: card, still: true, options: options)
+                        .background(.black, in: .rect(cornerRadius: 23))
+                        .padding(.top, 14)
+                } else if case .volume(let level) = card, options.illustrations {
                     VolumeStrip(level: level, camera: 70).frame(height: 30)
                 } else {
                     NotchCardView(card: card, still: true, options: options).padding(.top, 23)
                 }
             }
-                .background(.black, in: Island(radius: 24))
+                .background(bottom ? Color.clear : .black, in: Island(radius: 24))
                 .foregroundStyle(.white)
                 .environment(\.colorScheme, .dark)
                 .accessibilityHidden(true)
@@ -141,7 +173,7 @@ struct PopupSettings: SettingsPart {
                     }
                 }.labelsHidden().frame(width: 178)
                 Button { hub.showCard(card) } label: {
-                    Label(tr("Показати в чолці", "Preview in notch"), systemImage: "play.fill")
+                    Label(bottom ? tr("Показати внизу", "Preview at bottom") : tr("Показати вгорі", "Preview at top"), systemImage: "play.fill")
                 }
             }.controlSize(.regular).environment(\.colorScheme, .dark)
         }

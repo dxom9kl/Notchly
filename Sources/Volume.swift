@@ -90,6 +90,13 @@ final class VolumeKeys: @unchecked Sendable {
     struct Wanted: Equatable {
         var steps = false, mute = false
         var display = false, keyboard = false, transport = false
+
+        /// A passive Core Audio callback can follow a key left to macOS.
+        /// Only present changes whose matching key we own on this device.
+        func presentsChange(from old: VolumeLevel?, to level: VolumeLevel) -> Bool {
+            guard let old, old != level else { return false }
+            return old.muted != level.muted ? mute : steps
+        }
     }
     enum Action: Equatable {
         case sound(VolumeKey), light(LightKey), transport(MediaCommand)
@@ -132,6 +139,11 @@ final class VolumeKeys: @unchecked Sendable {
     }
 
     func want(_ new: Wanted) { lock.withLock { wanted = new } }
+
+    func presentsChange(from old: VolumeLevel?, to level: VolumeLevel) -> Bool {
+        guard let tap, CGEvent.tapIsEnabled(tap: tap) else { return false }
+        return lock.withLock { wanted.presentsChange(from: old, to: level) }
+    }
 
     /// The thread keeps this object until it has ended.
     func stop() {
@@ -265,10 +277,12 @@ final class Volume {
             return
         }
         guard now != level else { return }
+        let old = level
         level = now
-        announce(now)
-        // The permission can come while Notchly is running.
-        if !hasKeys { takeKeys() }
+        // A newly granted permission applies to the next press. macOS already
+        // handled this one and may have displayed its own indicator.
+        guard let keys, AXIsProcessTrusted() else { takeKeys(); return }
+        if keys.presentsChange(from: old, to: now) { announce(now) }
     }
 
     func takeKeys() {
