@@ -201,10 +201,12 @@ final class DockBarState: ObservableObject {
         let edge = layout.atEdge(point)
         if !shown && (options.autoHide || fullScreen) {
             if edge && !isAtEdge {
-                if options.immediate { show() }
+                // Videos have their time line at the lower edge. There the Dock waits for somebody who really wants it.
+                if options.immediate && !fullScreen { show() }
                 else {
+                    let wait = fullScreen ? 450:150
                     reveal = Task { [weak self] in
-                        do { try await Task.sleep(for:.milliseconds(150)) } catch { return }
+                        do { try await Task.sleep(for:.milliseconds(wait)) } catch { return }
                         guard let self, isAtEdge else { return }
                         show()
                         track(NSEvent.mouseLocation)
@@ -429,6 +431,7 @@ final class DockController {
     }
     func shutdown() {
         updates.removeAll()
+        clearance.release()
         systemDock.exit()
         store.options.endSession()
         store.flush()
