@@ -105,7 +105,7 @@ private struct HomeAgents: View {
     }
 
     private func note(_ usage: AgentUsage?, _ window: AgentUsage.Window?, _ now: Date) -> String {
-        if let window { return window.reset(from: now).map { tr("до \($0)", "until \($0)") } ?? tr("залишок", "left") }
+        if let window { return window.reset(from: now).map { tr("до \($0)", "until \($0)", "до \($0)") } ?? tr("залишок", "left") }
         return usage?.money == nil ? " " : tr("на рахунку", "left")
     }
 }

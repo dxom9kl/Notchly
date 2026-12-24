@@ -4,5 +4,6 @@
 "NSRemindersFullAccessUsageDescription" = "Notchly lets you view, add and complete reminders in the Dock.";
 "NSContactsUsageDescription" = "Choose contacts for quick calls and messages in your Dock.";
 "NSMicrophoneUsageDescription" = "Notchly uses the microphone when you start a voice note or enable microphone audio for a recording.";
+"NSSpeechRecognitionUsageDescription" = "When you request subtitles, Notchly recognizes speech in the selected video locally on this Mac.";
 "NSCameraUsageDescription" = "Include your camera in a screen recording when you choose to.";
 "NSAudioCaptureUsageDescription" = "Notchly uses system audio only when you enable it in a recording or adjust a specific app’s volume. The mixer only changes the level and does not save sound.";

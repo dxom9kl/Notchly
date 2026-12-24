@@ -4,5 +4,6 @@
 "NSRemindersFullAccessUsageDescription" = "В Dock можно просматривать, добавлять и отмечать напоминания.";
 "NSContactsUsageDescription" = "Выберите контакты для звонков и сообщений из Dock.";
 "NSMicrophoneUsageDescription" = "Микрофон нужен для голосовых заметок или записи экрана с вашим комментарием.";
+"NSSpeechRecognitionUsageDescription" = "По вашему запросу Notchly распознаёт речь в выбранном видео на этом Mac, чтобы создать субтитры.";
 "NSCameraUsageDescription" = "Включите камеру, чтобы добавить своё изображение к записи экрана.";
 "NSAudioCaptureUsageDescription" = "Notchly использует системный звук только для записи экрана со звуком или управления громкостью выбранного приложения. Микшер меняет уровень без сохранения звука.";

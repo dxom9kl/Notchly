@@ -66,16 +66,19 @@ struct PowerScene: View {
 
     private var details: String {
         var parts = [state.plug == .magSafe ? "MagSafe" : "USB-C"]
-        if let watts = state.watts { parts.append(tr("\(watts) Вт", "\(watts) W")) }
-        if let minutes = state.minutes { parts.append(tr("ще ", "") + Self.duration(minutes) + tr("", " left")) }
+        if let watts = state.watts { parts.append(tr("\(watts) Вт", "\(watts) W", "\(watts) Вт")) }
+        if let minutes = state.minutes {
+            let duration = Self.duration(minutes)
+            parts.append(tr("ще \(duration)", "\(duration) left", "осталось \(duration)"))
+        }
         return parts.joined(separator: " · ")
     }
 
     static func duration(_ minutes: Int) -> String {
         let hours = minutes / 60, rest = minutes % 60
-        let short = tr("\(rest) хв", "\(rest) min")
+        let short = tr("\(rest) хв", "\(rest) min", "\(rest) мин")
         if hours == 0 { return short }
-        return tr("\(hours) год", "\(hours) h") + (rest == 0 ? "" : " " + short)
+        return tr("\(hours) год", "\(hours) h", "\(hours) ч") + (rest == 0 ? "" : " " + short)
     }
 
     private var words: some View {

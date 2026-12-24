@@ -134,7 +134,7 @@ struct AgentSettings: SettingsPart {
                 if agents.found.contains(agent) {
                     line(agent, status(agent)) {
                         Button { agents.setKey(nil, for: agent) } label: { Image(systemName: "trash") }
-                            .help(tr("Видалити ключ", "Delete the key")).accessibilityLabel(tr("Видалити ключ \(agent.name)", "Delete the key of \(agent.name)"))
+                            .help(tr("Видалити ключ", "Delete the key")).accessibilityLabel(tr("Видалити ключ \(agent.name)", "Delete the key of \(agent.name)", "Удалить ключ \(agent.name)"))
                         visibility(agent)
                     }
                 } else { AgentKeyRow(agents: agents, agent: agent) }
@@ -161,14 +161,14 @@ struct AgentSettings: SettingsPart {
         Toggle(agent.name, isOn: Binding(get: { !hub.options.agents.hidden.contains(agent.rawValue) }, set: { shown in
             if shown { hub.options.agents.hidden.remove(agent.rawValue) } else { hub.options.agents.hidden.insert(agent.rawValue) }
         })).labelsHidden().controlSize(.small)
-            .accessibilityLabel(tr("Показувати \(agent.name) на сторінці лімітів", "Show \(agent.name) on the AI limits page"))
+            .accessibilityLabel(tr("Показувати \(agent.name) на сторінці лімітів", "Show \(agent.name) on the AI limits page", "Показывать \(agent.name) на странице лимитов ИИ"))
             .help(tr("Показувати на сторінці лімітів", "Show on the AI limits page"))
     }
 
     private func status(_ agent: Agent) -> String {
         let now = Date()
         if let usage = agents.usage[agent] {
-            if let money = usage.money { return tr("На рахунку \(money.text)", "\(money.text) on the account") }
+            if let money = usage.money { return tr("На рахунку \(money.text)", "\(money.text) on the account", "На счету \(money.text)") }
             return usage.windows.map { $0.title + " · " + $0.left(at: now) }.joined(separator: "    ")
         }
         switch agents.failures[agent] {
@@ -201,7 +201,7 @@ private struct AgentKeyRow: View {
                 .overlay { if wrong { RoundedRectangle(cornerRadius: 6).strokeBorder(obCoral, lineWidth: 1.5) } }
                 .onChange(of: key) { wrong = false }
             Button(tr("Додати", "Add"), action: save).disabled(key.isEmpty)
-            if let page { Link(destination: page) { Image(systemName: "arrow.up.right") }.help(tr("Де взяти ключ", "Where to get a key")).accessibilityLabel(tr("Де взяти ключ \(agent.name)", "Where to get a key for \(agent.name)")) }
+            if let page { Link(destination: page) { Image(systemName: "arrow.up.right") }.help(tr("Де взяти ключ", "Where to get a key")).accessibilityLabel(tr("Де взяти ключ \(agent.name)", "Where to get a key for \(agent.name)", "Где взять ключ \(agent.name)")) }
         }.frame(minHeight: 54)
     }
 

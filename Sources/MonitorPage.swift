@@ -62,7 +62,7 @@ struct MonitorPage: View {
         let used = SystemLoad.gigabytes(load?.usedMemory ?? 0)
         return MonitorCard(symbol: "memorychip", title: tr("Пам’ять", "Memory"),
                            value: load.map { SystemLoad.percent($0.memory) } ?? "—",
-                           note: load == nil ? " " : tr("\(used) із \(total) ГБ", "\(used) of \(total) GB"),
+                           note: load == nil ? " " : tr("\(used) із \(total) ГБ", "\(used) of \(total) GB", "\(used) из \(total) ГБ"),
                            tint: (load?.memoryLevel ?? .calm).color(obBlue), points: monitor.history.map(\.memory))
             .help(tr("Колір змінюється, коли macOS справді бракує пам’яті", "The color changes when macOS really runs short of memory"))
     }

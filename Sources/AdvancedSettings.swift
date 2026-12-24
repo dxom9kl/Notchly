@@ -429,7 +429,7 @@ struct SettingsView: SettingsPart {
             }
             .buttonStyle(.plain)
             .confirmationDialog(tr("Скинути налаштування розділу «\(page.title)»?",
-                                   "Reset “\(page.title)” to its defaults?"),
+                                   "Reset “\(page.title)” to its defaults?", "Сбросить настройки раздела «\(page.title)»?"),
                                 isPresented: $confirmingReset, titleVisibility: .visible) {
                 Button(tr("Скинути", "Reset"), role: .destructive, action: reset)
                 Button(tr("Скасувати", "Cancel"), role: .cancel) {}
@@ -623,7 +623,7 @@ struct SettingsView: SettingsPart {
                 }.padding(.top, 11)
                 HStack(spacing: 8) { ForEach(HomeBlock.allCases, id: \.self) { HomeBlockTile(home: $hub.options.home, block: $0) } }.padding(.top, 9).padding(.bottom, 12)
                 if hub.agentCount == 0, hub.options.home.blocks.contains(.agents), let other = hub.homeBlocks.first(where: { !hub.options.home.blocks.contains($0) }) {
-                    Text(tr("ШІ-агентів на цьому Mac поки немає, тому замість лімітів видно «\(other.title)».", "There are no AI agents on this Mac yet, so “\(other.title)” takes the place of their limits."))
+                    Text(tr("ШІ-агентів на цьому Mac поки немає, тому замість лімітів видно «\(other.title)».", "There are no AI agents on this Mac yet, so “\(other.title)” takes the place of their limits.", "На этом Mac ещё нет ИИ-агентов. Вместо лимитов показывается «\(other.title)»."))
                         .font(.system(size: 12)).foregroundStyle(secondaryText).padding(.bottom, 12)
                 }
             }

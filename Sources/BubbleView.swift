@@ -160,7 +160,7 @@ private struct BubbleHeart: View {
                              "Drag the files from here. A click shows the list, and the edge moves the bubble."))
             }
         }
-        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Бульбашка, файлів: \(bubble.files.count)", "Bubble, files: \(bubble.files.count)"))
+        .accessibilityElement(children: .ignore).accessibilityLabel(tr("Бульбашка, файлів: \(bubble.files.count)", "Bubble, files: \(bubble.files.count)", "Файлов в пузырьке — \(bubble.files.count)"))
         .accessibilityAddTraits(.isButton).accessibilityAction { owner.toggleList() }
     }
 }
@@ -289,7 +289,7 @@ struct BubbleRow: View {
         .overlay(alignment: .trailing) {
             Button { owner.remove(file) } label: { Image(systemName: "xmark").font(.system(size: 9.5, weight: .bold)).frame(width: 26, height: 26).contentShape(Circle()) }
                 .buttonStyle(SoftAction()).foregroundStyle(.white.opacity(hovered ? 0.85 : 0.35)).padding(.trailing, 6)
-                .help(tr("Прибрати з бульбашки", "Remove from the bubble")).accessibilityLabel(tr("Прибрати \(file.lastPathComponent)", "Remove \(file.lastPathComponent)"))
+                .help(tr("Прибрати з бульбашки", "Remove from the bubble")).accessibilityLabel(tr("Прибрати \(file.lastPathComponent)", "Remove \(file.lastPathComponent)", "Убрать \(file.lastPathComponent)"))
         }
         .padding(.horizontal, 8).frame(height: Self.height)
         .onHover { hovered = $0 }

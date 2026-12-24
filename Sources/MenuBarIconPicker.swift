@@ -76,7 +76,7 @@ struct MenuBarIconPicker: SettingsPart {
                     HStack(spacing: 8) {
                         if tray.inactiveCount > 0 {
                             Text(tr("Налаштування для \(tray.inactiveCount) неактивних програм збережено.",
-                                    "Saved for \(tray.inactiveCount) inactive apps."))
+                                    "Saved for \(tray.inactiveCount) inactive apps.", "Выбор сохранён для неактивных приложений (\(tray.inactiveCount))."))
                                 .font(.system(size: 12)).foregroundStyle(secondaryText)
                         }
                         Spacer(minLength: 0)
@@ -128,8 +128,8 @@ struct MenuBarIconPicker: SettingsPart {
                     .help(tr("macOS застосувала твій вибір.", "macOS applied your selection."))
             }
             Text(tray.visibility.warning == nil
-                 ? tr("Видимі \(up)  ·  Сховані \(down)", "Visible \(up)  ·  Hidden \(down)")
-                 : tr("Вибрано для приховування · \(down)", "Selected to hide · \(down)"))
+                 ? tr("Видимі \(up)  ·  Сховані \(down)", "Visible \(up)  ·  Hidden \(down)", "Видимые \(up)  ·  Скрытые \(down)")
+                 : tr("Вибрано для приховування · \(down)", "Selected to hide · \(down)", "Скрывать · \(down)"))
                 .font(.system(size: 13, weight: .semibold)).monospacedDigit()
                 .contentTransition(.numericText()).lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
@@ -312,7 +312,7 @@ struct MenuBarPopup: View {
                 VStack(spacing: 7) {
                     HStack(spacing: 8) {
                         if count > 10 {
-                            ShortcutSearch(query: $query, placeholder: tr("Сховані значки (\(count))", "Hidden icons (\(count))"))
+                            ShortcutSearch(query: $query, placeholder: tr("Сховані значки (\(count))", "Hidden icons (\(count))", "Скрытые значки (\(count))"))
                                 .onSubmit { if !search.isEmpty, let item = items.first { open(item) } }
                         } else {
                             Text(tr("Сховані значки", "Hidden icons")).font(.system(size: 12.5, weight: .semibold))

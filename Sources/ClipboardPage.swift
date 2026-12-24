@@ -181,7 +181,7 @@ private struct ClipCard: View {
     private static func age(_ date: Date) -> String {
         let minutes = Int(Date().timeIntervalSince(date) / 60)
         if minutes < 1 { return tr("Щойно", "Just now") }
-        return minutes < 60 ? tr("\(minutes) хв тому", "\(minutes) min ago") : date.formatted(.dateTime.hour().minute().locale(AppLanguage.current.locale))
+        return minutes < 60 ? tr("\(minutes) хв тому", "\(minutes) min ago", "\(minutes) мин назад") : date.formatted(.dateTime.hour().minute().locale(AppLanguage.current.locale))
     }
 }
 

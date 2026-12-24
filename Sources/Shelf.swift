@@ -317,7 +317,7 @@ struct ShelfPage: View {
                     Image(systemName: all ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(shelfTint).font(.system(size: 16))
                     Text(shelf.selected.isEmpty ? tr("Вибрати всі", "Select all") :
-                            tr("Вибрано \(shelf.selected.count) з \(shelf.count)", "\(shelf.selected.count) of \(shelf.count) selected"))
+                            tr("Вибрано \(shelf.selected.count) з \(shelf.count)", "\(shelf.selected.count) of \(shelf.count) selected", "Выбрано \(shelf.selected.count) из \(shelf.count)"))
                         .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.9)
                 }.padding(.horizontal, 5).frame(height: 30).contentShape(Rectangle())
@@ -415,9 +415,9 @@ private struct DownloadCell: View {
     private var status: String {
         let done = FileIcon.size(item.done)
         guard item.total > 0 else { return done }
-        let amount = tr("\(done) із \(FileIcon.size(item.total))", "\(done) of \(FileIcon.size(item.total))")
+        let amount = tr("\(done) із \(FileIcon.size(item.total))", "\(done) of \(FileIcon.size(item.total))", "\(done) из \(FileIcon.size(item.total))")
         guard let seconds = item.seconds else { return amount }
-        let left = seconds < 60 ? tr("\(Int(seconds.rounded(.up))) с", "\(Int(seconds.rounded(.up))) s") : PowerScene.duration(Int((seconds / 60).rounded(.up)))
+        let left = seconds < 60 ? tr("\(Int(seconds.rounded(.up))) с", "\(Int(seconds.rounded(.up))) s", "\(Int(seconds.rounded(.up))) с") : PowerScene.duration(Int((seconds / 60).rounded(.up)))
         return amount + " · " + left
     }
 }

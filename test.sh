@@ -13,6 +13,10 @@ run() {
     [[ "$only" == "  " || "$only" == *" $name "* ]] || return 0
     swiftc -whole-module-optimization -Onone -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" \
         "$@" "Tests/$name.swift" -o "$BUILD/$name"
+    if [[ "$name" == LanguageTests ]]; then
+        # Bundle.main resolves the catalog beside the standalone test tool.
+        cp Resources/Russian.json "$BUILD/Russian.json"
+    fi
     "$BUILD/$name"
 }
 
