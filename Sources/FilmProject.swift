@@ -129,7 +129,7 @@ actor FilmStore {
         if standalone {
             project = try FilmProject.read(file)
             // A recording stays in the folder of Notchly, wherever its project goes.
-            let recordings = try folder("Recordings").appendingPathComponent(FilmProject.ext)
+            let recordings = root.appendingPathComponent("Recordings/"+file.lastPathComponent)
             guard let url = original ?? local(file,name:project.name) ?? local(recordings,name:project.name),
                   let movie = try? await FilmSource.load(url),project.accepts(movie) else { throw FilmError.source }
             source = movie
