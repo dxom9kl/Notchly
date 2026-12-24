@@ -404,6 +404,10 @@ final class DockController {
             systemDock.refresh(store,hasPanel:!targets.isEmpty)
         }
         hub.widgets.sync(hub)
+        if resting || !options.enabled || targets.isEmpty ||
+              !options.profiles.contains(where:{ profile in profile.items.contains(where:{ $0.widget == .volume || $0.widget == .output }) }) {
+            hub.widgets.audio.mix.finish()
+        }
         guard options.enabled, !resting, !capturing, !targets.isEmpty else { stop(); return }
         if !serving { serving = true; store.start(); listen() }
         if checksFullScreen != options.hideInFullScreen {

@@ -51,7 +51,7 @@ final class WidgetServices {
     func dismiss() { voice.stop() }
     func shutdown(_ hub:Hub) {
         update([],hub:hub)
-        day.stop(); voice.stop(); terminal.stop()
+        day.stop(); voice.stop();terminal.stop();audio.mix.finish()
     }
 }
 
@@ -67,7 +67,8 @@ extension DockWidget {
         case .water,.waterMini,.glass: return .init(width:317,height:322)
         case .mail: return .init(width:344,height:343)
         case .track,.art,.player,.miniPlayer,.titleOnly: return .init(width:320,height:220)
-        case .volume,.output,.muteMic: return .init(width:326,height:308)
+        case .muteMic: return .init(width:326,height:308)
+        case .volume,.output: return .init(width:359,height:442)
         case .web,.shortcut: return .init(width:380,height:210)
         case .units: return .init(width:339,height:348)
         case .terminal: return .init(width:745,height:435)

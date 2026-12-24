@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import SwiftTerm
+import CoreAudio
 
 // A real AppKit hosting hierarchy with no global shortcuts, no capture, no
 // pasteboard history, no user shell and no visible windows.
@@ -318,6 +319,54 @@ struct DockInterfaceTests {
         let reveal = DockReveal(.liquid,reduced:false)
         reveal.set(true); reveal.set(false)
         precondition(!reveal.closing && !reveal.open)
+    }
+
+    private final class TestLevel:LevelRoute {
+        let plan:MixerPlan
+        var level:Int
+        var active = true
+        init(_ plan:MixerPlan,_ level:Int) { self.plan = plan;self.level = level }
+        func set(_ percent:Int) { level = percent }
+        func running() -> Bool { active }
+        func stop() { active = false }
+    }
+    static func mixerChecks() throws {
+        let stereo = MixerPlan.Device(object:1,uid:"Stereo",rate:48000,channels:2,
+                                      transport:kAudioDeviceTransportTypeBuiltIn,inputStreams:0)
+        let titles = ["Studio","Podcast","Browser"]
+        let apps = Dictionary(uniqueKeysWithValues:titles.enumerated().map { index,name in
+            (name,MixerPlan(device:stereo,processes:[.init(object:UInt32(index+1),pid:Int32.max-Int32(index),client:name)]))
+        })
+        let engine = MixerEngine(list:{apps},connect:{ choice,level in
+            if choice == apps["Podcast"] { throw MixerError.access }
+            return TestLevel(choice,level)
+        })
+        let desk = MixerDesk(engine:engine)
+        defer { desk.finish() }
+        func wait(_ predicate:() -> Bool) {
+            let end = Date().addingTimeInterval(4)
+            while Date() < end && !predicate() { turn(0.016) }
+            precondition(predicate())
+        }
+        desk.display(true)
+        wait { desk.visible == apps }
+        desk.adjust("Studio",level:42,plan:apps["Studio"])
+        desk.adjust("Browser",level:27,plan:apps["Browser"])
+        wait { desk.working.isEmpty && desk.levels.count == 2 }
+        for amount in 1...74 { desk.adjust("Studio",level:amount) }
+        turn(0.09)
+        precondition(desk.levels["Studio"] == 74 && desk.levels["Browser"] == 27)
+        try render(MixerPanel(desk:desk).padding(17),"app-volume",.init(width:359,height:305))
+        desk.adjust("Podcast",level:44,plan:apps["Podcast"])
+        wait { desk.failure == .access }
+        precondition(desk.levels["Podcast"] == nil && desk.levels.count == 2)
+        try render(MixerPanel(desk:desk).padding(17),"app-volume-error",.init(width:359,height:305))
+        desk.adjust("Studio",level:100)
+        wait { desk.levels == ["Browser":27] }
+        desk.display(false)
+        desk.finish()
+        turn(0.05)
+        precondition(desk.levels.isEmpty && desk.visible.isEmpty)
     }
 
     static func ledgerTests(_ hub:Hub) throws {
@@ -703,6 +752,7 @@ struct DockInterfaceTests {
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
+        try mixerChecks()
         try ledgerTests(hub)
         try userStore.local.registerInbox("preview-build")
         userStore.local.customize("preview-build",name:"Build",seconds:nil,width:2)

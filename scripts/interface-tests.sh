@@ -23,7 +23,7 @@ cp Resources/{NotchlyMark,NotchlyMusic,NotchlyFiles}.png Resources/Russian.json 
 ditto --noextattr --norsrc Resources/Phosphor "$dest/Phosphor"
 ditto --noextattr --norsrc Resources/Widgets "$dest/Widgets"
 swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
-    -I "$term" -L "$term" -lSwiftTerm -I "$webp" -L "$webp" -lwebp -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle" \
+    -I Sources/Realtime -I "$term" -L "$term" -lSwiftTerm -I "$webp" -L "$webp" -lwebp -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle" \
     -whole-module-optimization -Onone -module-name DockInterfaceTests "${sources[@]}" \
     Tests/DockInterfaceTests.swift -o "$dest/DockInterfaceTests"
 "$dest/DockInterfaceTests" "$out"

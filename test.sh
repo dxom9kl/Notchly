@@ -80,3 +80,4 @@ run CommandTabTests Sources/CommandTab.swift
 run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
 run QuotaChoiceTests Sources/AgentUsage.swift
 run AgentHookTests Sources/AgentHook.swift
+run MixerTests -I Sources/Realtime Sources/MixerPlan.swift Sources/MixerHardware.swift Sources/MixerEngine.swift Sources/OutputDevices.swift

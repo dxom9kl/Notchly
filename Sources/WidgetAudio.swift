@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 
 @MainActor
 final class DockAudio: ObservableObject {
+    let mix = MixerDesk()
     @Published private(set) var output: VolumeLevel?
     @Published private(set) var muted: Bool?
     @Published private(set) var canMove = false
@@ -383,6 +384,7 @@ struct DockSoundPanel: View {
     @ObservedObject var audio:DockAudio
     @ObservedObject var sound:SoundOutputs
     let widget:DockWidget
+    @State private var applications = false
     var body:some View {
         VStack(alignment:.leading,spacing:13) {
             if widget == .muteMic || widget == .switches {
@@ -404,14 +406,28 @@ struct DockSoundPanel: View {
                     quick(tr("Фокус","Focus"),"moon.fill","com.apple.Focus-Settings.extension")
                 }
             }
-            Text(tr("Вихід звуку","Audio output")).font(.headline)
+            if widget == .volume || widget == .output {
+                Picker("",selection:$applications) {
+                    Text(tr("Вихід звуку","Audio output","Выход звука")).tag(false)
+                    Text(tr("Програми","Applications","Приложения")).tag(true)
+                }.labelsHidden().pickerStyle(.segmented)
+            } else { Text(tr("Вихід звуку","Audio output","Выход звука")).font(.headline) }
+            if applications {
+                MixerPanel(desk:audio.mix)
+            } else {
+                outputs
+            }
+        }.onAppear { sound.look() }
+    }
+    private var outputs:some View {
+        Group {
             ScrollView {
                 ForEach(sound.devices) { device in
                     DockAction(title:device.name,symbol:device.symbol,selected:device.id == sound.current) { sound.select(device) }
                 }
             }
             Button(tr("Параметри звуку…","Sound Settings…")) { open("com.apple.Sound-Settings.extension") }.buttonStyle(.link)
-        }.onAppear { sound.look() }
+        }
     }
     private func quick(_ name:String,_ symbol:String,_ destination:String) -> some View {
         DockAction(title:name,symbol:symbol) { open(destination) }

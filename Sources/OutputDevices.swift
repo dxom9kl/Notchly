@@ -10,6 +10,7 @@ enum AudioOutputs {
         var active: Bool
         /// Whether it listens to a microphone.
         var recording = false
+        var object:AudioObjectID = kAudioObjectUnknown
     }
 
     static func objects(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
@@ -40,7 +41,7 @@ enum AudioOutputs {
             size = UInt32(MemoryLayout.size(ofValue: bundle))
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &bundle) == noErr,
                   let name = bundle?.takeRetainedValue() as String?, !name.isEmpty else { return nil }
-            return Client(bundle: name, pid: pid, active: flag != 0, recording: input != 0)
+            return Client(bundle: name, pid:pid,active:flag != 0,recording:input != 0,object:id)
         }
     }
 

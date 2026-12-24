@@ -63,7 +63,7 @@ for arch in $ARCHS; do
     cp "$term/LICENSE" "$DEST/Resources/SwiftTerm-LICENSE.txt"
     part="$BUILD/Notchly-$arch"
     swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
-        -I "$term/$arch" -L "$term/$arch" -lSwiftTerm \
+        -I Sources/Realtime -I "$term/$arch" -L "$term/$arch" -lSwiftTerm \
         -I "$webp/$arch" -L "$webp/$arch" -lwebp \
         -F "$DEST/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
         -O -whole-module-optimization -module-name Notchly Sources/*.swift -o "$part"
