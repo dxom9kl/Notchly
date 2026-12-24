@@ -39,27 +39,38 @@ struct DockLayout {
         case .right: return point.y >= box.minY-18 && point.y <= box.maxY+18 && abs(point.x-area.maxX) <= 6
         }
     }
+    /// Like in macOS, the strip between the Dock and the edge of the display belongs to its icons. Whoever throws the pointer there has aimed at one.
+    func contains(_ point: CGPoint) -> Bool {
+        let box = geometry.box
+        guard area.contains(point) else { return geometry.contains(point) }
+        switch geometry.edge {
+        case .bottom: return geometry.contains(CGPoint(x:point.x,y:max(point.y,box.minY)))
+        case .left: return geometry.contains(CGPoint(x:max(point.x,box.minX),y:point.y))
+        case .right: return geometry.contains(CGPoint(x:min(point.x,box.maxX.nextDown),y:point.y))
+        }
+    }
     func axis(_ point: CGPoint) -> CGFloat { geometry.edge.vertical ? geometry.box.maxY-point.y:point.x-geometry.box.minX }
 }
 
 @MainActor
 final class DockBarState: ObservableObject {
     let panel = DockPanel()
-    @Published var layout: DockLayout { didSet { gliding = true } }
+    @Published var layout: DockLayout { didSet { glide() } }
     @Published var pointer: CGFloat? {
         didSet {
-            if let pointer { lastPointer = pointer }
             guard pointer != oldValue else { return }
             moved = ProcessInfo.processInfo.systemUptime
-            if !gliding { gliding = true }
+            glide()
         }
     }
-    /// The row shrinks around the place where the pointer has left it.
-    private(set) var lastPointer: CGFloat?
-    @Published var keyboardApp:pid_t? { didSet { gliding = true } }
+    @Published var keyboardApp:pid_t? { didSet { glide() } }
     /// Icons are on their way to another size. Only then the row is drawn all the time.
     @Published var gliding = false
     private var moved: TimeInterval = 0
+    private func glide() {
+        swell.wake(at:Date.timeIntervalSinceReferenceDate)
+        if !gliding { gliding = true }
+    }
     /// Once in every frame while something moves. The mouse reports itself unevenly, and the row would follow in little jumps.
     func frame() {
         if pointer != nil { owner?.track() }
@@ -228,11 +239,11 @@ final class DockBarState: ObservableObject {
         let g = layout.geometry
         let overPet = touchesFriend(point)
         if overPet != friendHover { friendHover = overPet }
-        let near = g.contains(point)
+        let near = layout.contains(point)
         var inside = near || overPet
         if !inside && pointer != nil && !friendBox.contains(point) {
-            // Holding the pointer over a raised icon keeps the row open.
-            let reach = 7+g.amplification*g.unit
+            // Holding the pointer over a raised icon keeps the row open. As in macOS, it goes five points above it.
+            let reach = max(5,5+g.amplification*g.unit-g.pad)
             let expanded = g.box.insetBy(dx:g.edge.vertical ? -reach:-5,dy:g.edge.vertical ? -5:-reach)
             inside = expanded.contains(point) && layout.frame.contains(point)
         }

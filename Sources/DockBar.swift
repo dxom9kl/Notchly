@@ -17,10 +17,10 @@ struct DockBarView: View {
     private var animating: Bool { motion && state.shown && (state.pointer != nil || state.reaction > 0 || store.options.flag("liveScenes")) }
 
     var body: some View {
-        let place = reduce ? nil:focusPoint, wanted = g.pulls(pointer:place)
         TimelineView(.animation(paused:!state.gliding)) { time in
-            row(state.swell.follow(wanted,touched:place != nil,at:time.date.timeIntervalSinceReferenceDate,softly:soft,closely:g.hover == .magnify),place ?? state.lastPointer)
-                .onChange(of:time.date) { state.frame() }
+            let pulls = state.swell.look(at:g,pointer:reduce ? nil:state.pointer,keyboard:reduce ? nil:state.keyboardPoint,
+                                         now:time.date.timeIntervalSinceReferenceDate,softly:soft)
+            row(pulls,state.swell.place).onChange(of:time.date) { state.frame() }
         }
     }
 
@@ -51,6 +51,14 @@ struct DockBarView: View {
                     if let app = slot.app { mark(app,tiles[index]) }
                 }
             }
+            // The strip between the Dock and the edge of the display clicks the icon beside it.
+            Color.clear.contentShape(Rectangle()).frame(width:v ? 6:box.width,height:v ? box.height:6)
+                .onTapGesture { p in
+                    if let i = g.hit(v ? p.y:p.x),spec.slots.indices.contains(i),!spec.slots[i].divider { state.owner?.activate(spec.slots[i],at:i,in:state) }
+                }
+                .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
+                .offset(x:g.edge == .left ? o.x-6:g.edge == .right ? o.x+box.width:o.x,y:v ? o.y:o.y+box.height)
+                .accessibilityHidden(true)
             if state.mascot != .off && state.shown && !v {
                 DockWalk(state:state,care:store.care,kind:state.mascot,store:store,motion:motion)
                     .frame(width:box.width,height:48).offset(x:o.x,y:o.y-48).zIndex(3)
@@ -131,6 +139,8 @@ private struct DockTileButton: View {
     private var theme: DockTheme { spec.profile.theme }
     private var u: CGFloat { g.unit }
     private var selected: Bool { slot.app?.processIdentifier == store.activePID }
+    /// Only an icon that leaves the ground throws a longer shadow. A growing one stands on it.
+    private var lifted: Bool { hot && (g.hover == .wave || g.amplification == 0) }
 
     var body: some View {
         Group {
@@ -227,7 +237,7 @@ private struct DockTileButton: View {
         } else {
             DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground,stamp:slot.stamp)
                 .saturation(theme == .graphite && !selected && !hot ? 0.15:theme == .coffee ? 0.68:1)
-                .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
+                .shadow(color:.black.opacity(0.23),radius:lifted ? 4:1,y:lifted ? 3:1)
         }
     }
 }

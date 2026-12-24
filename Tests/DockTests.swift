@@ -206,10 +206,9 @@ struct DockTests {
                     let first = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.maxY) : CGPoint(x:g.box.minX,y:g.box.midY)
                     let last = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.minY) : CGPoint(x:g.box.maxX,y:g.box.midY)
                     precondition(g.contains(first) && !g.contains(last))
-                    // With magnification the gap grows with its icon, and a divider gets the room without growing itself.
+                    // With magnification a divider gets the room without growing itself.
                     func half(_ i:Int,of tiles:[DockGeometry.Tile]) -> CGFloat {
-                        guard g.hover == .magnify && g.amplification > 0 else { return g.widths[i]*tiles[i].scale/2+g.gap/2 }
-                        return g.widths[i] < g.unit*0.55 ? (g.widths[i]+g.gap)*(1+g.amplification)/2:(g.widths[i]+g.gap)*tiles[i].scale/2
+                        g.hover == .magnify && g.widths[i] < g.unit*0.55 ? tiles[i].room/2:g.widths[i]*tiles[i].scale/2+g.gap/2
                     }
                     // Whoever points at a grown icon also hits it, from one end to the other, and the ground covers the whole row.
                     let steps = 160, room = g.overhang
@@ -248,35 +247,73 @@ struct DockTests {
                 }
             }
         }
-        // Icons grow softly: no step is a jump, nothing swings over, and in the end everything rests exactly where it should.
-        let swell = DockSwell(), goal:[CGFloat] = [0,12,24,12,0]
-        precondition(swell.follow(goal.map { _ in 0 },touched:false,at:0,softly:true) == [0,0,0,0,0] && swell.resting)
-        var sizes = swell.follow(goal,touched:true,at:1,softly:true),frames = 0
-        precondition(sizes == [0,0,0,0,0] && !swell.resting)
-        while !swell.resting && frames < 120 {
-            frames += 1
-            let next = swell.follow(goal,touched:true,at:1+Double(frames)/60,softly:true)
-            precondition(zip(sizes,next).allSatisfy { $1 >= $0-0.001 && $1-$0 < 3.2 } && zip(next,goal).allSatisfy { $0 <= $1+0.001 })
-            sizes = next
+        // The movement was measured at the Dock of macOS: the wave is at the pointer from the first moment,
+        // rises within an eighth of a second along half a cosine, and goes the same way where the pointer has left.
+        func row(_ hover:DockHover,_ count:Int = 9,zoom:CGFloat = 0.75) -> DockGeometry {
+            DockGeometry(area:CGRect(x:0,y:0,width:1470,height:923),edge:.bottom,size:48,length:0.92,zoom:zoom,hover:hover,spans:Array(repeating:1,count:count))
         }
-        precondition(sizes == goal && (12...45).contains(frames))
-        // Like in macOS: the icons rise once without a jump, and from then on they are where the pointer is.
-        let close = DockSwell()
-        _ = close.follow([0,0],touched:false,at:0,softly:true,closely:true)
-        var step = close.follow([36,18],touched:true,at:50,softly:true,closely:true),time = 50.0,largest:CGFloat = 0
-        while !close.resting && time < 51 {
-            time += 1.0/60
-            let next = close.follow([36,18],touched:true,at:time,softly:true,closely:true)
-            largest = max(largest,next[0]-step[0]);step = next
+        func near(_ a:[CGFloat],_ b:[CGFloat],_ gap:CGFloat = 0.001) -> Bool { a.count == b.count && zip(a,b).allSatisfy { abs($0-$1) < gap } }
+        func share(_ seconds:Double) -> CGFloat { (1-cos(.pi*min(1,max(0,seconds/0.125))))/2 }
+        // What the Dock of macOS does with icons of 50 points that grow to 88: how wide its places are, this far from the pointer.
+        let measured = DockGeometry(area:CGRect(x:0,y:0,width:1470,height:923),edge:.bottom,size:50,length:0.92,zoom:0.76,hover:.magnify,spans:Array(repeating:1,count:15))
+        let around = measured.tiles(pointer:measured.center(7))
+        precondition(measured.unit == 50 && near((7...11).map { around[$0].room },[92,86.89,72.88,56.44,54],0.15),"\(around.map(\.room))")
+        precondition(abs(around[7].scale*50-88) < 0.001 && abs(measured.extent(around).start+73.41) < 0.01)
+        let wave = row(.magnify),swell = DockSwell(),flat = [CGFloat](repeating:0,count:9)
+        precondition(swell.look(at:wave,pointer:nil,keyboard:nil,now:0,softly:true) == flat && swell.resting && swell.place == nil)
+        swell.wake(at:100)
+        for frame in 0...7 {
+            // The pointer goes on moving while the icons rise.
+            let time = Double(frame)/60,pointer = 120+CGFloat(frame)*9
+            let sizes = swell.look(at:wave,pointer:pointer,keyboard:nil,now:100+time,softly:true)
+            precondition(near(sizes,wave.pulls(pointer:pointer).map { $0*share(time) }) && swell.place == pointer && !swell.resting,"\(frame)")
         }
-        precondition(step == [36,18] && largest < 3.5 && (50.25...50.6).contains(time),"\(largest) \(time)")
-        for place in 0..<20 {
-            let goal = [36-CGFloat(place),18+CGFloat(place)]
-            precondition(close.follow(goal,touched:true,at:time+Double(place)/60,softly:true,closely:true) == goal)
+        var time = 100+8/60.0
+        for pointer in stride(from:CGFloat(20),to:wave.span,by:37) {
+            time += 1/60.0
+            precondition(swell.look(at:wave,pointer:pointer,keyboard:nil,now:time,softly:true) == wave.pulls(pointer:pointer) && swell.resting)
         }
-        let left = close.follow([0,0],touched:false,at:60,softly:true,closely:true)
-        precondition(left == [17,37] && !close.resting,"Leaving is soft again")
-        precondition(swell.follow([1,2],touched:true,at:9,softly:true) == [1,2] && swell.follow([5,0],touched:true,at:10,softly:false) == [5,0])
+        let end = swell.place!
+        swell.wake(at:200)
+        for frame in 1...7 {
+            let sizes = swell.look(at:wave,pointer:nil,keyboard:nil,now:200+Double(frame)/60,softly:true)
+            precondition(near(sizes,wave.pulls(pointer:end).map { $0*(1-share(Double(frame)/60)) }) && swell.place == end)
+        }
+        precondition(swell.look(at:wave,pointer:nil,keyboard:nil,now:200+8/60.0,softly:true) == flat && swell.resting)
+        // Turning around halfway is no jump, and neither is a hiccup or a date from before the pause.
+        swell.wake(at:300)
+        precondition(swell.look(at:wave,pointer:200,keyboard:nil,now:250,softly:true) == flat && !swell.resting)
+        let half = swell.look(at:wave,pointer:200,keyboard:nil,now:300+1/30.0,softly:true)
+        precondition(near(half,wave.pulls(pointer:200).map { $0*share(1/30.0) }))
+        let late = swell.look(at:wave,pointer:200,keyboard:nil,now:309,softly:true)
+        precondition(near(late,wave.pulls(pointer:200).map { $0*share(2/30.0) }))
+        precondition(near(swell.look(at:wave,pointer:nil,keyboard:nil,now:309+1/60.0,softly:true),wave.pulls(pointer:200).map { $0*share(2/30.0-1/60.0) }))
+        // Another app in the row doesn't let the icons fall and rise anew.
+        for frame in 1...8 { _ = swell.look(at:wave,pointer:200,keyboard:nil,now:310+Double(frame)/60,softly:true) }
+        precondition(swell.look(at:row(.magnify,10),pointer:200,keyboard:nil,now:311,softly:true) == row(.magnify,10).pulls(pointer:200))
+        // The keyboard sends the wave from one icon to the next.
+        let first = row(.magnify,10).center(2),second = row(.magnify,10).center(6)
+        var places:[CGFloat] = []
+        for frame in 0...20 {
+            _ = swell.look(at:row(.magnify,10),pointer:nil,keyboard:frame < 10 ? first:second,now:312+Double(frame)/60,softly:true)
+            places.append(swell.place!)
+        }
+        precondition(places[9] == first && places[20] == second && zip(places[9...],places[10...]).allSatisfy { $1 >= $0 && $1-$0 < (second-first)*0.27 },"\(places)")
+        // One icon alone: the next one rises while the last one goes.
+        let alone = row(.single),lift = DockSwell()
+        lift.wake(at:0)
+        for frame in 0...9 { _ = lift.look(at:alone,pointer:alone.center(3),keyboard:nil,now:Double(frame)/60,softly:true) }
+        lift.wake(at:1)
+        let passing = lift.look(at:alone,pointer:alone.center(4),keyboard:nil,now:1+1/30.0,softly:true)
+        precondition(abs(passing[3]-36*(1-share(1/30.0))) < 0.001 && abs(passing[4]-36*share(1/30.0)) < 0.001 && passing.filter { $0 > 0 }.count == 2,"\(passing)")
+        for hover in DockHover.allCases {
+            for zoom in [CGFloat(0),0.75] {
+                let g = row(hover,zoom:zoom),still = DockSwell()
+                _ = still.look(at:g,pointer:nil,keyboard:nil,now:0,softly:false)
+                precondition(still.look(at:g,pointer:g.center(4),keyboard:nil,now:1,softly:false) == g.pulls(pointer:g.center(4)) && still.resting)
+                precondition(still.look(at:g,pointer:nil,keyboard:nil,now:1,softly:false) == flat && still.resting)
+            }
+        }
         // The place of the hidden Dock of macOS belongs to the one that replaces it, also while macOS still keeps it free.
         let display = CGRect(x:0,y:0,width:1470,height:956)
         for free in [CGRect(x:0,y:76,width:1470,height:847),CGRect(x:0,y:0,width:1470,height:923),CGRect(x:80,y:0,width:1390,height:923)] {

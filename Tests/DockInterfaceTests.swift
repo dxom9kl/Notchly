@@ -1242,6 +1242,34 @@ struct DockInterfaceTests {
             try render(view,"hover-"+edge.rawValue,layout.frame.size)
             bar.track(.init(x:-300,y:-300))
             precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            // Thrown against the edge of the display, the pointer still means the icon beside it. Another display doesn't count.
+            let box = layout.geometry.box,middle = layout.geometry.center(2)
+            let (brink,beyond) = switch edge {
+            case .bottom: (CGPoint(x:box.minX+middle,y:screen.minY),CGPoint(x:box.minX+middle,y:screen.minY-1))
+            case .left: (CGPoint(x:screen.minX,y:box.maxY-middle),CGPoint(x:screen.minX-1,y:box.maxY-middle))
+            case .right: (CGPoint(x:screen.maxX.nextDown,y:box.maxY-middle),CGPoint(x:screen.maxX+1,y:box.maxY-middle))
+            }
+            bar.track(beyond)
+            precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            bar.track(brink)
+            precondition(bar.pointer.flatMap(layout.geometry.hit) == 2 && !bar.panel.ignoresMouseEvents)
+            bar.track(beyond)
+            precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            // The wave holds up to five points above the raised icon.
+            let top = layout.geometry.amplification*layout.geometry.unit-layout.geometry.pad
+            func above(_ distance:CGFloat) -> CGPoint {
+                switch edge {
+                case .bottom: CGPoint(x:box.minX+middle,y:box.maxY+top+distance)
+                case .left: CGPoint(x:box.maxX+top+distance,y:box.maxY-middle)
+                case .right: CGPoint(x:box.minX-top-distance,y:box.maxY-middle)
+                }
+            }
+            for (distance,held) in [(CGFloat(4.5),true),(5.5,false)] {
+                bar.track(brink)
+                bar.track(above(max(distance,distance-top)))
+                precondition((bar.pointer != nil) == held,"\(edge) \(distance)")
+                bar.track(.init(x:-300,y:-300))
+            }
             if edge == .bottom {
                 store.options.autoHide = true
                 let menu = NSMenu()
