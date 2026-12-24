@@ -91,18 +91,30 @@ final class VolumeKeys: @unchecked Sendable {
         var steps = false, mute = false
         var display = false, keyboard = false, transport = false
 
-        /// A passive Core Audio callback can follow a key left to macOS.
-        /// Only present changes whose matching key we own on this device.
-        func presentsChange(from old: VolumeLevel?, to level: VolumeLevel) -> Bool {
-            guard let old, old != level else { return false }
-            return old.muted != level.muted ? mute : steps
+        func accepts(_ action:Action) -> Bool {
+            switch action {
+            case .sound(let key): return key == .mute ? mute:steps
+            case .light(let key): return key.source == .display ? display:keyboard
+            case .transport: return transport
+            }
         }
     }
     enum Action: Equatable {
         case sound(VolumeKey), light(LightKey), transport(MediaCommand)
     }
     struct Press {
-        let action: Action, pressed: Bool, fine: Bool, shift: Bool
+        let action: Action, pressed: Bool, fine: Bool, shift: Bool, repeated: Bool
+
+        // Keep the entire press (including key-up) away from the system HUD.
+        // Only incremental adjustments may repeat while the key is held.
+        var delivers:Bool {
+            guard pressed && repeated else { return true }
+            switch action {
+            case .sound(let key): return key != .mute
+            case .light(let key): return key.direction != .toggle
+            case .transport: return false
+            }
+        }
 
         var consumes: Bool {
             if case .transport = action { return false }
@@ -140,13 +152,11 @@ final class VolumeKeys: @unchecked Sendable {
 
     func want(_ new: Wanted) { lock.withLock { wanted = new } }
 
-    func presentsChange(from old: VolumeLevel?, to level: VolumeLevel) -> Bool {
-        guard let tap, CGEvent.tapIsEnabled(tap: tap) else { return false }
-        return lock.withLock { wanted.presentsChange(from: old, to: level) }
-    }
+    var active:Bool { tap.map { CGEvent.tapIsEnabled(tap:$0) } ?? false }
 
     /// The thread keeps this object until it has ended.
     func stop() {
+        want(.init())
         if let tap { CFMachPortInvalidate(tap) }
         lock.withLock { loop.map(CFRunLoopStop) }
     }
@@ -154,14 +164,22 @@ final class VolumeKeys: @unchecked Sendable {
     /// Whether macOS doesn't get this event.
     private func takes(_ type: CGEventType, _ event: CGEvent) -> Bool {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            if type == .tapDisabledByTimeout, let tap, AXIsProcessTrusted() {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
             return false
         }
         guard event.type.rawValue == 14, let subtype = CGEventField(rawValue: 99), let data = CGEventField(rawValue: 149),
               event.getIntegerValueField(subtype) == 8,
               let press = Self.route(Int(event.getIntegerValueField(data)), flags: event.flags,
                                      wanted: lock.withLock({ wanted })) else { return false }
-        DispatchQueue.main.async { [tell] in tell(press) }
+        if press.delivers {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.lock.withLock({ self.wanted.accepts(press.action) }),
+                      self.active, AXIsProcessTrusted() else { return }
+                self.tell(press)
+            }
+        }
         return press.consumes
     }
 
@@ -173,15 +191,14 @@ final class VolumeKeys: @unchecked Sendable {
               !flags.contains(.maskControl), !flags.contains(.maskCommand) else { return nil }
         let action: Action
         if let (key, _) = VolumeKey.read(data) {
-            guard key == .mute ? wanted.mute : wanted.steps else { return nil }
             action = .sound(key)
         } else if let key = LightKey(code: code) {
-            guard key.source == .display ? wanted.display : wanted.keyboard else { return nil }
             action = .light(key)
-        } else if wanted.transport, phase == 0x0A, data & 1 == 0, let key = MediaCommand(code: code) {
+        } else if phase == 0x0A, data & 1 == 0, let key = MediaCommand(code: code) {
             action = .transport(key)
         } else { return nil }
-        return Press(action: action, pressed: phase == 0x0A, fine: option, shift: shift)
+        guard wanted.accepts(action) else { return nil }
+        return Press(action: action, pressed: phase == 0x0A, fine: option, shift: shift, repeated:data & 1 != 0)
     }
 }
 
@@ -212,17 +229,26 @@ final class Volume {
     var observed: (VolumeLevel?) -> Void = { _ in }
     var output: VolumeLevel? { level }
     func setOutput(_ new:VolumeLevel) {
-        guard let device = device ?? SoundDevice.current() else { return }
+        guard (0...1).contains(new.share), let device = device ?? SoundDevice.current(), SoundDevice.canChange(device) else { return }
         level = new
-        quietUntil = Date(timeIntervalSinceNow:0.18)
+        settle(after:0.18)
         work.async { SoundDevice.set(new,of:device) }
     }
     private var device: AudioObjectID?
     private var level: VolumeLevel? { didSet { if level != oldValue { observed(level) } } }
     private var keys: VolumeKeys?
-    var hasKeys: Bool { keys != nil }
     /// The device answers a moment after a key. Until then its old values don't count.
-    private var quietUntil = Date.distantPast
+    private var quietUntil:TimeInterval = 0
+    private var refresh:Task<Void,Never>?
+    private func settle(after interval:TimeInterval) {
+        quietUntil = ProcessInfo.processInfo.systemUptime+interval
+        refresh?.cancel()
+        refresh = Task { [weak self] in
+            do { try await Task.sleep(for:.seconds(interval)) } catch { return }
+            self?.quietUntil = 0
+            self?.look()
+        }
+    }
     private let work = DispatchQueue(label: "obriy.volume", qos: .userInteractive)
     // Functions instead of blocks: Core Audio recognizes a function again when it has to be removed.
     private static let changed: AudioObjectPropertyListenerProc = { _, _, _, info in
@@ -261,6 +287,8 @@ final class Volume {
         var address = SoundDevice.selected
         AudioObjectRemovePropertyListener(AudioObjectID(kAudioObjectSystemObject), &address, Self.switched, me)
         listen(false)
+        refresh?.cancel()
+        quietUntil = 0
         device = nil
         level = nil
         takeKeys()
@@ -280,26 +308,23 @@ final class Volume {
         listen(false)
         device = SoundDevice.current()
         level = device.flatMap(SoundDevice.level)
-        quietUntil = Date(timeIntervalSinceNow: 1.2)
+        refresh?.cancel()
+        quietUntil = 0
         listen(true)
         wantKeys()
     }
 
     private func look() {
-        guard let device, let now = SoundDevice.level(of: device) else { return }
-        guard Date() > quietUntil else {
-            // After a key the bar already shows where the volume is going.
-            if !hasKeys { level = now }
-            return
-        }
-        guard now != level else { return }
-        let old = level
-        level = now
-        // A newly granted permission applies to the next press. macOS already
-        // handled this one and may have displayed its own indicator.
-        guard enabled else { return }
-        guard let keys, AXIsProcessTrusted() else { takeKeys(); return }
-        if keys.presentsChange(from: old, to: now) { announce(now) }
+        guard ProcessInfo.processInfo.systemUptime >= quietUntil,
+              let device, let now = SoundDevice.level(of:device) else { return }
+        sync(now)
+        if enabled && (keys?.active != true || !AXIsProcessTrusted()) { takeKeys() }
+    }
+
+    // Core Audio also reports the slider, Bluetooth, Siri and keys left to
+    // macOS. Update the live tile only. The handled key is the single HUD source.
+    func sync(_ now:VolumeLevel) {
+        if (0...1).contains(now.share), now != level { level = now }
     }
 
     func takeKeys() {
@@ -308,16 +333,19 @@ final class Volume {
             keys = nil
             return
         }
-        guard keys == nil else { wantKeys(); return }
+        if keys?.active == true { wantKeys(); return }
+        keys?.stop()
         keys = VolumeKeys { [weak self] press in
+            guard let self, !self.rests else { return }
             switch press.action {
             case .sound(let key):
-                if press.pressed { self?.change(key, fine: press.fine) }
+                guard self.enabled else { return }
+                if press.pressed { self.change(key, fine: press.fine) }
                 else if key != .mute { Self.pop(shift: press.shift && !press.fine) }
             case .light(let key):
-                if press.pressed { self?.brightness.press(key, fine: press.fine) }
+                if press.pressed { self.brightness.press(key, fine: press.fine) }
             case .transport(let key):
-                self?.transport(key)
+                if self.indicators.transport { self.transport(key) }
             }
         }
         wantKeys()
@@ -339,11 +367,11 @@ final class Volume {
     }
 
     private func change(_ key: VolumeKey, fine: Bool) {
-        guard let device, let old = Date() < quietUntil ? level : SoundDevice.level(of: device) else { return }
+        guard let device, let old = ProcessInfo.processInfo.systemUptime < quietUntil ? level : SoundDevice.level(of: device) else { return }
         var new = old
         if key == .mute { new.muted.toggle() } else { new = old.stepped(up: key == .up, fine: fine) }
         level = new
-        quietUntil = Date(timeIntervalSinceNow: 0.35)
+        settle(after:0.35)
         work.async { SoundDevice.set(new, of: device) }
         announce(new)
     }
