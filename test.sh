@@ -6,18 +6,37 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
 only=" $* "
 
-# Every test is a small program of its own, built from just the sources that it needs.
+# The hosted Mac job also builds and opens the app within a 20 minute limit.
+# Compile up to three binaries at once there. Run every test in the original
+# order so tests using the pasteboard, app services or fixtures stay isolated.
+parallel=1
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then parallel=3; fi
+first=0
+next=0
+trap 'wait || true' EXIT
+
+finish_test() {
+    local name="${names[$first]}"
+    wait "${compilers[$first]}"
+    first=$((first+1))
+    if [[ "$name" == LanguageTests ]]; then
+        # Bundle.main resolves the catalog beside the standalone test tool.
+        cp Resources/Russian.json "$BUILD/Russian.json"
+    fi
+    echo "Run $name"
+    "$BUILD/$name"
+}
+
 run() {
     local name="$1"
     shift
     [[ "$only" == "  " || "$only" == *" $name "* ]] || return 0
     swiftc -whole-module-optimization -Onone -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" \
-        "$@" "Tests/$name.swift" -o "$BUILD/$name"
-    if [[ "$name" == LanguageTests ]]; then
-        # Bundle.main resolves the catalog beside the standalone test tool.
-        cp Resources/Russian.json "$BUILD/Russian.json"
-    fi
-    "$BUILD/$name"
+        "$@" "Tests/$name.swift" -o "$BUILD/$name" &
+    compilers[$next]=$!
+    names[$next]="$name"
+    next=$((next+1))
+    if (( next - first >= parallel )); then finish_test; fi
 }
 
 run MediaTests Sources/OutputDevices.swift Sources/YouTube.swift Sources/MediaOptions.swift
@@ -95,3 +114,4 @@ run DockUtilitiesTests Sources/DockUtilities.swift
 run ClockPulseTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/ClockPulse.swift
 run DockSceneTests Sources/DockSceneMotion.swift
 run AgentBalanceTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/AgentUsage.swift Sources/AgentSources.swift Sources/Agents.swift Sources/UpdateOffers.swift
+while (( first < next )); do finish_test; done
