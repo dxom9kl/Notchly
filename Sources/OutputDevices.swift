@@ -24,7 +24,9 @@ enum AudioOutputs {
         return Array(ids.prefix(Int(bytes)/stride))
     }
 
-    static func clients() -> [Client] {
+    /// The player needs only audible clients and callers, while the mixer
+    /// also needs paused apps. Skip bundle and PID lookups for idle entries.
+    static func clients(onlyRunning:Bool = false) -> [Client] {
         objects(kAudioHardwarePropertyProcessObjectList).compactMap { id in
             var prop = AudioObjectPropertyAddress(mSelector:kAudioProcessPropertyIsRunningOutput,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
             var flag: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
@@ -32,6 +34,7 @@ enum AudioOutputs {
             var input: UInt32 = 0
             prop.mSelector = kAudioProcessPropertyIsRunningInput
             if AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &input) != noErr { input = 0 }
+            if onlyRunning && flag == 0 && input == 0 { return nil }
             prop.mSelector = kAudioProcessPropertyPID
             var pid: pid_t = 0
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &pid) == noErr,
@@ -90,5 +93,27 @@ struct SourceSelection {
         if let current, candidates.contains(current) { return current }
         if let front, candidates.contains(front) { return front }
         return candidates.sorted().first
+    }
+}
+
+/// Event notifications still handle playback changes immediately. This is
+/// the fallback when a client misses a notification or only metadata changes.
+struct PlaybackCadence:Equatable {
+    var visible = false
+    var selected = false
+    var playing = false
+    var browser = false
+    var saving = false
+    var suspended = false
+    var interval:TimeInterval? {
+        if suspended { return nil }
+        if visible { return saving ? 1:0.8 }
+        if browser { return saving ? 1.8:1.2 }
+        if playing { return saving ? 2.3:1.2 }
+        if selected { return saving ? 3.6:2.0 }
+        return saving ? 7.5:4.0
+    }
+    var tolerance:TimeInterval {
+        min(1,(interval ?? 0)*(visible ? 0.12:0.22))
     }
 }

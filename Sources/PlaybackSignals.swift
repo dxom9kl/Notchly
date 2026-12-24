@@ -8,11 +8,12 @@ final class PlaybackSignals {
     private let system = AudioObjectID(kAudioObjectSystemObject)
     private var clients: [AudioObjectID: [AudioObjectPropertySelector]] = [:]
     private var pending = false
+    private var dirty = false
     private var stopped = false
     private let notify: () -> Void
     private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in self?.schedule() }
     private lazy var changedClients: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
-        self?.observeClients()
+        self?.dirty = true
         self?.schedule()
     }
 
@@ -60,6 +61,7 @@ final class PlaybackSignals {
         queue.asyncAfter(deadline: .now() + .milliseconds(18)) { [weak self] in
             guard let self, !self.stopped else { return }
             self.pending = false
+            if self.dirty { self.dirty = false; self.observeClients() }
             self.notify()
         }
     }

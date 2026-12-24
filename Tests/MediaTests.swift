@@ -4,6 +4,22 @@ import JavaScriptCore
 @main
 struct MediaTests {
     static func main() {
+        func ticks(_ cadence:PlaybackCadence) -> Int { cadence.interval.map { Int(3600 / $0) } ?? 0 }
+        for flags in 0..<32 {
+            var cadence = PlaybackCadence(visible:flags & 1 != 0,selected:flags & 2 != 0,playing:flags & 4 != 0,
+                                           browser:flags & 8 != 0,saving:flags & 16 != 0)
+            let active = ticks(cadence)
+            precondition(active > 0 && cadence.tolerance > 0 && cadence.tolerance < cadence.interval!)
+            cadence.suspended = true
+            precondition(ticks(cadence) == 0)
+            cadence.suspended = false
+            precondition(ticks(cadence) == active)
+            cadence.saving = true
+            precondition(ticks(cadence) <= active)
+        }
+        let foreground = ticks(.init(visible:true))
+        precondition(foreground == 4500 && ticks(.init()) == 900 && ticks(.init(saving:true)) == 480)
+        precondition(ticks(.init(playing:true)) < foreground && ticks(.init(browser:true)) < foreground)
         let spotify = "com.spotify.client"
         let chrome = "com.google.Chrome"
         let music = "com.apple.Music"

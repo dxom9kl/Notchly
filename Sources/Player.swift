@@ -223,7 +223,8 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var signalSource: PlaybackSignals?
     private var options = MediaOptions()
     private var lastClients: [AudioOutputs.Client] = []
-    private var lastScan = Date.distantPast
+    private var signalEpoch = 0
+    private var monitoring = false
     private var scanAgain = false
     private var snapshots: [String: BrowserSnapshot] = [:]
     private var checks: [String: UUID] = [:]
@@ -282,12 +283,58 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private let local = "ua.obriy.audio"
     var visible = false {
         didSet {
-            timer?.tolerance = Self.tolerance(visible)
+            guard visible != oldValue else { return }
+            reschedule()
             if visible { refresh() }
         }
     }
-    /// Nobody sees the seconds of a song in a closed panel. Then macOS may wake Notchly up together with others, which saves the battery.
-    private static func tolerance(_ visible: Bool) -> TimeInterval { visible ? 0.12 : 0.35 }
+    var savingPower = false {
+        didSet { if savingPower != oldValue { reschedule() } }
+    }
+    var suspended = false {
+        didSet {
+            guard suspended != oldValue, monitoring else { return }
+            signalEpoch &+= 1
+            if suspended {
+                timer?.invalidate()
+                timer = nil
+                signalSource?.stop()
+                signalSource = nil
+                scanAgain = false
+                endProbe()
+                checks.removeAll()
+                displayedSnapshot = nil
+            } else {
+                observeOutput()
+                refresh()
+            }
+        }
+    }
+    private func observeOutput() {
+        let epoch = signalEpoch
+        signalSource = PlaybackSignals { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.signalEpoch == epoch else { return }
+                self.scan()
+            }
+        }
+        reschedule()
+    }
+    private func reschedule() {
+        guard monitoring else { return }
+        let cadence = PlaybackCadence(visible:visible,selected:bundle != nil,playing:isPlaying,
+                                      browser:!snapshots.isEmpty,saving:savingPower,suspended:suspended)
+        guard timer?.timeInterval != cadence.interval else { return }
+        timer?.invalidate()
+        timer = nil
+        guard let interval = cadence.interval else { return }
+        let tick = Timer(timeInterval:interval,repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scan() }
+        }
+        tick.tolerance = cadence.tolerance
+        RunLoop.main.add(tick,forMode:.common)
+        timer = tick
+    }
     var picture: NSImage? { artwork ?? sourceIcon }
     var dockSource: String { sourceLabel }
     var dockLocal: Bool { bundle == local }
@@ -315,25 +362,12 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     init(monitor: Bool) {
         super.init()
         guard monitor else { return }
-        signalSource = PlaybackSignals { [weak self] in
-            DispatchQueue.main.async { [weak self] in self?.scan() }
-        }
+        monitoring = true
+        observeOutput()
         for source in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(playbackChanged(_:)),
                 name: .init(source), object: nil, suspensionBehavior: .deliverImmediately)
         }
-        let tick = Timer(timeInterval: 0.8,repeats:true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                // Device notifications still wake the player immediately while idle.
-                if self.visible || self.bundle != nil || !self.snapshots.isEmpty || -self.lastScan.timeIntervalSinceNow >= 3.2 {
-                    self.scan()
-                }
-            }
-        }
-        tick.tolerance = Self.tolerance(visible)
-        RunLoop.main.add(tick,forMode:.common)
-        timer = tick
     }
 
     deinit {
@@ -346,7 +380,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     @objc private func playbackChanged(_ notification: Notification) {
         let id = notification.name.rawValue.hasPrefix("com.spotify") ? AudioSource.spotify.rawValue : AudioSource.music.rawValue
-        guard options.allows(id) else { return }
+        guard !suspended, options.allows(id) else { return }
         if id == bundle, let state = (notification.userInfo?["Player State"] as? String)?.lowercased() {
             if state == "paused" || state == "stopped" {
                 changingUntil = Date(timeIntervalSinceNow: 0.32)
@@ -386,13 +420,13 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
         guard !scanning else { scanAgain = true; return }
         scanning = true
-        lastScan = Date()
+        let epoch = signalEpoch
         outputs.async { [weak self] in
-            let clients = AudioOutputs.clients()
+            let clients = AudioOutputs.clients(onlyRunning:true)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
-                self.detect(clients)
+                if !self.suspended && self.signalEpoch == epoch { self.detect(clients) }
                 if self.scanAgain { self.scanAgain = false; self.scan() }
             }
         }
@@ -408,6 +442,8 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func detect(_ clients: [AudioOutputs.Client]) {
+        guard !suspended else { return }
+        defer { reschedule() }
         lastClients = clients
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let enabled = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter {

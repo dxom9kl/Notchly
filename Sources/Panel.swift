@@ -472,6 +472,7 @@ final class IslandController: NSObject {
         hub.monitor.suspended = true
         hub.power.suspended = true
         hub.volume.rests = true
+        hub.player.suspended = true
         hub.widgets.day.suspended = true
         dock.resting = true
         bottom.refresh()
@@ -488,11 +489,11 @@ final class IslandController: NSObject {
         hub.monitor.suspended = false
         hub.power.suspended = false
         hub.volume.rests = false
+        hub.player.suspended = false
         dock.resting = false
         hub.widgets.day.suspended = false
         hub.widgets.clocks.refresh()
         screenChanged()
-        hub.player.refresh()
         hub.relay.wake()
         AgentActivityMonitor.shared.rescan()
     }

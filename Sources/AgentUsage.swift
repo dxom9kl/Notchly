@@ -222,27 +222,55 @@ extension AgentUsage {
 /// Looks for the last line with something in it, from the end of a log that can be very long.
 enum LogTail {
     static func last<T>(of url: URL, with marker: String, reach: Int = 4 << 20, piece: Int = 1 << 18, read: (Data) -> T?) -> T? {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard reach > 0,piece > 0,!marker.isEmpty,let file = try? FileHandle(forReadingFrom:url) else { return nil }
         defer { try? file.close() }
         guard var end = try? file.seekToEnd() else { return nil }
         let lowest = end > UInt64(reach) ? end - UInt64(reach) : 0
         let marker = Data(marker.utf8)
-        var rest = Data()
+        // A long row may span hundreds of reads. Keep its parts in reverse
+        // order and join them only once, after its beginning is known.
+        var tail:[Data] = []
+        var held = 0
+        func parse(_ head:Data) -> T? {
+            guard head.count + held >= marker.count else {
+                tail.removeAll(keepingCapacity:true)
+                held = 0
+                return nil
+            }
+            var line = head
+            if held > 0 {
+                line.reserveCapacity(head.count+held)
+                for part in tail.reversed() { line.append(part) }
+                tail.removeAll(keepingCapacity:true)
+                held = 0
+            }
+            guard line.range(of:marker) != nil else { return nil }
+            return read(Data(line))
+        }
         while end > lowest {
             let start = max(lowest, end > UInt64(piece) ? end - UInt64(piece) : 0)
-            guard (try? file.seek(toOffset: start)) != nil, let part = try? file.read(upToCount: Int(end - start)) else { return nil }
-            let text = part + rest
+            let bytes = Int(end-start)
+            guard (try? file.seek(toOffset:start)) != nil,let part = try? file.read(upToCount:bytes),
+                  part.count == bytes else { return nil }
             end = start
-            // The first line may be cut. It waits for the piece before it.
-            var whole = text.startIndex
-            if start > 0 {
-                guard let line = text.firstIndex(of: 10) else { rest = text; continue }
-                rest = text[..<line]
-                whole = text.index(after: line)
+            // Do not split or walk the whole block when the newest line
+            // already contains a complete state transition.
+            var boundary = part.endIndex
+            let answer:T? = part.withUnsafeBytes { (buffer:UnsafeRawBufferPointer) in
+                var i = buffer.count
+                while i > 0 {
+                    i -= 1
+                    guard buffer[i] == 10 else { continue }
+                    let index = part.startIndex+i
+                    if let result = parse(part[(index+1)..<boundary]) { return result }
+                    boundary = index
+                }
+                return nil
             }
-            for line in text[whole...].split(separator: 10).reversed() where line.range(of: marker) != nil {
-                if let found = read(Data(line)) { return found }
-            }
+            if let answer { return answer }
+            let prefix = part[..<boundary]
+            if start == 0 { return parse(prefix) }
+            if !prefix.isEmpty { tail.append(prefix);held += prefix.count }
         }
         return nil
     }

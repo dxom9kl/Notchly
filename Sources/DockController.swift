@@ -328,9 +328,12 @@ final class DockController {
         hub.power.$battery.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] power in
             guard let self,serving else { return }
             store.batteryPowered = power?.onAC == false
-            let previous = store.batterySaver
             store.updateEnergy()
-            if previous != store.batterySaver { sources();switcher.refreshBadges() }
+        }.store(in:&updates)
+        store.$batterySaver.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] saving in
+            guard let self else { return }
+            hub.player.savingPower = saving
+            if serving { sources();switcher.refreshBadges() }
         }.store(in:&updates)
         store.$activePID.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.switcher.refreshBadges() }.store(in:&updates)
