@@ -19,6 +19,7 @@ mkdir -p "$sparkle"
 tar -xf "$archive" -C "$sparkle" Sparkle.framework LICENSE bin
 ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$DEST/Frameworks/Sparkle.framework"
 cp "$sparkle/LICENSE" "$DEST/Resources/Sparkle-LICENSE.txt"
+cp Resources/Glasswork-LICENSE.txt "$DEST/Resources/"
 # Synced build directories can retain Finder metadata on nested XPC bundles between builds.
 xattr -rd com.apple.FinderInfo "$DEST/Frameworks/Sparkle.framework" 2>/dev/null || true
 codesign --verify --strict --deep "$DEST/Frameworks/Sparkle.framework"
@@ -32,7 +33,9 @@ fi
 cp Resources/{Notchly.icns,NotchlyMark.png,NotchlyMusic.png,NotchlyFiles.png} "$DEST/Resources/"
 # The plugin that passes the limits of Claude on.
 ditto --noextattr --norsrc Resources/claude-plugin "$DEST/Resources/claude-plugin"
-for locale in uk en; do
+ditto --noextattr --norsrc Resources/Phosphor "$DEST/Resources/Phosphor"
+cp Resources/Russian.json "$DEST/Resources/"
+for locale in uk en ru; do
     mkdir -p "$DEST/Resources/$locale.lproj"
     cp "Resources/$locale.lproj/InfoPlist.strings" "$DEST/Resources/$locale.lproj/"
 done

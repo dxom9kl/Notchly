@@ -8,18 +8,20 @@ extension Color {
 }
 
 extension DockTheme {
-    var bright: Bool { self == .stereo || self == .frost || self == .prism }
+    var bright: Bool { self == .stereo || self == .railway }
+    var optical: Bool { [.aurora,.clear,.frost,.prism,.spectrum].contains(self) }
     var foreground: Color { bright ? Color(dock: 0x1b2235) : .white }
     var accent: Color {
         let rgb: UInt32
         switch self {
-        case .tiles: rgb = 0xff857e
-        case .stereo: rgb = 0xcc5500
-        case .graphite: rgb = 0xd6d6da
-        case .sunset,.rain,.reef: rgb = 0x69fff7
-        case .coffee,.winter,.meadow,.railway: rgb = 0xffda8b
-        case .pixelNight,.aurora,.spectrum: rgb = 0xf7afff
-        case .prism,.frost: rgb = 0x4941ae
+        case .tiles: rgb = 0xfb6947
+        case .stereo: rgb = 0xff9847
+        case .graphite: rgb = 0xcdcdd4
+        case .sunset: rgb = 0x5becfa
+        case .coffee,.winter,.pixelNight: rgb = 0xffb55d
+        case .rain: rgb = 0xe1fb5a
+        case .meadow: rgb = 0xef6253
+        case .railway: rgb = 0x419850
         default: rgb = 0xffffff
         }
         return Color(dock:rgb)
@@ -27,53 +29,56 @@ extension DockTheme {
     var colors: [Color] {
         let set: [UInt32]
         switch self {
-        case .glass: set = [0x515258,0x303034]
-        case .midnight: set = [0x101017,0x07070b]
-        case .tiles: set = [0x272431,0x1f1a25]
-        case .stereo: set = [0xf9f7f1,0xbab9ba,0xe1dcd9]
-        case .dew: set = [0x274160,0x283053]
-        case .filament: set = [0x46423d,0x211f21]
-        case .graphite: set = [0x484d55,0x23252a]
-        case .mist: set = [0x6a788c,0x2d334a]
-        case .aurora: set = [0x21495c,0x354475,0x56356d,0x303e56]
-        case .clear: set = [0x475968,0x1e2c3a]
-        case .frost: set = [0xf2f5ff,0xd5d9e2]
-        case .prism: set = [0xe8f3f7,0xb7c4d5]
-        case .spectrum: set = [0x7d365a,0x573795,0x275a80]
-        case .coffee: set = [0x874433,0x592e31,0x39212c]
-        case .sunset: set = [0x9f407d,0x57246c,0x281339]
-        case .pixelNight: set = [0x352461,0x1d1841,0x151029]
-        case .meadow: set = [0x2986a0,0x2d7465,0x23432c]
-        case .winter: set = [0x355586,0x1a315b,0x122545]
-        case .rain: set = [0x342658,0x10162e,0x090f28]
-        case .reef: set = [0x188995,0x105277,0x082e54]
-        case .railway: set = [0x6c3d33,0x8e3725,0x471d25]
+        case .glass: set = [0x444449,0x36363a]
+        case .midnight: set = [0x000000,0x000000]
+        case .tiles: set = [0x202021,0x19191a]
+        case .stereo: set = [0xfffdf9,0xb1aca5,0xeee9df]
+        case .dew,.mist,.aurora,.clear,.spectrum,.prism: set = [0x413e48,0x323039]
+        case .filament: set = [0x241f28,0x1e1920]
+        case .graphite: set = [0x28292c,0x232427]
+        case .frost: set = [0x55515b,0x413f49]
+        case .coffee: set = [0x574039,0x332420]
+        case .sunset: set = [0x311241,0x221436,0x351737]
+        case .pixelNight: set = [0x1b1440,0x463168,0x1d1639]
+        case .meadow: set = [0x51a2dd,0xb6e8ea,0x78b361]
+        case .winter: set = [0x081b33,0x203757,0x38547e]
+        case .rain: set = [0x0a0d26,0x211443,0x07101b]
+        case .reef: set = [0x8fe1da,0x25a8b9,0x08798f]
+        case .railway: set = [0xf1d7b1,0xe2ba87,0xcfa470]
         }
         return set.map(Color.init(dock:))
     }
-    var translucent: Bool { [.glass, .dew, .mist, .clear, .frost, .prism, .aurora].contains(self) }
+    var translucent: Bool { optical || [.glass,.dew,.mist,.filament].contains(self) }
+    var density:Double {
+        switch self {
+        case .glass: return 0.21
+        case .filament: return 0.88
+        case .mist: return 0.52
+        case .frost: return 0.66
+        case .dew,.aurora: return 0.26
+        case .prism: return 0.15
+        default: return 0.07
+        }
+    }
     func radius(_ short: CGFloat) -> CGFloat {
-        if pixel { return 5 }
-        if [.stereo, .rain, .tiles, .railway].contains(self) { return min(14, short * 0.24) }
-        return min(30,short * 0.30)
+        if self == .stereo { return 0.19*short }
+        if short < 42 { return short*0.24 }
+        return min(30,short*0.30)
     }
     var frameColor: Color {
         switch self {
         case .sunset: .pink
         case .rain: .cyan
-        case .coffee, .railway: Color(dock:0xffca83)
-        case .stereo: .brown
-        case .meadow: Color(dock:0xacfb87)
-        case .pixelNight: Color(dock:0xae96eb)
-        case .clear,.prism,.dew: .white
-        default: .white.opacity(0.52)
+        case .coffee: Color(dock:0xffcd99).opacity(0.32)
+        case .railway: Color(dock:0xffebcc)
+        case .stereo: .brown.opacity(0.56)
+        case .meadow: Color(dock:0x895733)
+        case .pixelNight: Color(dock:0xffeece)
+        case .clear,.prism,.dew,.spectrum,.aurora,.frost,.reef: .white
+        default: .white.opacity(0.27)
         }
     }
-    var line: CGFloat {
-        if self == .prism { return 3.5 }
-        if pixel || self == .stereo || self == .railway { return 2 }
-        return self == .clear || self == .sunset ? 1.4 : 0.86
-    }
+    var line: CGFloat { pixel ? 2.25:self == .prism ? 1.6:optical || self == .dew ? 1:0.8 }
 }
 
 struct DockBlur: NSViewRepresentable {
@@ -96,18 +101,24 @@ struct DockSurface: View {
     var backdrop = true
     var reaction: TimeInterval = 0
     var point: CGFloat = 0.5
+    var glass: DockBackdrop?
+    var focus: CGFloat = 0.5
+    var orientation: DockEdge = .bottom
+    var detached: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
 
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
-            let shape = RoundedRectangle(cornerRadius: theme.radius(min(w,h)), style: .continuous)
-            let alpha = theme == .clear ? 0.085 : (theme == .glass ? 0.19 : 0.76)
+            let edge = vertical ? (orientation == .left ? DockEdge.left:.right):.bottom
+            let short = min(w,h)
+            let rise = theme == .dew ? short*0.18:0
+            let cut = theme == .mist ? max(0,min((vertical ? h:w)-short,detached)):0
+            let shape = DockContour(theme:theme,edge:edge,short:short,focus:focus)
+            let tone = theme.frameColor
             ZStack {
-                if theme.translucent && backdrop && !solid { DockMaterial(theme:theme,radius:theme.radius(min(w,h))) }
-                LinearGradient(colors: theme.colors, startPoint: theme == .aurora || theme == .spectrum ? .leading : .top, endPoint: theme == .aurora || theme == .spectrum ? .trailing : .bottom)
-                    .opacity(theme.translucent && !solid && backdrop ? alpha : 1)
+                material(short)
                 if theme.scenic {
                     if animate && !reduce {
                         TimelineView(.animation(minimumInterval: 1/24)) { tick in
@@ -115,31 +126,45 @@ struct DockSurface: View {
                         }
                     } else { scene(3.0) }
                 }
-                if theme == .glass || theme == .dew || theme == .prism || theme == .clear {
-                    LinearGradient(stops:[.init(color: .white.opacity(0.16),location:0),
-                                          .init(color:.clear,location:0.51),
-                                          .init(color:.white.opacity(0.04),location:0.94),
-                                          .init(color:.white.opacity(0.21),location:1)], startPoint:.topLeading,endPoint:.bottomTrailing)
-                }
-                if theme == .stereo || theme == .filament {
-                    Canvas { c,s in
-                        for n in stride(from:0,to:Int(s.height),by:3) {
-                            c.fill(Path(CGRect(x:0,y:n,width:Int(s.width),height:1)), with: .color(.black.opacity(0.05)))
-                        }
-                    }
-                }
+                if theme == .stereo { DockStereo(vertical:vertical) }
             }
+            .frame(width:max(0,w+(vertical ? rise:-cut)),height:max(0,h+(vertical ? -cut:rise)))
             .clipShape(shape)
             .overlay {
-                if theme == .glass || theme == .prism || theme == .clear {
-                    shape.inset(by:0.6).strokeBorder(Color.white.opacity(theme == .prism ? 0.31:0.12),lineWidth:1)
-                    shape.stroke(.black.opacity(0.16),lineWidth:0.6)
+                if theme.optical || theme == .dew || theme == .mist {
+                    shape.stroke(.black.opacity(0.22),lineWidth:0.6)
+                    shape.stroke(LinearGradient(colors:[tone.opacity(0.11),tone.opacity(0.87),tone.opacity(0.19),tone.opacity(0.03)],
+                                                startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:theme.line)
+                } else if theme.scenic {
+                    shape.stroke(tone.opacity(0.91),lineWidth:theme.line)
+                } else {
+                    shape.stroke(tone.opacity(0.67),lineWidth:theme.line)
                 }
             }
-            .overlay {
-                shape.strokeBorder(LinearGradient(colors:[theme.frameColor.opacity(0.9),theme.frameColor.opacity(0.26),theme.frameColor.opacity(0.72)], startPoint:.topLeading,endPoint:.bottomTrailing), lineWidth:theme.line)
-            }
-            .shadow(color: theme == .rain || theme == .sunset ? theme.frameColor.opacity(0.3) : .black.opacity(0.28), radius: 6, y: 3)
+            .shadow(color:theme == .rain || theme == .sunset ? tone.opacity(0.48):.black.opacity(backdrop ? 0.23:0.08),
+                    radius:backdrop ? 5:3, y:backdrop ? 2:0.6)
+            .offset(x:edge == .right ? -rise:0,y:vertical ? 0:-rise)
+        }
+    }
+
+    @ViewBuilder private func material(_ short:CGFloat) -> some View {
+        let radius = theme.radius(short)
+        let sample = glass?.sample == true
+        let transparent = theme.translucent && !solid && (backdrop || sample)
+        if transparent && backdrop && !sample { DockMaterial(theme:theme,radius:radius) }
+        if sample && (theme == .dew || theme == .mist || theme == .filament) && !solid {
+            DockSmokedGlass(theme:theme)
+        }
+        LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
+            .opacity(transparent ? theme.density:1)
+        if let glass,theme.optical && !solid {
+            DockLensView(theme:theme,backdrop:glass,radius:radius,opacity:sample ? 1:0.72)
+        }
+        if theme == .glass || theme == .dew || theme == .mist || theme == .filament {
+            LinearGradient(stops:[.init(color:.white.opacity(0.08),location:0),
+                                  .init(color:.clear,location:0.4),
+                                  .init(color:.white.opacity(0.03),location:1)],
+                           startPoint:.topLeading,endPoint:.bottomTrailing)
         }
     }
 

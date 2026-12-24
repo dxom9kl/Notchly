@@ -104,7 +104,7 @@ struct WidgetCalendars {
         var formatter = style
         formatter.timeZone = zone
         formatter.calendar = calendar
-        formatter.locale = Locale(identifier:tr("uk_UA","en_US"))
+        formatter.locale = AppLanguage.current.locale
         return formatter.format(date)
     }
 }

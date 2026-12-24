@@ -9,6 +9,7 @@ struct DockLayout {
     let profile: DockProfile
     let slots: [DockSlot]
     let overflow: [DockSlot]
+    var wallpaper:DockBackdrop?
     var frame: CGRect {
         let g = geometry
         let extra = (g.amplification*g.unit*1.9).rounded(.up)+8
@@ -283,8 +284,9 @@ final class DockController {
             var profile = options.profile(on:key)
             if let preview = store.previewing,profile.id == options.selected { profile.theme = preview }
             let edge = options.locations[key]?.edge ?? options.edge
-            let layout = DockLayout(screen:key,area:screen.visibleFrame,edge:edge,profile:profile,
+            var layout = DockLayout(screen:key,area:screen.visibleFrame,edge:edge,profile:profile,
                                     slots:store.slots(profile,catalog:hub.apps),options:options)
+            if profile.theme.optical { layout.wallpaper = DockBackdrop.desktop(screen,layout.geometry.box) }
             let bar: DockBarState
             if let old = bars[key] {
                 if popup.display == key && (old.layout.geometry.box != layout.geometry.box || old.layout.profile.id != profile.id) {
@@ -362,9 +364,10 @@ final class DockController {
         let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:screen.visibleFrame.minY,width:50,height:5)
         let size = widget == .terminal ? DockTerminal.size(store.options.preferences):widget.popupSize
         let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:screen.visibleFrame,size:size,source:source,
-                             edge:bar?.layout.geometry.edge ?? .bottom,theme:p.theme,style:store.options.popover) {
+                             edge:bar?.layout.geometry.edge ?? .bottom,theme:p.theme,style:store.options.popover,
+                             tray:bar?.shown == true ? bar?.layout.geometry.box:nil,animate:hub.options.behavior.animations) {
             DockWidgetPanel(hub:hub,store:store,entry:entry,widget:widget,profile:p.id,configure:{ [weak self] in
-                self?.store.options.selected = p.id; self?.store.editing = entry.id; self?.openSettings(.dock)
+                self?.store.options.selected = p.id; self?.store.editing = entry.id; self?.openSettings(.dockSpaces)
             },close:{ [weak self] in self?.popup.hide() })
         }
         if yes { useWidget(entry) }
@@ -377,6 +380,6 @@ final class DockController {
         let g = spec.geometry
         let item = spec.slots[i]
         popup.show(item.id,display:spec.screen,screen:spec.area,size:size,source:g.anchor(i),edge:g.edge,
-                   theme:spec.profile.theme,style:store.options.popover,hover:hover,content:content)
+                   theme:spec.profile.theme,style:store.options.popover,hover:hover,tray:g.box,animate:hub.options.behavior.animations,content:content)
     }
 }

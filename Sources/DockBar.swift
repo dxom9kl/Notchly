@@ -17,10 +17,13 @@ struct DockBarView: View {
     var body: some View {
         let tiles = g.tiles(pointer:reduce ? nil:focusPoint)
         let box = g.box, o = spec.origin
+        let focused = hovered ?? spec.slots.firstIndex { $0.app?.processIdentifier == store.activePID }
+        let position = focused.map { g.center($0) / max(1,g.span) } ?? 0.5
+        let tail = spec.slots.count > 1 ? (g.widths.last ?? 0) + g.gap : 0
         ZStack(alignment:.topLeading) {
-            DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact)
+            DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact,
+                        glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail)
                 .frame(width:box.width,height:box.height)
-                .shadow(color:.black.opacity(0.3),radius:5,y:2)
                 .contentShape(Rectangle())
                 .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width) }
                 .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
@@ -76,7 +79,7 @@ struct DockBarView: View {
         let h = v ? g.widths[index]:g.unit
         return DockTileButton(state:state,store:store,hub:hub,slot:slot,index:index,
                               size:CGSize(width:w,height:h),hot:hovered == index,live:animating)
-            .scaleEffect(t.scale)
+            .scaleEffect(t.scale * (theme == .dew && (hovered == index || (hovered == nil && slot.app?.processIdentifier == store.activePID)) ? 1.16:1))
             .position(x:o.x+(v ? across:t.center),y:o.y+(v ? t.center:across))
             .zIndex(hovered == index ? 2:1)
             .transition(.scale(scale:0.68).combined(with:.opacity))
@@ -165,8 +168,8 @@ private struct DockTileButton: View {
                 .frame(width:u*0.84,height:u*0.84)
                 .background(theme.foreground.opacity(hot ? 0.17:0.09),in:RoundedRectangle(cornerRadius:u*0.26))
         } else {
-            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.icons,side:u,foreground:theme.foreground)
-                .saturation(theme == .graphite ? 0.43:theme == .coffee ? 0.68:1)
+            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.icons,side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground)
+                .saturation(theme == .graphite && !selected && !hot ? 0.15:theme == .coffee ? 0.68:1)
                 .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
         }
     }

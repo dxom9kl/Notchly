@@ -3,11 +3,19 @@ import AppKit
 
 struct WindowSettings: SettingsPart {
     @ObservedObject var store: DockStore
+    var motionPage = false
     private var preferences: WindowPreferences { .init(store.options.preferences) }
     @State private var ax = AXIsProcessTrusted()
     @State private var access = CGPreflightScreenCaptureAccess()
 
     var body: some View {
+        if motionPage {
+            DockMotionChoices(store:store)
+            previews
+            transitions
+        } else { switcher }
+    }
+    @ViewBuilder private var switcher:some View {
         group {
             row(tr("Перемикач вікон","Window switcher"),
                 tr("Натисни коротко, щоб повернутись, або утримуй клавішу для вибору. Shift змінює напрямок.",
@@ -48,9 +56,7 @@ struct WindowSettings: SettingsPart {
         Text(tr("Стрілки пересувають вибір, ↩ відкриває, Esc скасовує. W закриває вікно, M згортає, Q завершує програму. У списку додай Shift до команд. Вводь назву або вибери номер 1–9.",
                 "Arrows select, Return opens, Esc cancels. W closes, M minimizes, Q quits. In List, hold Shift for commands. Type to filter or press 1–9 to open."))
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-        previews
         filters
-        transitions
     }
     @ViewBuilder private var previews: some View {
         heading(tr("Попередній перегляд","Previews"))

@@ -21,8 +21,8 @@ struct WidgetClockFace: View {
     let size: CGSize
     var sample = false
     private var u: CGFloat { min(size.width,size.height) }
-    private var fine: Bool { [.seconds,.dial,.watch].contains(widget) && !sample }
-    private var zone: String? { entry.options["zone"] }
+    private var fine: Bool { widget == .seconds && !sample }
+    private var zone: String? { entry.options["zone"] ?? (widget == .world ? "America/New_York":nil) }
 
     var body: some View {
         if sample {
@@ -40,71 +40,98 @@ struct WidgetClockFace: View {
     }
     @ViewBuilder private func face(_ clock: WidgetCalendars) -> some View {
         let digits = clock.digits, time = digits.hours+":"+digits.minutes
+        let hour = String(clock.int(.hour))+":"+digits.minutes
+        let short = clock.format(.dateTime.weekday(.abbreviated)).capitalized
         let day = clock.format(.dateTime.weekday(.abbreviated)).uppercased()
         let month = clock.format(.dateTime.month(.abbreviated)).uppercased()
         Group {
             switch widget {
             case .dial,.watch:
-                AnalogClock(clock:clock,vintage:widget == .watch).frame(width:u*0.98,height:u*0.98)
-            case .dayTime,.world:
+                AnalogClock(clock:clock,vintage:widget == .watch).frame(width:u*0.79,height:u*0.79)
+            case .dayTime,.world,.bigTime:
                 VStack(spacing:0) {
-                    Text(widget == .world ? (zone?.split(separator:"/").last.map(String.init) ?? tr("Місцевий","Local")).replacingOccurrences(of:"_",with:" "):day)
-                        .font(font(0.23)).foregroundStyle(theme.accent.opacity(0.85))
-                    Text(time).font(font(0.4))
-                }
-            case .time,.bigTime,.seconds:
-                Text(widget == .seconds ? time+":"+digits.seconds:time)
-                    .font(font(widget == .bigTime ? 0.76:widget == .seconds ? 0.38:0.5,widget == .bigTime ? .bold:.semibold))
+                    Text(widget == .world ? time:hour).font(font(widget == .bigTime ? 0.46:widget == .world ? 0.29:0.34))
+                    if widget == .world {
+                        let city = zone == "America/New_York" ? tr("Нью-Йорк","New York","Нью-Йорк"):String(zone?.split(separator:"/").last ?? "").replacingOccurrences(of:"_",with:" ")
+                        Text(city).font(font(0.19)).opacity(0.66)
+                    } else {
+                        let date = widget == .bigTime ? clock.format(.dateTime.month(.abbreviated).day()):String(clock.int(.day))
+                        Text(short+", "+date).font(font(0.19)).opacity(0.66)
+                    }
+                }.padding(.horizontal,5)
+            case .time,.seconds:
+                Text(widget == .seconds ? time+":"+digits.seconds:hour)
+                    .font(font(widget == .seconds ? 0.34:0.31))
             case .dayRing:
                 ZStack {
                     WidgetRing(value:clock.dayShare,color:theme.accent,track:theme.foreground,line:u*0.08)
                     Text("\(Int(clock.dayShare*100))%").font(font(0.25))
-                }.frame(width:u*0.94,height:u*0.94)
+                }.frame(width:u*0.84,height:u*0.84)
             case .stacked:
-                VStack(spacing:-u*0.1) {
-                    Text(digits.hours).font(font(0.47,.bold))
-                    Text(digits.minutes).font(font(0.47,.bold)).foregroundStyle(theme.accent)
+                VStack(spacing:-u*0.018) {
+                    Text(digits.hours).font(font(0.34,.bold))
+                    Text(digits.minutes).font(font(0.34,.bold)).opacity(0.58)
                 }
             case .flip:
-                HStack(spacing:3) {
+                HStack(spacing:0) {
                     ForEach([0,1],id:\.self) { part in
                         let text = part == 0 ? digits.hours:digits.minutes
-                        Text(text).font(font(0.46,.bold)).foregroundStyle(.white)
+                        if part == 1 { Text(":").font(font(0.33)).opacity(0.62).frame(width:u*0.14) }
+                        Text(text).font(font(0.47,.bold)).foregroundStyle(.white)
                             .contentTransition(.numericText()).animation(.snappy(duration:0.32),value:text)
-                            .padding(.horizontal,4).frame(height:u*0.83)
-                            .background(LinearGradient(colors:[Color(dock:0x454450),Color(dock:0x18171e)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:u*0.14))
-                            .overlay { Rectangle().fill(.black.opacity(0.6)).frame(height:1) }
+                            .frame(width:u*0.9,height:u*0.79)
+                            .background(Color.white.opacity(0.135),in:RoundedRectangle(cornerRadius:u*0.13))
+                            .overlay { Rectangle().fill(.white.opacity(0.19)).frame(height:0.8) }
                     }
                 }
-            case .dayNumber,.calendar:
-                VStack(spacing:-2) {
-                    Text(widget == .dayNumber ? month:day).font(font(0.21,.bold)).foregroundStyle(Color(dock:0xe45551))
-                    Text("\(clock.int(.day))").font(font(0.51,widget == .dayNumber ? .heavy:.regular)).foregroundStyle(Color(dock:0x242128))
-                }.frame(width:u*0.86,height:u*0.87).background(Color(dock:0xfff8f2),in:RoundedRectangle(cornerRadius:u*0.19))
-            case .dateLine:
-                VStack(spacing:1) {
-                    Text(clock.format(.dateTime.weekday(.wide))).font(font(0.25)).opacity(0.74)
-                    Text(clock.format(.dateTime.month(.abbreviated).day())).font(font(0.39,.bold))
+            case .dayNumber:
+                VStack(spacing:-1) {
+                    Text("\(clock.int(.day))").font(font(0.49))
+                    Text(month.lowercased()).font(font(0.20)).opacity(0.63)
                 }
+            case .calendar:
+                VStack(spacing:0) {
+                    Text(day).font(font(0.17,.bold)).foregroundStyle(Color(dock:0xff6258))
+                    Text("\(clock.int(.day))").font(font(0.34))
+                }.frame(width:u*0.78,height:u*0.78).background(.white.opacity(0.11),in:RoundedRectangle(cornerRadius:u*0.16))
+            case .dateLine:
+                VStack(alignment:.leading,spacing:0) {
+                    Text(clock.format(.dateTime.weekday(.wide))).font(font(0.20))
+                    Text(clock.format(.dateTime.month(.wide).day())).font(font(0.29))
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,9)
             case .monthDots,.yearDots:
-                let year = widget == .yearDots, values = clock.ordinal(year:year)
-                DotGrid(count:values.count,today:values.today,columns:year ? 37:7,color:theme.accent)
-                    .frame(width:size.width*0.94,height:u*0.88)
+                dots(clock,year:widget == .yearDots)
             case .week:
-                HStack(spacing:4) {
+                HStack(spacing:u*0.035) {
                     ForEach(clock.dates(month:false),id:\.self) { d in
                         let today = clock.calendar.isDate(d,inSameDayAs:clock.date)
                         let c = WidgetCalendars(d,zone:zone)
                         VStack(spacing:3) {
                             Text(c.format(.dateTime.weekday(.narrow))).opacity(0.75)
-                            Text("\(c.int(.day))").foregroundStyle(today ? theme.colors[0]:theme.foreground)
-                                .frame(width:u*0.38,height:u*0.38).background(today ? theme.accent:.clear,in:Circle())
-                        }.font(font(0.21))
+                            Text("\(c.int(.day))").font(font(0.257,.bold))
+                        }.font(font(0.19)).frame(width:u*0.44,height:u*0.81)
+                            .background(today ? Color.blue:.clear,in:RoundedRectangle(cornerRadius:6))
                     }
                 }
             default: EmptyView()
             }
         }.lineLimit(1).minimumScaleFactor(0.45).foregroundStyle(theme.foreground)
+    }
+
+    private func dots(_ clock:WidgetCalendars,year:Bool) -> some View {
+        let values = clock.ordinal(year:year)
+        let fraction = (Double(values.today)-1+clock.dayShare)/Double(max(1,values.count))
+        let n = year ? 52:values.count
+        let complete = year ? Int(fraction*52):values.today
+        return VStack(spacing:1) {
+            DotGrid(count:n,today:complete,columns:year ? 13:11,color:Color(dock:0x188ffe))
+                .frame(height:u*0.5)
+            HStack {
+                Text(year ? String(clock.int(.year)):clock.format(.dateTime.month(.wide))).opacity(0.64)
+                Spacer()
+                Text("\(Int(fraction*100))%")
+            }.font(font(0.19,.bold))
+        }.padding(.horizontal,8)
     }
 }
 
@@ -114,28 +141,26 @@ struct AnalogClock: View {
     var body: some View {
         Canvas { c,s in
             let radius = min(s.width,s.height)/2
-            let ink = vintage ? Color(dock:0xffe8c5):Color(dock:0x1c1d28)
+            let ink = vintage ? Color.black:Color.white
             c.translateBy(x:s.width/2,y:s.height/2)
             c.scaleBy(x:radius,y:radius)
-            let circle = Path(ellipseIn:CGRect(x:-0.97,y:-0.97,width:1.94,height:1.94))
-            c.fill(circle,with:.color(vintage ? Color(dock:0x22232c):Color(dock:0xfffbf4)))
-            c.stroke(circle,with:.color(vintage ? Color(dock:0xba9f77):.white.opacity(0.9)),lineWidth:0.035)
+            let circle = Path(ellipseIn:CGRect(x:-0.95,y:-0.95,width:1.90,height:1.90))
+            if vintage { c.fill(circle,with:.color(.white)) }
+            else {
+                c.stroke(circle,with:.color(.white.opacity(0.14)),lineWidth:0.105)
+                var daylight = Path()
+                daylight.addArc(center:.zero,radius:0.95,startAngle:.degrees(180),endAngle:.degrees(360),clockwise:false)
+                c.stroke(daylight,with:.color(Color(dock:0xf3c739)),style:StrokeStyle(lineWidth:0.105,lineCap:.round))
+            }
             func line(_ turn:Double,_ start:Double,_ length:Double,_ width:Double,_ color:Color) {
                 let angle = turn*2*Double.pi, x = sin(angle),y = -cos(angle)
                 var p = Path()
                 p.move(to:.init(x:start*x,y:start*y)); p.addLine(to:.init(x:length*x,y:length*y))
                 c.stroke(p,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round))
             }
-            for i in 0..<60 {
-                let big = i%5 == 0
-                if vintage || big { line(Double(i)/60,big ? 0.74:0.83,0.89,big ? 0.048:0.016,ink.opacity(big ? 0.78:0.4)) }
-            }
-            let second = Double(clock.int(.second))/60
-            let minute = (Double(clock.int(.minute))+second)/60
-            line((Double(clock.int(.hour))+minute)/12,0,0.48,0.106,ink)
-            line(minute,0,0.71,0.073,ink)
-            line(second,-0.15,0.73,0.042,vintage ? .orange:.red)
-            c.fill(Path(ellipseIn:.init(x:-0.061,y:-0.061,width:0.122,height:0.122)),with:.color(.red))
+            let minute = Double(clock.int(.minute))/60
+            line((Double(clock.int(.hour))+minute)/12,0,0.49,0.108,ink)
+            line(minute,0,0.72,0.082,ink)
         }
     }
 }
@@ -153,7 +178,7 @@ struct DotGrid: View {
             for i in 0..<count {
                 let x = start.x+CGFloat(i%columns)*gap, y = start.y+CGFloat(i/columns)*gap
                 let box = CGRect(x:x,y:y,width:gap,height:gap).insetBy(dx:gap*0.15,dy:gap*0.15)
-                let mark:Color = i+1 == today ? Color(dock:0xff9854):color.opacity(i < today ? 1:0.19)
+                let mark:Color = i < today ? color:.white.opacity(0.17)
                 c.fill(Path(ellipseIn:box),with:.color(mark))
             }
         }

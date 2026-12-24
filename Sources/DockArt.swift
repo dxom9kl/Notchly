@@ -69,10 +69,9 @@ struct DockRunningMark: View {
     private var resolved: DockMarker {
         if marker != .theme { return marker }
         switch theme {
-        case .tiles,.graphite,.railway: return .dash
-        case .spectrum,.rain,.filament,.aurora,.sunset: return .glow
-        case .stereo,.dew: return .dot
-        case .pixelNight,.meadow: return .line
+        case .tiles,.graphite,.coffee: return .dash
+        case .filament: return selected ? .glow:.dot
+        case .stereo: return .dash
         default: return .dot
         }
     }
@@ -80,12 +79,13 @@ struct DockRunningMark: View {
         HStack(spacing:2) {
             ForEach(0..<(resolved == .windows ? max(1,min(3,windows)):1),id:\.self) { _ in
                 Capsule().fill(color)
-                    .frame(width:resolved == .line ? 20:resolved == .dash ? 12:resolved == .glow ? 9:4,height:resolved == .line ? 2:3.5)
+                    .frame(width:resolved == .line ? 20:resolved == .dash ? (theme == .stereo ? 8:11):resolved == .glow ? 18:3.8,
+                           height:resolved == .line || resolved == .glow ? 2.5:resolved == .dash ? 3:3.8)
             }
         }
         .rotationEffect(.degrees(vertical ? 90:0))
-        .opacity(selected ? 1:0.78)
-        .shadow(color:color.opacity(0.95),radius:resolved == .glow ? 4:0)
+        .opacity(selected ? 1:0.70)
+        .shadow(color:color.opacity(0.96),radius:resolved == .glow || theme == .stereo || theme == .sunset ? 4:0)
     }
 }
 

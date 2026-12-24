@@ -33,6 +33,9 @@ extension DockStore {
         case .dock:
             // Preserve workspaces, user data, visual styles and shortcut settings.
             var values = DockOptions()
+            values.displays = options.displays
+            values.agentDisplay = options.agentDisplay
+            values.locations = options.locations
             values.profiles = options.profiles
             values.selected = options.selected
             values.enabled = options.enabled
@@ -45,15 +48,25 @@ extension DockStore {
             options = values
         case .dockThemes:
             let base = DockOptions()
-            options.pet = base.pet
             options.marker = base.marker
             options.tint = base.tint
-            options.popover = base.popover
             options.active.theme = base.active.theme
-            options.active.icons = .original
             options.preferences["liveScenes"] = nil
+        case .dockDisplays:
+            options.displays = .main; options.agentDisplay = nil; options.locations.removeAll()
+        case .dockPets:
+            options.pet = .automatic
+        case .dockWorkshop:
+            options.active.icons = .original
+        case .dockMotion:
+            options.popover = .liquid
+            options.hoverDelay = DockOptions().hoverDelay
+            for name in ["windows.minimize","windows.hover","windows.fly","windows.motion","windows.emphasis","windows.thumbnails"] {
+                options.preferences.removeValue(forKey:name)
+            }
         case .windows:
-            options.preferences = options.preferences.filter { !$0.key.hasPrefix("windows.") }
+            let kept = ["windows.minimize","windows.hover","windows.fly","windows.motion","windows.emphasis","windows.thumbnails"]
+            options.preferences = options.preferences.filter { !$0.key.hasPrefix("windows.") || kept.contains($0.key) }
         default: break
         }
     }
@@ -66,7 +79,7 @@ extension DockController {
         let configure: () -> Void = { [weak self] in
             self?.store.options.selected = profile.id
             self?.store.editing = slot.pinned ? slot.entry?.id:nil
-            self?.openSettings(.dock)
+            self?.openSettings(.dockSpaces)
         }
         switch slot.role {
         case .workspace,.separator:
@@ -128,7 +141,7 @@ struct DockWorkspaceMenu: View {
     var body: some View {
         VStack(alignment:.leading,spacing:13) {
             DockPopoverTitle(title:tr("Простори","Workspaces"),symbol:"square.stack.3d.up.fill",subtitle:profile.name,configure:{
-                store.options.selected = profile.id; store.settings()
+                store.options.selected = profile.id; store.displaySettings(.dockSpaces)
             },close:close)
             ScrollView {
                 LazyVStack(spacing:6) {

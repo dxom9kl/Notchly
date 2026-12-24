@@ -128,7 +128,10 @@ struct DockWidgetTile:View {
                     .background(widget == .terminal ? Color(dock:0x141423):theme.foreground.opacity(0.12),in:shape)
                     .overlay(shape.strokeBorder(theme.foreground.opacity(0.15)))
             }
-        }.frame(width:size.width,height:size.height).clipped().accessibilityLabel(widget.label)
+        }.frame(width:size.width,height:size.height)
+            .background(sample ? Color(dock:0x39373c):theme.foreground.opacity(0.095),in:RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
+            .accessibilityLabel(widget.label)
     }
 }
 

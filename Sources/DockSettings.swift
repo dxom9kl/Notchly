@@ -16,6 +16,7 @@ struct WorkspacePicker: View {
 struct DockSettings: SettingsPart {
     let hub: Hub
     @ObservedObject var store: DockStore
+    var section: SettingsPage = .dock
     @State private var removeProfile: UUID?
     @State private var link = ""
     @State private var showLink = false
@@ -28,7 +29,22 @@ struct DockSettings: SettingsPart {
     private var selected: UUID { profile.id }
 
     var body: some View {
-        DockHero(hub:hub,store:store)
+        if section == .dockDisplays { displayControls }
+        else if section == .dockSpaces { workspaces }
+        else {
+            generalControls
+            geometryControls
+            behaviorControls
+            group {
+                row(tr("Програми й файли","Apps and files","Программы и файлы"),profile.name) {
+                    Button(SettingsPage.dockSpaces.title) { hub.settingsPage = .dockSpaces }
+                    Button(SettingsPage.dockWidgets.title) { hub.settingsPage = .dockWidgets }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var generalControls:some View {
         group {
             row(tr("Показувати Dock","Show Dock"),tr("Перетягни сюди програми або файли. Натисни на хом’яка для зміни простору.",
                 "Drag apps or files onto the Dock. Click the companion to switch workspaces.")) {
@@ -39,14 +55,15 @@ struct DockSettings: SettingsPart {
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }
         .sheet(isPresented:$tour) { DockTour(store:store) }
+    }
+
+    @ViewBuilder private var workspaces:some View {
+        DockHero(hub:hub,store:store)
         heading(tr("Робочий простір","Workspace"))
         group { workspaceControls; divider; entries }
         if let id = store.editing,let item = profile.items.first(where:{ $0.id == id }) {
             DockEntryEditor(store:store,profile:selected,entry:item).id(id)
         }
-        geometryControls
-        displayControls
-        behaviorControls
     }
 
     private var workspaceControls: some View {

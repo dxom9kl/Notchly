@@ -51,8 +51,12 @@ struct DockOpening {
     let edge: DockEdge
     let origin: UnitPoint
     let lift: CGFloat
+    let frame: CGRect
+    let tray: CGRect?
 
-    init(style: DockPopupStyle, edge: DockEdge, source: CGRect, frame: CGRect) {
+    init(style: DockPopupStyle, edge: DockEdge, source: CGRect, frame: CGRect, tray: CGRect? = nil) {
+        self.tray = tray
+        self.frame = frame
         self.style = style
         self.edge = edge
         func f(_ d:CGFloat,_ span:CGFloat) -> CGFloat { min(0.95,max(0.05,d/max(1,span))) }
@@ -72,14 +76,21 @@ struct DockFlyout<Content:View>: View {
     @ObservedObject var reveal:DockReveal
     var body: some View {
         let corner:CGFloat = theme.pixel ? 10:21
-        content
-            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-            .environment(\.colorScheme,theme.bright ? .light:.dark)
-            .background { DockCardFinish(theme:theme,corner:corner) }
-            .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
-            .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
-            .padding(14)
-            .onAppear { reveal.set(true) }
+        Group {
+            if opening.style == .liquid {
+                content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .modifier(DockExtrusion(opening:opening,theme:theme,reduced:reveal.reduced,closing:reveal.closing,
+                                            progress:reveal.open ? 1:0))
+            } else {
+                content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .background { DockCardFinish(theme:theme,corner:corner) }
+                    .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
+                    .padding(14)
+            }
+        }
+        .environment(\.colorScheme,theme.bright ? .light:.dark)
+        .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
+        .onAppear { reveal.set(true) }
     }
 }
 
@@ -94,13 +105,13 @@ final class DockPopupHost {
     private var reveal:DockReveal?
     var didClose: () -> Void = {}
     var showing: Bool { key != nil }
-    var box: CGRect { panel.frame.insetBy(dx:12,dy:12) }
+    private(set) var box = CGRect.zero
     var pinned = false
 
     @discardableResult
     func show<V:View>(_ key: String, display: String, screen: CGRect,
                       size: CGSize, source: CGRect, edge: DockEdge, theme: DockTheme,
-                      style: DockPopupStyle, hover: Bool = false, @ViewBuilder content: () -> V) -> Bool {
+                      style: DockPopupStyle, hover: Bool = false, tray: CGRect? = nil, animate:Bool = true, @ViewBuilder content: () -> V) -> Bool {
         if self.key == key && self.display == display {
             if hover { return false }
             if !self.hover { hide(); return false }
@@ -109,15 +120,25 @@ final class DockPopupHost {
         self.key = key
         self.display = display
         self.hover = hover
-        let frame = DockGeometry.popover(size:size,from:source,edge:edge,area:screen,gap:13)
-        let opening = DockOpening(style:style,edge:edge,source:source,frame:frame)
+        let shape:DockPopupStyle = style == .liquid && tray == nil ? .floating:style
+        var fitted = size
+        if shape == .liquid {
+            switch edge {
+            case .bottom: fitted.height = min(size.height,max(1,screen.maxY-source.maxY-5))
+            case .left: fitted.width = min(size.width,max(1,screen.maxX-source.maxX-5))
+            case .right: fitted.width = min(size.width,max(1,source.minX-screen.minX-5))
+            }
+        }
+        let frame = DockGeometry.popover(size:fitted,from:source,edge:edge,area:screen,gap:shape == .liquid ? -1:13)
+        box = frame
+        let opening = DockOpening(style:shape,edge:edge,source:source,frame:frame,tray:tray)
         panel.alphaValue = 1
         panel.escape = { [weak self] in self?.hide() }
         panel.ignoresMouseEvents = false
-        let reveal = DockReveal(style,reduced:NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+        let reveal = DockReveal(shape,reduced:!animate || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         self.reveal = reveal
         panel.present(DockFlyout(opening:opening,theme:theme,content:content(),reveal:reveal).id(key),
-                      at:frame.insetBy(dx:-14,dy:-14))
+                      at:opening.outer)
         if !hover { panel.makeKey() }
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
         if let token = NSEvent.addGlobalMonitorForEvents(matching:clicks,handler:{ [weak self] _ in
@@ -150,7 +171,7 @@ final class DockPopupHost {
             panel.clear()
         } else {
             phase?.set(false)
-            let ms = phase?.style == .liquid ? 208:157
+            let ms = phase?.reduced == true ? 90:phase?.style == .liquid ? 220:157
             closeJob = Task { [weak self] in
                 do { try await Task.sleep(for:.milliseconds(ms)) } catch { return }
                 guard let self, !showing else { return }

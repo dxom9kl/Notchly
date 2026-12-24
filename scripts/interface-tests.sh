@@ -19,7 +19,8 @@ sources=()
 for source in Sources/*.swift; do
     [[ "$source" == Sources/App.swift ]] || sources+=("$source")
 done
-cp Resources/{NotchlyMark,NotchlyMusic,NotchlyFiles}.png "$dest/"
+cp Resources/{NotchlyMark,NotchlyMusic,NotchlyFiles}.png Resources/Russian.json "$dest/"
+ditto --noextattr --norsrc Resources/Phosphor "$dest/Phosphor"
 swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
     -I "$term" -L "$term" -lSwiftTerm -I "$webp" -L "$webp" -lwebp -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker "$sparkle" \
     -whole-module-optimization -Onone -module-name DockInterfaceTests "${sources[@]}" \

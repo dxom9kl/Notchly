@@ -51,3 +51,5 @@ if [[ "$only" == "  " || "$only" == *" StudioTests "* ]]; then
     webp="$BUILD/libwebp-1.6.0/$(uname -m)"
 fi
 run StudioTests -I "${webp:-.}" -L "${webp:-.}" -lwebp Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift
+run OpticsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockOptics.swift
+run RiseTests Sources/DockRise.swift

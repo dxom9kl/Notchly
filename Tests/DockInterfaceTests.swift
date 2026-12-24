@@ -56,7 +56,10 @@ struct DockInterfaceTests {
         let store = hub.dock
         store.options = DockOptions(applications:DockStore.apps)
         store.options.enabled = true
-        store.options.active.theme = .aurora
+        store.options.active.theme = .spectrum
+        store.options.setFlag("workspaceButton",false)
+        store.options.setFlag("groupRunning",true)
+        store.options.showAdd = false
         store.options.active.items.append(.widget(.agents))
         store.options.active.items.append(.widget(.rings))
         store.options.active.items.append(.widget(.clipboard))
@@ -93,6 +96,23 @@ struct DockInterfaceTests {
             try render(SettingsView(hub:hub,tray:hub.tray),"settings-"+String(describing:page),.init(width:960,height:740),settle:0.22)
             try render(SettingsView(hub:hub,tray:hub.tray),"compact-"+String(describing:page),.init(width:760,height:548),settle:0.15,dark:false)
         }
+        let lang = hub.language
+        hub.language = .ru
+        let reference:[SettingsPage] = [.dockThemes,.dockWidgets,.windows,.dockSpaces,.dockMotion,.dockWorkshop,.dockPets,.dock,.dockDisplays,.dockClock,.popups]
+        for page in reference {
+            hub.settingsPage = page
+            let size = CGSize(width:1180,height:800)
+            try render(SettingsView(hub:hub,tray:hub.tray),"reference-"+String(describing:page),size,settle:page == .dockThemes ? 0.7:0.16)
+        }
+        hub.language = lang
+        var nav = SettingsNavigation()
+        nav.changed(.dock,.dockWidgets)
+        nav.changed(.dockWidgets,.dockThemes)
+        precondition(nav.step(.dockThemes,back:true) == .dockWidgets)
+        nav.changed(.dockThemes,.dockWidgets)
+        precondition(nav.forward == [.dockThemes])
+        nav.changed(.dockWidgets,.windows)
+        precondition(nav.forward.isEmpty && nav.back == [.dock,.dockWidgets])
         try render(ThemeSheet(), "themes",.init(width:960,height:865))
         for part in 0...3 {
             let list = Array(DockWidget.allCases.dropFirst(part*20).prefix(20))
@@ -124,6 +144,18 @@ struct DockInterfaceTests {
                     precondition(sample.x > 0 && sample.y > 0 && sample.opacity <= 1 && sample.opacity >= 0)
                     precondition(quiet.x == 1 && quiet.y == 1 && quiet.dx == 0 && quiet.dy == 0)
                 }
+            }
+        }
+        for edge in DockEdge.allCases {
+            let frame = CGRect(x:0,y:0,width:320,height:219)
+            let anchor = CGRect(x:120,y:-63,width:80,height:63)
+            let opening = DockOpening(style:.liquid,edge:edge,source:anchor,frame:frame)
+            for progress in [0.0,0.05,0.2,0.45,0.72,1.0] {
+                let mask = DockShoulder(opening:opening,sample:DockRise(progress),radius:26)
+                let rect = CGRect(origin:.zero,size:opening.outer.size)
+                let path = mask.path(in:rect)
+                if progress == 0 { precondition(path.isEmpty) }
+                else { precondition(rect.insetBy(dx:-1,dy:-1).contains(path.boundingRect)) }
             }
         }
         let grid = ContributionGrid(days:(0..<365).map { i in

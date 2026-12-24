@@ -14,88 +14,191 @@ struct DockGallery: SettingsPart {
             (groupFilter == nil || w.group == groupFilter) && (!onlyPinned || item(w) != nil) && w.matches(search)
         }
     }
-    var body: some View {
-        HStack(spacing:10) {
-            WorkspacePicker(store:store)
-            Spacer()
-            Toggle(tr("У Dock","In Dock"),isOn:$onlyPinned).toggleStyle(.button)
-            Picker("",selection:$groupFilter) {
-                Text(tr("Усі категорії","All categories")).tag(DockGroup?.none)
-                ForEach(DockGroup.allCases) { g in Text(g.title).tag(Optional(g)) }
-            }.labelsHidden().fixedSize()
-        }
-        HStack {
-            Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
-            TextField(tr("Знайти віджет","Find a widget"),text:$search).textFieldStyle(.plain)
-            if !search.isEmpty {
-                Button { search = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
+    @State private var mode = 1
+    @Namespace private var tabs
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body:some View {
+        VStack(alignment:.leading,spacing:18) {
+            DockAvailability(store:store,hub:hub)
+            if !store.options.enabled {
+                group { toggle(tr("Показувати Dock","Show Dock"),$store.options.enabled,
+                               tr("Вибір збережеться навіть із прихованою панеллю.","Your choices are saved even when the panel is off.","Настройки сохраняются, даже если Dock выключен.")) }
             }
-            Text("\(visible.count) / \(DockWidget.allCases.count)").font(.system(size:12,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
-        }.padding(11).background(.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:11))
-        if !store.options.enabled {
-            group { toggle(tr("Показувати Dock","Show Dock"),$store.options.enabled,
-                           tr("Вибір збережеться навіть із прихованою панеллю.","Your choices are saved even when the panel is off.")) }
-        }
-        if groupFilter == nil && search.isEmpty || groupFilter == .paste {
-            group {
-                toggle(tr("Буфер обміну за ⌃ ⌥ V","Clipboard with ⌃ ⌥ V"),store.flagBinding("paste.keys"),
-                       tr("Працює без віджета, навіть якщо Dock вимкнено.","Works without a widget, even with the Dock off."))
-                if !store.utilityConflicts.isEmpty {
-                    Text(tr("Зайняті клавіші","Unavailable shortcuts")+"  "+store.utilityConflicts.sorted().joined(separator:" · ")).foregroundStyle(.orange)
-                        .padding(.bottom,9)
+            HStack {
+                HStack(spacing:2) {
+                    tab(0,"star.fill",tr("У Dock","In Dock","В Dock"),profile.items.filter { $0.widget != nil }.count)
+                    tab(1,"square.grid.2x2.fill",tr("Вбудовані","Built-in"),DockWidget.allCases.count)
+                }
+                .padding(3).background(SettingsPaint.group,in:RoundedRectangle(cornerRadius:10))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(SettingsPaint.line))
+                Spacer()
+                if store.options.profiles.count > 1 { WorkspacePicker(store:store) }
+            }
+            HStack(spacing:9) {
+                Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
+                TextField(tr("Пошук віджетів","Search widgets"),text:$search).textFieldStyle(.plain)
+                if !search.isEmpty {
+                    Button { search = "" } label: { Image(systemName:"xmark.circle.fill") }.buttonStyle(.plain)
+                }
+            }.font(.system(size:13.5)).padding(.horizontal,12).frame(height:34)
+                .background(SettingsPaint.group,in:RoundedRectangle(cornerRadius:10))
+                .overlay(RoundedRectangle(cornerRadius:10).strokeBorder(SettingsPaint.line))
+            if mode == 1 {
+                DockFlow {
+                    pill(nil)
+                    ForEach(DockGroup.allCases) { g in pill(g) }
+                }
+                if groupFilter == nil && search.isEmpty { folders }
+            }
+            let items = visible
+            if items.isEmpty {
+                if !search.isEmpty { ContentUnavailableView.search(text:search) }
+                else {
+                    Button(tr("Додати віджети…","Add widgets…","Добавить виджеты…")) { show(1) }
+                        .frame(maxWidth:.infinity).padding(.vertical,26)
                 }
             }
-        }
-        if visible.isEmpty {
-            ContentUnavailableView.search(text:search)
-        }
-        let found = visible
-        ForEach(DockGroup.allCases) { group in
-            let children = found.filter { $0.group == group }
-            if !children.isEmpty {
-                heading(group.title)
-                LazyVGrid(columns:[GridItem(.adaptive(minimum:154,maximum:270),spacing:12)],spacing:12) {
-                    ForEach(children) { w in card(w) }
+            ForEach(DockGroup.allCases) { group in
+                let list = items.filter { $0.group == group }
+                if !list.isEmpty {
+                    VStack(alignment:.leading,spacing:12) {
+                        caption(group.title)
+                        LazyVGrid(columns:[GridItem(.adaptive(minimum:180,maximum:260),spacing:12)],alignment:.leading,spacing:12) {
+                            ForEach(list) { w in card(w) }
+                        }
+                    }
                 }
             }
         }
     }
-    private func card(_ w: DockWidget) -> some View {
-        let saved = item(w), theme = profile.theme, active = hover == w
-        let tile = saved ?? DockEntry.widget(w)
-        let size = CGSize(width:min(121,w.span*47),height:47)
-        return VStack(spacing:8) {
+
+    private func caption(_ text:String) -> some View {
+        Text(text).font(.system(size:12.5,weight:.semibold)).foregroundStyle(.secondary)
+            .padding(.horizontal,4).accessibilityAddTraits(.isHeader)
+    }
+    private func show(_ value:Int) {
+        groupFilter = nil; mode = value; onlyPinned = value == 0
+    }
+    private func tab(_ index:Int,_ glyph:String,_ name:String,_ count:Int) -> some View {
+        let selected = index == mode
+        return Button { withAnimation(reduce ? nil:.smooth(duration:0.2)) { show(index) } } label: {
+            HStack(spacing:7) {
+                Image(systemName:glyph).font(.system(size:11))
+                Text(name)
+                Text("\(count)").opacity(0.7)
+            }.font(.system(size:12.5,weight:.semibold)).fixedSize().frame(height:28).padding(.horizontal,14)
+                .foregroundStyle(selected ? Color.white:Color.primary.opacity(0.77))
+                .background {
+                    if selected {
+                        RoundedRectangle(cornerRadius:8).fill(SettingsPaint.accent).matchedGeometryEffect(id:"tab",in:tabs)
+                    }
+                }.contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected:[])
+    }
+    private func pill(_ g:DockGroup?) -> some View {
+        let chosen = groupFilter == g
+        return Button { groupFilter = g } label: {
+            HStack(spacing:6) {
+                if let g { Image(systemName:g.glyph).font(.system(size:11)) }
+                Text(g?.title ?? tr("Усі","All"))
+                Text("\(DockWidget.allCases.filter { g == nil || $0.group == g }.count)").opacity(0.6)
+            }.font(.system(size:12,weight:.semibold))
+                .fixedSize().padding(.horizontal,11).frame(height:28)
+                .foregroundStyle(chosen ? Color.white:Color.primary.opacity(0.85))
+                .background(chosen ? SettingsPaint.accent:SettingsPaint.group,in:Capsule())
+                .contentShape(Capsule())
+        }.buttonStyle(.plain).accessibilityAddTraits(chosen ? .isSelected:[])
+    }
+
+    private var folders:some View {
+        VStack(alignment:.leading,spacing:9) {
+            caption(tr("Програми","Applications"))
             Button {
-                if let saved { store.editing = saved.id; hub.settingsPage = .dock }
-                else { store.add(tile) }
+                let entry = DockEntry(kind:.group); store.add(entry); store.editing = entry.id
+                hub.settingsPage = .dockSpaces
             } label: {
-                ZStack {
-                    DockSurface(theme:theme,animate:active && !store.batterySaver,backdrop:false)
-                    DockWidgetTile(hub:hub,entry:tile,widget:w,theme:theme,size:size,live:active,sample:true)
-                        .frame(width:size.width,height:size.height).foregroundStyle(theme.foreground)
-                }.frame(height:74).contentShape(Rectangle())
-            }.buttonStyle(DockPressStyle())
-                .help(saved != nil ? tr("Налаштувати","Configure"):tr("Додати до Dock","Add to Dock"))
-            HStack(spacing:5) {
-                Text(w.label).font(.system(size:12,weight:.medium)).lineLimit(2).frame(maxWidth:.infinity,alignment:.leading)
-                if saved != nil {
-                    Menu {
-                        Button(tr("Налаштувати","Configure")) { store.editing = saved?.id; hub.settingsPage = .dock }
-                        Button(tr("Додати ще один","Add another")) { store.add(.widget(w)) }
-                        Button(tr("Прибрати з Dock","Remove from Dock")) {
-                            store.changeProfile(profile.id) { p in p.items.removeAll { $0.id == saved?.id } }
-                        }
-                    } label: { Image(systemName:"checkmark.circle.fill").foregroundStyle(.tint).font(.system(size:17)) }
-                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                } else {
-                    Button { store.add(tile) } label: {
-                        Image(systemName:"plus.circle.fill").font(.system(size:18)).symbolRenderingMode(.hierarchical)
-                    }.buttonStyle(.plain).help(tr("Додати до Dock","Add to Dock"))
+                HStack(spacing:14) {
+                    groupIcon
+                    VStack(alignment:.leading,spacing:4) {
+                        Text(tr("Нова група програм","New app group")).font(.system(size:13.5,weight:.semibold))
+                        Text(tr("Збери програми під одним значком і дай групі назву.",
+                                "Keep several apps under one icon and give the group a name.",
+                                "Собери несколько приложений под одним значком. Приложения и название ты выбираешь сам."))
+                            .font(.system(size:11.5)).foregroundStyle(.secondary).multilineTextAlignment(.leading)
+                    }
+                    Spacer()
+                    Image(systemName:"plus.circle.fill").font(.system(size:18))
+                }.padding(12).background(SettingsPaint.group,in:.rect(cornerRadius:12))
+                    .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(SettingsPaint.line))
+            }.buttonStyle(.plain)
+            caption(tr("Папки","Folders")).padding(.top,8)
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:153,maximum:210),spacing:8)],alignment:.leading,spacing:8) {
+                ForEach(Self.places,id:\.path) { url in folder(url) }
+                Button { store.selectFiles() } label: {
+                    Label(tr("Інші папки","Other folders"),systemImage:"folder.badge.plus")
+                        .lineLimit(1).frame(maxWidth:.infinity,minHeight:48).background(SettingsPaint.group,in:.rect(cornerRadius:12))
+                }.buttonStyle(.plain)
+            }
+        }
+    }
+    private static let places:[URL] = [
+        FileManager.SearchPathDirectory.downloadsDirectory,.documentDirectory,.desktopDirectory,.picturesDirectory,.moviesDirectory,.musicDirectory
+    ].compactMap { FileManager.default.urls(for:$0,in:.userDomainMask).first } + [FileManager.default.homeDirectoryForCurrentUser]
+    private var groupIcon:some View {
+        let icons = Array(store.slots(profile,catalog:hub.apps).filter { $0.appPath != nil }.compactMap(\.image).prefix(6))
+        return LazyVGrid(columns:Array(repeating:GridItem(.fixed(13),spacing:1),count:3),spacing:1) {
+            ForEach(icons.indices,id:\.self) { i in Image(nsImage:icons[i]).resizable().frame(width:13,height:13) }
+        }.frame(width:54,height:54).background(.primary.opacity(0.14),in:.rect(cornerRadius:13))
+    }
+    private func folder(_ url:URL) -> some View {
+        let pin = profile.items.first { $0.kind == .folder && $0.value == url.path }
+        return Button {
+            if let pin { store.changeProfile(profile.id) { $0.items.removeAll { $0.id == pin.id } } }
+            else { store.add(.init(kind:.folder,value:url.path)) }
+        } label: {
+            HStack(spacing:8) {
+                Image(nsImage:NSWorkspace.shared.icon(forFile:url.path)).resizable().frame(width:27,height:27)
+                Text(FileManager.default.displayName(atPath:url.path)).font(.system(size:12.5,weight:.semibold)).lineLimit(1)
+                Spacer(minLength:1)
+                Image(systemName:pin == nil ? "plus.circle.fill":"checkmark.circle.fill").foregroundStyle(pin == nil ? Color.primary:SettingsPaint.accent)
+            }.padding(.horizontal,12).frame(height:48).background(SettingsPaint.group,in:.rect(cornerRadius:12))
+                .overlay(RoundedRectangle(cornerRadius:12).strokeBorder(SettingsPaint.line))
+        }.buttonStyle(.plain)
+    }
+
+    private func card(_ w:DockWidget) -> some View {
+        let saved = item(w), active = hover == w
+        let tile = saved ?? DockEntry.widget(w)
+        let size = CGSize(width:min(184,w.span*46),height:46)
+        return Button {
+            if let saved {
+                store.changeProfile(profile.id) { p in p.items.removeAll { $0.id == saved.id } }
+            } else { store.add(tile) }
+        } label: {
+            DockChoice(label:w.label,selected:saved != nil,hovered:active,height:69,space:7) {
+                GeometryReader { geo in
+                    DockWidgetTile(hub:hub,entry:tile,widget:w,theme:.glass,size:size,live:active,sample:true)
+                        .frame(width:size.width,height:size.height).foregroundStyle(.white)
+                        .environment(\.colorScheme,.dark)
+                        .scaleEffect(min(1,geo.size.width/size.width))
+                        .position(x:geo.size.width/2,y:geo.size.height/2)
                 }
-            }.frame(height:28).padding(.horizontal,4)
-        }.padding(7)
-            .background(.primary.opacity(active ? 0.085:0.037),in:RoundedRectangle(cornerRadius:17))
-            .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(.tint.opacity(saved == nil ? 0:0.65)))
-            .onHover { hover = $0 ? w:nil }
+            }
+        }.buttonStyle(DockPressStyle())
+            .help(saved == nil ? tr("Додати до Dock","Add to Dock"):tr("Прибрати з Dock","Remove from Dock"))
+            .onHover { over in
+                if over { hover = w }
+                else if hover == w { hover = nil }
+            }
+            .accessibilityLabel(w.label).accessibilityAddTraits(saved == nil ? []:.isSelected)
+            .contextMenu {
+                if let saved {
+                    Button(tr("Налаштувати","Configure")) { store.editing = saved.id; hub.settingsPage = .dockSpaces }
+                }
+                Button(saved == nil ? tr("Додати до Dock","Add to Dock"):tr("Додати ще один","Add another")) {
+                    store.add(.widget(w))
+                }
+            }
     }
 }

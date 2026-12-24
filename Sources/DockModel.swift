@@ -12,26 +12,26 @@ enum DockTheme: String, CaseIterable, Identifiable, Codable, Sendable {
     var label: String {
         switch self {
         case .glass: tr("Скло", "Glass")
-        case .midnight: tr("Північ", "Midnight")
-        case .tiles: tr("Плитки", "Tiles")
-        case .stereo: tr("Стерео", "Stereo")
+        case .midnight: tr("Чорна", "Black")
+        case .tiles: "Bento"
+        case .stereo: "Hi-Fi"
         case .dew: tr("Роса", "Dew")
-        case .filament: tr("Нитка", "Filament")
+        case .filament: tr("Нитка розжарення", "Filament")
         case .graphite: tr("Графіт", "Graphite")
-        case .mist: tr("Туман", "Mist")
-        case .aurora: tr("Сяйво", "Aurora")
-        case .clear: tr("Кришталь", "Crystal")
-        case .frost: tr("Іній", "Frost")
-        case .prism: tr("Призма", "Prism")
-        case .spectrum: tr("Спектр", "Spectrum")
-        case .coffee: tr("Кав’ярня", "Café")
-        case .sunset: tr("Захід сонця", "Afterglow")
-        case .pixelNight: tr("Нічні пікселі", "Pixel night")
-        case .meadow: tr("Лука", "Meadow")
-        case .winter: tr("Перший сніг", "First snow")
-        case .rain: tr("Неонове місто", "Neon city")
-        case .reef: tr("Кораловий риф", "Coral reef")
-        case .railway: tr("Залізниця", "Railway")
+        case .mist: tr("Імла", "Mist")
+        case .aurora: "Lumno"
+        case .clear: tr("Прозоре скло", "Clear glass")
+        case .frost: tr("Матове", "Frosted")
+        case .prism: tr("Товста плита", "Thick slab")
+        case .spectrum: tr("Яскрава", "Vivid")
+        case .coffee: "Lo-fi"
+        case .sunset: "Costa Neon"
+        case .pixelNight: "Pixel Night"
+        case .meadow: "Pixel Meadow"
+        case .winter: tr("Різдво", "Christmas")
+        case .rain: tr("Неоновий дощ", "Neon Rain")
+        case .reef: tr("Акваріум", "Aquarium")
+        case .railway: tr("Потяг", "Train")
         }
     }
 }

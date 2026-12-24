@@ -16,8 +16,13 @@ if [[ ! -f "$archive" ]]; then
 fi
 echo "c419a6dec7f5ad24510c647ae8386a49a2c5a4f8cb17005a240b4d46217f8028  $archive" | shasum -a 256 -c -
 out="$dist/$arch"
+# swiftmodule files also depend on the SDK, even if the Swift compiler is unchanged.
+compiler_stamp() {
+    swiftc -version 2>/dev/null
+    printf '%s\n' "${SDKROOT:-$(xcrun --sdk macosx --show-sdk-path)}"
+}
 if [[ -e "$out/libSwiftTerm.a" && -e "$out/SwiftTerm.swiftmodule" && -f "$out/toolchain" ]] &&
-        swiftc -version 2>/dev/null | cmp -s - "$out/toolchain"; then
+        compiler_stamp | cmp -s - "$out/toolchain"; then
     exit 0
 fi
 tar -xzf "$archive" -C "$BUILD" "SwiftTerm-$version/Sources/SwiftTerm" "SwiftTerm-$version/LICENSE"
@@ -29,4 +34,4 @@ while IFS= read -r -d '' source; do files+=("$source"); done < <(find "$dist/Sou
 swiftc -parse-as-library -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
     -O -whole-module-optimization -module-name SwiftTerm -emit-module -emit-module-path "$out/SwiftTerm.swiftmodule" \
     -emit-library -static "$out/BuildInfo.swift" "${files[@]}" -o "$out/libSwiftTerm.a"
-swiftc -version 2>/dev/null > "$out/toolchain"
+compiler_stamp > "$out/toolchain"

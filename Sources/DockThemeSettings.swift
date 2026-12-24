@@ -63,17 +63,13 @@ struct DockHero: View {
     }
 }
 
-struct DockThemeSettings: SettingsPart {
+struct DockWorkshop: SettingsPart {
     let hub: Hub
     @ObservedObject var store: DockStore
-    @State private var filter = 0
     @State private var originals = false
     @State private var history = [DockProfile]()
-    @State private var mouseTheme: DockTheme?
     @State private var hovered: DockIcons?
     private var profile: DockProfile { store.options.active }
-    private var themes: [DockTheme] { DockTheme.allCases.filter { filter == 0 || $0.scenic == (filter == 2) } }
-
     var body: some View {
         HStack {
             WorkspacePicker(store:store)
@@ -84,69 +80,21 @@ struct DockThemeSettings: SettingsPart {
                 .background(.primary.opacity(0.065),in:Capsule())
                 .gesture(DragGesture(minimumDistance:0).onChanged { _ in originals = true }.onEnded { _ in originals = false })
             Button { if let p = history.popLast(),p.id == profile.id {
-                store.options.active.icons = p.icons; store.options.active.theme = p.theme
+                store.options.active.icons = p.icons
             } } label: { Image(systemName:"arrow.uturn.backward") }.disabled(history.isEmpty).help(tr("Скасувати зміну","Undo style"))
         }
         DockHero(hub:hub,store:store,originals:originals)
-        HStack {
-            heading(tr("Теми","Themes"))
-            Spacer()
-            Picker("",selection:$filter) {
-                Text(tr("Усі 21","All 21")).tag(0)
-                Text(tr("Матеріали","Materials")).tag(1)
-                Text(tr("Живі","Scenes")).tag(2)
-            }.pickerStyle(.segmented).labelsHidden().fixedSize()
-        }
-        LazyVGrid(columns:[GridItem(.adaptive(minimum:143,maximum:215),spacing:11)],spacing:12) {
-            ForEach(themes) { theme in themeCell(theme) }
-        }
         heading(tr("Стиль значків","Icon style"))
         LazyVGrid(columns:[GridItem(.adaptive(minimum:126,maximum:192),spacing:10)],spacing:11) {
             ForEach(DockIcons.allCases,id:\.self) { style in iconCell(style) }
         }
-        ornaments
-            .onChange(of:store.options.selected) { _,_ in history.removeAll() }
-            .onDisappear { store.previewing = nil; originals = false }
+        .onChange(of:store.options.selected) { _,_ in history.removeAll() }
+        .onDisappear { originals = false }
     }
 
     private func remember() {
         history.append(profile)
         if history.count > 16 { history.removeFirst() }
-    }
-
-    private func themeCell(_ theme: DockTheme) -> some View {
-        let current = theme == profile.theme
-        let over = mouseTheme == theme
-        return Button {
-            guard !current else { return }
-            remember()
-            store.options.active.theme = theme
-            store.previewing = nil
-        } label: {
-            VStack(alignment:.leading,spacing:6) {
-                ZStack {
-                    DockSurface(theme:theme,animate:over && !store.batterySaver,backdrop:false)
-                    HStack(spacing:6) {
-                        ForEach(["bolt.fill","music.note","folder.fill"],id:\.self) { sym in
-                            Image(systemName:sym).font(.system(size:15,weight:.medium))
-                                .frame(width:29,height:29).background(theme.foreground.opacity(0.13),in:RoundedRectangle(cornerRadius:8))
-                        }
-                    }.foregroundStyle(theme.foreground)
-                }.frame(height:52)
-                HStack {
-                    Text(theme.label).font(.system(size:12,weight:current ? .semibold:.regular)).lineLimit(1)
-                    Spacer(minLength:1)
-                    if current { Image(systemName:"checkmark.circle.fill").foregroundStyle(.tint) }
-                    else if theme.scenic { Image(systemName:"sparkles").foregroundStyle(.secondary).font(.caption) }
-                }.padding(.horizontal,3)
-            }.padding(6)
-                .background(current ? Color.accentColor.opacity(0.09):.primary.opacity(over ? 0.09:0.03),in:RoundedRectangle(cornerRadius:17))
-                .overlay(RoundedRectangle(cornerRadius:17).strokeBorder(.tint.opacity(current ? 0.84:0),lineWidth:1.5))
-        }.buttonStyle(DockPressStyle())
-            .onHover { inside in
-                if inside { mouseTheme = theme; store.previewing = theme }
-                else if mouseTheme == theme { mouseTheme = nil; store.previewing = nil }
-            }
     }
 
     private func iconCell(_ style: DockIcons) -> some View {
@@ -166,15 +114,62 @@ struct DockThemeSettings: SettingsPart {
                 .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.tint.opacity(selected ? 0.8:0),lineWidth:1.5))
         }.buttonStyle(DockPressStyle()).onHover { hovered = $0 ? style:nil }
     }
+}
+
+struct DockThemeSettings: SettingsPart {
+    let hub: Hub
+    @ObservedObject var store: DockStore
+    @State private var mouseTheme:DockTheme?
+    @State private var last:DockTheme?
+    private var profile:DockProfile { store.options.active }
+    var body:some View {
+        VStack(alignment:.leading,spacing:26) {
+            let sample = Array(store.slots(profile,catalog:hub.apps).filter { $0.appPath != nil && $0.image != nil }.prefix(3))
+            choices(false,sample)
+            choices(true,sample)
+            HStack {
+                WorkspacePicker(store:store)
+                Spacer()
+                if let last {
+                    Button { let current = profile.theme; store.options.active.theme = last; self.last = current } label: {
+                        Label(last.label,systemImage:"arrow.uturn.backward")
+                    }
+                }
+                Button(SettingsPage.dockWorkshop.title) { hub.settingsPage = .dockWorkshop }
+            }
+            VStack(alignment:.leading,spacing:8) { ornaments }
+        }
+        .onChange(of:store.options.selected) { _,_ in last = nil; store.previewing = nil }
+        .onDisappear { store.previewing = nil }
+    }
+    private func choices(_ scenic:Bool,_ slots:[DockSlot]) -> some View {
+        VStack(alignment:.leading,spacing:8) {
+            Text(scenic ? tr("Імерсивні теми","Immersive themes"):tr("Класичні теми","Classic themes"))
+                .font(.system(size:13,weight:.semibold)).padding(.leading,12)
+                .accessibilityAddTraits(.isHeader)
+            LazyVGrid(columns:[.init(.adaptive(minimum:176,maximum:230),spacing:10)],alignment:.leading,spacing:10) {
+                ForEach(DockTheme.allCases.filter { $0.scenic == scenic }) { theme in
+                    Button {
+                        if profile.theme != theme { last = profile.theme; store.options.active.theme = theme }
+                        store.previewing = nil
+                    } label: {
+                        DockChoice(label:theme.label,selected:profile.theme == theme,hovered:mouseTheme == theme) {
+                            DockMiniature(theme:theme,items:slots,style:profile.icons,animated:mouseTheme == theme && !store.batterySaver)
+                        }
+                    }.buttonStyle(DockPressStyle())
+                        .onHover { inside in
+                            if inside { mouseTheme = theme; store.previewing = theme }
+                            else if mouseTheme == theme { mouseTheme = nil; store.previewing = nil }
+                        }
+                        .accessibilityLabel(theme.label)
+                        .accessibilityAddTraits(profile.theme == theme ? .isSelected:[])
+                }
+            }.padding(12).background(SettingsPaint.group,in:RoundedRectangle(cornerRadius:10,style:.continuous))
+        }
+    }
     @ViewBuilder private var ornaments: some View {
         heading(tr("Поведінка теми","Theme behavior"))
         group {
-            row(tr("Вікна віджетів","Widget popovers")) {
-                Picker("",selection:$store.options.popover) {
-                    ForEach(DockPopupStyle.allCases,id:\.self) { Text($0.title).tag($0) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
-            }
-            divider
             row(tr("Активні програми","Running apps")) {
                 Picker("",selection:$store.options.marker) {
                     ForEach(DockMarker.allCases,id:\.self) { Text($0.title).tag($0) }
@@ -190,12 +185,6 @@ struct DockThemeSettings: SettingsPart {
                     }.buttonStyle(.plain).accessibilityLabel(hex)
                 }
                 Button(tr("Авто","Auto")) { store.options.tint = nil }
-            }
-            divider
-            row(tr("Персонаж","Companion")) {
-                Picker("",selection:$store.options.pet) {
-                    ForEach(DockPet.allCases,id:\.self) { Text($0.title).tag($0) }
-                }.labelsHidden().fixedSize()
             }
             divider
             toggle(tr("Постійний рух","Always animate scenes"),store.flagBinding("liveScenes"),
