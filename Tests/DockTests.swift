@@ -169,6 +169,9 @@ struct DockTests {
                     let spans = o.active.items.prefix(n).map(\.units)
                     let g = DockGeometry(area:screen, edge:edge, size:62,length:0.92,zoom:0.58,spans:spans)
                     precondition(screen.contains(g.box) && g.count+g.missing == spans.count && !g.widths.isEmpty)
+                    let first = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.maxY) : CGPoint(x:g.box.minX,y:g.box.midY)
+                    let last = edge.vertical ? CGPoint(x:g.box.midX,y:g.box.minY) : CGPoint(x:g.box.maxX,y:g.box.midY)
+                    precondition(g.contains(first) && !g.contains(last))
                     for i in g.widths.indices {
                         precondition(g.hit(g.center(i)) == i)
                         let tiles = g.tiles(pointer:g.center(i))

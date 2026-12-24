@@ -60,6 +60,21 @@ struct WorkClock: Equatable, Codable {
     }
 }
 
+struct WaterQuiet: Equatable,Codable {
+    var enabled = false
+    var from = 22
+    var until = 8
+    func muted(at date:Date,calendar: Calendar = .current) -> Bool {
+        guard enabled,(0..<24).contains(from),(0..<24).contains(until),from != until else { return false }
+        let hour = calendar.component(.hour,from:date)
+        return from > until ? hour >= from || hour < until : hour >= from && hour < until
+    }
+    func delivery(_ date:Date,calendar:Calendar = .current) -> Date {
+        guard muted(at:date,calendar:calendar) else { return date }
+        return calendar.nextDate(after:date,matching:DateComponents(hour:until,minute:0,second:0),matchingPolicy:.nextTime) ?? date
+    }
+}
+
 struct WaterDay: Equatable,Codable {
     var date: Date
     var glasses = 0
@@ -82,6 +97,13 @@ struct WidgetCalendars {
         self.calendar.timeZone = self.zone
     }
     func int(_ component: Calendar.Component) -> Int { calendar.component(component,from:date) }
+    var hourHand: Double { (Double(int(.hour)%12)+Double(int(.minute))/60)/12 }
+    func timestamp(twelve: Bool, seconds: Bool = false) -> String {
+        let h = int(.hour)
+        let shown = twelve ? (h+11)%12+1:h
+        let prefix = String(format:"%02d:%02d",shown,int(.minute))
+        return prefix + (seconds ? String(format:":%02d",int(.second)):"") + (twelve ? (h < 12 ? " AM":" PM"):"")
+    }
     var dayShare: Double {
         guard let d = calendar.dateInterval(of:.day,for:date) else { return 0 }
         return date.timeIntervalSince(d.start)/max(1,d.duration)

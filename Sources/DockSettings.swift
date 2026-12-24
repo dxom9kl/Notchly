@@ -71,7 +71,7 @@ struct DockSettings: SettingsPart {
             }
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }
-        .sheet(isPresented:$tour) { DockTour(store:store) }
+        .sheet(isPresented:$tour) { DockTour(hub:hub,store:store,studio:hub.studio) }
         .alert(tr("Сховати системний Dock?","Hide the macOS Dock?","Скрыть системный Dock?"),isPresented:$replaceDock) {
             Button(tr("Скасувати","Cancel","Отмена"),role:.cancel) {}
             Button(tr("Сховати","Hide","Скрыть")) { store.options.setFlag("dock.system",true) }
@@ -473,15 +473,23 @@ struct DockEntryEditor: SettingsPart {
     }
 }
 
-private struct DockTour: View {
+struct DockTour: View {
+    @ObservedObject var hub: Hub
     @ObservedObject var store: DockStore
+    @ObservedObject var studio: StudioCenter
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
     private var cards: [(String,String,String)] {
         [
+            ("rectangle.stack.fill",tr("З чого почати","Choose what to show","Что включить"),
+             tr("Відкрий Notchly ще раз, щоб повернутись у параметри, навіть якщо все приховано.",
+                "Open Notchly again to reach Settings even when all the panels are hidden.",
+                "Чтобы вернуться в настройки, открой Notchly ещё раз. Это работает и со скрытыми панелями.")),
             ("dock.rectangle",tr("Один Dock, кілька просторів","One Dock, multiple workspaces"),
-             tr("Натисни на персонажа або символ простору, щоб змінити набір програм, віджетів і тему.",
-                "Click the companion or workspace symbol to switch apps, widgets and theme together.")),
+             tr("Вибери простір у меню Dock, щоб разом змінити програми, віджети й тему. Натисни на улюбленця для догляду.",
+                "Switch apps, widgets and theme together in the Dock menu. Click a pet to take care of it.",
+                "В меню Dock можно сменить приложения, виджеты и тему одним выбором раздела. Нажми на питомца, чтобы поиграть с ним.")),
             ("hand.draw.fill",tr("Твоє робоче місце","Your workspace"),
              tr("Перетягуй значки, щоб змінити їх порядок. Клік правою кнопкою відкриває швидкі дії.",
                 "Drag icons to reorder them. Right-click any item for quick actions.")),
@@ -490,22 +498,45 @@ private struct DockTour: View {
                 "Enable ⌥Tab in Windows, then hold Option and tap Tab to browse. Release Option to switch.")),
             ("bell.badge",tr("Вгорі або внизу","Top or bottom"),
              tr("У розділі «Сповіщення» окремо вибери край екрана для звуку, яскравості та агентів.",
-                "In Popups, choose where volume, brightness and agent activity appear independently."))
+                "In Popups, choose where volume, brightness and agent activity appear independently.")),
+            ("viewfinder",tr("Знімки та відео","Capture and edit","Снимки и видео"),
+             tr("Вибери захоплення в меню Notchly або Dock. Для знімка вікна клацни його, для області потягни мишкою.",
+                "Choose capture in the Notchly menu or Dock. Click a window or drag an area. Choose Studio to edit later.",
+                "Открой захват из меню Notchly или Dock. Нажми на окно или выдели область. Отредактировать снимок позже можно в Studio."))
         ]
     }
     var body: some View {
         VStack(spacing:15) {
             ZStack {
-                DockSurface(theme:store.options.active.theme,animate:true,backdrop:false)
-                Image(systemName:cards[page].0).font(.system(size:47,weight:.medium)).foregroundStyle(store.options.active.theme.foreground)
-            }.frame(height:124)
-            Text(cards[page].1).font(.title2.bold())
-            Text(cards[page].2).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(height:58)
+                LinearGradient(colors:[Color(dock:0x34314a),Color(dock:0x19192a)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                if page == 0 {
+                    VStack(alignment:.leading,spacing:9) {
+                        Toggle(tr("Показувати чубчик","Show the idle notch","Показывать чёлку в покое"),isOn:$hub.options.behavior.showsIdleNotch)
+                        Toggle("Dock",isOn:$store.options.enabled)
+                        Toggle(tr("Клавіші захоплення","Studio shortcuts","Сочетания Studio"),isOn:Binding(
+                            get:{studio.options.shortcutsEnabled},set:{ studio.options.setFlag("shortcuts",$0) }))
+                        Toggle("⌥ Tab",isOn:store.flagBinding("windows.switcher"))
+                    }.toggleStyle(.switch).controlSize(.small).font(.system(size:13,weight:.medium))
+                        .padding(.horizontal,22)
+                } else {
+                    DockSurface(theme:store.options.active.theme,animate:!reduce,backdrop:false)
+                        .padding(.horizontal,30).frame(height:67)
+                    if page == 1 {
+                        DockFriend(kind:.hamster,time:0,side:50,curious:true,step:false)
+                    } else {
+                        Image(systemName:cards[page].0).font(.system(size:35,weight:.medium))
+                            .foregroundStyle(store.options.active.theme.foreground)
+                    }
+                }
+            }.frame(height:151).clipShape(.rect(cornerRadius:20)).environment(\.colorScheme,.dark)
+            Text(cards[page].1).font(.title2.bold()).multilineTextAlignment(.center)
+            Text(cards[page].2).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(minHeight:62)
+                .fixedSize(horizontal:false,vertical:true)
             HStack {
                 Button(tr("Закрити","Close")) { dismiss() }.buttonStyle(.plain)
                 Spacer()
                 ForEach(cards.indices,id:\.self) { i in
-                    Button { page = i } label: { Circle().fill(i == page ? Color.accentColor:.secondary.opacity(0.3)).frame(width:7,height:7) }.buttonStyle(.plain)
+                    Button { page = i } label: { Circle().fill(i == page ? Color.accentColor:.secondary.opacity(0.3)).frame(width:7,height:7).frame(width:14,height:19).contentShape(Rectangle()) }.buttonStyle(.plain).accessibilityLabel(cards[i].1)
                 }
                 Spacer()
                 Button(page == cards.count-1 ? tr("Готово","Done"):tr("Далі","Next")) {

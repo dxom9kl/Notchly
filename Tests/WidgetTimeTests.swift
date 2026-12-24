@@ -37,6 +37,35 @@ struct WidgetTimeTests {
         precondition(band.best?.duration == 3*3600)
         precondition(WorkdayBand.difference(TimeZone(identifier:"Asia/Kathmandu")!,from:leap.zone,at:start) == "+5:45")
         let iso = ISO8601DateFormatter()
+        var utc = Calendar(identifier:.gregorian)
+        utc.timeZone = TimeZone(identifier:"UTC")!
+        for hour in 0..<24 {
+            for minute in 0..<60 {
+                let now = utc.date(from:DateComponents(year:2024,month:12,day:31,hour:hour,minute:minute,second:15))!
+                let w = WidgetCalendars(now,zone:"UTC",calendar:utc)
+                precondition(w.int(.hour) == hour)
+                precondition(w.timestamp(twelve:true).hasSuffix(hour<12 ? " AM":" PM"))
+                precondition(w.timestamp(twelve:true).count == 8 && w.timestamp(twelve:false,seconds:true).count == 8)
+                precondition(w.ordinal(year:true).today == 366 && w.ordinal(year:true).count == 366)
+                let quiet = WaterQuiet(enabled:true)
+                let muted = hour >= 22 || hour < 8
+                precondition(quiet.muted(at:now,calendar:utc) == muted)
+                let next = quiet.delivery(now,calendar:utc)
+                precondition(!quiet.muted(at:next,calendar:utc) && next >= now)
+                if muted { precondition(utc.component(.hour,from:next) == 8) }
+            }
+        }
+        for (stamp,display) in [("2026-01-01T00:00:00Z","12:00 AM"),("2026-01-01T12:00:00Z","12:00 PM")] {
+            let w = WidgetCalendars(iso.date(from:stamp)!,zone:"UTC")
+            precondition(w.timestamp(twelve:true) == display && w.hourHand == 0)
+            precondition(w.ordinal(year:true).today == 1)
+        }
+        let hand = WidgetCalendars(iso.date(from:"2026-01-01T08:30:00Z")!,zone:"UTC")
+        precondition(abs(hand.hourHand - 8.5/12) < 0.00001)
+        for (month,count) in [(1,31),(2,28),(4,30),(12,31)] {
+            let now = utc.date(from:DateComponents(year:2025,month:month,day:1))!
+            precondition(WidgetCalendars(now,zone:"UTC",calendar:utc).ordinal(year:false).count == count)
+        }
         for (stamp,hours) in [("2026-03-08T14:00:00Z",23),("2026-11-01T14:00:00Z",25)] {
             let local = WidgetCalendars(iso.date(from:stamp)!,zone:"America/New_York")
             let states = WorkdayBand(local:local,others:[])

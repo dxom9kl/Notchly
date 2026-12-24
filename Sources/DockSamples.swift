@@ -126,6 +126,9 @@ struct DockPets: SettingsPart {
                 }
             }
             divider
+            toggle(tr("Взаємодія мишею","Pet responds to clicks","Реакция на курсор"),store.flagBinding("pet.click",true),
+                   tr("Вимкни, щоб натискати крізь улюбленця.","Turn off to click through the pet.","Выключи, чтобы клики проходили сквозь питомца."))
+            divider
             toggle(tr("Догляд","Pet care","Уход"),store.flagBinding("pet.care",true),
                    tr("Вимикай без втрати прогресу.","Taking a break keeps your progress.","Можно выключить, прогресс сохранится."))
             if pet.keepsJournal && store.options.flag("pet.care",true) {

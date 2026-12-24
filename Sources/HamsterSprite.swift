@@ -42,21 +42,42 @@ struct HamsterSprite:View {
     let side:CGFloat
     private static let atlas = SpriteAtlas()
     var body:some View {
-        Image(decorative:Self.atlas.frame(pose),scale:1)
+        Image(decorative:Self.atlas.sample(pose).frame,scale:1)
             .interpolation(.none).resizable().frame(width:side,height:side)
             .accessibilityHidden(true)
     }
 }
 
+extension HamsterSprite {
+    /// The status window is wider than the animal. Map AppKit coordinates to
+    /// the actual pixel in the current costume, including direction and nap.
+    struct Sample {
+        let frame:CGImage
+        let pixels:Data
+        init(_ pose:Pose) {
+            frame = HamsterSprite.frame(pose)
+            pixels = frame.dataProvider!.data! as Data
+        }
+        func contains(_ point:CGPoint,in box:CGRect,mirrored:Bool) -> Bool {
+            guard box.contains(point),box.width > 0,box.height > 0 else { return false }
+            let left = min(edge-1,max(0,Int((point.x-box.minX)*CGFloat(edge)/box.width)))
+            let y = min(edge-1,max(0,Int((box.maxY-point.y)*CGFloat(edge)/box.height)))
+            let x = mirrored ? edge-1-left:left
+            return pixels[(y*edge+x)*4+3] != 0
+        }
+    }
+    @MainActor static func sample(_ pose:Pose) -> Sample { atlas.sample(pose) }
+}
+
 @MainActor
 private final class SpriteAtlas {
-    private var frames = [HamsterSprite.Pose:CGImage]()
-    func frame(_ pose:HamsterSprite.Pose) -> CGImage {
-        if let raster = frames[pose] { return raster }
-        let raster = HamsterSprite.frame(pose)
+    private var frames = [HamsterSprite.Pose:HamsterSprite.Sample]()
+    func sample(_ pose:HamsterSprite.Pose) -> HamsterSprite.Sample {
+        if let item = frames[pose] { return item }
+        let item = HamsterSprite.Sample(pose)
         if frames.count >= 96 { frames.removeAll(keepingCapacity:true) }
-        frames[pose] = raster
-        return raster
+        frames[pose] = item
+        return item
     }
 }
 

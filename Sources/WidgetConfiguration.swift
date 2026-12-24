@@ -17,13 +17,22 @@ struct DockWidgetConfiguration: SettingsPart {
             divider
             row(tr("Часовий пояс","Time zone"),tr("Шукай місто за англійською назвою.","Search city names in English.")) {
                 TextField(tr("Місто","City"),text:$zoneQuery).textFieldStyle(.roundedBorder).frame(width:115)
-                Picker("",selection:option("zone")) {
-                    Text(tr("Системний","Local")).tag("")
+                Picker("",selection:option("zone",widget == .world ? "America/New_York":"")) {
+                    Text(tr("Системний","Local")).tag(widget == .world ? "local":"")
                     ForEach(TimeZone.knownTimeZoneIdentifiers.filter {
                         zoneQuery.isEmpty || $0 == entry.options["zone"] ||
                         $0.replacingOccurrences(of:"_",with:" ").localizedCaseInsensitiveContains(zoneQuery)
                     },id:\.self) { id in Text(id.replacingOccurrences(of:"_",with:" ")).tag(id) }
                 }.labelsHidden().frame(width:165)
+            }
+            if [.time,.dayTime,.world,.seconds,.bigTime].contains(widget) {
+                divider
+                row(tr("Формат часу","Clock format","Формат времени")) {
+                    Picker("",selection:option("clockFormat","24")) {
+                        Text("13:45").tag("24")
+                        Text("01:45 PM").tag("12")
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:170)
+                }
             }
         case .limit,.limits:
             divider; row(tr("Агент","Agent","Агент")) {

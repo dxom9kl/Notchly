@@ -136,6 +136,7 @@ final class DockStore: ObservableObject {
             initial.preferences["windows.style"] = WindowPresentation.dock.rawValue
             initial.showAdd = false
             initial.active.theme = .spectrum
+            initial.pet = .hamster
             initial.setFlag("workspaceButton",false)
             initial.setFlag("groupRunning",true)
         }

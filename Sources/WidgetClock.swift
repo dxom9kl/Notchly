@@ -20,6 +20,8 @@ struct WidgetClockFace: View {
     let theme: DockTheme
     let size: CGSize
     var sample = false
+    let pulse:ClockPulse
+    @Environment(\.accessibilityReduceMotion) private var still
     private var u: CGFloat { min(size.width,size.height) }
     private var fine: Bool { widget == .seconds && !sample }
     private var zone: String? { entry.options["zone"] ?? (widget == .world ? "America/New_York":nil) }
@@ -28,10 +30,8 @@ struct WidgetClockFace: View {
         if sample {
             face(WidgetCalendars(Date(),zone:zone))
         } else {
-            let now = Date().timeIntervalSinceReferenceDate
-            let interval: Double = fine ? 1:60
-            TimelineView(.periodic(from:Date(timeIntervalSinceReferenceDate:floor(now/interval)*interval),by:interval)) { tick in
-                face(WidgetCalendars(tick.date,zone:zone))
+            LiveClockDate(channel:fine ? pulse.seconds:pulse.minutes) { date in
+                face(WidgetCalendars(date,zone:zone))
             }
         }
     }
@@ -39,8 +39,11 @@ struct WidgetClockFace: View {
         .system(size:u*scale,weight:weight,design:.rounded).monospacedDigit()
     }
     @ViewBuilder private func face(_ clock: WidgetCalendars) -> some View {
-        let digits = clock.digits, time = digits.hours+":"+digits.minutes
-        let hour = String(clock.int(.hour))+":"+digits.minutes
+        let digits = clock.digits
+        let twelve = entry.options["clockFormat"] == "12"
+        let time = clock.timestamp(twelve:twelve)
+        let vertical = size.height > size.width
+        let hour = time
         let short = clock.format(.dateTime.weekday(.abbreviated)).capitalized
         let day = clock.format(.dateTime.weekday(.abbreviated)).uppercased()
         let month = clock.format(.dateTime.month(.abbreviated)).uppercased()
@@ -49,19 +52,35 @@ struct WidgetClockFace: View {
             case .dial,.watch:
                 AnalogClock(clock:clock,vintage:widget == .watch).frame(width:u*0.79,height:u*0.79)
             case .dayTime,.world,.bigTime:
-                VStack(spacing:0) {
-                    Text(widget == .world ? time:hour).font(font(widget == .bigTime ? 0.46:widget == .world ? 0.29:0.34))
+                VStack(spacing:vertical ? u*0.025:0) {
+                    if vertical {
+                        Text(String(time.prefix(2))).font(font(widget == .bigTime ? 0.44:0.32,.bold))
+                        Text(digits.minutes).font(font(widget == .bigTime ? 0.44:0.32,.bold))
+                        if twelve { Text(String(time.suffix(2))).font(font(0.19)).opacity(0.67) }
+                    } else {
+                        Text(hour).font(font(widget == .bigTime ? 0.46:widget == .world ? 0.29:0.34))
+                    }
                     if widget == .world {
-                        let city = zone == "America/New_York" ? tr("Нью-Йорк","New York","Нью-Йорк"):String(zone?.split(separator:"/").last ?? "").replacingOccurrences(of:"_",with:" ")
+                        let city = zone == "local" ? tr("Місцевий","Local","Местное"):zone == "America/New_York" ? tr("Нью-Йорк","New York","Нью-Йорк"):String(zone?.split(separator:"/").last ?? "").replacingOccurrences(of:"_",with:" ")
                         Text(city).font(font(0.19)).opacity(0.66)
                     } else {
                         let date = widget == .bigTime ? clock.format(.dateTime.month(.abbreviated).day()):String(clock.int(.day))
-                        Text(short+", "+date).font(font(0.19)).opacity(0.66)
+                        Text(vertical ? date:short+", "+date).font(font(0.19)).opacity(0.66)
                     }
-                }.padding(.horizontal,5)
+                }.padding(.horizontal,vertical ? 2:5)
             case .time,.seconds:
-                Text(widget == .seconds ? time+":"+digits.seconds:hour)
-                    .font(font(widget == .seconds ? 0.34:0.31))
+                if vertical {
+                    VStack(spacing:0) {
+                        Text(String(time.prefix(2))).font(font(0.38,.bold))
+                        Text(digits.minutes).font(font(0.38,.bold))
+                        if widget == .seconds { Text(digits.seconds).font(font(0.31)).opacity(0.7) }
+                        if twelve { Text(String(time.suffix(2))).font(font(0.20)).opacity(0.7) }
+                    }
+                } else {
+                    Text(clock.timestamp(twelve:twelve,seconds:widget == .seconds))
+                        .font(font(widget == .seconds ? 0.34:0.31))
+                        .padding(.horizontal,u*0.08)
+                }
             case .dayRing:
                 ZStack {
                     WidgetRing(value:clock.dayShare,color:theme.accent,track:theme.tileInk,line:u*0.08)
@@ -73,12 +92,13 @@ struct WidgetClockFace: View {
                     Text(digits.minutes).font(font(0.34,.bold)).opacity(0.58)
                 }
             case .flip:
-                HStack(spacing:0) {
+                let layout = vertical ? AnyLayout(VStackLayout(spacing:u*0.06)):AnyLayout(HStackLayout(spacing:0))
+                layout {
                     ForEach([0,1],id:\.self) { part in
                         let text = part == 0 ? digits.hours:digits.minutes
-                        if part == 1 { Text(":").font(font(0.33)).opacity(0.62).frame(width:u*0.14) }
+                        if part == 1 && !vertical { Text(":").font(font(0.33)).opacity(0.62).frame(width:u*0.14) }
                         Text(text).font(font(0.47,.bold)).foregroundStyle(.white)
-                            .contentTransition(.numericText()).animation(.snappy(duration:0.32),value:text)
+                            .contentTransition(.numericText()).animation(still ? nil:.snappy(duration:0.32),value:text)
                             .frame(width:u*0.9,height:u*0.79)
                             .background(Color.white.opacity(0.135),in:RoundedRectangle(cornerRadius:u*0.13))
                             .overlay { Rectangle().fill(.white.opacity(0.19)).frame(height:0.8) }
@@ -96,20 +116,22 @@ struct WidgetClockFace: View {
                 }.frame(width:u*0.78,height:u*0.78).background(.white.opacity(0.11),in:RoundedRectangle(cornerRadius:u*0.16))
             case .dateLine:
                 VStack(alignment:.leading,spacing:0) {
-                    Text(clock.format(.dateTime.weekday(.wide))).font(font(0.20))
-                    Text(clock.format(.dateTime.month(.wide).day())).font(font(0.29))
-                }.frame(maxWidth:.infinity,alignment:.leading).padding(.horizontal,9)
+                    Text(clock.format(vertical ? .dateTime.weekday(.abbreviated):.dateTime.weekday(.wide))).font(font(0.20))
+                    Text(clock.format(vertical ? .dateTime.month(.abbreviated).day():.dateTime.month(.wide).day())).font(font(0.29))
+                }.frame(maxWidth:.infinity,alignment:vertical ? .center:.leading).padding(.horizontal,vertical ? 2:9)
             case .monthDots,.yearDots:
                 dots(clock,year:widget == .yearDots)
             case .week:
-                HStack(spacing:u*0.035) {
+                let layout = vertical ? AnyLayout(VStackLayout(spacing:u*0.024)):AnyLayout(HStackLayout(spacing:u*0.035))
+                layout {
                     ForEach(clock.dates(month:false),id:\.self) { d in
                         let today = clock.calendar.isDate(d,inSameDayAs:clock.date)
                         let c = WidgetCalendars(d,zone:zone)
-                        VStack(spacing:3) {
+                        let dateLayout = vertical ? AnyLayout(HStackLayout(spacing:u*0.07)):AnyLayout(VStackLayout(spacing:3))
+                        dateLayout {
                             Text(c.format(.dateTime.weekday(.narrow))).opacity(0.75)
                             Text("\(c.int(.day))").font(font(0.257,.bold))
-                        }.font(font(0.19)).frame(width:u*0.44,height:u*0.81)
+                        }.font(font(0.19)).frame(width:u*(vertical ? 0.81:0.44),height:u*(vertical ? 0.44:0.81))
                             .background(today ? Color.blue:.clear,in:RoundedRectangle(cornerRadius:6))
                     }
                 }
@@ -121,18 +143,24 @@ struct WidgetClockFace: View {
     private func dots(_ clock:WidgetCalendars,year:Bool) -> some View {
         let values = clock.ordinal(year:year)
         let fraction = (Double(values.today)-1+clock.dayShare)/Double(max(1,values.count))
-        let n = year ? 52:values.count
-        let complete = year ? Int(fraction*52):values.today
+        let vertical = size.height > size.width
         return VStack(spacing:1) {
-            DotGrid(count:n,today:complete,columns:year ? 13:11,color:Color(dock:0x188ffe))
-                .frame(height:u*0.5)
+            DotGrid(count:values.count,today:values.today,columns:year ? (vertical ? 12:37):vertical ? 4:11,color:Color(dock:0x188ffe))
+                .frame(height:vertical ? max(u*0.5,size.height-u*0.54):u*0.54)
+                .accessibilityLabel("\(values.today) / \(values.count)")
             HStack {
-                Text(year ? String(clock.int(.year)):clock.format(.dateTime.month(.wide))).opacity(0.64)
+                Text(year ? String(clock.int(.year)):clock.format(vertical ? .dateTime.month(.abbreviated):.dateTime.month(.wide))).opacity(0.64)
                 Spacer()
                 Text("\(Int(fraction*100))%")
             }.font(font(0.19,.bold))
-        }.padding(.horizontal,8)
+        }.padding(.horizontal,vertical ? 2:8)
     }
+}
+
+private struct LiveClockDate<Content:View>:View {
+    @ObservedObject var channel:ClockPulse.Channel
+    @ViewBuilder let content:(Date)->Content
+    var body: some View { content(channel.date) }
 }
 
 struct AnalogClock: View {
@@ -159,7 +187,7 @@ struct AnalogClock: View {
                 c.stroke(p,with:.color(color),style:StrokeStyle(lineWidth:width,lineCap:.round))
             }
             let minute = Double(clock.int(.minute))/60
-            line((Double(clock.int(.hour))+minute)/12,0,0.49,0.108,ink)
+            line(clock.hourHand,0,0.49,0.108,ink)
             line(minute,0,0.72,0.082,ink)
         }
     }

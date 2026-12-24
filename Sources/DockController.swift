@@ -57,6 +57,15 @@ final class DockBarState: ObservableObject {
     @Published var impact: CGFloat = 0.5
     @Published var mascot:DockPet = .off
     var friendBox = CGRect.null
+    var friendFrame:HamsterSprite.Sample?
+    var friendMirrored = false
+    func touchesFriend(_ point:CGPoint) -> Bool {
+        guard mascot != .off,friendBox.contains(point),owner?.store.options.flag("pet.click",true) == true else { return false }
+        if mascot == .hamster {
+            return friendFrame?.contains(point,in:friendBox,mirrored:friendMirrored) == true
+        }
+        return CGPath(roundedRect:friendBox,cornerWidth:friendBox.width*0.22,cornerHeight:friendBox.height*0.22,transform:nil).contains(point)
+    }
     @Published var obstacles:[CGRect] = []
     @Published var friendHover = false
     @Published var cityLights = true
@@ -176,11 +185,11 @@ final class DockBarState: ObservableObject {
         isAtEdge = edge
         guard shown else { return }
         let g = layout.geometry
-        let overPet = mascot != .off && friendBox.contains(point)
+        let overPet = touchesFriend(point)
         if overPet != friendHover { friendHover = overPet }
-        let near = g.box.insetBy(dx:-3,dy:-3).contains(point)
+        let near = g.contains(point)
         var inside = near || overPet
-        if !inside && pointer != nil {
+        if !inside && pointer != nil && !friendBox.contains(point) {
             // Holding the pointer over a raised icon keeps the row open.
             let reach = 7+g.amplification*g.unit
             let expanded = g.box.insetBy(dx:g.edge.vertical ? -reach:-5,dy:g.edge.vertical ? -5:-reach)
@@ -502,6 +511,7 @@ final class DockController {
             if bar.mascot != pet {
                 bar.mascot = pet
                 bar.friendBox = .null
+                bar.friendFrame = nil
                 bar.friendHover = false
             }
             if pet != .off { resident = pet }
@@ -525,7 +535,7 @@ final class DockController {
         let point = NSEvent.mouseLocation
         for bar in bars.values {
             if event?.type == .leftMouseUp { bar.endDrag() }
-            if event?.type == .leftMouseDragged && (bar.pointer != nil || bar.layout.geometry.box.contains(point)) { bar.beginDrag() }
+            if event?.type == .leftMouseDragged && (bar.pointer != nil || bar.layout.geometry.contains(point)) { bar.beginDrag() }
             bar.track(point)
         }
         if popup.hover, let screen = popup.display, let bar = bars[screen],

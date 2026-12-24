@@ -1,37 +1,74 @@
 import SwiftUI
 import AppKit
 import Contacts
+import Combine
 
 @MainActor
 final class DockPeople: ObservableObject {
-    struct Person: Identifiable,Sendable {
-        var id: String
-        var name: String
-        var email: String?
-        var phone: String?
+    struct Person: Identifiable, Sendable {
+        let id:String
+        let name:String
+        let emails:[String]
+        let phones:[String]
         var initials:String { name.split(separator:" ").prefix(2).compactMap(\.first).map(String.init).joined() }
-        var mailURL: URL? {
-            guard let email else { return nil }
-            var c = URLComponents(); c.scheme = "mailto"; c.path = email
-            return c.url
+        var addresses:[String] { phones + emails }
+        static func phone(_ input:String) -> String? {
+            let raw = input.trimmingCharacters(in:.whitespacesAndNewlines)
+            let digits = raw.compactMap { c -> String? in
+                guard c.isNumber,let digit = c.wholeNumberValue,digit < 10 else { return nil }
+                return String(digit)
+            }.joined()
+            guard (2...18).contains(digits.count) else { return nil }
+            return (raw.first == "+" ? "+":"")+digits
         }
-        func phoneURL(_ scheme:String) -> URL? {
-            guard let digits = phone?.filter({ $0.isNumber || $0 == "+" }),!digits.isEmpty else { return nil }
-            return URL(string:scheme+":"+digits)
+        static func unique(_ values:[String]) -> [String] {
+            var seen = Set<String>()
+            return values.map { $0.trimmingCharacters(in:.whitespacesAndNewlines) }.filter {
+                !$0.isEmpty && $0.count < 320 && !$0.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) &&
+                    seen.insert($0).inserted
+            }
+        }
+        func address(_ value:String,via scheme:String) -> URL? {
+            guard ["tel","mailto","sms","facetime-audio"].contains(scheme) else { return nil }
+            let path:String
+            if phones.contains(value),let phone = Self.phone(value),scheme != "mailto" { path = phone }
+            else if emails.contains(value),scheme != "tel",value.contains("@"),
+                    value.rangeOfCharacter(from:CharacterSet(charactersIn:",;<>?#&\n\r")) == nil { path = value }
+            else { return nil }
+            var components = URLComponents()
+            components.scheme = scheme;components.path = path
+            return components.url
         }
     }
-    @Published private(set) var allowed = authorized
+
+    typealias Records = @Sendable ([String],String) -> [Person]
+    private let permission:()->Bool
+    private let records:Records
+    @Published private(set) var allowed:Bool
     @Published private(set) var selected: [String:Person] = [:]
     @Published private(set) var unread: Int?
+    @Published private(set) var resolving = false
     @Published var mailError: String?
     private var mailJob: Task<Void,Never>?
     private var requested = Set<String>()
     private var loading: Task<Void,Never>?
+    private var observing = Set<AnyCancellable>()
     private static var authorized: Bool { CNContactStore.authorizationStatus(for:.contacts) == .authorized }
+    private let live:Bool
+    private var sharing:NSSharingService?
+
+    init(live:Bool = true,permission:(()->Bool)? = nil,records:Records? = nil) {
+        self.live = live
+        let check = permission ?? { live && DockPeople.authorized }
+        self.permission = check
+        self.allowed = check()
+        self.records = records ?? { ids,text in live ? DockPeople.fetch(ids:ids,query:text):[] }
+    }
     func grant() {
+        guard live else { return }
         Task {
             _ = try? await CNContactStore().requestAccess(for:.contacts)
-            allowed = Self.authorized
+            refresh(force:true)
         }
     }
     nonisolated private static func fetch(ids:[String],query:String) -> [Person] {
@@ -42,35 +79,72 @@ final class DockPeople: ObservableObject {
         let db = CNContactStore()
         let predicate = ids.isEmpty ? CNContact.predicateForContacts(matchingName:query):CNContact.predicateForContacts(withIdentifiers:ids)
         let results = (try? db.unifiedContacts(matching:predicate,keysToFetch:fields)) ?? []
-        return results.prefix(36).map { record in
+        return results.prefix(ids.isEmpty ? 36:ids.count).map { record in
             Person(id:record.identifier,name:CNContactFormatter.string(from:record,style:.fullName) ?? "—",
-                   email:record.emailAddresses.first?.value as String?,phone:record.phoneNumbers.first?.value.stringValue)
+                   emails:Person.unique(record.emailAddresses.map { $0.value as String }),
+                   phones:Person.unique(record.phoneNumbers.map { $0.value.stringValue }))
         }
     }
     func search(_ text:String) async -> [Person] {
-        let q = text.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard !q.isEmpty, Self.authorized else { return [] }
-        return await Task.detached(priority:.userInitiated) { Self.fetch(ids:[],query:q) }.value
+        let q = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(128))
+        guard !q.isEmpty,permission() else { return [] }
+        let value = await Task.detached(priority:.userInitiated) { [records] in records([],q) }.value
+        return !Task.isCancelled && permission() ? value:[]
     }
-    func contacts(_ entry:DockEntry) -> [Person] { entry.members.compactMap { selected[$0] } }
-    func use(_ entries:[DockEntry]) {
-        allowed = Self.authorized
-        let identifiers = Set(entries.filter { $0.widget == .contact || $0.widget == .favorites }.flatMap(\.members))
-        if identifiers != requested || !allowed {
-            loading?.cancel(); selected = [:]
-            requested = allowed ? identifiers:[]
-            if !requested.isEmpty {
-                loading = Task { [weak self] in
-                    let ids = Array(identifiers)
-                    let results = await Task.detached(priority:.utility) { Self.fetch(ids:ids,query:"") }.value
-                    guard !Task.isCancelled else { return }
-                    self?.selected = Dictionary(results.map { ($0.id,$0) },uniquingKeysWith:{ a,_ in a })
-                }
-            }
+    func contacts(_ entry:DockEntry) -> [Person] { allowed ? entry.members.compactMap { selected[$0] }:[] }
+
+    func refresh(force:Bool = false) {
+        let next = permission()
+        guard next != allowed || force else { return }
+        allowed = next
+        loading?.cancel()
+        selected = [:]
+        resolving = false
+        guard next,!requested.isEmpty else { return }
+        resolving = true
+        let ids = Array(requested)
+        loading = Task { [weak self,records] in
+            let people = await Task.detached(priority:.utility) { records(ids,"") }.value
+            guard !Task.isCancelled,let self else { return }
+            resolving = false
+            guard permission() else { refresh();return }
+            selected = Dictionary(people.filter { self.requested.contains($0.id) }.map { ($0.id,$0) },uniquingKeysWith:{ a,_ in a })
         }
-        let mail = entries.contains { $0.widget == .mail && $0.options["inbox"] == "1" }
-        if !mail { mailJob?.cancel(); mailJob = nil; unread = nil; mailError = nil }
-        else if mailJob == nil { readMail() }
+    }
+    func use(_ entries:[DockEntry]) {
+        let widgets = entries.filter { $0.widget == .contact || $0.widget == .favorites }
+        let ids = Set(widgets.flatMap(\.members))
+        let changed = ids != requested
+        requested = ids
+        if widgets.isEmpty { observing.removeAll() }
+        else if live && observing.isEmpty {
+            NotificationCenter.default.publisher(for:.CNContactStoreDidChange)
+                .debounce(for:.milliseconds(140),scheduler:DispatchQueue.main)
+                .sink { [weak self] _ in self?.refresh(force:true) }.store(in:&observing)
+            NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didActivateApplicationNotification)
+                .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.refresh() }.store(in:&observing)
+        }
+        refresh(force:changed)
+        let mail = live && entries.contains { $0.widget == .mail && $0.options["inbox"] == "1" }
+        if !mail {
+            if mailJob != nil { mailJob?.cancel(); mailJob = nil; unread = nil; mailError = nil }
+        } else if mailJob == nil { readMail() }
+    }
+    /// macOS opens a compose window. Sending is always up to the user.
+    func compose(_ person:Person,to address:String,files:[URL],mail:Bool) -> Bool {
+        guard allowed,permission(),live,!files.isEmpty,files.allSatisfy({ $0.isFileURL }),
+              person.address(address,via:mail ? "mailto":"sms") != nil,
+              selected[person.id]?.addresses.contains(address) == true,
+              let service = NSSharingService(named:mail ? .composeEmail:.composeMessage),
+              service.canPerform(withItems:files) else { return false }
+        sharing = service
+        service.recipients = [address]
+        service.perform(withItems:files)
+        return true
+    }
+    nonisolated static func unreadValue(_ result:String) -> Int? {
+        guard let count = Int(result.trimmingCharacters(in:.whitespacesAndNewlines)),count >= 0 else { return nil }
+        return count
     }
     func readMail() {
         mailJob?.cancel()
@@ -87,10 +161,19 @@ final class DockPeople: ObservableObject {
                         end if
                     end timeout
                     """
-                    var error: NSDictionary?
-                    let result = NSAppleScript(source:source)?.executeAndReturnError(&error)
-                    guard error == nil,let result else { return nil }
-                    return Int(result.int32Value)
+                    let process = Process(),output = Pipe()
+                    process.executableURL = URL(fileURLWithPath:"/usr/bin/osascript")
+                    process.arguments = ["-e",source]
+                    process.standardInput = FileHandle.nullDevice
+                    process.standardOutput = output
+                    process.standardError = FileHandle.nullDevice
+                    do { try process.run() } catch { return nil }
+                    // The fixed statement returns only a single integer.
+                    process.waitUntilExit()
+                    guard process.terminationStatus == 0,
+                          let bytes = try? output.fileHandleForReading.read(upToCount:48),
+                          let reply = String(data:bytes,encoding:.utf8) else { return nil }
+                    return DockPeople.unreadValue(reply)
                 }.value
                 guard self != nil,!Task.isCancelled else { return }
                 self?.unread = count
@@ -112,8 +195,8 @@ struct DockPeopleFace:View {
                 .overlay(alignment:.topTrailing) {
                     if let n = data.unread {
                         Text(n > 99 ? "99+":"\(n)").font(.system(size:unit*0.2,weight:.bold)).foregroundStyle(.white)
-                            .padding(3).background(.red,in:Capsule()).offset(x:5,y:-3)
-                    }
+                            .padding(3).background(n > 0 ? Color.red:Color.secondary,in:Capsule()).offset(x:5,y:-3)
+                    } else { Text("—").font(.caption2).padding(3).background(.regularMaterial,in:Capsule()).offset(x:5,y:-3) }
                 }
         } else if list.isEmpty {
             Image(systemName:entry.glyph).font(.system(size:unit*0.56))
@@ -137,6 +220,7 @@ struct DockPeoplePanel:View {
     let initial:DockEntry
     @State private var query = ""
     @State private var found = [DockPeople.Person]()
+    @State private var composeFailed = false
     private var entry:DockEntry { store.options.profiles.first { $0.id == profile }?.items.first { $0.id == initial.id } ?? initial }
     var body:some View {
         if entry.widget == .mail {
@@ -144,7 +228,7 @@ struct DockPeoplePanel:View {
                 if let count = data.unread {
                     Text("\(count)").font(.system(size:40,weight:.bold,design:.rounded))
                     Text(tr("Непрочитані у Вхідних","Unread in Inbox"))
-                }
+                } else { Text("—").font(.largeTitle) }
                 Toggle(tr("Читати кількість у Mail","Read the unread count in Mail"),isOn:Binding(get:{ entry.options["inbox"] == "1" },set:{ value in
                     store.edit(entry.id,profile:profile) { $0.options["inbox"] = value ? "1":nil }
                 }))
@@ -162,16 +246,55 @@ struct DockPeoplePanel:View {
             VStack(alignment:.leading,spacing:10) {
                 TextField(tr("Ім’я контакту","Search by name"),text:$query).textFieldStyle(.roundedBorder)
                 ScrollView {
+                    if data.resolving { ProgressView().controlSize(.small) }
+                    if composeFailed {
+                        Text(tr("Чернетка недоступна.","Couldn’t open a draft.","Не удалось открыть черновик."))
+                            .font(.caption).foregroundStyle(.orange)
+                    }
                     ForEach(data.contacts(entry)) { person in
-                        HStack(spacing:12) {
+                        HStack(spacing:13) {
+                            Text(person.initials).font(.caption.bold()).frame(width:30,height:30)
+                                .background(.indigo.gradient,in:Circle())
                             Text(person.name).lineLimit(1)
                             Spacer()
-                            if let email = person.mailURL { Link(destination:email) { Image(systemName:"envelope") }.help(person.email ?? "") }
-                            if let tel = person.phoneURL("tel") { Link(destination:tel) { Image(systemName:"phone") }.help(person.phone ?? "") }
-                            if let sms = person.phoneURL("sms") { Link(destination:sms) { Image(systemName:"message") } }
-                            Button { store.edit(entry.id,profile:profile) { $0.members.removeAll { $0 == person.id } } }
-                                label:{ Image(systemName:"minus.circle") }.buttonStyle(.plain)
-                        }.padding(.vertical,7)
+                            menu(person,scheme:"sms",symbol:"message",label:tr("Повідомлення","Messages","Сообщения"))
+                            menu(person,scheme:"tel",symbol:"phone",label:tr("Виклик","Call","Позвонить"))
+                            menu(person,scheme:"mailto",symbol:"envelope",label:tr("Лист","Email","Письмо"))
+                            Menu {
+                                ForEach(person.addresses,id:\.self) { address in
+                                    if let url = person.address(address,via:"facetime-audio") {
+                                        Link("FaceTime Audio · "+address,destination:url)
+                                    }
+                                }
+                                Divider()
+                                ForEach(person.addresses,id:\.self) { address in
+                                    let mail = person.emails.contains(address)
+                                    if person.address(address,via:mail ? "mailto":"sms") != nil {
+                                        Button {
+                                            let panel = NSOpenPanel()
+                                            panel.allowsMultipleSelection = true
+                                            guard panel.runModal() == .OK else { return }
+                                            composeFailed = !data.compose(person,to:address,files:panel.urls,mail:mail)
+                                        } label: {
+                                            Label(tr("Файл у чернетку","Attach to draft","Файл в черновик")+" · "+address,systemImage:"paperclip")
+                                        }
+                                    }
+                                }
+                                Divider()
+                                Button(tr("Прибрати","Remove","Убрать")) { remove(person.id) }
+                            } label: { Image(systemName:"ellipsis") }
+                                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                                .accessibilityLabel(tr("Дії","Actions","Действия"))
+                        }.padding(.vertical,6)
+                    }
+                    if !data.resolving {
+                        ForEach(entry.members.filter { data.selected[$0] == nil },id:\.self) { id in
+                            HStack {
+                                Text(tr("Контакт недоступний","Contact unavailable","Контакт недоступен"))
+                                Spacer()
+                                Button(tr("Прибрати","Remove","Убрать")) { remove(id) }
+                            }.foregroundStyle(.secondary)
+                        }
                     }
                     ForEach(found.filter { !entry.members.contains($0.id) }) { person in
                         DockAction(title:person.name,symbol:"plus.circle.fill") {
@@ -183,12 +306,29 @@ struct DockPeoplePanel:View {
                         }
                     }
                 }
-            }.task(id:query) {
+            }.onDisappear { query = "";found = [];composeFailed = false }.task(id:query) {
                 if query.isEmpty { found = []; return }
                 do { try await Task.sleep(for:.milliseconds(220)) } catch { return }
                 let result = await data.search(query)
-                if !Task.isCancelled { found = result }
+                if !Task.isCancelled && data.allowed { found = result }
             }
+        }
+    }
+    private func remove(_ id:String) {
+        store.edit(entry.id,profile:profile) { $0.members.removeAll { $0 == id } }
+    }
+    @ViewBuilder private func menu(_ person:DockPeople.Person,scheme:String,symbol:String,label:String) -> some View {
+        let values = person.addresses.filter { person.address($0,via:scheme) != nil }
+        if values.count == 1,let value = values.first,let url = person.address(value,via:scheme) {
+            Link(destination:url) { Image(systemName:symbol) }.help(value).accessibilityLabel(label)
+        } else if !values.isEmpty {
+            Menu {
+                ForEach(values,id:\.self) { value in
+                    if let url = person.address(value,via:scheme) { Link(value,destination:url) }
+                }
+            } label: { Image(systemName:symbol) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(label).accessibilityLabel(label)
         }
     }
 }

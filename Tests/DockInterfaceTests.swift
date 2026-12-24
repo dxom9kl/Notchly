@@ -321,6 +321,69 @@ struct DockInterfaceTests {
         precondition(!reveal.closing && !reveal.open)
     }
 
+    static func checkEveryday(_ store:DockStore,_ defaults:UserDefaults) throws {
+        let data = WidgetDay(defaults:defaults)
+        let focus = DockEntry.widget(.focus),water = DockEntry.widget(.waterTimer),note = DockEntry.widget(.note)
+        let now = Date()
+        data.adjust(focus) { $0.toggle(now) }
+        data.adjust(water) { $0.toggle(now) }
+        data.water(1,at:now+32)
+        precondition(data.state.water.value(now+32) == 1 && data.clock(water).started == now+32 && data.clock(focus).started == now)
+        let elapsed = now+259200
+        data.advance(at:elapsed)
+        precondition(data.clock(water).started == elapsed && data.clock(focus).rounds == 1)
+        data.advance(at:elapsed)
+        precondition(data.clock(focus).rounds == 1)
+        data.setQuiet(.init(enabled:true))
+        data.note(note.id).wrappedValue = "Test note"
+        data.hideNote(note.id).wrappedValue = true
+        data.save()
+        let next = WidgetDay(defaults:defaults)
+        precondition(next.note(note.id).wrappedValue == "Test note" && next.hideNote(note.id).wrappedValue)
+        precondition(next.quiet.enabled)
+        try render(WidgetTimerPanel(data:data,entry:water).padding(12),"daily-water",.init(width:318,height:353))
+        try render(WidgetDailyFace(day:next,entry:note,unit:56,horizontal:true).padding(8),"daily-private",.init(width:194,height:69))
+        var permission = true
+        let first = DockPeople.Person(id:"1",name:"Alex North",emails:["home@example.org","work@example.org"],phones:["+1 202 555 0117"])
+        let second = DockPeople.Person(id:"2",name:"Robin Green",emails:["robin@example.org"],phones:[])
+        let people = DockPeople(live:false,permission:{permission},records:{ _,_ in [first,second] })
+        var pin = DockEntry.widget(.favorites)
+        pin.members = ["2","1","3"]
+        people.use([pin])
+        for _ in 0..<120 where people.resolving { turn(0.01) }
+        precondition(people.contacts(pin).map(\.name) == [second.name,first.name])
+        precondition(first.address("work@example.org",via:"mailto")?.scheme == "mailto")
+        precondition(first.address("outside@example.org",via:"mailto") == nil)
+        precondition(first.address(first.phones[0],via:"facetime-audio")?.absoluteString == "facetime-audio:+12025550117")
+        precondition(DockPeople.unreadValue("0\n") == 0 && DockPeople.unreadValue("") == nil && DockPeople.unreadValue("-1") == nil)
+        try render(DockPeoplePanel(data:people,store:store,profile:store.options.active.id,initial:pin).padding(16),"daily-people",.init(width:371,height:223))
+        permission = false;people.refresh()
+        precondition(people.selected.isEmpty && !people.allowed && people.contacts(pin).isEmpty)
+        people.use([])
+        permission = true;people.refresh()
+        precondition(people.selected.isEmpty && !people.resolving)
+        let source = ClockPulse(live:false)
+        let widgets = DockWidget.allCases.filter { $0.group == .time }
+        source.use(Set(widgets))
+        source.advance(ISO8601DateFormatter().date(from:"2024-12-31T09:59:58Z")!,force:true)
+        for vertical in [false,true] {
+            let columns = [GridItem](repeating:.init(.flexible()),count:vertical ? 7:4)
+            let group = LazyVGrid(columns:columns,spacing:12) {
+                ForEach(widgets,id:\.self) { widget in
+                    let u:CGFloat = vertical ? 49:54
+                    let size = vertical ? CGSize(width:u,height:widget.span*u):CGSize(width:widget.span*u,height:u)
+                    let entry = DockEntry(kind:.widget,value:widget.rawValue,options:["clockFormat":"12","zone":"UTC"])
+                    WidgetClockFace(entry:entry,widget:widget,theme:.glass,size:size,pulse:source)
+                        .frame(width:size.width,height:size.height)
+                        .background(.white.opacity(0.078),in:RoundedRectangle(cornerRadius:10))
+                }
+            }.padding(14)
+            try render(group,vertical ? "daily-vertical":"daily-row",vertical ? .init(width:516,height:448):.init(width:892,height:316))
+        }
+        source.use([])
+        print("✓ Saved private notes, drink interval and quiet hours, one focus notice, mock contacts revoked and fourteen clock faces")
+    }
+
     private final class TestLevel:LevelRoute {
         let plan:MixerPlan
         var level:Int
@@ -1217,6 +1280,8 @@ struct DockInterfaceTests {
             }
         }
         try checkClocks()
+        try checkEveryday(userStore,preferences)
+        try render(DockTour(hub:hub,store:userStore,studio:hub.studio),"setup-surfaces",.init(width:444,height:408))
         try studioChecks(hub)
         try indicatorChecks(hub,owner:owner)
         try revealSamples(hub,owner:owner)

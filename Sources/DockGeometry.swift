@@ -60,6 +60,12 @@ struct DockGeometry: Equatable {
 
     var span: CGFloat { edge.vertical ? box.height : box.width }
     var cross: CGFloat { edge.vertical ? box.width : box.height }
+    // Match the leading-inclusive, trailing-exclusive interval used by hit().
+    // On side panels the leading edge is maxY in AppKit coordinates.
+    func contains(_ point: CGPoint) -> Bool {
+        if !edge.vertical { return box.contains(point) }
+        return point.x >= box.minX && point.x < box.maxX && point.y <= box.maxY && point.y > box.minY
+    }
     func center(_ i: Int) -> CGFloat { starts[i] + widths[i] / 2 }
     func hit(_ point: CGFloat) -> Int? {
         guard point >= 0, point < span else { return nil }

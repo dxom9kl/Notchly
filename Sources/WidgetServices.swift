@@ -4,13 +4,16 @@ import SwiftUI
 @MainActor
 final class WidgetServices {
     let day = WidgetDay()
+    let clocks:ClockPulse
     let calendar:DockCalendar
     init(live:Bool = true) {
         calendar = DockCalendar(source:live ? AgendaStore():nil)
+        people = DockPeople(live:live)
+        clocks = ClockPulse(live:live)
         online = DockOnline(source:live ? .shared:nil)
         metrics = WidgetMetrics(live:live)
     }
-    let people = DockPeople()
+    let people:DockPeople
     let audio = DockAudio()
     let shortcuts = DockShortcuts()
     let voice = VoiceNotes()
@@ -33,6 +36,7 @@ final class WidgetServices {
         current = entries; lastPace = pace; detailed = expanded; choices = sources+[saver]
         let set = Set(entries.compactMap(\.widget))
         visible = set
+        clocks.use(set)
         var demand = set
         if expanded { demand.formUnion([.cpu,.rings,.network,.disk,.battery]) }
         hub.monitor.dockInterval = pace
@@ -86,7 +90,8 @@ extension DockWidget {
         case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.nextEvent,.agenda,.twoEvents,.meeting:
             return .init(width:532,height:265)
         case .timer,.stopwatch: return .init(width:316,height:298)
-        case .focus,.waterTimer: return .init(width:312,height:328)
+        case .focus: return .init(width:312,height:328)
+        case .waterTimer: return .init(width:332,height:423)
         case .water,.waterMini,.glass: return .init(width:317,height:322)
         case .mail: return .init(width:344,height:343)
         case .track,.art,.player,.miniPlayer,.titleOnly: return .init(width:320,height:220)
@@ -125,7 +130,7 @@ struct DockWidgetTile:View {
         Group {
             switch widget {
             case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip,.dayNumber,.dateLine,.monthDots,.yearDots,.calendar,.week:
-                WidgetClockFace(entry:entry,widget:widget,theme:theme,size:size,sample:sample)
+                WidgetClockFace(entry:entry,widget:widget,theme:theme,size:size,sample:sample,pulse:services.clocks)
             case .focus,.timer,.stopwatch,.waterTimer:
                 WidgetTimerFace(data:services.day,entry:entry,size:size,theme:theme)
             case .nextEvent,.agenda,.twoEvents,.meeting,.tasks:

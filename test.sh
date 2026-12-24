@@ -86,3 +86,4 @@ run MeterTests Sources/MeterVolume.swift Sources/InterfaceBytes.swift
 run HamsterSpriteTests Sources/HamsterSprite.swift
 run VoiceLibraryTests Sources/VoiceLibrary.swift
 run DockUtilitiesTests Sources/DockUtilities.swift
+run ClockPulseTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/ClockPulse.swift

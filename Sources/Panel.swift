@@ -472,6 +472,7 @@ final class IslandController: NSObject {
         hub.monitor.suspended = true
         hub.power.suspended = true
         hub.volume.rests = true
+        hub.widgets.day.suspended = true
         dock.resting = true
         bottom.refresh()
         if hub.card?.kind == .question { hideCard() }
@@ -488,6 +489,8 @@ final class IslandController: NSObject {
         hub.power.suspended = false
         hub.volume.rests = false
         dock.resting = false
+        hub.widgets.day.suspended = false
+        hub.widgets.clocks.refresh()
         screenChanged()
         hub.player.refresh()
         hub.relay.wake()

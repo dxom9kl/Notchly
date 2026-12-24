@@ -13,6 +13,16 @@ struct HamsterSpriteTests {
             precondition(frame.width == 36 && frame.height == 36 && bytes.count == 36*36*4)
             let alpha = stride(from:3,to:bytes.count,by:4).map { bytes[$0] }
             precondition(alpha.allSatisfy { $0 == 0 || $0 == 255 } && alpha.filter { $0 != 0 }.count >= 360)
+            let sample = HamsterSprite.Sample(pose)
+            let box = CGRect(x:-1920,y:-145,width:27,height:27)
+            precondition(!sample.contains(CGPoint(x:-1910,y:-145.1),in:box,mirrored:false))
+            for y in 0..<36 {
+                for x in 0..<36 {
+                    let point = CGPoint(x:box.minX+(CGFloat(x)+0.5)*0.75,y:box.maxY-(CGFloat(y)+0.5)*0.75)
+                    precondition(sample.contains(point,in:box,mirrored:false) == (alpha[y*36+x] != 0))
+                    precondition(sample.contains(point,in:box,mirrored:true) == (alpha[y*36+35-x] != 0))
+                }
+            }
             count += 1
             return bytes
         }

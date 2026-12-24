@@ -41,8 +41,10 @@ for locale in uk en ru; do
     cp "Resources/$locale.lproj/InfoPlist.strings" "$DEST/Resources/$locale.lproj/"
 done
 cp Info.plist "$DEST/"
+channel=NOTCHLY_RELEASE
 # Preview builds use their own defaults and never contact the public update feed.
 if [[ "${NOTCHLY_PREVIEW:-0}" == 1 ]]; then
+    channel=NOTCHLY_PREVIEW
     plutil -replace CFBundleDisplayName -string "Notchly Preview" "$DEST/Info.plist"
     plutil -replace CFBundleName -string "Notchly Preview" "$DEST/Info.plist"
     plutil -replace CFBundleIdentifier -string "ua.obriy.notch.preview2" "$DEST/Info.plist"
@@ -62,7 +64,7 @@ for arch in $ARCHS; do
     term="$BUILD/SwiftTerm-1.21.0"
     cp "$term/LICENSE" "$DEST/Resources/SwiftTerm-LICENSE.txt"
     part="$BUILD/Notchly-$arch"
-    swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
+    swiftc -D "$channel" -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \
         -I Sources/Realtime -I "$term/$arch" -L "$term/$arch" -lSwiftTerm \
         -I "$webp/$arch" -L "$webp/$arch" -lwebp \
         -F "$DEST/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \

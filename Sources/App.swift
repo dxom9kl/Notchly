@@ -36,6 +36,9 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppUpdates.shared.start()
         makeMenu()
         setupHotKeys()
+        #if NOTCHLY_PREVIEW
+        previewChecks()
+        #endif
         if pendingFiles.isEmpty {
             if controller.hub.options.behavior.showsIdleNotch { controller.expand(nil, for: 8) }
         } else {
@@ -44,6 +47,33 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             application(NSApp,open:batch)
         }
     }
+
+    #if NOTCHLY_PREVIEW
+    /// Opt-in smoke test for the running Preview, without recording other
+    /// windows. Only aggregate view and shortcut counts are printed to stdout.
+    private func previewChecks() {
+        guard DockStore.preview,CommandLine.arguments.contains("--preview-health") else { return }
+        for delay in [3,12,52] {
+            DispatchQueue.main.asyncAfter(deadline:.now()+Double(delay)) { [weak self] in
+                guard let controller = self?.controller else { return }
+                let hub = controller.hub
+                let active = controller.dock.bars.values.filter { $0.shown && $0.panel.isVisible }
+                let pets = active.filter { $0.mascot != .off && !$0.friendBox.isNull }
+                let output:[String:Int] = [
+                    "seconds":delay, "bars":active.count, "pets":pets.count,
+                    "hamster":pets.filter { $0.mascot == .hamster }.count,
+                    "widgets":hub.widgets.visible.count, "clock":hub.widgets.clocks.cadence,
+                    "dockConflicts":hub.dock.shortcutsFailed.count, "studioConflicts":hub.refusedKeys.count,
+                    "panelShortcut":hub.shortcut ? 1:0, "top":controller.panel.isVisible ? 1:0
+                ]
+                if var bytes = try? JSONSerialization.data(withJSONObject:output,options:.sortedKeys) {
+                    bytes.append(10)
+                    try? FileHandle.standardOutput.write(contentsOf:bytes)
+                }
+            }
+        }
+    }
+    #endif
 
     private func setupHotKeys() {
         let hub = controller.hub
@@ -144,7 +174,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let controller { controller.expand(nil,for:8) } else { InstallerWindow.bringForward() }
+        if let controller {
+            if controller.hub.options.behavior.showsIdleNotch { controller.expand(nil,for:8) }
+            else { controller.hub.openSettings() }
+        } else { InstallerWindow.bringForward() }
         return true
     }
 

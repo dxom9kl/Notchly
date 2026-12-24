@@ -11,18 +11,21 @@ struct DockFriend: View {
     var step = true
     var journal = FriendJournal()
     var action:FriendAction?
-    private var phase:Double { time.truncatingRemainder(dividingBy:600)*2*Double.pi }
-
-    var body:some View {
-        Group {
-            if kind == .hamster {
-                HamsterSprite(pose:.init(time:time,walking:step,asleep:asleep,curious:curious,
+    var pose:HamsterSprite.Pose {
+        .init(time:time,walking:step,asleep:asleep,curious:curious,
                     gesture:action?.rawValue,outfit:.init(
                         clothing:journal.equipped(.clothing)?.rawValue,
                         neck:journal.equipped(.collar)?.rawValue,
                         hat:journal.equipped(.hat)?.rawValue,
                         bed:journal.equipped(.bed)?.rawValue,
-                        food:journal.equipped(.food)?.rawValue)),side:side)
+                        food:journal.equipped(.food)?.rawValue))
+    }
+    private var phase:Double { time.truncatingRemainder(dividingBy:600)*2*Double.pi }
+
+    var body:some View {
+        Group {
+            if kind == .hamster {
+                HamsterSprite(pose:pose,side:side)
             } else if kind == .winter || kind == .drone {
                 DockCompanion(pet:kind,symbol:"sparkle",side:side,moving:false,hovered:curious)
                     .offset(y:kind == .drone ? -side*0.2*(1+sin(phase*0.47)):0)
@@ -177,14 +180,15 @@ struct DockWalk: View {
     private var journal:FriendJournal { enabled ? care.album.record(kind):FriendJournal() }
     private var resting:Bool { journal.sleeping(at:.now) || idle }
     private var active:Bool { motion && store.options.flag("pet.motion",true) }
+    private var clickable:Bool { store.options.flag("pet.click",true) }
     private var g:DockGeometry { state.layout.geometry }
     private var side:CGFloat { min(30,max(18,g.unit*(kind == .hamster ? 0.58:0.46))) }
     private var input:Key {
-        .init(pet:kind,awake:awake,motion:active,until:journal.asleepUntil,box:g.box,
+        .init(pet:kind,awake:awake,motion:active,click:clickable,outfit:journal,until:journal.asleepUntil,box:g.box,
               obstacles:state.obstacles,reaction:kind == .winter ? state.reaction:0,lights:state.cityLights)
     }
     private struct Key:Equatable {
-        let pet:DockPet,awake:Bool,motion:Bool,until:Date?,box:CGRect
+        let pet:DockPet,awake:Bool,motion:Bool,click:Bool,outfit:FriendJournal,until:Date?,box:CGRect
         let obstacles:[CGRect],reaction:TimeInterval,lights:Bool
     }
     private var reaction:FriendAction? {
@@ -192,13 +196,16 @@ struct DockWalk: View {
         return enabled && care.played == kind ? care.action:nil
     }
 
+    private var friend:DockFriend {
+        DockFriend(kind:kind,time:phase,side:side,asleep:resting,curious:state.friendHover && !resting,
+                   step:stepping,journal:journal,action:reaction)
+    }
     var body:some View {
         Button {
             state.owner?.popup.hide(immediate:true)
             state.owner?.openSettings(.dockPets)
         } label: {
-            DockFriend(kind:kind,time:phase,side:side,asleep:resting,curious:state.friendHover && !resting,
-                       step:stepping,journal:journal,action:reaction)
+            friend
                 .frame(width:kind == .cat || kind == .dog ? side*2:side,height:side,alignment:.bottom)
                 .scaleEffect(x:direction*(stretch ? 1.07:1),y:stretch ? 0.88:1,anchor:.bottom)
                 .contentShape(Rectangle())
@@ -229,10 +236,10 @@ struct DockWalk: View {
                 Button(SettingsPage.dockPets.title) { state.owner?.openSettings(.dockPets) }
             }
             .opacity(obstructed ? 0:1)
-            .allowsHitTesting(!obstructed)
+            .allowsHitTesting(!obstructed && clickable)
             .position(x:x,y:48-side*0.5)
             .task(id:input) { await stroll() }
-            .onDisappear { state.friendBox = .null }
+            .onDisappear { state.friendBox = .null;state.friendFrame = nil;state.friendHover = false }
     }
     @MainActor private func stroll() async {
         let width = kind == .cat || kind == .dog ? side*2:side
@@ -275,7 +282,12 @@ struct DockWalk: View {
             }
             if stepping { withAnimation(.linear(duration:0.083)) { x = center } }
             else { x = center }
-            state.friendBox = CGRect(x:g.box.minX+x-width/2,y:g.box.maxY,width:width,height:side)
+            if !sleeping && active { phase += 1/12 }
+            state.friendMirrored = direction < 0
+            state.friendFrame = kind == .hamster && clickable ? HamsterSprite.sample(friend.pose):nil
+            let hover = fly ? side*0.2*(1+sin(phase*2*Double.pi*0.47)):0
+            state.friendBox = CGRect(x:g.box.minX+x-width/2,y:g.box.maxY+hover,width:width,height:side)
+            if !clickable && state.friendHover { state.friendHover = false }
             if sleeping,let end = restingUntil {
                 do { try await Task.sleep(for:.seconds(min(86400,max(0,end.timeIntervalSinceNow)))) } catch { return }
                 if Date() >= end && journal.asleepUntil == end { care.change { $0.wake(kind) } }
@@ -284,9 +296,9 @@ struct DockWalk: View {
             if !active { return }
             if !awake && ticks >= 480 {
                 idle = true;stepping = false
+                if kind == .hamster && clickable { state.friendFrame = HamsterSprite.sample(friend.pose) }
                 return
             }
-            phase += 1/12
             ticks += 1
             do { try await Task.sleep(for:.milliseconds(83),tolerance:.milliseconds(8)) } catch { return }
         }

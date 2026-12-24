@@ -7,6 +7,8 @@ final class WidgetDay: ObservableObject {
         var clocks: [UUID:WorkClock] = [:]
         var clockTabs: [UUID:[String:UUID]]?
         var water = WaterDay(date:Date())
+        var quiet: WaterQuiet?
+        var concealed: Set<UUID>?
         var notes: [UUID:String] = [:]
         var snippets: [String] = []
         var links: [URL] = []
@@ -16,6 +18,7 @@ final class WidgetDay: ObservableObject {
     private let defaults: UserDefaults
     private let key = "dock.diary.v1"
     private var tick: Task<Void,Never>?
+    var suspended = false { didSet { if suspended { tick?.cancel() } else if running { advance() } } }
     private var saveJob: Task<Void,Never>?
     weak var dock: DockStore?
     var running = false
@@ -92,31 +95,58 @@ final class WidgetDay: ObservableObject {
     }
     private func schedule() {
         tick?.cancel()
-        guard running,let next = state.clocks.values.compactMap(\.alarm).min() else { return }
+        guard running,!suspended else { return }
+        let deadlines = state.clocks.values.compactMap { clock -> Date? in
+            guard let date = clock.alarm else { return nil }
+            return clock.kind == .water ? quiet.delivery(date) : date
+        }
+        guard let next = deadlines.min() else { return }
         tick = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(max(0.04,min(86400,next.timeIntervalSinceNow)))) } catch { return }
             self?.advance()
         }
     }
-    func advance() {
-        let date = Date()
+    var quiet:WaterQuiet { state.quiet ?? WaterQuiet() }
+    func setQuiet(_ value:WaterQuiet) { state.quiet = value;save();schedule() }
+    func advance(at date:Date = Date()) {
         var text: String?
+        var changed = false
         for (id,var clock) in state.clocks {
             guard clock.finish(at:date) else { continue }
+            changed = true
             state.clocks[id] = clock
             switch clock.kind {
             case .countdown: text = tr("Час вийшов","Time’s up")
             case .focus: text = clock.resting ? tr("Час на перерву","Time for a break"):tr("Перерва завершилась","Break finished")
-            case .water: text = tr("Час випити води","Time for water")
+            case .water:
+                if text == nil,!quiet.muted(at:date) { text = tr("Час випити води","Time for water") }
             case .stopwatch: break
             }
         }
-        if let text { dock?.notify(text); save() }
+        if let text { dock?.notify(text) }
+        if changed { save() }
         schedule()
     }
-    func water(_ delta:Int) {
-        state.water.drink(delta,at:Date())
+    func water(_ delta:Int, at date:Date = Date()) {
+        state.water.drink(delta,at:date)
+        if delta > 0 {
+            var clocks = state.clocks
+            for (id,var clock) in state.clocks where clock.kind == .water && clock.active {
+                clock.accumulated = 0;clock.started = date
+                clocks[id] = clock
+            }
+            if state.clocks != clocks { state.clocks = clocks;schedule() }
+        }
         save()
+    }
+    func hideNote(_ id:UUID) -> Binding<Bool> {
+        Binding(get:{ self.state.concealed?.contains(id) == true },set:{ [weak self] new in
+            guard let self else { return }
+            var set = state.concealed ?? []
+            if new { set.insert(id) } else { set.remove(id) }
+            state.concealed = set
+            save()
+        })
     }
     func goal(_ n:Int) { state.water.goal = max(1,min(30,n)); save() }
     func note(_ id:UUID) -> Binding<String> {
@@ -265,6 +295,21 @@ struct WidgetTimerPanel: View {
                     }
                 }.disabled(timer.active)
             }
+            if timer.kind == .water {
+                VStack(spacing:9) {
+                    HStack(spacing:8) {
+                        Toggle(tr("Тиша","Quiet hours","Тихие часы"),isOn:quiet(\.enabled)).toggleStyle(.switch).controlSize(.small)
+                        Spacer(minLength:0)
+                        hour(quiet(\.from))
+                        Text("–")
+                        hour(quiet(\.until))
+                    }.font(.callout)
+                    Button { data.water(1) } label: {
+                        Label(tr("Випив ще одну","I had a glass","Выпил стакан")+" · \(data.state.water.value(.now))/\(data.state.water.goal)",systemImage:"drop.fill")
+                            .frame(maxWidth:.infinity,minHeight:27)
+                    }.buttonStyle(.borderedProminent).tint(.blue)
+                }
+            }
             HStack(spacing:7) {
                 action(timer.active ? tr("Пауза","Pause","Пауза"):tr("Пуск","Start","Старт")) {
                     data.adjust(entry) { $0.toggle(Date()) }
@@ -275,6 +320,18 @@ struct WidgetTimerPanel: View {
                 action(tr("Скинути","Reset","Сбросить")) { data.adjust(entry) { $0.reset() } }
             }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private func quiet<Value>(_ path:WritableKeyPath<WaterQuiet,Value>) -> Binding<Value> {
+        Binding(get:{ data.quiet[keyPath:path] },set:{ next in
+            var value = data.quiet
+            value[keyPath:path] = next
+            data.setQuiet(value)
+        })
+    }
+    private func hour(_ hour:Binding<Int>) -> some View {
+        Picker("",selection:hour) {
+            ForEach(0..<24,id:\.self) { n in Text(String(format:"%02d:00",n)).tag(n) }
+        }.labelsHidden().controlSize(.small).fixedSize().disabled(!data.quiet.enabled)
     }
     private func action(_ title:String,_ work:@escaping ()->Void) -> some View {
         Button(action:work) {
@@ -293,7 +350,8 @@ struct WidgetDailyFace: View {
 
     var body: some View {
         if entry.widget == .note {
-            let note = day.state.notes[entry.id] ?? ""
+            let concealed = day.state.concealed?.contains(entry.id) == true
+            let note = concealed ? "••••••" : day.state.notes[entry.id] ?? ""
             HStack(spacing:unit*0.15) {
                 Image(systemName:"note.text").font(.system(size:unit*0.52,weight:.medium)).foregroundStyle(Color(dock:0xffd66a))
                 if horizontal {
@@ -348,8 +406,12 @@ struct WidgetDailyPanel: View {
     let entry: DockEntry
     var body: some View {
         if entry.widget == .note {
-            TextEditor(text:day.note(entry.id)).font(.system(size:15)).scrollContentBackground(.hidden)
-                .padding(9).background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:12))
+            VStack(alignment:.leading,spacing:9) {
+                TextEditor(text:day.note(entry.id)).font(.system(size:15)).scrollContentBackground(.hidden)
+                    .padding(9).background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:12))
+                Toggle(tr("Приховати текст у Dock","Hide text on the Dock","Скрыть текст в Dock"),isOn:day.hideNote(entry.id))
+                    .toggleStyle(.switch).controlSize(.small)
+            }
         } else {
             VStack(spacing:18) {
                 WidgetDailyFace(day:day,entry:entry,unit:110)
