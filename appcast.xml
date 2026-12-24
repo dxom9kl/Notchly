@@ -5,25 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.0</title>
-            <pubDate>Thu, 24 Dec 2026 19:19:05 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.0</link>
-            <sparkle:version>24</sparkle:version>
-            <sparkle:shortVersionString>2.0.0</sparkle:shortVersionString>
+            <title>1.9.4</title>
+            <pubDate>Thu, 24 Dec 2026 05:56:45 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.4</link>
+            <sparkle:version>21</sparkle:version>
+            <sparkle:shortVersionString>1.9.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Notchly 2.0.0</strong> brings Dock and Studio to the same app as your notch. Press ⌃⌥O, then ⌘, to open Advanced Settings.</p>
-<ul>
-<li><strong>Dock.</strong> Turn on the optional bar at the bottom, left or right. Choose layouts by display, 21 themes, 80 widget variants and a pet. Try ⌥Tab in Window switcher.</li>
-<li><strong>Live Activities.</strong> Choose one position each for volume, brightness and agent status. A question mark shows when a coding session needs your reply.</li>
-<li><strong>Studio.</strong> Annotate images, capture scrolling content, recognize text, trim recordings and export MP4 or GIF.</li>
-</ul>
-<p><strong>After updating.</strong> System keys and hiding the macOS Dock start off each session. For volume and brightness keys or ⌘Tab, choose Permissions → System keys. Opening System Settings turns this off. ⌥Tab works independently.</p>
-<p><strong>Known issue.</strong> An earlier Preview lost clicks and keystrokes when Accessibility was revoked on macOS 27.2.1. The cause remains unconfirmed. Quit Notchly before changing its Accessibility permission.</p>
+            <description><![CDATA[<p><strong>Agents Pro.</strong> A pixel question mark appears when Codex or Claude Code asks for input in a local coding session. Hover over it or click to read the question, then answer in the original app or terminal. Try it in Advanced Settings → Agents → Try a question.</p>
+<p>With agent activity enabled, previews show text by default. Choose Badge only before sharing your screen, or switch questions off. Previews stay in memory on your Mac.</p>
+<p><strong>A live hamster.</strong> Add Hamster to Home and click to say hello. It reacts to music, pending questions and finished tasks. Control its motion under Compact notch → Live hamster.</p>
+<p><strong>Quieter downloads.</strong> Notchly filters out background iCloud Drive transfers so opening a cloud file no longer adds another copy to your shelf when macOS identifies it as a sync.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.0/Notchly-2.0.0-macOS-universal.zip" length="26417927" type="application/octet-stream" sparkle:edSignature="a/t0+4HsL9a+LUHanY+3tlni9LLB7hOqutH+imV6L9tqZub4/MU8ZSQ/vIPCHW7o9LTqF5Tg7AFWNaX+5ma/Bw=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.4/Notchly-1.9.4-macOS-universal.zip" length="11144098" type="application/octet-stream" sparkle:edSignature="69YxUZhgSSZxSJRGk7c2bh1TF3wBdwGpFI7WUZ88phnao5lb2YEp7MeNiDeQYzznfcBGNMFNxXgl82rrJyo/AA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: /JgQr54tPjIfsP36Wjhlc2W3jjArFK5gkcvhggcPjRu/mS7FdFObqHjpdt6cjNTDk8OLtYjHEdXkHhnmvDFbAA==
-length: 2377
+edSignature: eEXL5JpF4xvGqRM46nOfwzLa88hEYibzVskaftrP8TMJ7hEqUV6+pJfqryO/SVw7Jdzoty07r6fnZkw5bSpgDQ==
+length: 2119
 -->
