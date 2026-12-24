@@ -254,7 +254,7 @@ struct ShotSample: View {
             case .picture:
                 Color.white.opacity(0.08)
                 if let image = news.image { Image(nsImage: image).interpolation(.high).filling() }
-            case .color: Color(nsColor: Self.color(news.detail))
+            case .color: Color(nsColor: Self.color(news.swatch ?? news.detail))
             case .words:
                 obLilac.opacity(0.16)
                 Image(systemName: "text.viewfinder").font(.system(size: height * 0.42, weight: .medium)).foregroundStyle(obLilac)

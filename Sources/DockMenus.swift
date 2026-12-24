@@ -413,7 +413,10 @@ struct DockFileCell: View {
                 icon = nil
                 guard !remote else { return }
                 let path = url.path
-                let image = await Task.detached(priority:.utility) { AppCatalog.picture(path) }.value
+                let image = await Task.detached(priority:.utility) { () -> NSImage? in
+                    guard !DockDirectory.Item.metadata(URL(fileURLWithPath:path)).remote else { return nil }
+                    return AppCatalog.picture(path)
+                }.value
                 if !Task.isCancelled { icon = image }
             }
     }

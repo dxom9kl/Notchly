@@ -66,7 +66,7 @@
     <key>SURequireFeedBundleIdentifier</key><true/>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
-    <key>NSAppleEventsUsageDescription</key><string>Notchly керує програвачем чи браузером і показує поточний трек. За вашим вибором може також рахувати непрочитані листи в Пошті або перевіряти через Finder, чи є файли в Смітнику, або просити очистити його.</string>
+    <key>NSAppleEventsUsageDescription</key><string>Notchly керує програвачем чи браузером і показує поточний трек. За вашим вибором може також рахувати непрочитані листи в Пошті або перевіряти через Finder, чи є файли в Смітнику, або просити очистити його. Зміна світлої чи темної теми за вашим запитом використовує System Events.</string>
     <key>NSCalendarsFullAccessUsageDescription</key><string>Notchly показує події календаря й дозволяє додати зустріч у вибраний календар.</string>
     <key>NSRemindersFullAccessUsageDescription</key><string>Notchly показує нагадування й дає змогу створювати та позначати їх виконаними у Dock.</string>
     <key>NSContactsUsageDescription</key><string>Вибери контакти для швидких дзвінків і повідомлень у Dock.</string>

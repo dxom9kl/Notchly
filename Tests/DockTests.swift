@@ -36,6 +36,18 @@ struct DockTests {
         let originalID = fromSystem.active.items[0].id
         fromSystem.active.name = "Local"
         let group = DockEntry(kind:.group,value:"",alias:"Tools",members:apps)
+        var people = DockOptions()
+        var primary = DockEntry.widget(.contact), friends = DockEntry.widget(.favorites)
+        primary.members = ["/not-a-contact","person-2","person-3"]
+        friends.members = ["person-1","person-2","person-2","person-3","","\u{0}"]
+        var badGroup = group
+        badGroup.members.append("person-1")
+        people.active.items = [primary,friends,badGroup]
+        let savedPeople = try JSONEncoder().encode(people)
+        let readPeople = DockOptions.decode(savedPeople)!.active.items
+        precondition(readPeople[0].members == ["person-2"])
+        precondition(readPeople[1].members == ["person-1","person-2","person-3"])
+        precondition(readPeople[2].members == apps)
         fromSystem.active.add(group)
         fromSystem.active.items[0].alias = "Editor"
         fromSystem.importSystem(importedSet.reversed().map { DockEntry.app($0.value) })

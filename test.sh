@@ -85,3 +85,4 @@ run AgendaTests Sources/Language.swift Sources/WidgetTime.swift Sources/AgendaMo
 run MeterTests Sources/MeterVolume.swift Sources/InterfaceBytes.swift
 run HamsterSpriteTests Sources/HamsterSprite.swift
 run VoiceLibraryTests Sources/VoiceLibrary.swift
+run DockUtilitiesTests Sources/DockUtilities.swift

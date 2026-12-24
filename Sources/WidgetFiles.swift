@@ -50,14 +50,16 @@ struct SearchFilesPanel:View {
     let close:()->Void
     @StateObject private var results = FinderResults()
     @State private var query = ""
+    @State private var missing = false
     @FocusState private var focus:Bool
     var body:some View {
         VStack(spacing:10) {
             HStack {
                 TextField(tr("Файл або папка…","File or folder…"),text:$query).textFieldStyle(.roundedBorder).focused($focus)
-                    .onSubmit { if let url = results.urls.first { close(); NSWorkspace.shared.open(url) } }
+                    .onSubmit { if let url = results.urls.first { open(url) } }
                 if results.running { ProgressView().controlSize(.small) }
             }
+            if missing { Text(tr("Файл недоступний.","File unavailable.","Файл недоступен.")).foregroundStyle(.orange) }
             if !results.running && results.urls.isEmpty {
                 Text(query.isEmpty && !recent ? tr("Пошук за назвою через Spotlight","Search filenames with Spotlight"):tr("Немає збігів","No matches"))
                     .foregroundStyle(.secondary).frame(maxHeight:.infinity)
@@ -66,7 +68,7 @@ struct SearchFilesPanel:View {
                     LazyVStack(spacing:3) {
                         ForEach(results.urls,id:\.self) { url in
                             HStack {
-                                Button { close(); NSWorkspace.shared.open(url) } label: { DockFileCell(url:url) }
+                                Button { open(url) } label: { DockFileCell(url:url) }
                                     .buttonStyle(.plain).onDrag { NSItemProvider(object:url as NSURL) }
                                 Button { shelf.add([url]) } label:{ Image(systemName:"tray.and.arrow.down") }
                                     .help(tr("На полицю","Add to Shelf"))
@@ -79,10 +81,14 @@ struct SearchFilesPanel:View {
             }
         }.onAppear { focus = true }.onDisappear { results.stop() }
             .task(id:query) {
-                results.stop()
+                results.stop(); missing = false
                 do { try await Task.sleep(for:.milliseconds(230)) } catch { return }
                 results.run(query,recent:recent && query.isEmpty)
             }
+    }
+    private func open(_ url:URL) {
+        guard FileManager.default.fileExists(atPath:url.path),NSWorkspace.shared.open(url) else { missing = true;return }
+        close()
     }
 }
 
@@ -111,7 +117,6 @@ struct WidgetShelfPanel: View {
     let close:()->Void
     @State private var chosen = Set<URL>()
     @State private var target = false
-    @State private var sharing:NSSharingService?
     @State private var failure = false
     var body:some View {
         VStack(spacing:12) {
@@ -161,11 +166,12 @@ struct WidgetShelfPanel: View {
                 Spacer()
                 Text("\(chosen.count) / \(shelf.items.count)").foregroundStyle(.secondary)
                 Button(tr("Прибрати","Remove")) {
-                    for url in chosen { shelf.removeReference(url) }
+                    shelf.removeReferences(chosen)
                     chosen.removeAll()
                 }.disabled(chosen.isEmpty)
             }.buttonStyle(.borderless)
         }.onAppear { if airdrop && shelf.items.count == 1 { chosen = Set(shelf.items) } }
+            .onChange(of:shelf.items) { _,items in chosen.formIntersection(items);failure = false }
     }
     private func pick() {
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true
@@ -173,10 +179,7 @@ struct WidgetShelfPanel: View {
         if panel.runModal() == .OK { shelf.add(panel.urls); chosen = Set(panel.urls) }
     }
     private func share() {
-        let selected = shelf.items.filter { chosen.contains($0) }
-        guard !selected.isEmpty,let service = NSSharingService(named:.sendViaAirDrop),service.canPerform(withItems:selected) else { failure = true; return }
-        sharing = service; failure = false
-        service.perform(withItems:selected)
+        failure = !shelf.offerAirDrop(chosen)
     }
 }
 
@@ -184,27 +187,42 @@ struct WidgetLinksPanel:View {
     @ObservedObject var day:WidgetDay
     let close:()->Void
     @State private var address = ""
-    private var site:URL? {
-        let input = address.trimmingCharacters(in:.whitespacesAndNewlines)
-        guard let url = URL(string:input.contains("://") ? input:"https://"+input),DockEntry.from(url)?.kind == .link else { return nil }
-        return url
-    }
+    @State private var label = ""
+    private var site:URL? { DockSearch.link(address) }
     var body:some View {
-        VStack {
+        VStack(spacing:9) {
             HStack {
-                TextField("https://",text:$address).textFieldStyle(.roundedBorder).onSubmit { add() }
+                VStack {
+                    TextField("https://",text:$address).onSubmit { add() }
+                    TextField(tr("Підпис","Label","Подпись"),text:$label).onSubmit { add() }
+                }.textFieldStyle(.roundedBorder)
                 Button(action:add) { Image(systemName:"plus") }.disabled(site == nil)
             }
             ScrollView {
-                ForEach(day.state.links,id:\.self) { link in
-                    HStack {
-                        DockAction(title:link.host ?? link.absoluteString,symbol:"globe",detail:link.path) { close(); NSWorkspace.shared.open(link) }
-                            .onDrag { NSItemProvider(object:link as NSURL) }.help(link.absoluteString)
-                        Button { day.removeLink(link) } label: { Image(systemName:"minus.circle") }.buttonStyle(.plain)
+                LazyVStack {
+                    ForEach(day.state.links,id:\.self) { link in
+                        HStack {
+                            DockAction(title:day.title(link),symbol:"globe",detail:link.host ?? link.path) {
+                                if let url = DockSearch.link(link.absoluteString) { close();NSWorkspace.shared.open(url) }
+                            }.onDrag { NSItemProvider(object:link as NSURL) }.help(link.absoluteString)
+                            Menu {
+                                Button(tr("Перейменувати","Rename","Переименовать")) {
+                                    label = day.title(link);address = link.absoluteString
+                                }
+                                Button(tr("Вгору","Move up","Выше")) { day.moveLink(link,by:-1) }
+                                    .disabled(day.state.links.first == link)
+                                Button(tr("Вниз","Move down","Ниже")) { day.moveLink(link,by:1) }
+                                    .disabled(day.state.links.last == link)
+                                Divider()
+                                Button(tr("Прибрати","Remove","Убрать")) { day.removeLink(link) }
+                            } label: { Image(systemName:"ellipsis") }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        }
                     }
                 }
             }
         }
     }
-    private func add() { if let site { day.addLink(site); address = "" } }
+    private func add() {
+        if let site { day.addLink(site,label:label);address = "";label = "" }
+    }
 }

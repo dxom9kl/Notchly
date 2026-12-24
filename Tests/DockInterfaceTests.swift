@@ -352,6 +352,56 @@ struct DockInterfaceTests {
             return .init(status:200,data:try JSONSerialization.data(withJSONObject:source))
         }
     }
+    static func utilityChecks(_ hub:Hub,_ store:DockStore,_ prefs:UserDefaults) throws {
+        let temp = FileManager.default.temporaryDirectory.appendingPathComponent("Notchly-\(UUID())",isDirectory:true)
+        try FileManager.default.createDirectory(at:temp,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:temp) }
+        let shelf = Shelf(defaults:prefs)
+        let files = ["1.txt","2.txt","3.txt"].map { temp.appendingPathComponent($0) }
+        for file in files { try Data("sample".utf8).write(to:file) }
+        shelf.add(files+files)
+        precondition(shelf.items == files && shelf.shareable(Set(files)) == files)
+        let second = Shelf(defaults:prefs)
+        precondition(second.items == files)
+        try FileManager.default.removeItem(at:files[2])
+        precondition(shelf.shareable(Set(files)).isEmpty && shelf.items == files)
+        shelf.removeReferences(Set(files.suffix(2)))
+        precondition(shelf.items == [files[0]] && FileManager.default.fileExists(atPath:files[1].path))
+        let day = WidgetDay(defaults:prefs)
+        let a = URL(string:"https://example.org/1")!,b = URL(string:"https://example.net/2")!
+        day.addLink(a,label:"Design")
+        day.addLink(b,label:"Builds")
+        day.addLink(URL(string:"file:///wrong")!)
+        day.moveLink(b,by:1)
+        day.addLink(a,label:"Notchly")
+        let restored = WidgetDay(defaults:prefs)
+        precondition(restored.state.links == [a,b] && restored.title(a) == "Notchly")
+        let commands = DockShortcuts { args in
+            if args.first == "list" { return "Focus\nBuild" }
+            if args == ["run","Build"] { return "" }
+            throw CocoaError(.executableLoad)
+        }
+        func idle() { for _ in 0..<150 where commands.busy { turn(0.01) } }
+        commands.list();idle()
+        precondition(commands.choices.map(\.name) == ["Focus","Build"])
+        commands.run(commands.choices[1]);commands.run(commands.choices[0]);idle()
+        precondition(commands.status == .done && commands.selected?.name == "Build")
+        var action = DockEntry.widget(.shortcut)
+        action.options["name"] = "Build"
+        try render(WidgetShortcutPanel(store:store,commands:commands,entry:action,profile:store.options.active.id)
+            .padding(19),"tools-shortcut",.init(width:380,height:211))
+        commands.run(commands.choices[0]);idle()
+        precondition(commands.status == .failed)
+        try render(WidgetLinksPanel(day:restored,close:{}).padding(18),"tools-links",.init(width:340,height:210))
+        try render(WidgetEmojiPanel(clipboard:hub.clipboard,close:{}).padding(18),"tools-emoji",.init(width:377,height:355))
+        try render(WidgetUnitsPanel(clipboard:hub.clipboard).padding(18),"tools-units",.init(width:335,height:303))
+        for w in [DockWidget.voice,.switches,.capture] {
+            let panel = DockWidgetPanel(hub:hub,store:store,entry:.widget(w),widget:w,profile:store.options.active.id,configure:{},close:{})
+            try render(panel,"tools-"+w.id,w.popupSize)
+        }
+        print("✓ Shared shelf references, offline AirDrop selection, persistent links, manually invoked mock shortcut, failed command")
+    }
+
     static func mediaChecks(_ hub: Hub) throws {
         let player = hub.player, audio = hub.widgets.audio
         let song = Song(title:"Nova • Preview",artist:"Notchly Studio",length:180)
@@ -1045,6 +1095,7 @@ struct DockInterfaceTests {
         try galleryTests(hub,userStore)
         try meterChecks(store)
         try mediaChecks(hub)
+        try utilityChecks(hub,userStore,preferences)
         try weatherChecks(store)
         try calendarChecks()
         try terminalChecks(store)

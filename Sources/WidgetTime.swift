@@ -198,7 +198,7 @@ enum UnitFamily: String, CaseIterable {
         let parts = text.replacingOccurrences(of:",",with:".").split(whereSeparator:{ " '′\"″".contains($0) })
         guard let part = parts.first,var number = Double(part),number.isFinite,abs(number) < 1e12 else { return nil }
         if self == .height && from == 1 {
-            guard parts.count <= 2 else { return nil }
+            guard number >= 0,parts.count <= 2 else { return nil }
             if parts.count == 2 {
                 guard let inches = Double(parts[1]),inches >= 0,inches < 12 else { return nil }
                 number = number*12+inches
@@ -209,7 +209,8 @@ enum UnitFamily: String, CaseIterable {
             if to == 1 { number = number*9/5+32 } else if to == 2 { number += 273.15 }
         } else { number *= choices[from].1 / choices[to].1 }
         if self == .height && to == 1 {
-            let inch = Int(max(0,number).rounded())
+            guard number >= 0 else { return nil }
+            let inch = Int(number.rounded())
             return "\(inch/12)′ \(inch%12)″"
         }
         return number.formatted(.number.precision(.significantDigits(1...9)))

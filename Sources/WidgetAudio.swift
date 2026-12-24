@@ -579,6 +579,8 @@ private struct DockLyricLines:View {
 struct DockSoundPanel: View {
     @ObservedObject var audio:DockAudio
     @ObservedObject var sound:SoundOutputs
+    let store:DockStore
+    let commands:DockShortcuts
     let widget:DockWidget
     @State private var applications = false
     var body:some View {
@@ -605,6 +607,7 @@ struct DockSoundPanel: View {
                     quick(tr("Дисплей","Display"),"display","com.apple.Displays-Settings.extension")
                     quick(tr("Фокус","Focus"),"moon.fill","com.apple.Focus-Settings.extension")
                 }
+                DockQuick(store:store,commands:commands)
             }
             if widget == .volume || widget == .output {
                 Picker("",selection:$applications) {

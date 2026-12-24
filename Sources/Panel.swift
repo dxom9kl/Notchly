@@ -843,7 +843,7 @@ final class IslandController: NSObject {
                 try? await Task.sleep(for: .seconds(reduceMotion ? 0.05 : Motion.settled))
             }
             // Keep the closed notch and question text out of our own captures.
-            let includePanel = (hub.open || hub.card != nil) && hub.card?.kind != .question
+            let includePanel = !leaving && (hub.open || hub.card != nil) && hub.card?.kind != .question
             let hidden = includePanel ? [] : [CGWindowID(max(0, panel.windowNumber))]
             let exclusions = Set(hidden).union(hub.pins.windowNumbers).union(studioOperation.ignore())
             let source = hub.shots.source

@@ -12,6 +12,7 @@ final class WidgetServices {
     }
     let people = DockPeople()
     let audio = DockAudio()
+    let shortcuts = DockShortcuts()
     let voice = VoiceNotes()
     let metrics:WidgetMetrics
     let online:DockOnline
@@ -91,7 +92,9 @@ extension DockWidget {
         case .track,.art,.player,.miniPlayer,.titleOnly: return .init(width:320,height:220)
         case .muteMic: return .init(width:326,height:308)
         case .volume,.output: return .init(width:359,height:442)
-        case .web,.shortcut: return .init(width:380,height:210)
+        case .web: return .init(width:380,height:210)
+        case .shortcut: return .init(width:380,height:252)
+        case .switches: return .init(width:382,height:535)
         case .units: return .init(width:339,height:348)
         case .terminal: return .init(width:745,height:435)
         case .history,.capture: return .init(width:425,height:460)
@@ -139,7 +142,12 @@ struct DockWidgetTile:View {
                 DockOnlineFace(data:services.online,entry:entry,size:size,widget:widget)
             case .cpu,.memory,.disk,.network,.battery,.rings:
                 DockMetersFace(monitor:hub.monitor,metrics:services.metrics,powerSource:hub.power,widget:widget,size:size,volume:entry.options["volume"] ?? "")
-            case .shelf,.recent,.airdrop,.links,.shortcut,.capture,.history:
+            case .shortcut:
+                let symbol = entry.options["symbol"].flatMap { WidgetShortcutPanel.symbols.contains($0) ? $0:nil } ?? widget.symbol
+                Image(systemName:symbol).font(.system(size:unit*0.51,weight:.medium))
+                    .frame(width:unit*0.9,height:unit*0.9)
+                    .background(.indigo.opacity(0.33),in:RoundedRectangle(cornerRadius:unit*0.23))
+            case .shelf,.recent,.airdrop,.links,.capture,.history:
                 DockFileFace(shelf:hub.shelf,day:services.day,shots:hub.shots,widget:widget,unit:unit)
             case .agents,.sessions,.limit,.limits,.usage:
                 DockAgentFace(hub:hub,agents:hub.agents,ledger:services.ledger,entry:entry,size:size,live:live)
@@ -209,7 +217,7 @@ struct DockWidgetPanel:View {
         case .focus,.waterTimer: WidgetTimerPanel(data:services.day,entry:entry)
         case .mail,.contact,.favorites: DockPeoplePanel(data:services.people,store:store,profile:profile,initial:entry)
         case .track,.art,.titleOnly,.player,.miniPlayer: DockMusicPanel(player:hub.player,audio:services.audio,close:close)
-        case .output,.volume,.muteMic,.switches: DockSoundPanel(audio:services.audio,sound:hub.sound,widget:widget)
+        case .output,.volume,.muteMic,.switches: DockSoundPanel(audio:services.audio,sound:hub.sound,store:store,commands:services.shortcuts,widget:widget)
         case .voice: VoiceNotesPanel(notes:services.voice,shelf:hub.shelf)
         case .history,.capture: WidgetCapturePanel(shots:hub.shots,store:store,history:widget == .history,close:close)
         case .picker: DockAction(title:tr("Вибрати колір","Pick a color"),symbol:"eyedropper") { close(); DockColorPicker.pick(hub.shots) }
@@ -225,7 +233,7 @@ struct DockWidgetPanel:View {
         case .terminal: DockTerminalPanel(terminal:services.terminal,store:store)
         case .airdrop,.shelf: WidgetShelfPanel(shelf:hub.shelf,airdrop:widget == .airdrop,close:close)
         case .links: WidgetLinksPanel(day:services.day,close:close)
-        case .shortcut: WidgetShortcutPanel(store:store,entry:entry,profile:profile,close:close)
+        case .shortcut: WidgetShortcutPanel(store:store,commands:services.shortcuts,entry:entry,profile:profile)
         case .agents,.sessions,.limit,.limits,.usage: DockAgentPanel(hub:hub,agents:hub.agents,ledger:services.ledger,item:entry,close:close)
         case .clipboard,.lastCopy: DockClipboardPanel(board:hub.clipboard,close:close)
         case .snippets: DockSnippetsPanel(data:services.day,clipboard:hub.clipboard,close:close)

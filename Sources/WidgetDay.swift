@@ -10,6 +10,7 @@ final class WidgetDay: ObservableObject {
         var notes: [UUID:String] = [:]
         var snippets: [String] = []
         var links: [URL] = []
+        var labels:[String:String]?
     }
     @Published private(set) var state: Diary
     private let defaults: UserDefaults
@@ -22,6 +23,8 @@ final class WidgetDay: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.state = defaults.data(forKey:key).flatMap { try? JSONDecoder().decode(Diary.self,from:$0) } ?? Diary()
+        var seen = Set<URL>()
+        state.links = state.links.filter { DockSearch.link($0.absoluteString) != nil && seen.insert($0).inserted }
     }
     func start(_ store:DockStore) {
         dock = store
@@ -136,12 +139,24 @@ final class WidgetDay: ObservableObject {
         save()
     }
     func removeSnippet(_ s:String) { state.snippets.removeAll { $0 == s }; save() }
-    func addLink(_ url:URL) {
-        guard DockEntry.from(url)?.kind == .link else { return }
-        state.links.removeAll { $0 == url }; state.links.insert(url,at:0)
+    func addLink(_ url:URL,label:String = "") {
+        guard DockSearch.link(url.absoluteString) != nil,DockEntry.from(url)?.kind == .link else { return }
+        if !state.links.contains(url) { state.links.insert(url,at:0) }
+        if state.labels == nil { state.labels = [:] }
+        let title = label.trimmingCharacters(in:.whitespacesAndNewlines)
+        state.labels?[url.absoluteString] = title.isEmpty ? nil:String(title.prefix(120))
         save()
     }
-    func removeLink(_ url:URL) { state.links.removeAll { $0 == url }; save() }
+    func title(_ url:URL) -> String { state.labels?[url.absoluteString] ?? url.host ?? url.absoluteString }
+    func moveLink(_ url:URL,by step:Int) {
+        guard let i = state.links.firstIndex(of:url),(-1...1).contains(step),
+              state.links.indices.contains(i+step) else { return }
+        state.links.swapAt(i,i+step)
+        save()
+    }
+    func removeLink(_ url:URL) {
+        state.links.removeAll { $0 == url }; state.labels?.removeValue(forKey:url.absoluteString); save()
+    }
 }
 
 struct WidgetTimerFace: View {

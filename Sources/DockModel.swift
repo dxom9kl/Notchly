@@ -333,7 +333,15 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
         }.map { entry in
             var e = entry
             e.width = e.width.isFinite ? max(0.75, min(2, e.width)) : 1
-            e.members = e.members.filter { $0.hasPrefix("/") && !$0.utf8.contains(0) }
+            if e.widget == .contact || e.widget == .favorites {
+                var seen = Set<String>()
+                e.members = Array(e.members.filter {
+                    !$0.isEmpty && $0.utf8.count < 1024 && !$0.hasPrefix("/") &&
+                    !$0.unicodeScalars.contains(where:CharacterSet.controlCharacters.contains) && seen.insert($0).inserted
+                }.prefix(e.widget == .contact ? 1:24))
+            } else {
+                e.members = e.members.filter { $0.hasPrefix("/") && !$0.utf8.contains(0) }
+            }
             return e
         }
     }

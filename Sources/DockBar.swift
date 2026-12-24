@@ -328,6 +328,16 @@ private struct DockSlotMenu: View {
                 Button(tr("Стандартний значок","Default icon")) { store.icons.reset(path,store:store,profile:profile) }
             }
         }
+        if slot.entry?.widget == .picker,let shots = state.owner?.hub.shots {
+            Menu(tr("Формат кольору","Color format","Формат цвета")) {
+                ForEach(SampleColorFormat.allCases,id:\.self) { mode in
+                    Button { shots.colorFormat = mode } label: {
+                        if shots.colorFormat == mode { Label(mode.rawValue,systemImage:"checkmark") }
+                        else { Text(mode.rawValue) }
+                    }
+                }
+            }
+        }
         if let url = slot.entry?.url, url.isFileURL {
             Button(tr("Показати у Finder","Show in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
             if slot.entry?.kind == .folder {

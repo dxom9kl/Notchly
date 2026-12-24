@@ -44,7 +44,6 @@ struct WidgetWebSearch: View {
     let close:()->Void
     @State private var text = ""
     @FocusState private var focus:Bool
-    private let urls = ["DuckDuckGo":"https://duckduckgo.com/","Google":"https://www.google.com/search","Bing":"https://www.bing.com/search","YouTube":"https://www.youtube.com/results"]
     var body:some View {
         VStack(alignment:.leading,spacing:13) {
             TextField(tr("Пошуковий запит","Search the web"),text:$text)
@@ -52,18 +51,16 @@ struct WidgetWebSearch: View {
                 .onSubmit { search() }.padding(13).background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:13))
             HStack {
                 Picker("",selection:store.textBinding("widget.search","DuckDuckGo")) {
-                    ForEach(urls.keys.sorted(),id:\.self) { Text($0).tag($0) }
+                    ForEach(DockSearch.urls.keys.sorted(),id:\.self) { Text($0).tag($0) }
                 }.labelsHidden().fixedSize()
                 Spacer()
-                Button(tr("Пошук","Search"),action:search).disabled(text.isEmpty)
+                Button(tr("Пошук","Search"),action:search).disabled(text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
             }
         }.onAppear { focus = true }
     }
     private func search() {
         let engine = store.options.preferences["widget.search"] ?? "DuckDuckGo"
-        guard let base = urls[engine],var parts = URLComponents(string:base),!text.isEmpty else { return }
-        parts.queryItems = [URLQueryItem(name:engine == "YouTube" ? "search_query":"q",value:text)]
-        if let url = parts.url { close(); NSWorkspace.shared.open(url) }
+        if let url = DockSearch.query(text,engine:engine) { close(); NSWorkspace.shared.open(url) }
     }
 }
 
@@ -71,56 +68,41 @@ struct WidgetEmojiPanel: View {
     let clipboard:Clipboard
     let close:()->Void
     @State private var search = ""
-    private let inventory = Array("😀😃😄😁😆😅😂🤣🥲☺️😊😇🙂🙃😉😌😍🥰😘😋😛🤪🧐🤓😎🥳😏😒😞😔😢😭😡🤬🤯😳🥵🥶😱🤔🤫🤗🫡🫠😴🤖👻🐹🐶🐱🦊🐼🐯🐸🐣🦋🐠🌿🌼🌹🌈🌞🌙⭐️✨💫🌊🔥⚡️❄️❤️💛💚💙💜🖤🤍🩷💖💯✅❌🚀🎯🍎☕️🎮💻📷🎵🧠💡👍👎👊🙏🙌🤝👋✌️👌👏💪👇👉👀🫶🛠️📌⚠️📎🔔❓➜⇧↩⌥⌘⌃⇥")
-    private var filtered:[Character] {
-        if search.isEmpty { return inventory }
-        return inventory.filter { c in
-            String(c).contains(search) || c.unicodeScalars.contains { $0.properties.name?.localizedCaseInsensitiveContains(search) == true }
-        }
+    @AppStorage("widget.emojiTone") private var tone = 0
+    @AppStorage("widget.recentEmoji") private var recent = ""
+    @FocusState private var focus:Bool
+    private var used:[String] { recent.split(separator:" ").map(String.init) }
+    private var filtered:[Character] { EmojiList.choices(search,recent:used,tone:tone) }
+    private func copy(_ emoji:Character) {
+        recent = EmojiList.adding(emoji,to:used).joined(separator:" ")
+        clipboard.put(text:String(emoji));close()
     }
     var body:some View {
-        VStack {
-            TextField(tr("Назва emoji англійською","Search emoji"),text:$search).textFieldStyle(.roundedBorder)
+        VStack(spacing:11) {
+            HStack {
+                TextField(tr("Пошук emoji","Search emoji","Найти эмодзи"),text:$search).textFieldStyle(.roundedBorder).focused($focus)
+                    .onSubmit { if let first = filtered.first { copy(first) } }
+                Picker(tr("Тон","Tone","Оттенок"),selection:$tone) {
+                    ForEach(EmojiList.tones.indices,id:\.self) { n in
+                        Text(String(EmojiList.color("👍",tone:n))).tag(n)
+                    }
+                }.labelsHidden().fixedSize()
+            }
             ScrollView {
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:35),spacing:4)],spacing:7) {
                     ForEach(filtered,id:\.self) { c in
-                        Button { clipboard.put(text:String(c)); close() } label: { Text(String(c)).font(.system(size:24)).frame(width:35,height:35) }
+                        Button { copy(c) } label: { Text(String(c)).font(.system(size:24)).frame(width:35,height:35) }
                             .buttonStyle(DockPressStyle()).help(c.unicodeScalars.first?.properties.name ?? "")
                     }
                 }
             }
-            Button(tr("Усі символи macOS…","All macOS characters…")) { close(); NSApp.orderFrontCharacterPalette(nil) }
-        }
-    }
-}
-
-struct WidgetShortcutPanel: View {
-    @ObservedObject var store:DockStore
-    let entry:DockEntry
-    let profile:UUID
-    let close:()->Void
-    @State private var name = ""
-    @State private var failed = false
-    var body:some View {
-        VStack(alignment:.leading,spacing:12) {
-            Text(tr("Укажи назву зі Швидких команд macOS.","Enter the exact name from Shortcuts.")).foregroundStyle(.secondary)
-            TextField(tr("Назва команди","Shortcut name"),text:$name).textFieldStyle(.roundedBorder)
             HStack {
-                Button(tr("Зберегти","Save")) { save() }.disabled(name.isEmpty)
-                Button(tr("Запустити","Run")) {
-                    save()
-                    var components = URLComponents(string:"shortcuts://run-shortcut")
-                    components?.queryItems = [.init(name:"name",value:name)]
-                    if let url = components?.url,NSWorkspace.shared.open(url) { close() }
-                    else { failed = true }
-                }.disabled(name.isEmpty)
+                Button(tr("Усі символи macOS…","All macOS characters…")) { close(); NSApp.orderFrontCharacterPalette(nil) }
                 Spacer()
-                Button(tr("Команди…","Shortcuts…")) { NSWorkspace.shared.open(URL(string:"shortcuts://")!) }
+                if !recent.isEmpty { Button(tr("Прибрати недавні","Clear recents","Очистить недавние")) { recent = "" }.buttonStyle(.link) }
             }
-            if failed { Text(tr("Не вдалося відкрити Команди.","Couldn’t open Shortcuts.")).foregroundStyle(.orange) }
-        }.onAppear { name = entry.options["name"] ?? "" }
+        }.onAppear { focus = true }
     }
-    private func save() { store.edit(entry.id,profile:profile) { $0.options["name"] = name; $0.alias = name } }
 }
 
 struct WidgetCapturePanel: View {
@@ -131,16 +113,25 @@ struct WidgetCapturePanel: View {
     var body:some View {
         VStack(alignment:.leading,spacing:10) {
             if !history {
-                DockAction(title:tr("Вибрати область","Capture area"),symbol:"viewfinder",detail:shots.options.area.label) { start(.area) }
+                DockAction(title:tr("Область або вікно","Area or window","Область или окно"),symbol:"viewfinder",detail:shots.options.area.label) { start(.area) }
                 DockAction(title:tr("Увесь екран","Capture screen"),symbol:"display",detail:shots.options.screen.label) { start(.screen) }
                 DockAction(title:tr("Розпізнати текст","Recognize text"),symbol:"text.viewfinder",detail:shots.options.words.label) { start(.words) }
-                DockAction(title:tr("Вибрати колір","Pick a color"),symbol:"eyedropper") { close(); DockColorPicker.pick(shots) }
+                HStack {
+                    DockAction(title:tr("Вибрати колір","Pick a color"),symbol:"eyedropper") { close(); DockColorPicker.pick(shots) }
+                    Picker(tr("Формат кольору","Color format","Формат цвета"),selection:$shots.colorFormat) {
+                        ForEach(SampleColorFormat.allCases,id:\.self) { format in Text(format.rawValue).tag(format) }
+                    }.labelsHidden().fixedSize()
+                }
                 Divider()
             }
             HStack {
                 Text(tr("Останні знімки","Recent captures")).font(.headline)
                 Spacer()
                 Button(tr("Студія","Studio")) { close(); store.showStudio() }.buttonStyle(.link)
+            }
+            if shots.unavailable > 0 {
+                Label(tr("Оригіналів поза доступом","Unavailable originals","Недоступных оригиналов")+" · \(shots.unavailable)",systemImage:"icloud.slash")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if shots.items.isEmpty { Text(tr("Тут поки що порожньо","No captures yet")).foregroundStyle(.secondary).font(.callout) }
             ScrollView {

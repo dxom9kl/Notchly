@@ -14,13 +14,14 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     private static let key = "Obriy.shelf.paths", downloadsKey = "panel.shelf.downloads"
     private static let downloadLimit = 6
     private static let pastedFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        .appendingPathComponent("Notchly/Pasted", isDirectory: true)
+        .appendingPathComponent(Bundle.main.object(forInfoDictionaryKey:"NotchlyPreview") as? Bool == true ? "Notchly Preview/Pasted":"Notchly/Pasted", isDirectory:true)
     @Published private(set) var items: [URL] = []
     @Published private(set) var selected: Set<URL> = []
     @Published fileprivate private(set) var notice: (uk: String, en: String)?
     @Published fileprivate private(set) var refresh = 0
     /// Paths of the downloads that came here by themselves, the newest first.
-    private var downloads = UserDefaults.standard.stringArray(forKey: Shelf.downloadsKey) ?? []
+    private var downloads:[String]
+    private let defaults: UserDefaults
     private var anchor: URL?
     private var dismissal: Task<Void, Never>?
     private var service: NSSharingService?
@@ -28,9 +29,11 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     var count: Int { items.count }
     fileprivate var selection: [URL] { items.filter(selected.contains) }
 
-    override init() {
+    init(defaults:UserDefaults = .standard) {
+        self.defaults = defaults
+        downloads = defaults.stringArray(forKey: Shelf.downloadsKey) ?? []
         super.init()
-        let paths = UserDefaults.standard.stringArray(forKey: Self.key) ?? []
+        let paths = defaults.stringArray(forKey: Self.key) ?? []
         var seen = Set<String>()
         items = paths.filter { $0.hasPrefix("/") }.map {
             URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/"))
@@ -40,8 +43,8 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
 
     private func save() {
         let paths = items.map { $0.hasDirectoryPath && $0.path != "/" ? $0.path + "/" : $0.path }
-        UserDefaults.standard.set(paths, forKey: Self.key)
-        UserDefaults.standard.set(downloads, forKey: Self.downloadsKey)
+        defaults.set(paths, forKey: Self.key)
+        defaults.set(downloads, forKey: Self.downloadsKey)
     }
 
     func add(_ urls: [URL]) {
@@ -131,10 +134,13 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         anchor = items.first
     }
 
-    func removeReference(_ url:URL) {
-        items.removeAll { $0 == url }
-        selected.remove(url)
-        downloads.removeAll { $0 == url.path }
+    func removeReference(_ url:URL) { removeReferences([url]) }
+    func removeReferences(_ urls:Set<URL>) {
+        let paths = Set(urls.map(\.path))
+        items.removeAll { paths.contains($0.path) }
+        selected.formIntersection(items)
+        if let anchor, !items.contains(anchor) { self.anchor = nil }
+        downloads.removeAll { paths.contains($0) }
         save()
     }
 
@@ -192,17 +198,30 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         if !files.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(files) }
     }
 
-    fileprivate func airDrop() {
-        let files = checkedSelection()
-        guard !files.isEmpty else { return }
+    fileprivate func airDrop() { _ = offerAirDrop(selected) }
+
+    func shareable(_ choice: Set<URL>) -> [URL] {
+        let files = items.filter(choice.contains)
+        guard files.count == choice.count,files.allSatisfy({ FileManager.default.fileExists(atPath:$0.path) }) else { return [] }
+        return files
+    }
+    @discardableResult
+    func offerAirDrop(_ choice:Set<URL>) -> Bool {
+        guard service == nil else { return false }
+        let files = shareable(choice)
+        guard !files.isEmpty else {
+            if !choice.isEmpty { message("Деякі оригінали недоступні. Перевір вибір.", "Some originals are unavailable. Check your selection.") }
+            return false
+        }
         guard let sender = NSSharingService(named: .sendViaAirDrop), sender.canPerform(withItems: files) else {
             message("AirDrop зараз недоступний для цього вибору", "AirDrop isn’t available for this selection")
-            return
+            return false
         }
         NSApp.activate(ignoringOtherApps: true)
         service = sender
         sender.delegate = self
         sender.perform(withItems: files)
+        return true
     }
 
     func sharingService(_ sharingService: NSSharingService, didShareItems items: [Any]) {

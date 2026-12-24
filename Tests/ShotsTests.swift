@@ -122,7 +122,7 @@ struct ShotsTests {
         // The list keeps only paths and forgets files that are gone. A new picture goes to the clipboard and to the front.
         let domain = "NotchlyTests." + UUID().uuidString, defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
-        defaults.set([second.path, "/gone.png", first.path], forKey: "panel.shots.recent")
+        defaults.set([second.path, "/gone.png", first.path, second.path], forKey: "panel.shots.recent")
         let shots = Shots(defaults: defaults)
         var copied = 0, news: [ShotNews] = [], text = ""
         shots.source = ShotSource(allowed: { true }, ask: { true }, freeze: { _ in [] }, window: { _ in nil }, words: { _ in "One\nTwo" })
@@ -134,6 +134,7 @@ struct ShotsTests {
         shots.look()
         await wait { shots.items.count == 2 }
         precondition(shots.items.map(\.url.lastPathComponent) == ["Shot 2.png", "Shot.png"])
+        precondition(shots.unavailable == 1)
         shots.take(Capture(image: drawn, scale: 2))
         await wait { shots.items.count == 3 }
         precondition(copied == 1 && news.count == 1 && news[0].kind == .picture && shots.items[0].size.width == 200 && defaults.stringArray(forKey: "panel.shots.recent")?.first == shots.items[0].url.path)
@@ -144,6 +145,16 @@ struct ShotsTests {
         shots.read(drawn)
         await wait { !text.isEmpty }
         precondition(text == "One\nTwo" && news.last?.kind == .words && news.last?.detail == "One Two")
+        let initial = text
+        shots.picked("invalid")
+        precondition(text == initial)
+        shots.colorFormat = .rgb
+        shots.picked("#FF0080")
+        precondition(text == "rgb(255, 0, 128)" && news.last?.swatch == "#FF0080")
+        precondition(Shots(defaults:defaults).colorFormat == .rgb)
+        precondition(SampleColorFormat.hsl.format("#00FF00") == "hsl(120, 100%, 50%)")
+        precondition(SampleColorFormat.hsl.format("#ffffff") == "hsl(0, 0%, 100%)")
+        precondition(SampleColorFormat.hex.format("#a9b8c7") == "#A9B8C7")
         shots.options = PanelOptions.Shots()
         shots.options.folder = "/System/Notchly"
         shots.take(Capture(image: drawn, scale: 2))
