@@ -219,7 +219,7 @@ struct StudioSwatches:View {
             ForEach(0..<48,id:\.self) { index in
                 let chosen = frame.custom == nil && !frame.transparent && index == frame.background
                 Button { select(index) } label:{
-                    if let chip = StudioPaint.swatch(index) {
+                    if let chip = StudioPaint.swatch(index,mini:true) {
                         Image(decorative:chip,scale:2).resizable().frame(height:31)
                             .clipShape(.rect(cornerRadius:6))
                             .overlay {

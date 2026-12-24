@@ -61,6 +61,7 @@
     <key>NSRemindersFullAccessUsageDescription</key><string>Notchly показує нагадування й дає змогу створювати та позначати їх виконаними у Dock.</string>
     <key>NSContactsUsageDescription</key><string>Вибери контакти для швидких дзвінків і повідомлень у Dock.</string>
     <key>NSMicrophoneUsageDescription</key><string>Notchly використовує мікрофон, лише коли ти починаєш голосову нотатку або запис із мікрофоном.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Після твого запиту Notchly розпізнає мовлення на цьому Mac для створення субтитрів до вибраного відео.</string>
     <key>NSCameraUsageDescription</key><string>Під час запису ти можеш додати власне відео з камери до зображення екрана.</string>
     <key>NSAudioCaptureUsageDescription</key><string>За твоїм вибором Notchly записує звук програм разом із відео екрана.</string>
 </dict>

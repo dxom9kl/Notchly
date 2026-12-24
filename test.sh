@@ -67,5 +67,5 @@ run StudioOptionsTests Sources/Language.swift Sources/StudioModel.swift Sources/
 run StudioBoundsTests Sources/StudioBounds.swift
 run StudioScrollTests Sources/StudioScroll.swift
 run FilmTimelineTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift
-run FilmExportTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/FilmExportEngine.swift
+run FilmExportTests Tests/FilmFixture.swift Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/FilmExportEngine.swift
 run FilmLiveTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/FilmExportEngine.swift Sources/FilmLiveWriter.swift Sources/FilmProject.swift

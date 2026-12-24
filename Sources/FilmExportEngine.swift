@@ -71,6 +71,16 @@ struct FilmJob {
 }
 
 enum FilmCodec {
+    // ScreenCaptureKit and the drawing surface supply sRGB. If the encoder
+    // only accepts Rec.709, render into that transfer curve before tagging it.
+    private static var transfer:String {
+        if #available(macOS 15,*) { return AVVideoTransferFunction_IEC_sRGB }
+        return AVVideoTransferFunction_ITU_R_709_2
+    }
+    private static let outputSpace:CGColorSpace = {
+        if #available(macOS 15,*) { return StudioRaster.rgb }
+        return CGColorSpace(name:CGColorSpace.itur_709) ?? StudioRaster.rgb
+    }()
     static func settings(size:CGSize,profile:FilmExport) -> [String:Any] {
         let codec:AVVideoCodecType = size.width > 4096 || size.height > 4096 || size.width*size.height > 9_000_000 ? .hevc:.h264
         var settings:[String:Any] = [
@@ -83,7 +93,7 @@ enum FilmCodec {
         return [AVVideoCodecKey:codec,AVVideoWidthKey:Int(size.width),AVVideoHeightKey:Int(size.height),
                 AVVideoCompressionPropertiesKey:settings,AVVideoColorPropertiesKey:[
                     AVVideoColorPrimariesKey:AVVideoColorPrimaries_ITU_R_709_2,
-                    AVVideoTransferFunctionKey:AVVideoTransferFunction_ITU_R_709_2,
+                    AVVideoTransferFunctionKey:transfer,
                     AVVideoYCbCrMatrixKey:AVVideoYCbCrMatrix_ITU_R_709_2]]
     }
     static func pixels(_ size:CGSize) -> [String:Any] {
@@ -98,7 +108,8 @@ enum FilmCodec {
         guard let data = CVPixelBufferGetBaseAddress(pixel),
               let context = CGContext(data:data,width:CVPixelBufferGetWidth(pixel),height:CVPixelBufferGetHeight(pixel),
                                       bitsPerComponent:8,bytesPerRow:CVPixelBufferGetBytesPerRow(pixel),
-                                      space:StudioRaster.rgb,bitmapInfo:flags) else { throw FilmError.output }
+                                      space:outputSpace,bitmapInfo:flags) else { throw FilmError.output }
+        CVBufferSetAttachment(pixel,kCVImageBufferCGColorSpaceKey,outputSpace,.shouldPropagate)
         draw(context)
     }
 }

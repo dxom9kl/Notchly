@@ -42,6 +42,10 @@ struct StudioLibrary:View {
                 }
                 Spacer()
                 Menu {
+                    Button(action:center.showRecordings) {
+                        Label(tr("Папка оригіналів запису","Show original recordings","Папка исходных записей"),systemImage:"folder")
+                    }
+                    Divider()
                     ForEach([StudioCommand.previous,.pinPaste,.clear]) { command in
                         Button { center.perform(command) } label:{ Label(command.title,systemImage:command.symbol) }
                     }

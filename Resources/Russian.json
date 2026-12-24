@@ -384,5 +384,7 @@
   "White": "Белый",
   "Yellow": "Жёлтый",
   "macOS asks for the Screen Recording permission once. Your screenshots stay on this Mac.": "macOS один раз запросит доступ к записи экрана. Снимки останутся на этом Mac.",
-  "macOS or another app already uses these keys.": "Сочетание уже занято macOS или другим приложением."
+  "macOS or another app already uses these keys.": "Сочетание уже занято macOS или другим приложением.",
+  "Bold": "Жирный",
+  "Italic": "Курсив"
 }

@@ -1,0 +1,285 @@
+import AppKit
+import SwiftUI
+
+/// Synthetic controls and assets. No live input monitoring or screen reads.
+@main @MainActor
+struct FilmInterfaceTests {
+    static let dest = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+    static let language = CommandLine.arguments.count > 2 ? CommandLine.arguments[2]:"ru"
+    static var count = 0
+    static func render<V:View>(_ root:V,key:String,width:CGFloat,height:CGFloat) throws {
+        let frame = CGRect(x:0,y:0,width:width,height:height)
+        let host = NSHostingView(rootView:root.frame(width:width,height:height).environment(\.colorScheme,.dark))
+        host.sizingOptions = []
+        let win = NSWindow(contentRect:frame,styleMask:.borderless,backing:.buffered,defer:false)
+        win.isReleasedWhenClosed = false
+        win.appearance = NSAppearance(named:.darkAqua)
+        host.frame = frame;win.contentView = host;win.display()
+        let until = Date(timeIntervalSinceNow:0.18)
+        while Date() < until { _ = RunLoop.current.run(mode:.default,before:until) }
+        host.layoutSubtreeIfNeeded();host.displayIfNeeded()
+        let rep = host.bitmapImageRepForCachingDisplay(in:host.bounds)!
+        host.cacheDisplay(in:host.bounds,to:rep)
+        let data = rep.representation(using:.png,properties:[:])!
+        precondition(data.count > 1000)
+        try data.write(to:dest.appendingPathComponent(key+".png"))
+        count += 1
+        win.contentView = nil;win.close()
+    }
+    static func controls() throws {
+        var prefs = StudioOptions()
+        prefs.options["film.fps"] = "24"
+        for key in ["film.system","film.mic","film.camera"] { prefs.setFlag(key,true) }
+        let pixels = CGSize(width:3025,height:1965)
+        let movie = FilmSession(prefs,pixels:pixels,gif:false)
+        let gif = FilmSession(prefs,pixels:pixels,gif:true)
+        precondition(movie.plan.valid && movie.plan.fps == 24 && movie.availableSizes.count >= 5)
+        precondition(movie.plan.microphone && movie.plan.system && !gif.plan.microphone && !gif.plan.system)
+        precondition(!movie.shortcuts && movie.cameraEdge == 165 && movie.after == .edit)
+        precondition(FilmSession.space(FilmSession.reserve) && !FilmSession.space(FilmSession.reserve-1))
+        for flag:NSEvent.ModifierFlags in [[],.shift,.option,.function,[.shift,.option]] {
+            precondition(FilmSession.shortcut(key:40,flags:flag,secure:false,repeatKey:false) == nil)
+        }
+        precondition(FilmSession.shortcut(key:40,flags:.command,secure:true,repeatKey:false) == nil)
+        precondition(FilmSession.shortcut(key:40,flags:.command,secure:false,repeatKey:true) == nil)
+        precondition(FilmSession.shortcut(key:40,flags:.command,secure:false,repeatKey:false) == "⌘K")
+        precondition(FilmSession.clock(3601) == "1:00:01" && FilmSession.clock(92.46,precise:true) == "1:32.4")
+        for height in [31,80,270,1024] {
+            let area = FilmArea(frame:CGRect(x:-900,y:54,width:422,height:height))
+            precondition(area.point(.zero) == nil)
+            for direction in FilmSession.corners {
+                for size in [80,480] {
+                    let frame = area.camera(direction,size:CGFloat(size))
+                    precondition(area.frame.contains(frame))
+                    let point = area.position(frame)!
+                    precondition(point.center.filmValid && (0.02...1).contains(point.size))
+                    let next = area.positioned(frame.width,at:.init(x:frame.midX,y:frame.midY),snap:true)
+                    precondition(frame == next)
+                }
+            }
+        }
+        let words = [FilmWord(text:"One",start:0.0,length:0.31),FilmWord(text:"two!",start:0.4,length:0.38),
+                     FilmWord(text:"Three",start:1.0,length:0.56),FilmWord(text:"Four",start:2.43,length:0.36)]
+        let captions = FilmWord.captions(words,duration:2.91)
+        precondition(captions.map(\.content) == ["One two!","Three","Four"])
+        precondition(captions[0].end<=1.0 && captions.last!.end<=2.91)
+        let unit = CGRect(x:0.2,y:0.3,width:0.4,height:0.4)
+        for knob in FilmHandle.edges+[.move] {
+            for pos in stride(from:-1000,through:1000,by:20) {
+                let next = knob.change(unit,translation:.init(width:pos,height:-pos),surface:pixels)
+                precondition(next.filmValid)
+            }
+        }
+        let mask = FilmBlock(.mask,at:0.4,duration:9)
+        let other = FilmBlock(.mask,at:0.9,duration:9)
+        let hold = FilmBlock(.hold,at:0.4,duration:9)
+        let zoom = FilmBlock(.zoom,at:0.5,duration:9)
+        precondition(FilmLanes([mask,hold,other,zoom]).rows.count==4)
+        for delta in stride(from:-12.0,through:12.0,by:0.1) {
+            for drag:FilmLanes.Drag in [.move,.leading,.trailing] {
+                precondition(FilmLanes.moved(zoom,edge:drag,delta:delta,duration:9,step:0.1).valid(9))
+            }
+        }
+        let panel = FilmControls(movie)
+        try render(FilmPreparation(panel:panel),key:"setup",width:FilmPreparation.size.width,height:FilmPreparation.size.height)
+        panel.options = gif
+        try render(FilmPreparation(panel:panel),key:"setup-gif",width:FilmPreparation.size.width,height:FilmPreparation.size.height)
+        panel.elapsed = 124.9
+        for (n,phase) in [FilmControls.Phase.live,.paused,.delay(2),.finishing,.rendering].enumerated() {
+            panel.phase = phase
+            try render(FilmTransportHUD(panel:panel),key:"session-\(n)",width:FilmTransportHUD.size.width,height:FilmTransportHUD.size.height)
+        }
+    }
+
+    static func delivery(_ source:FilmSource,center:StudioCenter) async throws {
+        let delivery = FilmDelivery(center)
+        let folder = center.vault.paths.root.appendingPathComponent("Rendered")
+        center.folder = { folder }
+        center.options.movieName = "Example"
+        var saved = [URL]()
+        for mode in FilmAfter.allCases {
+            var project = FilmProject(source)
+            if mode == .copy { project.export.format = .gif }
+            let opened = FilmOpened(source:source,camera:nil,project:project)
+            _ = center.pasteboard.clearContents()
+            if mode == .edit {
+                try await delivery.register(source.url,job:opened.job)
+                continue
+            }
+            let file = try await delivery.destination(opened,after:mode)
+            precondition(file.deletingLastPathComponent().lastPathComponent == (mode.saves ? "Rendered":"Exports"))
+            try await opened.job.write(to:file)
+            try await delivery.rendered(file,job:opened.job,after:mode,reveal:false)
+            precondition(FileManager.default.fileExists(atPath:file.path))
+            let copied = center.pasteboard.string(forType:.fileURL).flatMap { URL(string:$0) }
+            precondition(copied?.standardizedFileURL == (mode.copies ? file.standardizedFileURL:nil))
+            if mode.saves { saved.append(file) }
+        }
+        precondition(saved.map(\.lastPathComponent) == ["Example.mp4","Example 2.mp4"])
+        let rows = await center.vault.items()
+        precondition(rows.count == 3)
+        let raw = try await delivery.store.recording()
+        let fm = FileManager.default
+        try fm.copyItem(at:saved[0],to:raw)
+        for file in [raw,saved[0]] {
+            await delivery.store.finalized(.init(url:file,camera:saved[1],signals:.init(),duration:1,frames:15,channels:[.screen],dropped:0))
+        }
+        precondition(!fm.fileExists(atPath:raw.path))
+        precondition(saved.allSatisfy { fm.fileExists(atPath:$0.path) })
+        print("Four finish actions, alternate path, isolated pasteboard and retention passed")
+    }
+
+    static func playback(_ source:FilmSource,center:StudioCenter) async throws {
+        let delivery = FilmDelivery(center)
+        let movie = try await delivery.store.load(source.url)
+        let doc = FilmDocument(movie,delivery:delivery,revision:0)
+        defer { doc.close() }
+        doc.begin()
+        let player = doc.transport
+        player.seek(0.2)
+        doc.add(.mask)
+        let mask = doc.focus!
+        doc.modify(mask.id) { item in
+            item.start = 0.1;item.end = 0.95;item.area = .init(x:0.3,y:0.3,width:0.4,height:0.4)
+            item.color = 0x103c92
+        }
+        let edited = doc.edit
+        doc.undo();precondition(doc.edit != edited)
+        doc.undo(true);precondition(doc.edit == edited)
+        for p in [0.3,0.6,0.2,0.85,0.5] {
+            let next = try await player.frames.image(edit:doc.edit,at:p,side:1200,original:false)
+            precondition(next.time == p && next.image.studioSize == source.size)
+        }
+        doc.configure { $0.format = .mp4;$0.fps = 20 }
+        let out = try await delivery.store.scratch("mp4")
+        try await doc.current.job.write(to:out)
+        let rendered = try await FilmSource.load(out)
+        let frame = try await rendered.preview(at:0.5)
+        let preview = try await player.frames.image(edit:doc.edit,at:0.5,side:1200,original:false)
+        func rgb(_ image:CGImage) -> [Int] {
+            var rgba = [UInt8](repeating:0,count:4)
+            let section = CGRect(x:image.width/2,y:image.height/2,width:1,height:1)
+            let c = CGContext(data:&rgba,width:1,height:1,bitsPerComponent:8,bytesPerRow:4,
+                              space:CGColorSpace(name:CGColorSpace.sRGB)!,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(image.cropping(to:section)!,in:.init(x:0,y:0,width:1,height:1))
+            return rgba.prefix(3).map(Int.init)
+        }
+        let a = rgb(preview.image),b = rgb(frame)
+        precondition(zip(a,b).allSatisfy { abs($0-$1)<12 } && a[2]>120 && a[0]<32,"preview \(a) export \(b)")
+        player.seek(0.2);player.toggle()
+        try await Task.sleep(for:.milliseconds(245))
+        precondition(player.playing && player.time>0.2)
+        player.toggle()
+        let paused = player.time
+        try await Task.sleep(for:.milliseconds(60))
+        precondition(player.time == paused)
+        player.jump(forward:true);precondition(player.time == 0.95)
+        player.jump(forward:false);precondition(player.time == 0.1)
+        doc.cropMode(true);doc.fit(1)
+        precondition(abs(doc.size.width-doc.size.height)<=2)
+        doc.cropMode(false)
+        doc.clip(start:true,time:0.1)
+        let saved = await doc.flush()
+        let reopened = try await delivery.store.load(source.url)
+        precondition(saved && reopened.project == doc.current.project)
+        print("Preview \(a), exported \(b), play/pause, seeks, trim, crop and immediate close passed")
+    }
+    static func editor(_ fallback:FilmSource,center:StudioCenter) async throws {
+        var source = fallback
+        if let path = ProcessInfo.processInfo.environment["NOTCHLY_FILM_DEMO"],
+           let sample = try? await FilmSource.load(URL(fileURLWithPath:path)) { source = sample }
+        var signals = FilmSignals()
+        let duration = source.duration
+        for i in 0..<30 {
+            let n = Double(i)/30
+            signals.point(.init(t:n*duration,position:.init(x:0.38+n*0.4,y:0.79),pressed:i == 9 || i == 23))
+        }
+        let delivery = FilmDelivery(center)
+        let book = FilmWindows(delivery)
+        book.visible = false
+        var project = FilmProject(source,signals:signals)
+        func block(_ kind:FilmEffect,_ a:Double,_ b:Double) -> FilmBlock {
+            var result = FilmBlock(kind,at:a*duration,duration:duration)
+            result.start = a*duration;result.end = b*duration;result.fade = 0
+            return result
+        }
+        var zoom = block(.zoom,0.09,0.34);zoom.value = 1.65;zoom.focus = .init(x:0.55,y:0.70);zoom.fade = 0.24
+        let cut = block(.cut,0.73,0.834)
+        var hold = block(.hold,0.62,0.7);hold.value = 0.5
+        let speed = block(.rate,0.36,0.56)
+        var text = block(.title,0.30,0.72)
+        text.content = "Notchly   ·   2.0"
+        text.size = 0.049;text.area = .init(x:0.31,y:0.055,width:0.38,height:0.119)
+        var blur = block(.mask,0.85,0.988)
+        blur.area = .init(x:0.64,y:0.64,width:0.25,height:0.25);blur.cover = .blur
+        project.edit.blocks = [zoom,cut,hold,speed,text,blur]
+        let movie = FilmOpened(source:source,camera:nil,project:project)
+        await book.edit(movie)
+        await book.edit(movie)
+        precondition(book.items.count == 1)
+        let entry = book.items.values.first!
+        let doc = entry.doc
+        doc.transport.seek(0.51*duration)
+        for _ in 0..<140 {
+            if doc.transport.frame != nil && doc.transport.strips.count >= 6 { break }
+            try await Task.sleep(for:.milliseconds(40))
+        }
+        precondition(doc.transport.frame != nil)
+        try render(FilmEditor(doc:doc),key:"film",width:1240,height:804)
+        try render(FilmEditor(doc:doc),key:"compact",width:788,height:546)
+        doc.select(text)
+        try render(FilmEditor(doc:doc),key:"text",width:1170,height:718)
+        doc.select(blur)
+        let mark = Date()
+        await doc.transport.waitForFrame()
+        print("Blur latency",Date().timeIntervalSince(mark))
+        precondition(abs((doc.transport.frame?.time ?? 0)-doc.transport.time)<0.001)
+        precondition(doc.transport.frame!.time>blur.start)
+        try render(FilmEditor(doc:doc),key:"blur",width:1090,height:715)
+        doc.pane = .pointer
+        try render(FilmEditor(doc:doc),key:"pointer",width:1225,height:735)
+        doc.transport.seek(0.59*duration)
+        doc.pane = .look
+        doc.alter {
+            $0.style.frame.kind = .card;$0.style.frame.background = 30;$0.style.frame.padding = 0.09
+        }
+        let look = Date()
+        await doc.transport.waitForFrame()
+        print("Card latency",Date().timeIntervalSince(look))
+        let size = doc.profile.output(source.size,doc.edit,preview:1550)
+        precondition(doc.transport.frame?.image.studioSize == size)
+        precondition(doc.transport.frame!.art.minX>0)
+        try render(FilmEditor(doc:doc),key:"frame",width:1240,height:800)
+        doc.cropMode(true);doc.fit(1)
+        await doc.transport.waitForFrame()
+        precondition(doc.transport.frame!.art.minX==0)
+        try render(FilmEditor(doc:doc),key:"crop",width:1090,height:699)
+        let ok = await book.flush()
+        precondition(ok && !doc.dirty)
+        book.shutdown()
+        precondition(book.items.isEmpty)
+    }
+    static func main() async throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        UserDefaults.standard.register(defaults:["interfaceLanguage":language])
+        try controls()
+        let suite = "film.tests."+UUID().uuidString
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let prefs = UserDefaults(suiteName:suite)!
+        let board = NSPasteboard.withUniqueName()
+        let center = StudioCenter(defaults:prefs,pasteboard:board,vault:StudioVault(.init(root:root)))
+        defer {
+            center.shutdown()
+            board.releaseGlobally();prefs.removePersistentDomain(forName:suite)
+            try? FileManager.default.removeItem(at:root)
+        }
+        let input = root.appendingPathComponent("seed.gif")
+        try FilmFixture.testClip(input,seconds:1)
+        let source = try await FilmSource.load(input)
+        try await delivery(source,center:center)
+        try await playback(source,center:center)
+        try await editor(source,center:center)
+        print("FilmInterfaceTests passed. \(count) views in \(language)")
+    }
+}

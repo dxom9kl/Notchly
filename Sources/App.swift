@@ -24,7 +24,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func takeOver() {
         Task {
-            await OtherCopies.quit()
+            guard await OtherCopies.quit() else { NSApp.terminate(nil);return }
             start()
         }
     }
@@ -130,6 +130,21 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else { center.open(url) }
         }
         if !audio.isEmpty { controller.hub.player.openLocal(audio);controller.expand(.music,for:5) }
+    }
+
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        guard let controller else { return .terminateNow }
+        let studio = controller.hub.studio
+        let films = controller.studioOperation.films
+        guard !studio.fileJobs.isEmpty || films?.pending == true || !studio.documents.isEmpty else { return .terminateNow }
+        Task { @MainActor in
+            let saved = await films?.flush() ?? true
+            while let job = studio.fileJobs.values.first { await job.value }
+            let allowed = saved ? await studio.allowTermination():false
+            if !allowed { films?.resume() }
+            sender.reply(toApplicationShouldTerminate:allowed)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

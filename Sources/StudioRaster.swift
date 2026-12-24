@@ -211,12 +211,13 @@ enum StudioPaint {
         [0xd5cdbe,0xf8f4ed,0xe8e7e7,0xfbdec2,0xf5f1ed,0xe4ddd8,0xe4d3be,0xd6c7bf,0xfff7fc],
         [0x170e27,0x0975c4,0x31dfea,0x410156,0x3952be,0x203e8f,0xdf437e,0x3c2280,0x130d2d]
     ]
-    private static let cache:NSCache<NSNumber,CGImage> = { let c = NSCache<NSNumber,CGImage>(); c.countLimit = 48;return c }()
-    static func swatch(_ index:Int) -> CGImage? {
-        let id = NSNumber(value:index)
+    private static let cache:NSCache<NSNumber,CGImage> = { let c = NSCache<NSNumber,CGImage>(); c.countLimit = 96;return c }()
+    static func swatch(_ index:Int,mini:Bool = false) -> CGImage? {
+        guard palettes.indices.contains(index) else { return nil }
+        let id = NSNumber(value:index+(mini ? 48:0))
         if let cached = cache.object(forKey:id) { return cached }
-        let n = 144
-        guard palettes.indices.contains(index),let c = StudioRaster.context(.init(width:n,height:n)),let data = c.data else { return nil }
+        let n = mini ? 40:144
+        guard let c = StudioRaster.context(.init(width:n,height:n)),let data = c.data else { return nil }
         let colors = palettes[index]
         if colors.count == 2 {
             let ramp = CGGradient(colorsSpace:StudioRaster.rgb,colors:colors.map { StudioRaster.color($0) } as CFArray,locations:nil)!
@@ -224,12 +225,14 @@ enum StudioPaint {
         } else {
             let ptr = data.assumingMemoryBound(to:UInt8.self)
             let rgb = colors.map { color in [16,8,0].map { Double((color >> $0) & 255) } }
+            let t = (0..<n).map { Double($0)/Double(n-1) }
+            let envelope = t.map { sin($0 * Double.pi) }
+            let shift = t.map { 0.24*cos($0*7+Double(index)) }
             for y in 0..<n {
-                let fy = Double(y)/Double(n-1)
+                let fy = t[y],offset = 0.21*sin(fy*5+Double(index))
                 for x in 0..<n {
-                    let fx = Double(x)/Double(n-1)
-                    let xx = fx*2+0.21*sin(fy*5+Double(index))*sin(fx*Double.pi)
-                    let yy = fy*2+0.24*cos(fx*7+Double(index))*sin(fy*Double.pi)
+                    let xx = t[x]*2+offset*envelope[x]
+                    let yy = fy*2+shift[x]*envelope[y]
                     let col = min(1,max(0,Int(xx))),row = min(1,max(0,Int(yy))),i = col+row*3
                     let u = xx-Double(col),v = yy-Double(row)
                     let a = u*u*(3-2*u),b = v*v*(3-2*v)

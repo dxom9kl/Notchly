@@ -39,9 +39,7 @@ final class StudioOperation {
     var busy:Bool { panel != nil }
     var scrolling:StudioLongCapture?
     var thumbnails:StudioThumbnails?
-    var longAction:((StudioSelection)->Void)?
-    var reset:(()->Void)?
-    var interrupted:((StudioCommand)->Bool)?
+    var films:FilmStudio?
     var ignore:()->Set<CGWindowID> = { [] }
 
     func after(_ seconds:Int,title:String,perform:@escaping ()->Void) {
@@ -89,7 +87,7 @@ final class StudioOperation {
     func shutdown() {
         stop()
         scrolling?.cancel();scrolling = nil;thumbnails?.shutdown();thumbnails = nil
-        reset?()
+        films?.shutdown();films = nil
     }
 }
 
@@ -111,6 +109,7 @@ extension IslandController {
             let w = size.width*ratio,h = size.height*ratio
             hub?.pins.add(image,frame:CGRect(x:box.midX-w/2,y:box.midY-h/2,width:w,height:h))
         }
+        studioOperation.films = FilmStudio(hub.studio)
         let thumbnails = StudioThumbnails(hub.studio)
         studioOperation.thumbnails = thumbnails
         studioOperation.ignore = { [weak thumbnails] in thumbnails?.ids ?? [] }
@@ -130,7 +129,7 @@ extension IslandController {
             hub.studio.perform(command);return
         }
         if let scroll = studioOperation.scrolling { scroll.finish(copy:false);return }
-        if studioOperation.interrupted?(command) == true { return }
+        if studioOperation.films?.interrupt(command) == true { return }
         if studioOperation.busy { studioOperation.stop();return }
         let settings = hub.studio.options
         if hub.studio.library?.isVisible == true { hub.studio.library?.orderOut(nil) }
@@ -187,7 +186,7 @@ extension IslandController {
             session.begin();return
         }
         if command.recording {
-            studioOperation.longAction?(selection);return
+            studioOperation.films?.start(selection);return
         }
         let app = prefs.showApp ? selection.sourceName:nil
         let name = (app?.isEmpty == false ? app:nil) ?? tr("Знімок","Screenshot")

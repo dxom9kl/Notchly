@@ -28,6 +28,7 @@ final class StudioCenter:NSObject,ObservableObject {
     var onCopy:(Data)->Void = { _ in }
     var onSave:(URL)->Void = { _ in }
     var openMovie:(URL)->Void = { _ in }
+    var showRecordings:()->Void = {}
     var pin:(CGImage)->Void = { _ in }
     var showPreview:(StudioSnapshot,StudioOutput,URL?)->Void = { _,_,_ in }
     var previewWindow:NSWindow?

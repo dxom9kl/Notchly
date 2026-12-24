@@ -60,6 +60,7 @@ struct FilmOpened {
     let source:FilmSource
     let camera:FilmSource?
     var project:FilmProject
+    var fresh = false
     var missingCamera:Bool { project.camera != nil && camera == nil }
     var job:FilmJob { FilmJob(source:source,camera:camera,signals:project.signals,edit:project.edit,profile:project.export) }
 }
@@ -93,13 +94,19 @@ actor FilmStore {
         try project.write(file)
         latest[file] = revision
     }
+    func forget(_ source:URL) {
+        guard let file = try? path(source) else { return }
+        latest[file] = nil
+        try? files.removeItem(at:file)
+    }
     func recentRevision(_ source:URL) -> Int { (try? path(source)).flatMap { latest[$0] } ?? 0 }
 
-    func create(_ raw:FilmRaw,format:FilmContainer,edit:(inout FilmEdit)->Void) async throws -> FilmOpened {
+    func create(_ raw:FilmRaw,format:FilmContainer,fps:Int? = nil,edit:(inout FilmEdit)->Void) async throws -> FilmOpened {
         let source = try await FilmSource.load(raw.url)
         var camera:FilmSource?
         if let file = raw.camera { camera = try? await FilmSource.load(file) }
         var project = FilmProject(source,format:format,camera:camera,signals:raw.signals)
+        if let fps,(1...120).contains(fps) { project.export.fps = fps }
         edit(&project.edit)
         try save(project,source:source.url,revision:0)
         return .init(source:source,camera:camera,project:project)
@@ -116,6 +123,7 @@ actor FilmStore {
         let standalone = file.pathExtension.lowercased() == FilmProject.ext
         let source:FilmSource
         var project:FilmProject
+        var fresh = false
         if standalone {
             project = try FilmProject.read(file)
             guard let url = original ?? local(file,name:project.name),
@@ -126,13 +134,13 @@ actor FilmStore {
             source = try await FilmSource.load(file)
             let cache = try path(file)
             if let last = try? FilmProject.read(cache),last.accepts(source) { project = last }
-            else { project = FilmProject(source,format:source.isGIF ? .gif:.mp4) }
+            else { project = FilmProject(source,format:source.isGIF ? .gif:.mp4);fresh = true }
         }
         var secondary:FilmSource?
         if let name = project.camera,let file = local(source.url,name:name) {
             secondary = try? await FilmSource.load(file)
         }
-        return .init(source:source,camera:secondary,project:project)
+        return .init(source:source,camera:secondary,project:project,fresh:fresh)
     }
     func scratch(_ ext:String) throws -> URL {
         try folder("Exports").appendingPathComponent(UUID().uuidString+"."+ext)

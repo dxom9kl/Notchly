@@ -45,9 +45,9 @@ extension StudioCenter {
         return StudioNaming.base(options.stillName,name:name.isEmpty ? tr("Знімок","Screenshot"):name,app:name,
                                 size:scene.page.map.size,includeApp:options.showApp)
     }
-    func save(_ window:StudioEditorWindow,thenClose:Bool = false) {
+    func save(_ window:StudioEditorWindow,thenClose:Bool = false,completion:@escaping (Bool)->Void = { _ in }) {
         let doc = window.doc
-        guard !doc.busy else { return }
+        guard !doc.busy else { completion(false);return }
         let scene = StudioSnapshot(doc),state = StudioSaveSelection(options)
         let panel = NSSavePanel()
         state.panel = panel
@@ -59,11 +59,11 @@ extension StudioCenter {
         view.frame.size = CGSize(width:380,height:88)
         panel.accessoryView = view;panel.isExtensionHidden = false
         panel.beginSheetModal(for:window.window) { [weak self,weak window] answer in
-            guard let self,let window,answer == .OK,let url = panel.url else { return }
+            guard let self,let window,answer == .OK,let url = panel.url else { completion(false);return }
             var options = self.options
             options.format = state.format;options.quality = state.quality;options.standard = state.standard
             self.options = options
-            self.write(scene,to:url,window:window,close:thenClose)
+            self.write(scene,to:url,window:window,close:thenClose,completion:completion)
         }
     }
     func saveProject(_ editor:StudioEditorWindow) {
@@ -90,11 +90,12 @@ extension StudioCenter {
             }
         }
     }
-    func write(_ scene:StudioSnapshot,to url:URL,window:StudioEditorWindow,close:Bool = false) {
+    func write(_ scene:StudioSnapshot,to url:URL,window:StudioEditorWindow,close:Bool = false,completion:@escaping (Bool)->Void = { _ in }) {
         let doc = window.doc,settings = options
         doc.busy = true
         fileJobs[doc.id] = Task { @MainActor [weak self] in
-            defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
+            var saved = false
+            defer { doc.busy = false;self?.fileJobs[doc.id] = nil;completion(saved) }
             do {
                 let result = try await Task.detached(priority:.userInitiated) {
                     let output = try scene.render(standard:settings.standard)
@@ -108,7 +109,8 @@ extension StudioCenter {
                 if settings.flag("thumb.show") { self.showPreview(scene,result,url) }
                 if settings.copyPath { self.copyText(url.path) }
                 await self.remember(scene,result,editor:window)
-                if close,!doc.dirty { window.close() }
+                saved = !doc.dirty
+                if close,saved { window.close() }
             } catch { self?.report(error,to:doc) }
         }
     }

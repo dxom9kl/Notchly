@@ -102,6 +102,21 @@ struct DockInterfaceTests {
             precondition(done == 1 && result.count == 1 && result[0].command == command && session.panels.isEmpty)
             let size = start == .screen ? frame.size:part.size
             precondition(result[0].image.studioSize == size)
+            if command.recording {
+                let store = FilmStore(root:FileManager.default.temporaryDirectory.appendingPathComponent(name))
+                let operation = FilmRecorder(result[0],options:center.options,store:store)
+                operation.presentWindows = false
+                var completions = 0
+                operation.completion = { movie,prefs,error in
+                    precondition(movie == nil && error == nil && prefs.format == (command == .gif ? .gif:.mp4))
+                    completions += 1
+                }
+                operation.prepare()
+                precondition(operation.panel.phase == .setup && !operation.working && operation.panel.options.plan.valid)
+                operation.panel.cancel()
+                operation.cancel()
+                precondition(completions == 1)
+            }
         }
         let session = CaptureSession(options:.init(),source:shots.source,still:true)
         session.presentsWindows = false

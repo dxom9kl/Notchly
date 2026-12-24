@@ -28,6 +28,11 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
         if let cancel = doc.cancel { cancel() }
         if doc.busy { return false }
         if !doc.dirty { return true }
+        askToSave { _ in }
+        return false
+    }
+    func askToSave(_ reply:@escaping (Bool)->Void) {
+        guard window.attachedSheet == nil else { reply(false);return }
         let alert = NSAlert()
         alert.messageText = tr("Зберегти зміни?","Save changes?","Сохранить изменения?")
         alert.informativeText = doc.name
@@ -35,11 +40,11 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
         alert.addButton(withTitle:tr("Скасувати","Cancel"))
         alert.addButton(withTitle:tr("Без збереження","Discard","Не сохранять"))
         alert.beginSheetModal(for:window) { [weak self] answer in
-            guard let self else { return }
-            if answer == .alertFirstButtonReturn { owner?.save(self,thenClose:true) }
-            else if answer == .alertThirdButtonReturn { close() }
+            guard let self,let owner else { reply(true);return }
+            if answer == .alertFirstButtonReturn { owner.save(self,thenClose:true,completion:reply) }
+            else if answer == .alertThirdButtonReturn { close();reply(true) }
+            else { reply(false) }
         }
-        return false
     }
     func close() { releasing = true;window.close() }
     func windowWillClose(_ notification:Notification) {
@@ -50,6 +55,20 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
 }
 
 extension StudioCenter {
+    func allowTermination() async -> Bool {
+        for editor in Array(documents.values) {
+            guard documents[editor.doc.id] != nil else { continue }
+            editor.doc.finishText()
+            guard editor.doc.dirty else { continue }
+            bring(editor.window)
+            let allowed:Bool = await withCheckedContinuation { reply in
+                editor.askToSave { reply.resume(returning:$0) }
+            }
+            if !allowed { return false }
+        }
+        while let task = fileJobs.values.first { await task.value }
+        return !documents.values.contains { $0.doc.dirty }
+    }
     func edit(_ image:CGImage,name:String,scale:CGFloat = 1,window:Bool = false) {
         guard image.studioSize.studioAllowed else { note(StudioFailure.render.localizedDescription);return }
         edit(.init(page:.init(image.studioSize,scale:scale),source:.init(image:image),name:name,wasWindow:window))
