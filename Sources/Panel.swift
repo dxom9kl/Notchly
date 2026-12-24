@@ -572,6 +572,7 @@ final class IslandController: NSObject {
     /// Repeated key presses update the same view and restart only its dismissal.
     private func show(_ card: NotchCard, untilExit: Bool = false) {
         guard !hub.volume.rests else { return }
+        if card.kind == .question, freezing || session != nil { return }
         questionExit?.cancel()
         cardTask?.cancel()
         if !untilExit {
@@ -728,8 +729,9 @@ final class IslandController: NSObject {
                 collapse()
                 try? await Task.sleep(for: .seconds(reduceMotion ? 0.05 : Motion.settled))
             }
-            // Nobody needs the closed notch in a picture. An open panel is something that people see.
-            let hidden = hub.open || hub.card != nil ? [] : [CGWindowID(max(0, panel.windowNumber))]
+            // Keep the closed notch and question text out of our own captures.
+            let includePanel = (hub.open || hub.card != nil) && hub.card?.kind != .question
+            let hidden = includePanel ? [] : [CGWindowID(max(0, panel.windowNumber))]
             guard let screens = try? await hub.shots.source.freeze(Set(hidden)), !screens.isEmpty else { return askForScreen() }
             begin().begin(screens, start: start, mouse: mouse, level: captureLevel)
         }

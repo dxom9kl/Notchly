@@ -133,6 +133,13 @@ struct DownloadsTests {
         _ = wait(0.2)
         precondition(downloads.items.isEmpty && files.sorted() == ["local.zip", "photo.jpeg", "web.pdf"])
         precondition(!cloud.isCancelled && !synced.isCancelled)
+        let unknown = progress("unknown.zip.download", of: -1)
+        let unknownID = downloads.follow(unknown)
+        let final = folder.appendingPathComponent("unknown.zip")
+        try Data(count: 12).write(to: final)
+        downloads.end(unknownID)
+        downloads.arrived(final)
+        precondition(wait { files.last == "unknown.zip" })
         // An unfinished iCloud placeholder must never pass, even on a local volume.
         precondition(!DownloadOrigin.local.allows(folder.appendingPathComponent(".x.icloud"), fromBrowser: true))
         precondition(!DownloadOrigin.fetching.allows(folder.appendingPathComponent("old.part"), fromBrowser: true))

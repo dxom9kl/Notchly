@@ -95,6 +95,9 @@ final class Downloads: ObservableObject {
     private var lastID = 0
     /// What has just arrived, so that two messages about one file make one card.
     private var recent: [String: TimeInterval] = [:]
+    /// A browser may rename a file and unpublish a size-less transfer before
+    /// the Dock notification with the final path is delivered.
+    private var browserTargets: [String: TimeInterval] = [:]
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     init(folders: [URL]? = nil, pace: Double = 1,
@@ -138,6 +141,7 @@ final class Downloads: ObservableObject {
         if let observer { DistributedNotificationCenter.default().removeObserver(observer) }
         observer = nil
         sources = [:]
+        browserTargets.removeAll()
         look()
     }
 
@@ -227,11 +231,15 @@ final class Downloads: ObservableObject {
         let progress = source.progress
         _ = progress.userInfo
         let total = progress.totalUnitCount
-        guard progress.fileOperationKind == .downloading, !progress.isCancelled,
-              total > 0, progress.completedUnitCount >= total, let url = progress.fileURL,
+        guard progress.fileOperationKind == .downloading, !progress.isCancelled, let url = progress.fileURL,
               source.origin != .fetching else { return }
         let target = Self.finalURL(url)
         let browser = target != url || source.browserTarget == target
+        if browser {
+            browserTargets = browserTargets.filter { now - $0.value < 10 * pace }
+            browserTargets[target.path] = now
+        }
+        guard total > 0, progress.completedUnitCount >= total else { return }
         let generation = generation
         // Most browsers also report the final name. This is for the others.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2 * pace) { [weak self] in
@@ -243,7 +251,8 @@ final class Downloads: ObservableObject {
     func arrived(_ url: URL, size: Int64? = nil, fromBrowser: Bool = false) {
         guard enabled, url.isFileURL else { return }
         let generation = generation
-        let browser = fromBrowser || sources.values.contains { $0.browserTarget == url && $0.origin != .fetching }
+        let seen = browserTargets[url.path].map { now - $0 < 10 * pace } ?? false
+        let browser = fromBrowser || seen || sources.values.contains { $0.browserTarget == url && $0.origin != .fetching }
         metadata.async { [weak self, inspect] in
             guard inspect(url).allows(url, fromBrowser: browser),
                   let values = try? url.resourceValues(forKeys: [.fileSizeKey]) else { return }

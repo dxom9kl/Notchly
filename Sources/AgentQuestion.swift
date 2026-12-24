@@ -36,9 +36,8 @@ struct AgentQuestionLog {
     private(set) var pending: [AgentQuestion] = []
     private var offset = 0
     private static let limit = 1 << 20
-    private static let markers = ["request_user_input", "send_user_message_question_reply", "AskUserQuestion",
-                                  "task_started", "turn_started", "task_complete", "turn_complete", "turn_aborted",
-                                  "task_aborted", "turn_duration"].map { Data($0.utf8) }
+    private static let codexMarker = Data("request_user_input".utf8)
+    private static let claudeMarker = Data("AskUserQuestion".utf8)
 
     mutating func read(_ file: URL, agent: Agent, size: Int, cutoff: Date, preview: Bool) {
         guard size > 0, let handle = try? FileHandle(forReadingFrom: file) else { return }
@@ -47,6 +46,14 @@ struct AgentQuestionLog {
         guard (try? handle.seek(toOffset: UInt64(start))) != nil,
               let data = try? handle.read(upToCount: size - start) else { return }
         if start == 0 { pending.removeAll() }
+        let marker = agent == .codex ? Self.codexMarker : Self.claudeMarker
+        if pending.isEmpty && data.range(of: marker) == nil {
+            // The common case is a token count, a tool result or ordinary text.
+            // Keep only the offset of a partial line in case the marker is split.
+            if let newline = data.lastIndex(of: 10) { offset = start + newline + 1 }
+            else { offset = start }
+            return
+        }
         let session = file.deletingPathExtension().lastPathComponent
         let decoder = JSONDecoder()
         let fragment = start > offset || (start > 0 && size <= offset)
@@ -54,7 +61,7 @@ struct AgentQuestionLog {
         for line in data.split(separator: 10, omittingEmptySubsequences: false) {
             if line.endIndex < data.endIndex { offset = start + line.endIndex + 1 }
             if (fragment && line.startIndex == 0) || line.isEmpty { continue }
-            guard !pending.isEmpty || Self.markers.contains(where: { line.range(of: $0) != nil }) else { continue }
+            guard !pending.isEmpty || line.range(of: marker) != nil else { continue }
             // If a request is open, its result may consist of nothing but a call ID.
             guard let entry = try? decoder.decode(Envelope.self, from: line), !entry.ignored,
                   let time = (try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(entry.timestamp)) ??
@@ -71,10 +78,12 @@ struct AgentQuestionLog {
         struct Payload: Decodable {
             let type, name, call_id, role: String?
         }
+        struct Message: Decodable { let stop_reason: String? }
         let type: String
         let timestamp: String
         let subtype: String?
         let payload: Payload?
+        let message: Message?
         let isMeta, isSidechain: Bool?
         var ignored: Bool { isMeta == true || isSidechain == true }
     }
@@ -198,6 +207,8 @@ struct AgentQuestionLog {
 
     private mutating func consumeClaude(_ entry: Envelope, line: Data, session: String, preview: Bool, decoder: JSONDecoder) {
         if entry.type == "system", entry.subtype == "turn_duration" { pending.removeAll(); return }
+        if entry.type == "assistant", let stop = entry.message?.stop_reason,
+           stop != "tool_use", stop != "pause_turn" { pending.removeAll(); return }
         guard entry.type == "assistant" || entry.type == "user",
               let content = try? decoder.decode(ClaudeLine.self, from: line).message.content else { return }
         for block in content {
