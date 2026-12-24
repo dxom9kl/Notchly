@@ -268,6 +268,7 @@ struct NotchlyApp {
         }
         if CommandLine.arguments.dropFirst().first == SystemDock.flag { SystemDock.restoreOnly(); return }
         // Only words of a picture are wanted, no app.
+        if CommandLine.arguments.dropFirst().first == StudioVision.flag { StudioVision.run() }
         if CommandLine.arguments.dropFirst().first == TextReader.flag { TextReader.run() }
         let app = NSApplication.shared
         let delegate = NotchlyDelegate()

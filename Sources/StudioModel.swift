@@ -169,6 +169,9 @@ struct StudioLayer: Identifiable, Equatable, Codable {
     /// For a detached lens or a number with a leader.
     var focus: CGPoint?
     var hidden = false, locked = false
+    var translated:Bool?
+    var unmirrorX:Bool?
+    var unmirrorY:Bool?
 
     init(_ tool:StudioTool,_ box:CGRect,style:StudioStyle? = nil) {
         self.tool = tool
@@ -217,6 +220,11 @@ struct StudioLayer: Identifiable, Equatable, Codable {
         let p = point.studioRotated(around:center,radians:-angle)
         let t = tolerance + style.width / 2
         guard box.insetBy(dx:-t,dy:-t).contains(p) else { return false }
+        if tool == .oval || tool == .number || tool == .lens {
+            let dx = (p.x-center.x)/max(0.5,box.width/2+t)
+            let dy = (p.y-center.y)/max(0.5,box.height/2+t)
+            return dx*dx+dy*dy <= 1
+        }
         if !tool.path { return true }
         if points.count == 1,let a = points.first { return hypot(p.x-a.x,p.y-a.y) <= t }
         return zip(points,points.dropFirst()).contains { a,b in
@@ -236,7 +244,7 @@ enum StudioLook: String, CaseIterable, Codable {
         case .mono: tr("Моно","Mono")
         case .sepia: tr("Сепія","Sepia")
         case .chrome: tr("Хром","Chrome")
-        case .fade: tr("Матова","Fade")
+        case .fade: tr("Матова","Fade","Матовая")
         case .instant: "Instant"
         case .vivid: tr("Яскрава","Vivid")
         }

@@ -1,0 +1,189 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+private final class StudioSaveSelection:ObservableObject {
+    @Published var format:StudioFormat
+    @Published var quality:Double
+    @Published var standard:Bool
+    weak var panel:NSSavePanel?
+    init(_ options:StudioOptions) {
+        format = options.format;quality = options.quality;standard = options.standard
+    }
+    func update() {
+        guard let panel else { return }
+        let name = panel.nameFieldStringValue
+        let stem = (name as NSString).deletingPathExtension
+        panel.allowedContentTypes = [format.type]
+        panel.nameFieldStringValue = stem+"."+format.ext
+    }
+}
+
+private struct StudioSaveOptions:View {
+    @ObservedObject var state:StudioSaveSelection
+    var body:some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Picker(tr("Формат","Format","Формат"),selection:$state.format) {
+                    ForEach(StudioFormat.allCases.filter(\.supported)) { format in Text(format.title).tag(format) }
+                }.frame(width:155)
+                Toggle(tr("Звичайний розмір","Standard size","Обычный размер"),isOn:$state.standard)
+            }
+            HStack {
+                Text(tr("Якість","Quality","Качество"))
+                Slider(value:$state.quality,in:0.05...1)
+                Text("\(Int((state.quality*100).rounded()))%").monospacedDigit()
+            }.disabled(state.format == .png)
+        }.controlSize(.small).padding(12).onChange(of:state.format) { _,_ in state.update() }
+    }
+}
+
+extension StudioCenter {
+    private func stem(_ scene:StudioSnapshot) -> String {
+        let name = scene.name.trimmingCharacters(in:.whitespacesAndNewlines)
+        return StudioNaming.base(options.stillName,name:name.isEmpty ? tr("Знімок","Screenshot"):name,size:scene.page.map.size)
+    }
+    func save(_ window:StudioEditorWindow,thenClose:Bool = false) {
+        let doc = window.doc
+        guard !doc.busy else { return }
+        let scene = StudioSnapshot(doc),state = StudioSaveSelection(options)
+        let panel = NSSavePanel()
+        state.panel = panel
+        panel.canCreateDirectories = true
+        panel.allowedContentTypes = [state.format.type]
+        panel.nameFieldStringValue = stem(scene)+"."+state.format.ext
+        panel.directoryURL = folder()
+        let view = NSHostingView(rootView:StudioSaveOptions(state:state))
+        view.frame.size = CGSize(width:380,height:88)
+        panel.accessoryView = view;panel.isExtensionHidden = false
+        panel.beginSheetModal(for:window.window) { [weak self,weak window] answer in
+            guard let self,let window,answer == .OK,let url = panel.url else { return }
+            var options = self.options
+            options.format = state.format;options.quality = state.quality;options.standard = state.standard
+            self.options = options
+            self.write(scene,to:url,window:window,close:thenClose)
+        }
+    }
+    func saveProject(_ editor:StudioEditorWindow) {
+        let doc = editor.doc,scene = StudioSnapshot(doc)
+        let panel = NSSavePanel()
+        if let type = UTType(filenameExtension:StudioSnapshot.ext) { panel.allowedContentTypes = [type] }
+        panel.nameFieldStringValue = stem(scene)+"."+StudioSnapshot.ext
+        panel.message = tr("У проєкті є вихідне зображення та всі шари. Для надсилання збережи звичайне зображення.",
+                           "A project includes the original and every layer. Save a flat image for sharing.",
+                           "Проект содержит исходник и все слои. Для отправки сохрани обычное изображение.")
+        panel.beginSheetModal(for:editor.window) { [weak self] response in
+            guard let self,response == .OK,let file = panel.url else { return }
+            doc.busy = true
+            self.fileJobs[doc.id] = Task { @MainActor [weak self] in
+                defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
+                do {
+                    try await Task.detached(priority:.userInitiated) {
+                        let bytes = try scene.archive()
+                        try bytes.write(to:file,options:.atomic)
+                    }.value
+                    doc.originalURL = file;doc.saved(scene.page)
+                    doc.note(file.lastPathComponent)
+                } catch { self?.report(error,to:doc) }
+            }
+        }
+    }
+    func write(_ scene:StudioSnapshot,to url:URL,window:StudioEditorWindow,close:Bool = false) {
+        let doc = window.doc,settings = options
+        doc.busy = true
+        fileJobs[doc.id] = Task { @MainActor [weak self] in
+            defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
+            do {
+                let result = try await Task.detached(priority:.userInitiated) {
+                    let output = try scene.render(standard:settings.standard)
+                    let bytes = try output.encode(settings.format,quality:settings.quality)
+                    try bytes.write(to:url,options:.atomic)
+                    return output
+                }.value
+                guard let self else { return }
+                doc.saved(scene.page);doc.note(url.lastPathComponent)
+                self.onSave(url)
+                if settings.copyPath { self.copyText(url.path) }
+                await self.remember(scene,result,editor:window)
+                if close,!doc.dirty { window.close() }
+            } catch { self?.report(error,to:doc) }
+        }
+    }
+    func deliver(_ target:StudioEditorWindow,action:StudioAction) {
+        let doc = target.doc
+        guard !doc.busy else { return }
+        let scene = StudioSnapshot(doc),settings = options
+        doc.busy = true
+        if action == .copy { deliveryCounter &+= 1 }
+        let order = deliveryCounter
+        fileJobs[doc.id] = Task { @MainActor [weak self] in
+            defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
+            do {
+                let (output,clip) = try await Task.detached(priority:.userInitiated) {
+                    let result = try scene.render(standard:settings.standard)
+                    let value = action == .copy ? try result.clipboard(settings.format,quality:settings.quality,compatibility:settings.compatible):nil
+                    return (result,value)
+                }.value
+                guard let self else { return }
+                if let clip,order == self.deliveryCounter {
+                    guard clip.place(on:self.pasteboard) else { throw StudioFailure.write }
+                    self.onCopy(clip.png)
+                    doc.note(tr("Зображення скопійовано","Image copied","Изображение скопировано"))
+                    if settings.flag("history.copies") { await self.remember(scene,output,editor:target) }
+                    if settings.closeOnCopy,doc.page == scene.page { target.close() }
+                } else if action == .pin { self.pin(output.image) }
+                else if action == .share {
+                    self.share([NSImage(cgImage:output.image,size:output.image.studioSize)],id:doc.id,window:target.window)
+                }
+            } catch { self?.report(error,to:doc) }
+        }
+    }
+    func remember(_ scene:StudioSnapshot,_ output:StudioOutput,editor:StudioEditorWindow? = nil) async {
+        guard options.limit != 0 else { return }
+        do {
+            let row = try await vault.store(scene,output:output,limit:options.limit,editable:options.editable,replacing:editor?.record)
+            if let editor { editor.record = row?.id }
+            if library != nil { reload() }
+        } catch {
+            let message = tr("Не вдалося оновити історію.","History could not be updated.","Не удалось обновить историю.")
+            if let editor { editor.doc.note(message) } else { warning = message }
+        }
+    }
+    func finish(_ scene:StudioSnapshot,save:Bool,copy:Bool) {
+        if options.ask && save {
+            let window = edit(scene)
+            self.save(window)
+            if copy { deliver(window,action:.copy) }
+            return
+        }
+        let id = UUID(),dir = folder(),base = stem(scene),settings = options
+        if copy { deliveryCounter &+= 1 }
+        let order = deliveryCounter
+        fileJobs[id] = Task { @MainActor [weak self] in
+            defer { self?.fileJobs[id] = nil }
+            do {
+                let (result,clip) = try await Task.detached(priority:.userInitiated) {
+                    let result = try scene.render(standard:settings.standard)
+                    let clip = copy ? try result.clipboard(settings.format,quality:settings.quality,compatibility:settings.compatible):nil
+                    return (result,clip)
+                }.value
+                guard let self else { return }
+                if let clip,order == self.deliveryCounter,clip.place(on:self.pasteboard) { self.onCopy(clip.png) }
+                var file:URL?
+                if save {
+                    file = try await Task.detached(priority:.userInitiated) {
+                        let data = try result.encode(settings.format,quality:settings.quality)
+                        return try StudioNaming.write(data,folder:dir,stem:base,ext:settings.format.ext)
+                    }.value
+                    if let file {
+                        self.onSave(file)
+                        if settings.copyPath && !copy { self.copyText(file.path) }
+                    }
+                }
+                self.showPreview(scene,result,file)
+                if save || settings.flag("history.copies") { await self.remember(scene,result) }
+            } catch { self?.report(error) }
+        }
+    }
+}

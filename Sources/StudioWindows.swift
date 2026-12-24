@@ -1,0 +1,133 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class StudioEditorWindow:NSObject,NSWindowDelegate {
+    weak var owner:StudioCenter?
+    let doc:StudioDocument
+    let window:NSWindow
+    var record:UUID?
+    var releasing = false
+    init(owner:StudioCenter,doc:StudioDocument,record:UUID?) {
+        self.owner = owner; self.doc = doc; self.record = record
+        let image = doc.page.map.size
+        let size = CGSize(width:min(1530,max(940,image.width/doc.page.scale+128)),
+                          height:min(1080,max(640,image.height/doc.page.scale+182)))
+        let view = StudioEditor(doc:doc).ignoresSafeArea(.container,edges:.top)
+        window = StudioCenter.window(title:doc.name,preferred:size,minimum:.init(width:698,height:514),content:view)
+        super.init()
+        window.styleMask.insert(.fullSizeContentView)
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.appearance = NSAppearance(named:.darkAqua)
+        window.delegate = self
+    }
+    func windowShouldClose(_ sender:NSWindow) -> Bool {
+        doc.finishText()
+        if releasing { return true }
+        if let cancel = doc.cancel { cancel() }
+        if doc.busy { return false }
+        if !doc.dirty { return true }
+        let alert = NSAlert()
+        alert.messageText = tr("Зберегти зміни?","Save changes?","Сохранить изменения?")
+        alert.informativeText = doc.name
+        alert.addButton(withTitle:tr("Зберегти…","Save…","Сохранить…"))
+        alert.addButton(withTitle:tr("Скасувати","Cancel"))
+        alert.addButton(withTitle:tr("Без збереження","Discard","Не сохранять"))
+        alert.beginSheetModal(for:window) { [weak self] answer in
+            guard let self else { return }
+            if answer == .alertFirstButtonReturn { owner?.save(self,thenClose:true) }
+            else if answer == .alertThirdButtonReturn { close() }
+        }
+        return false
+    }
+    func close() { releasing = true;window.close() }
+    func windowWillClose(_ notification:Notification) {
+        owner?.closed(self)
+        window.delegate = nil
+        window.contentView = nil
+    }
+}
+
+extension StudioCenter {
+    func edit(_ image:CGImage,name:String,scale:CGFloat = 1,window:Bool = false) {
+        guard image.studioSize.studioAllowed else { note(StudioFailure.render.localizedDescription);return }
+        edit(.init(page:.init(image.studioSize,scale:scale),source:.init(image:image),name:name,wasWindow:window))
+    }
+    @discardableResult
+    func edit(_ scene:StudioSnapshot,url:URL? = nil,record:UUID? = nil,show:Bool = true) -> StudioEditorWindow {
+        if let record,let other = documents.values.first(where:{ $0.record == record }) {
+            if show { bring(other.window) }
+            return other
+        }
+        let doc = StudioDocument(image:scene.source.image,name:scene.name,page:scene.page,
+                                 assets:scene.source.assets,window:scene.wasWindow)
+        doc.pasteboard = pasteboard
+        doc.originalURL = url
+        configure(doc)
+        if let colors = options.colors { doc.palette = colors }
+        for (key,value) in options.styles { if let tool = StudioTool(rawValue:key) { doc.styles[tool] = value } }
+        let window = StudioEditorWindow(owner:self,doc:doc,record:record)
+        doc.command = { [weak self,weak window] kind in
+            guard let window else { return }
+            self?.act(kind,on:window)
+        }
+        doc.loadURL = { [weak self,weak doc] file,point in
+            guard let doc else { return }
+            self?.insert(file,in:doc,at:point)
+        }
+        doc.recognizeLines = { [weak self,weak window] on in
+            guard let window else { return }
+            if on { self?.scan(window,mode:.text,markers:true) }
+            else { self?.cancelRead(window.doc.id) }
+        }
+        if let last = documents.values.first(where:{ $0.window.isVisible })?.window {
+            _ = window.window.cascadeTopLeft(from:.init(x:last.frame.minX+20,y:last.frame.maxY-24))
+        }
+        documents[doc.id] = window
+        if show { bring(window.window) }
+        return window
+    }
+    func closed(_ editor:StudioEditorWindow) {
+        let doc = editor.doc
+        cancelRead(doc.id)
+        documents[doc.id] = nil
+        shares[doc.id] = nil
+        var new = options
+        new.colors = doc.palette
+        for (key,value) in doc.styles { new.styles[key.rawValue] = value }
+        if new != options { options = new }
+    }
+
+    func act(_ action:StudioAction,on target:StudioEditorWindow) {
+        let doc = target.doc
+        doc.finishText()
+        guard !doc.busy || action == .close else { return }
+        switch action {
+        case .close:target.window.performClose(nil)
+        case .open:choose()
+        case .addImage:choose(doc)
+        case .backdrop:choose(doc,background:true)
+        case .paste:fromClipboard(pin:false,into:doc)
+        case .save:save(target)
+        case .project:saveProject(target)
+        case .copy,.share,.pin:deliver(target,action:action)
+        case .recognize:scan(target,mode:.text)
+        case .translate:scan(target,mode:.translation)
+        case .redact:scan(target,mode:.privacy)
+        case .history:show()
+        }
+    }
+
+    func report(_ error:Error,to doc:StudioDocument? = nil) {
+        if error is CancellationError { return }
+        let message = (error as? StudioFailure)?.localizedDescription ?? StudioFailure.write.localizedDescription
+        if let doc { doc.note(message) } else { note(message) }
+    }
+    func share(_ items:[Any],id:UUID,window:NSWindow) {
+        guard let source = window.contentView else { return }
+        let picker = NSSharingServicePicker(items:items)
+        shares[id] = picker
+        picker.show(relativeTo:CGRect(x:source.bounds.maxX-40,y:source.bounds.midY,width:20,height:20),of:source,preferredEdge:.minX)
+    }
+}

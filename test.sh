@@ -59,3 +59,8 @@ run ClearanceTests Sources/Language.swift Sources/DockCatalog.swift Sources/Dock
 run LocalWidgetTests Sources/LocalWidgetKit.swift Sources/WidgetJob.swift
 run LocalWebTests Sources/LocalWidgetKit.swift Sources/LocalWebWidget.swift
 run WidgetRuntimeTests Sources/LocalWidgetKit.swift Sources/WidgetJob.swift Sources/LocalWidgets.swift
+run StudioGestureTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioGesture.swift
+run StudioBoardTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioDocument.swift Sources/StudioViewport.swift Sources/StudioBoard.swift Sources/StudioPointing.swift Sources/StudioInput.swift
+run StudioFilesTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/StudioFiles.swift Sources/StudioVault.swift
+run StudioVisionTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/StudioGesture.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/StudioFiles.swift Sources/StudioVault.swift Sources/StudioRecognition.swift
+run StudioOptionsTests Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioGesture.swift Sources/StudioDrawing.swift Sources/StudioViewport.swift Sources/StudioDocument.swift Sources/KeyCombo.swift Sources/StudioOptions.swift

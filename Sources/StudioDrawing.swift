@@ -160,12 +160,17 @@ struct StudioCanvas {
             c.setFillColor(StudioRaster.color(s.fill == .both ? s.fillColor:s.color))
             c.drawPath(using:s.fill == .both ? .fillStroke:s.fill == .fill ? .fill:.stroke)
         case .text:
+            if item.unmirrorX == true || item.unmirrorY == true {
+                c.translateBy(x:rect.midX,y:rect.midY)
+                c.scaleBy(x:item.unmirrorX == true ? -1:1,y:item.unmirrorY == true ? -1:1)
+                c.translateBy(x:-rect.midX,y:-rect.midY)
+            }
             if s.textFill {
                 c.setFillColor(StudioRaster.color(s.fillColor))
                 c.addPath(Self.round(rect,s.corner)); c.fillPath()
             }
-            let pad = s.textFill ? min(8,s.fontSize*0.22):0
-            Self.text(item.text,style:s,in:rect.insetBy(dx:pad,dy:pad),on:c)
+            let pad = s.textFill && item.translated != true ? min(8,s.fontSize*0.22):0
+            Self.text(item.text,style:s,in:rect.insetBy(dx:pad,dy:pad),on:c,centered:item.translated == true)
         case .number:
             if let tail = item.focus,s.pointer {
                 c.move(to:tail)

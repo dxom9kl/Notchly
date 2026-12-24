@@ -1,0 +1,178 @@
+import SwiftUI
+import AppKit
+
+/// Generated fixture, no screen or file capture.
+private struct PlaybackFixture:View {
+    let cover:CGImage
+    var body:some View {
+        HStack(spacing:40) {
+            Image(decorative:cover,scale:1).resizable().interpolation(.high)
+                .frame(width:238,height:238).shadow(color:.purple.opacity(0.26),radius:28)
+            VStack(alignment:.leading,spacing:12) {
+                HStack {
+                    Label("NOTCHLY   /   RADIO",systemImage:"waveform")
+                        .font(.system(size:12,weight:.semibold)).tracking(1.4)
+                    Spacer()
+                    Image(systemName:"heart.fill").foregroundStyle(.pink)
+                }.foregroundStyle(Color(red:0.80,green:0.70,blue:1))
+                Spacer()
+                Text("Night Drive").font(.system(size:37,weight:.bold,design:.rounded)).tracking(-1)
+                Text("Aurora   ·   After hours").font(.system(size:18,weight:.medium)).foregroundStyle(.secondary)
+                Spacer()
+                HStack(alignment:.center,spacing:2) {
+                    ForEach(0..<76,id:\.self) { index in
+                        let height = 7+24*abs(sin(Double(index)*2.5)*sin(Double(index)*0.08))
+                        Capsule().fill(index < 37 ? Color(red:0.77,green:0.63,blue:1):.white.opacity(0.19))
+                            .frame(width:3,height:height)
+                    }
+                }.frame(height:32)
+                HStack {
+                    Text("1:48").foregroundStyle(.secondary)
+                    Spacer()
+                    HStack(spacing:31) {
+                        Image(systemName:"backward.fill")
+                        Image(systemName:"pause.fill").font(.system(size:24))
+                        Image(systemName:"forward.fill")
+                    }.font(.system(size:17))
+                    Spacer()
+                    Text("3:43").foregroundStyle(.secondary)
+                }.monospacedDigit().font(.system(size:14)).frame(height:36)
+            }.frame(width:380,height:222)
+        }
+        .foregroundStyle(.white).environment(\.colorScheme,.dark)
+        .frame(width:774,height:350)
+        .background(RadialGradient(colors:[Color(red:0.18,green:0.10,blue:0.28),Color(red:0.067,green:0.062,blue:0.095)],
+                                   center:.leading,startRadius:32,endRadius:740))
+    }
+}
+
+@main @MainActor
+struct StudioInterfaceTests {
+    static let dest = URL(fileURLWithPath:CommandLine.arguments[1],isDirectory:true)
+    static let language = CommandLine.arguments.count > 2 ? CommandLine.arguments[2]:"ru"
+    static var count = 0
+    static func render<V:View>(_ root:V,key:String,width:CGFloat,height:CGFloat) throws {
+        let frame = CGRect(x:0,y:0,width:width,height:height)
+        let host = NSHostingView(rootView:root.frame(width:width,height:height).environment(\.colorScheme,.dark))
+        host.sizingOptions = []
+        let win = NSWindow(contentRect:frame,styleMask:.borderless,backing:.buffered,defer:false)
+        win.isReleasedWhenClosed = false
+        win.appearance = NSAppearance(named:.darkAqua)
+        host.frame = frame;win.contentView = host;win.display()
+        let until = Date(timeIntervalSinceNow:0.18)
+        while Date() < until { _ = RunLoop.current.run(mode:.default,before:until) }
+        host.layoutSubtreeIfNeeded();host.displayIfNeeded()
+        let rep = host.bitmapImageRepForCachingDisplay(in:host.bounds)!
+        host.cacheDisplay(in:host.bounds,to:rep)
+        let data = rep.representation(using:.png,properties:[:])!
+        precondition(data.count > 1000)
+        try data.write(to:dest.appendingPathComponent(key+".png"))
+        count += 1
+        win.contentView = nil;win.close()
+    }
+    static func integration(_ scene:StudioSnapshot) throws {
+        let suite = "test.studio."+UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let board = NSPasteboard.withUniqueName()
+        defer {
+            prefs.removePersistentDomain(forName:suite)
+            board.releaseGlobally()
+            try? FileManager.default.removeItem(at:root)
+        }
+        let vault = StudioVault(.init(root:root))
+        let center = StudioCenter(defaults:prefs,pasteboard:board,vault:vault)
+        let left = center.edit(scene,show:false)
+        let right = center.edit(scene,show:false)
+        precondition(center.documents.count == 2 && left.doc !== right.doc)
+        left.doc.rotate(1);precondition(right.doc.page == scene.page)
+        left.doc.undo()
+        func settle(_ ready:()->Bool) {
+            let end = Date(timeIntervalSinceNow:24)
+            while !ready() && Date() < end {
+                _ = RunLoop.current.run(mode:.default,before:Date(timeIntervalSinceNow:0.045))
+            }
+            precondition(ready())
+        }
+        var submitted = 0
+        center.onCopy = { bytes in submitted += 1;precondition(!bytes.isEmpty) }
+        center.deliver(left,action:.copy)
+        settle { center.fileJobs.isEmpty }
+        precondition(submitted == 1 && board.types?.contains(.png) == true)
+        center.options.editable = true
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        let file = root.appendingPathComponent("sample.png")
+        center.write(scene,to:file,window:left)
+        settle { center.fileJobs.isEmpty }
+        center.reload()
+        settle { center.records.count == 1 }
+        precondition(center.records[0].editable)
+        precondition(left.record == center.records[0].id)
+        let copy = right.doc.page
+        right.doc.mutate { $0.frame.background = 36 }
+        let second = root.appendingPathComponent("another.png")
+        center.write(StudioSnapshot(right.doc),to:second,window:right)
+        settle { center.fileJobs.isEmpty }
+        center.reload()
+        settle { center.records.count == 2 }
+        try render(StudioLibrary(center:center),key:"library",width:964,height:642)
+        let result = StudioReading(lines:[.init(text:"Notchly Studio",box:.init(x:95,y:72,width:377,height:47)),
+            .init(text:"user@example.org",box:.init(x:95,y:144,width:418,height:47))],
+            codes:[.init(value:"https://example.org",box:.init(x:260,y:400,width:280,height:280))])
+        for mode in [StudioReadMode.text,.translation,.privacy] {
+            let reader = StudioReadingPanel(reading:result,page:copy,online:false,copy:{ _ in },apply:{ _ in },retry:{ _ in },close:{},mode:mode)
+            try render(reader.frame(maxWidth:.infinity,maxHeight:.infinity).background(.background),key:"reading-"+String(describing:mode),width:573,height:442)
+        }
+        left.close()
+        precondition(center.documents.count == 1)
+        right.close()
+        precondition(center.documents.isEmpty)
+        center.shutdown()
+    }
+    static func main() throws {
+        NSApplication.shared.setActivationPolicy(.prohibited)
+        UserDefaults.standard.register(defaults:["interfaceLanguage":language])
+        let logo = StudioRaster.image(URL(fileURLWithPath:"Resources/NotchlyMusic.png"))!
+        let renderer = ImageRenderer(content:PlaybackFixture(cover:logo))
+        renderer.scale = 2
+        let source = renderer.cgImage!
+        let doc = StudioDocument(image:source,name:"Night Drive",scale:2)
+        doc.mutate { value in
+            value.frame.kind = .window
+            value.frame.padding = 0.145
+            value.frame.background = 30
+            value.frame.radius = 0.044
+            var ring = StudioLayer(.oval,CGRect(x:101,y:91,width:516,height:516))
+            ring.style.color = 0xd0a7ff
+            ring.style.width = 5
+            ring.style.line = .dash
+            var arrow = StudioLayer(.arrow,.zero)
+            arrow.style.color = 0xff7044;arrow.style.width = 10
+            arrow.points = [.init(x:1280,y:236),.init(x:1400,y:156)]
+            arrow.updateBounds()
+            var marker = StudioLayer(.number,.init(x:1122,y:222,width:92,height:92))
+            marker.style.color = 0xff7044;marker.style.fontSize = 60
+            value.layers = [ring,marker,arrow]
+        }
+        for tool in [StudioTool.arrow,.text,.number,.lens,.redact,.crop,.stamp,.select] {
+            doc.choose(tool)
+            if tool == .arrow { doc.selection = [doc.page.layers[2].id] }
+            try render(StudioEditor(doc:doc),key:"studio-"+tool.rawValue,width:1124,height:792)
+        }
+        doc.choose(.text)
+        try render(StudioEditor(doc:doc),key:"narrow",width:710,height:520)
+        let panels = HStack(alignment:.top,spacing:16) {
+            StudioFrames(doc:doc).background(.white.opacity(0.07),in:.rect(cornerRadius:14))
+            VStack(spacing:12) {
+                StudioAdjust(doc:doc).background(.white.opacity(0.07),in:.rect(cornerRadius:14))
+                StudioColorPanel(doc:doc).background(.white.opacity(0.07),in:.rect(cornerRadius:14))
+            }
+            StudioLayers(doc:doc).background(.white.opacity(0.07),in:.rect(cornerRadius:14))
+        }.padding(25).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top).background(Color(white:0.10))
+        try render(panels,key:"properties",width:1070,height:620)
+        try integration(StudioSnapshot(doc))
+        let full = doc.canvas.render(doc.page)!
+        try StudioFormat.png.encode(full)!.write(to:dest.appendingPathComponent("export.png"))
+        print("StudioInterfaceTests passed: \(count) native windows, \(full.width)×\(full.height) PNG, \(language)")
+    }
+}
