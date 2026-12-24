@@ -83,8 +83,16 @@ final class InputPort:@unchecked Sendable {
                 loop = current
                 return true
             }
-            if run { CFRunLoopRun() }
-            // Invalidation may close the source without delivering a callback.
+            // Invalidation can remove the source without waking a sleeping
+            // run loop or delivering a tap-disabled event. Bound that wait
+            // only while a tap is active. Normal stop() still wakes it now.
+            // Check local CF state here, outside the input callback.
+            if run {
+                while accepting && CFMachPortIsValid(tap) && CFRunLoopSourceIsValid(source) {
+                    let reason = CFRunLoopRunInMode(.defaultMode,1,false)
+                    if reason == .stopped || reason == .finished { break }
+                }
+            }
             stop(interrupted:true)
             lock.withLock { loop = nil }
         }

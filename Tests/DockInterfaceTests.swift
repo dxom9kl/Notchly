@@ -163,7 +163,7 @@ struct DockInterfaceTests {
         precondition(!session.gate.open && session.gate.interrupted)
         var report = SupportReport.capture(hub)
         report.monitors = [.init(width:1440,height:900,scale:2,notch:true)]
-        report.version = "2.0.0";report.build = "22";report.preview = true
+        report.version = "2.0.0";report.build = "23";report.preview = true
         report.accessibility = false;report.screenCapture = false
         let file = output.appendingPathComponent("Notchly-report.txt")
         try report.write(to:file,includeAccess:false)
