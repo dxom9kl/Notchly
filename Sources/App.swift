@@ -1,13 +1,11 @@
 import AppKit
 import SwiftUI
-import Carbon.HIToolbox
 import Combine
 
 @MainActor
 final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var controller: IslandController!
-    private var hotKey: EventHotKeyRef?
-    private var handler: EventHandlerRef?
+    private lazy var hotKeys = HotKeys()
     private var menuBar: MenuBar!
     private var pendingAudio: [URL] = []
     private let quickMenu = NSMenu()
@@ -35,8 +33,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller = IslandController()
         AppUpdates.shared.start()
         makeMenu()
-        let success = setupHotKey()
-        controller.hub.shortcut = success
+        setupHotKeys()
         if pendingAudio.isEmpty {
             controller.expand(nil, for: 8)
         } else {
@@ -46,22 +43,22 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private func setupHotKey() -> Bool {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),eventKind: UInt32(kEventHotKeyPressed))
-        let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
-            guard let userData, let event else { return OSStatus(eventNotHandledErr) }
-            var key = EventHotKeyID()
-            let success = GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),nil,
-                                            MemoryLayout<EventHotKeyID>.size,nil,&key)
-            guard success == noErr, key.signature == 0x4F425259, key.id == 1 else { return OSStatus(eventNotHandledErr) }
-            let delegate = Unmanaged<NotchlyDelegate>.fromOpaque(userData).takeUnretainedValue()
-            MainActor.assumeIsolated { delegate.controller.toggleWithKeys() }
-            return noErr
-        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard status == noErr else { return false }
-        let key = EventHotKeyID(signature:0x4F425259,id:1)
-        return RegisterEventHotKey(UInt32(kVK_ANSI_O), UInt32(controlKey | optionKey), key,
-                                   GetApplicationEventTarget(), 0, &hotKey) == noErr
+    private func setupHotKeys() {
+        let hub = controller.hub
+        // ⌃⌥O opens the panel.
+        hub.shortcut = hotKeys.set(.panel, KeyCombo(31, 6144)) { [weak self] in self?.controller.toggleWithKeys() }
+        let shots = hub.$options.map(\.shots).removeDuplicates { ($0.area, $0.screen, $0.words) == ($1.area, $1.screen, $1.words) }
+        // While somebody chooses new keys in the settings, the old ones must not do anything.
+        let resting = NotificationCenter.default.publisher(for: .init("NotchlyKeysRest")).map { $0.object as? Bool == true }.prepend(false).removeDuplicates()
+        shots.combineLatest(resting).receive(on: DispatchQueue.main).sink { [weak self] options, rests in
+            guard let self else { return }
+            var refused = Set<HotKeys.Name>()
+            for (name, combo, start) in [(HotKeys.Name.area, options.area, CaptureKind.area), (.screen, options.screen, .screen), (.words, options.words, .words)] {
+                if !hotKeys.set(name, rests ? .none : combo, act: { [weak self] in self?.controller.capture(start) }) { refused.insert(name) }
+            }
+            if !rests { hub.refusedKeys = refused }
+            refreshMenus()
+        }.store(in: &observations)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -78,8 +75,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         controller?.hub.tray.stop()
-        if let hotKey { UnregisterEventHotKey(hotKey) }
-        if let handler { RemoveEventHandler(handler) }
+        hotKeys.stop()
     }
 
     private func makeMenu() {
@@ -158,6 +154,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item.target = self
         }
         quickMenu.addItem(.separator())
+        let shot = quickMenu.addItem(withTitle: tr("Зняти область екрана", "Capture an area"), action: #selector(captureArea), keyEquivalent: "")
+        shot.target = self
+        shot.image = NSImage(systemSymbolName: SectionID.shots.glyph, accessibilityDescription: nil)
+        if let (key, flags) = controller.hub.options.shots.area.menuKey { (shot.keyEquivalent, shot.keyEquivalentModifierMask) = (key, flags) }
         let apps = quickMenu.addItem(withTitle: tr("Приховані значки", "Hidden icons"), action: #selector(showApps), keyEquivalent: "")
         apps.target = self
         apps.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
@@ -176,6 +176,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func advanced() { controller.hub.openSettings() }
+    @objc private func captureArea() { controller.capture(.area) }
 
     @objc private func showApps() { presentApps(atNotch: false) }
 

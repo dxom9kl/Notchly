@@ -90,7 +90,7 @@ struct KeyScroll<Content: View>: View {
                 .onChange(of: keys.wanted) { _, id in
                     if let id, grid.ids.contains(id) { withAnimation(.easeOut(duration: 0.18)) { reader.scrollTo(id) } }
                 }
-                .onChange(of: top) { _, top in if let top { reader.scrollTo(top, anchor: .top) } }
+                .onChange(of: top) { _, top in if let top { reader.scrollTo(top, anchor: axis == .horizontal ? .leading : .top) } }
         }
         .onAppear { keys.see(grid, on: page) }
         .onChange(of: grid) { _, grid in keys.see(grid, on: page) }

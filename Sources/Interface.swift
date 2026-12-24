@@ -79,6 +79,8 @@ final class Hub: ObservableObject {
     @Published var cameraWidth: CGFloat = 179
     @Published var cameraHeight: CGFloat = 32
     @Published var shortcut = false
+    /// Shortcuts that macOS didn't give to Notchly.
+    @Published var refusedKeys = Set<HotKeys.Name>()
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
     @Published var activity = AgentActivity()
@@ -88,6 +90,8 @@ final class Hub: ObservableObject {
     let power = Power()
     let downloads = Downloads()
     let clipboard = Clipboard()
+    let shots = Shots()
+    let pins = Pins()
     let apps = AppCatalog()
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
@@ -140,6 +144,7 @@ final class Hub: ObservableObject {
         switch card?.kind {
         case .download: .shelf
         case .agent: .agents
+        case .shot: if case .shot(let news) = card, news.kind == .words || news.kind == .color { .clipboard } else { .shots }
         default: nil
         }
     }
@@ -418,6 +423,7 @@ struct IslandRoot: View {
                         case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
                         case .agents: AgentsPage(agents: hub.agents, hub: hub)
                         case .clipboard: ClipboardPage(clipboard: hub.clipboard, keys: hub.keys)
+                        case .shots: ShotsPage(shots: hub.shots, hub: hub)
                         case .apps: AppsPage(catalog: hub.apps, hub: hub)
                         case .prefs: PrefsPage(hub: hub)
                         }

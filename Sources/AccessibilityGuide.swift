@@ -2,23 +2,35 @@ import AppKit
 import ApplicationServices
 import SwiftUI
 
+/// What people allow in System Settings.
+enum Access {
+    case accessibility, screen
+
+    fileprivate var anchor: String { self == .screen ? "Privacy_ScreenCapture" : "Privacy_Accessibility" }
+    fileprivate var symbol: String { self == .screen ? "camera.viewfinder" : "accessibility" }
+    fileprivate var title: String { self == .screen ? tr("Запис екрана", "Screen Recording") : tr("Універсальний доступ", "Accessibility") }
+    var granted: Bool { self == .screen ? CGPreflightScreenCaptureAccess() : AXIsProcessTrusted() }
+}
+
 /// A separate nonactivating panel stays draggable when System Settings is in front.
 @MainActor
 final class AccessibilityGuide {
     private var panel: NSPanel?
     private var watching: Task<Void, Never>?
     private var onGrant: (() -> Void)?
+    private var access = Access.accessibility
 
-    func show(_ app: AccessibilityApp, onGrant: @escaping () -> Void) {
+    func show(_ app: AccessibilityApp, for access: Access = .accessibility, onGrant: @escaping () -> Void) {
         dismiss()
         self.onGrant = onGrant
-        let guide = AccessCard(app: app, open: Self.openSettings,
+        self.access = access
+        let guide = AccessCard(app: app, access: access, open: { Self.openSettings(access) },
                                check: { [weak self] in self?.check() ?? false },
                                close: { [weak self] in self?.dismiss() })
         let host = NSHostingView(rootView: guide)
         let panel = NSPanel(contentRect: CGRect(origin: .zero, size: host.fittingSize),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = tr("Універсальний доступ для Notchly", "Accessibility for Notchly")
+        panel.title = "Notchly · " + access.title
         panel.level = .floating
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -29,7 +41,7 @@ final class AccessibilityGuide {
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary, .ignoresCycle]
         panel.contentView = host
         self.panel = panel
-        Self.openSettings()
+        Self.openSettings(access)
         watching = Task { [weak self, weak panel] in
             // Wait briefly for Settings to finish opening before positioning the card.
             for attempt in 0...6 {
@@ -51,16 +63,17 @@ final class AccessibilityGuide {
         }
     }
 
-    private static func openSettings() {
+    private static func openSettings(_ access: Access) {
         for page in ["com.apple.settings.PrivacySecurity.extension", "com.apple.preference.security"] {
-            if let url = URL(string: "x-apple.systempreferences:\(page)?Privacy_Accessibility"),
+            if let url = URL(string: "x-apple.systempreferences:\(page)?\(access.anchor)"),
                NSWorkspace.shared.open(url) { return }
         }
+        if access == .screen { _ = CGRequestScreenCaptureAccess(); return }
         _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
     }
 
     private func check() -> Bool {
-        guard AXIsProcessTrusted() else { return false }
+        guard access.granted else { return false }
         let granted = onGrant
         dismiss()
         granted?()
@@ -102,6 +115,7 @@ final class AccessibilityGuide {
 
 private struct AccessCard: View {
     let app: AccessibilityApp
+    let access: Access
     let open: () -> Void
     let check: () -> Bool
     let close: () -> Void
@@ -110,18 +124,25 @@ private struct AccessCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
             HStack(spacing: 8) {
-                Image(systemName: "accessibility").foregroundStyle(settingsAccent).font(.system(size: 19))
-                Text(tr("Універсальний доступ", "Accessibility")).font(.system(size: 16, weight: .semibold))
+                Image(systemName: access.symbol).foregroundStyle(settingsAccent).font(.system(size: 19))
+                Text(access.title).font(.system(size: 16, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button(action: close) {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 17)).foregroundStyle(.secondary)
                 }.buttonStyle(.plain).accessibilityLabel(tr("Закрити", "Close"))
             }
-            step(1, tr("Якщо бачиш старий запис «\(app.previousName)», вибери його й натисни «−». Це вилучить лише дозвіл.",
-                       "If you see an old “\(app.previousName)” entry, select it and click −. This removes only its permission."))
-            step(2, tr("Перетягни цю програму в список і ввімкни перемикач біля неї.",
-                       "Drag this app into the list, then turn on its switch."))
+            if access == .screen {
+                step(1, tr("Увімкни перемикач біля Notchly. Якщо її немає в списку, перетягни її туди.",
+                           "Turn on the switch beside Notchly. If it isn’t on the list, drag it there."))
+                step(2, tr("Погодься на перезапуск Notchly, коли macOS його запропонує.",
+                           "Agree to restart Notchly when macOS offers it."))
+            } else {
+                step(1, tr("Якщо бачиш старий запис «\(app.previousName)», вибери його й натисни «−». Це вилучить лише дозвіл.",
+                           "If you see an old “\(app.previousName)” entry, select it and click −. This removes only its permission."))
+                step(2, tr("Перетягни цю програму в список і ввімкни перемикач біля неї.",
+                           "Drag this app into the list, then turn on its switch."))
+            }
             AccessAppTile(app: app)
             HStack {
                 Button(action: open) {

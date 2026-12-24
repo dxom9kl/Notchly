@@ -49,6 +49,9 @@ private struct PopupContent {
         case .download(let file):
             let detail = [tr("Завантажено", "Downloaded"), file.size.map(FileIcon.size)].compactMap { $0 }.joined(separator: " · ")
             return .init(title: file.url.lastPathComponent, detail: detail, symbol: "arrow.down", tint: obGreen, percent: 100)
+        case .shot(let news):
+            return .init(title: news.title, detail: news.detail, symbol: news.kind == .words ? "text.viewfinder" : news.kind == .color ? "eyedropper" : news.kind == .failed ? "exclamationmark.triangle.fill" : "camera.viewfinder",
+                         tint: news.kind == .failed ? obCoral : obLilac)
         case .agent(let news):
             let title: String
             switch news.kind {
@@ -89,6 +92,8 @@ struct PopupCard: View {
                 }
                 if case .agent(let news) = card {
                     AgentIcon(agent: news.agent, side: 20)
+                } else if case .shot(let news) = card, news.kind == .picture || news.kind == .color {
+                    ShotSample(news: news, width: 34, height: 34)
                 } else {
                     Image(systemName: info.symbol)
                         .font(.system(size: 15, weight: .semibold)).foregroundStyle(info.tint)

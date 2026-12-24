@@ -2,7 +2,7 @@ import Foundation
 
 enum SectionID: String, CaseIterable, Codable {
     // Raw values are the stable identifiers in saved settings. The monitor took the place of the old tools page.
-    case overview = "Огляд", shelf = "Файли", music = "Музика", monitor = "Сервіси", agents = "Ліміти", clipboard = "Буфер", apps = "Програми", prefs = "Параметри"
+    case overview = "Огляд", shelf = "Файли", music = "Музика", monitor = "Сервіси", agents = "Ліміти", clipboard = "Буфер", shots = "Знімки", apps = "Програми", prefs = "Параметри"
 
     /// The black strip on both sides of the camera.
     static let topHeight: CGFloat = 38
@@ -14,7 +14,7 @@ enum SectionID: String, CaseIterable, Codable {
     var contentHeight: CGFloat {
         switch self {
         case .overview, .shelf, .music: 114
-        case .monitor, .agents, .clipboard, .apps, .prefs: Self.tall
+        case .monitor, .agents, .clipboard, .shots, .apps, .prefs: Self.tall
         }
     }
 
@@ -30,6 +30,7 @@ enum SectionID: String, CaseIterable, Codable {
         case .monitor: tr("Монітор", "Monitor")
         case .agents: tr("Агенти", "Agents")
         case .clipboard: tr("Буфер обміну", "Clipboard")
+        case .shots: tr("Знімки", "Screenshots")
         case .apps: tr("Програми", "Apps")
         case .prefs: tr("Параметри", "Settings")
         }
@@ -42,6 +43,7 @@ enum SectionID: String, CaseIterable, Codable {
         case .monitor: "gauge.with.dots.needle.50percent"
         case .agents: "sparkles"
         case .clipboard: "list.clipboard.fill"
+        case .shots: "camera.viewfinder"
         case .apps: "square.grid.2x2.fill"
         case .prefs: "gearshape.fill"
         }

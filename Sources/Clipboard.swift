@@ -146,6 +146,14 @@ final class Clipboard: ObservableObject {
         lastChange = board.changeCount
     }
 
+    /// Something that Notchly itself has made, like a screenshot. The history gets it at once.
+    func put(text: String = "", picture: Data? = nil) {
+        board.clearContents()
+        if let picture { board.setData(picture, forType: .png) } else { board.setString(text, forType: .string) }
+        lastChange = board.changeCount
+        if recording { insert(Clip(text: text, picture: picture, app: Bundle.main.bundlePath)) }
+    }
+
     func togglePin(_ clip: Clip) {
         guard clip.picture == nil, let index = clips.firstIndex(where: { $0.id == clip.id }) else { return }
         var item = clips.remove(at: index)
