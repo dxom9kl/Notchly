@@ -34,12 +34,26 @@ title=Dock
 scenes=(lift-W16)
 if [[ "${3:-}" == hud ]]; then
     title=Индикаторы
-    scenes=(hud-light hud-finished)
+    scenes=(hud-sound hud-light hud-active hud-ask hud-question hud-finished)
 fi
 for scene in "${scenes[@]}"; do
     for i in {0..20}; do
         repeat=1
-        if [[ "$i" == 0 ]]; then repeat=11
+        if [[ "$scene" == hud-* ]]; then
+            # 300 frames total. Keep the sample question visible long
+            # enough to read it before the checkmark returns.
+            case "$i" in
+                0) repeat=3 ;;
+                14)
+                    case "$scene" in
+                        hud-sound|hud-light) repeat=21 ;;
+                        hud-active|hud-ask) repeat=20 ;;
+                        hud-question) repeat=46 ;;
+                        hud-finished) repeat=34 ;;
+                    esac ;;
+                20) repeat=2 ;;
+            esac
+        elif [[ "$i" == 0 ]]; then repeat=11
         elif [[ "$i" == 14 ]]; then repeat=54
         elif [[ "$i" == 20 ]]; then repeat=13
         fi

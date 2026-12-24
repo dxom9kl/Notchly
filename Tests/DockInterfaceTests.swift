@@ -1011,8 +1011,9 @@ struct DockInterfaceTests {
             ("question",.question,nil),("finished",.agent,done)
         ]
         for (key,kind,activity) in samples {
-            let steps = ["light","finished"].contains(key) ? Array(0...20):[14]
-            for step in steps {
+            // Cover both directions for every card size, including the
+            // transition from the tiny question badge to its wide preview.
+            for step in 0...20 {
                 let fraction:CGFloat = step > 14 ? CGFloat(20-step)/6:CGFloat(step)/14
                 let s = IndicatorSample(hub:hub,store:store,card:kind.example,options:prefs,activity:activity,
                                         progress:fraction,closing:step > 14)
