@@ -167,6 +167,7 @@ struct AgentSettings: SettingsPart {
 
     private func status(_ agent: Agent) -> String {
         let now = Date()
+        if let warning = agents.balanceWarning(agent) { return warning }
         if let usage = agents.usage[agent] {
             if let money = usage.money { return tr("На рахунку \(money.text)", "\(money.text) on the account", "На счету \(money.text)") }
             return usage.windows.map { $0.title + " · " + $0.left(at: now) }.joined(separator: "    ")

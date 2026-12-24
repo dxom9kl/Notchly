@@ -50,13 +50,8 @@ final class AgentLedger:ObservableObject {
             var value = await withTaskCancellationHandler { await result.value } onCancel:{ result.cancel() }
             guard let self,!Task.isCancelled,version == sequence,enabled,sources == providers else { return }
             // A refresh of today's widget must not erase a manually calculated month.
-            if days == 1,let previous = totals {
-                let older = Dictionary(uniqueKeysWithValues:previous.days.map { ($0.date,$0) })
-                for i in value.days.indices.dropLast() {
-                    if let day = older[value.days[i].date] { value.days[i] = day }
-                }
-                value.partial = value.partial || previous.partial
-            }
+            if days == 1,let previous = totals { value.restoreHistory(from:previous) }
+            if days >= 30 { value.calculatedMonth = true }
             last = Date(); totals = value; updating = false; read = nil
         }
     }
@@ -224,9 +219,11 @@ struct DockAgentPanel:View {
             } else if let amount = agents.usage[agent]?.money {
                 VStack(alignment:.trailing,spacing:3) {
                     Text(amount.text).monospacedDigit()
-                    if let shown = agents.usage[agent]?.age(at:.now) { Text(shown).font(.caption).foregroundStyle(.secondary) }
+                    if let warning = agents.balanceWarning(agent) { Text(warning).font(.caption).foregroundStyle(.orange) }
+                    else if let shown = agents.usage[agent]?.age(at:.now) { Text(shown).font(.caption).foregroundStyle(.secondary) }
                 }
-            } else { Text("—").foregroundStyle(.secondary) }
+            } else if let warning = agents.balanceWarning(agent) { Text(warning).font(.caption).foregroundStyle(.orange) }
+            else { Text("—").foregroundStyle(.secondary) }
             Button { agents.requestBalance(agent) } label: { Image(systemName:"arrow.clockwise") }
                 .buttonStyle(.plain).disabled(!agents.shown.contains(agent) || agents.asking.contains(agent))
                 .help(tr("Оновити баланс","Refresh balance","Обновить баланс"))
@@ -286,10 +283,11 @@ struct DockAgentPanel:View {
                 breakdown(.claude,day?.claudeReported == true ? day?.claude:nil)
             }
             if let day { AgentModelTotals(day:day) }
+            if let month = stats.month { AgentBudgetCard(budget:.init(item.options),month:month,partial:stats.partial) }
             if stats.partial { Text(tr("Неповні локальні журнали. Значення приблизні.","Partial local history. Figures are approximate.","Часть локальных данных недоступна. Итоги приблизительные.")).foregroundStyle(.secondary).font(.caption) }
         }
         HStack {
-            Button(tr("Обчислити за 30 днів","Calculate 30 days")) { ledger.refresh(days:30) }.disabled(ledger.updating)
+            Button(tr("За 30 днів і поточний місяць","Calculate 30 days & month","За 30 дней и текущий месяц")) { ledger.refresh(days:30) }.disabled(ledger.updating)
             if ledger.updating { ProgressView().controlSize(.small) }
         }
         Text(tr("Враховано лише лічильники у локальних сесіях, включно з кешованими токенами.",

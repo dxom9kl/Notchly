@@ -48,6 +48,37 @@ struct AgentTotalsTests {
         precondition(tail[0].reported == false && tail[1].reported && tail[1].total == 0)
         precondition(dst.total == 25 && tail[2].total == 25 && tail[2].unclassified == 25)
         precondition(tail[2].date.timeIntervalSince(tail[1].date) == 23*3600)
+        var july = Calendar(identifier:.gregorian)
+        july.timeZone = TimeZone(secondsFromGMT:0)!
+        let last = try Date.ISO8601FormatStyle().parse("2026-07-31T22:30:00Z")
+        var month = AgentTotals(at:last,calendar:july)
+        precondition(month.days.count == 30 && month.extra != nil && month.month == nil)
+        var unique = AgentTotals.Cursor()
+        let records = """
+        {"type":"assistant","timestamp":"2026-07-01T05:00:00Z","message":{"id":"a","usage":{"output_tokens":17}}}
+        {"type":"assistant","timestamp":"2026-07-01T05:00:00Z","message":{"id":"a","usage":{"output_tokens":17}}}
+        {"type":"assistant","timestamp":"2026-07-31T04:00:00Z","message":{"id":"b","usage":{"output_tokens":25}}}
+        """
+        month.append(Data(records.utf8),codex:false,cursor:&unique,calendar:july)
+        month.calculatedMonth = true
+        precondition(month.days.count == 30 && month.total == 25 && month.month == .init(tokens:42,responses:2,reported:true))
+        let goals = AgentTotals.Budget(["monthly.tokens":"40","monthly.responses":"5","monthly.credits":"0"])
+        precondition(goals[.tokens] == 40 && goals[.credits] == 0)
+        precondition(goals.status(.tokens,month:month.month!)?.left == 0)
+        precondition(goals.status(.tokens,month:month.month!)?.excess == 2)
+        precondition(goals.status(.responses,month:month.month!)?.left == 3)
+        precondition(goals.status(.credits,month:month.month!) == nil)
+        precondition(goals.status(.responses,month:.init()) == nil)
+        precondition(AgentTotals.Budget.digits(" 24 000 ") == "24000")
+        for value in ["0","-1","34.5","9223372036854775808","ab",""] {
+            precondition(AgentTotals.Budget(["monthly.tokens":value])[.tokens] == nil)
+        }
+        var august = AgentTotals(at:last+86400,calendar:july)
+        august.restoreHistory(from:month)
+        precondition(august.month?.reported == false && august.total == 25)
+        var missing = AgentTotals(at:last+86400*3,calendar:july)
+        missing.restoreHistory(from:month)
+        precondition(missing.month == nil)
         let mgr = FileManager.default
         let home = mgr.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? mgr.removeItem(at:home) }
@@ -58,7 +89,7 @@ struct AgentTotalsTests {
         }
         for (codex,claude,expected) in [(false,false,0),(false,true,25),(true,false,41),(true,true,66)] {
             let summary = AgentTotals.read(home:home,at:date,days:30,includeCodex:codex,includeClaude:claude)
-            precondition(summary.total == expected && !summary.partial)
+            precondition(summary.total == expected && !summary.partial && summary.month != nil)
         }
         print("PASS — 30 days of counters, replayed chunks, duplicate files, source selection, spring DST, reported zero vs missing")
     }

@@ -91,3 +91,5 @@ run HamsterSpriteTests Sources/HamsterSprite.swift
 run VoiceLibraryTests Sources/VoiceLibrary.swift
 run DockUtilitiesTests Sources/DockUtilities.swift
 run ClockPulseTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/ClockPulse.swift
+run DockSceneTests Sources/DockSceneMotion.swift
+run AgentBalanceTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/AgentUsage.swift Sources/AgentSources.swift Sources/Agents.swift Sources/UpdateOffers.swift

@@ -764,6 +764,7 @@ struct DockInterfaceTests {
         let ledger = AgentLedger { now,days,codex,claude in
             var value = AgentTotals(at:now)
             for i in value.days.indices.suffix(days) where i%6 != 1 {
+                value.days[i].responses = i == 14 ? 0:i*4
                 if codex {
                     value.days[i].codex = i == 14 ? 0:((i*73)%387)*539
                     value.days[i].codexReported = true
@@ -850,6 +851,13 @@ struct DockInterfaceTests {
         hub.options.agents = options
         let sample = DockAgentPanel(hub:hub,agents:hub.agents,ledger:ledger,item:.widget(.usage),close:{})
         try render(sample.padding(19),"agent-chart",.init(width:392,height:483))
+        var planned = DockEntry.widget(.usage)
+        planned.options = ["monthly.tokens":"2000000","monthly.responses":"125","monthly.credits":"2"]
+        let example = AgentTotals.Month(tokens:1_324_500,responses:132,reported:true)
+        try render(AgentBudgetCard(budget:.init(planned.options),month:example,partial:false).padding(17),
+                   "budget-local",.init(width:392,height:267))
+        try render(DockWidgetConfiguration(store:hub.dock,entry:planned,profile:hub.dock.options.selected,widget:.usage)
+            .padding(18),"budget-options",.init(width:670,height:327))
         for variant in ["line","area"] {
             var entry = DockEntry.widget(.usage)
             entry.options["chart"] = variant
@@ -1046,6 +1054,40 @@ struct DockInterfaceTests {
         }
     }
 
+    static func verifyMotion(_ owner:DockController,_ layout:DockLayout) throws {
+        let state = DockBarState(layout,owner:owner)
+        state.shown = true;state.mascot = .hamster
+        let host = NSView(frame:CGRect(x:0,y:0,width:246,height:54))
+        let layer = HamsterTrack()
+        layer.attach(to:host)
+        state.friendTrack = layer
+        let origin = layout.geometry.box.origin
+        for step in 0..<88 {
+            let time = Double(step)/12
+            let sign:CGFloat = step < 44 ? 1:-1
+            let x = 30+CGFloat(step < 44 ? step:87-step)*4
+            let pose = HamsterSprite.Pose(time:time,walking:true,asleep:false,curious:false,gesture:nil,outfit:.init())
+            let frame = layer.present(pose,at:x,time:time,sign:sign,side:36,interpolating:false)
+            precondition(layer.center == x && layer.sign == sign && layer.time == time)
+            state.friendFrame = frame;state.friendMirrored = sign < 0
+            state.friendBox = CGRect(x:origin.x+x-18,y:origin.y+70,width:36,height:36)
+            precondition(!state.touchesFriend(.init(x:state.friendBox.minX,y:state.friendBox.minY)))
+            precondition(state.touchesFriend(.init(x:state.friendBox.midX,y:state.friendBox.midY)))
+            if step == 28 || step == 73 {
+                let rep = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:492,pixelsHigh:108,bitsPerSample:8,
+                            samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+                let gc = NSGraphicsContext(bitmapImageRep:rep)!.cgContext
+                gc.scaleBy(x:2,y:2)
+                host.layer!.render(in:gc)
+                precondition(rep.colorAt(x:Int(2*x),y:72)!.alphaComponent > 0.95)
+                precondition(rep.colorAt(x:12,y:72)!.alphaComponent == 0)
+            }
+        }
+        layer.detach(from:host)
+        precondition(host.layer?.sublayers?.isEmpty != false)
+        print("✓ Native hamster layer, 88 forward and mirrored frames, transparency and alpha hits")
+    }
+
     static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -1082,6 +1124,7 @@ struct DockInterfaceTests {
         let screen = CGRect(x:0,y:0,width:1320,height:920)
         for edge in DockEdge.allCases {
             let layout = DockLayout(screen:"test",area:screen,edge:edge,profile:profile,slots:slots,options:store.options)
+            if edge == .bottom { try verifyMotion(owner,layout) }
             let bar = DockBarState(layout,owner:owner)
             precondition(layout.slots.count == layout.geometry.widths.count)
             let before = layout.geometry.anchor(1)
@@ -1279,6 +1322,10 @@ struct DockInterfaceTests {
                 precondition(path.contains(CGPoint(x:bounds.midX,y:bounds.midY)),"Empty theme \(theme)")
             }
         }
+        for dark in [false,true] {
+            let key = dark ? "dark":"light"
+            try render(MaterialSheet(), "marks-"+key, .init(width:840,height:1040),settle:0.52,dark:dark)
+        }
         try checkClocks()
         try checkEveryday(userStore,preferences)
         try render(DockTour(hub:hub,store:userStore,studio:hub.studio),"setup-surfaces",.init(width:444,height:408))
@@ -1397,5 +1444,34 @@ private struct DockHorizon:View {
                 }
             }
         }
+    }
+}
+
+/// Contrasting surroundings make faint running indicators and disappearing
+/// key outlines easier to catch. Each row uses the same production view.
+private struct MaterialSheet:View {
+    var body:some View {
+        LazyVGrid(columns:Array(repeating:GridItem(.fixed(261)),count:3),spacing:12) {
+            ForEach(DockTheme.allCases) { theme in
+                VStack(alignment:.leading,spacing:2) {
+                    Text(theme.label).font(.system(size:11,weight:.semibold)).padding(.horizontal,6).padding(.bottom,46)
+                    HStack(spacing:11) {
+                        ForEach(0..<5,id:\.self) { i in
+                            ZStack(alignment:.bottom) {
+                                DockCellSurface(theme:theme,active:i == 0,hot:i == 2,side:36,animated:false)
+                                    .frame(width:36,height:36).offset(y:-3)
+                                Image(systemName:["moon.fill","cloud.rain.fill","headphones","app.badge","folder.fill"][i])
+                                    .font(.system(size:20,weight:.semibold)).foregroundStyle(theme.foreground)
+                                    .shadow(color:.black.opacity(0.35),radius:0.9).offset(y:-10)
+                                DockRunningMark(marker:i == 1 ? .windows:.theme,theme:theme,color:theme.accent,
+                                                windows:i == 1 ? 3:1,selected:i == 0,vertical:false)
+                                    .offset(y:4)
+                            }.frame(width:36,height:40)
+                        }
+                    }.frame(width:253,height:59)
+                     .background { DockSurface(theme:theme,animate:false,glass:theme.optical ? .swatch:nil,focus:0.46) }
+                }.frame(width:261,height:132)
+            }
+        }.padding(12)
     }
 }

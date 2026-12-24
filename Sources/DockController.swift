@@ -57,13 +57,17 @@ final class DockBarState: ObservableObject {
     @Published var impact: CGFloat = 0.5
     @Published var mascot:DockPet = .off
     var friendBox = CGRect.null
+    weak var friendTrack:HamsterTrack?
     var friendFrame:HamsterSprite.Sample?
     var friendMirrored = false
     func touchesFriend(_ point:CGPoint) -> Bool {
-        guard mascot != .off,friendBox.contains(point),owner?.store.options.flag("pet.click",true) == true else { return false }
+        guard mascot != .off,owner?.store.options.flag("pet.click",true) == true else { return false }
         if mascot == .hamster {
-            return friendFrame?.contains(point,in:friendBox,mirrored:friendMirrored) == true
+            var region = friendBox
+            if let friendTrack { region.origin.x += friendTrack.displayedCenter-friendTrack.center }
+            return friendFrame?.contains(point,in:region,mirrored:friendMirrored) == true
         }
+        guard friendBox.contains(point) else { return false }
         return CGPath(roundedRect:friendBox,cornerWidth:friendBox.width*0.22,cornerHeight:friendBox.height*0.22,transform:nil).contains(point)
     }
     @Published var obstacles:[CGRect] = []
@@ -124,10 +128,15 @@ final class DockBarState: ObservableObject {
             }
         }
     }
-    func react(at fraction: CGFloat, background:Bool = false) {
-        if background {
-            if layout.profile.theme == .rain { cityLights.toggle() }
-            if layout.profile.theme == .winter { snowCleared = Date.timeIntervalSinceReferenceDate }
+    func react(at fraction: CGFloat) {
+        // Tile clicks launch their app. Scene interactions belong only to
+        // free space, including the gutters between widgets.
+        switch layout.profile.theme {
+        case .rain: cityLights.toggle()
+        case .winter: snowCleared = Date.timeIntervalSinceReferenceDate
+        case .reef:
+            guard !layout.geometry.edge.vertical,owner?.store.options.flag("decor.fish",true) == true else { return }
+        default:return
         }
         impact = min(1,max(0,fraction))
         reaction = Date.timeIntervalSinceReferenceDate
@@ -511,6 +520,7 @@ final class DockController {
             if bar.mascot != pet {
                 bar.mascot = pet
                 bar.friendBox = .null
+                bar.friendTrack = nil
                 bar.friendFrame = nil
                 bar.friendHover = false
             }

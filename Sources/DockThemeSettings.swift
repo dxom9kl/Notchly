@@ -316,6 +316,9 @@ struct DockThemeSettings: SettingsPart {
                 }
                 divider
             case .sunset:
+                toggle(tr("За місцевим часом","Follow local time","По местному времени"),store.flagBinding("decor.localTime",true),
+                       tr("Освітлення змінюється від ранку до ночі.","The sky follows the time on this Mac.","Небо меняется вместе со временем на Mac."))
+                divider
                 row(tr("Колір заходу","Sunset color","Цвет заката")) {
                     ForEach(["ff528d","8657f3","ff9b36","71ebef"],id:\.self) { hex in
                         Button { store.options.preferences["decor.sunset"] = hex } label: {
@@ -328,6 +331,8 @@ struct DockThemeSettings: SettingsPart {
                 }
                 divider
             case .rain:
+                toggle(tr("Дощ","Rain","Дождь"),store.flagBinding("decor.rain",true),"")
+                divider
                 toggle(tr("Хмарочоси","Skyline","Небоскрёбы"),store.flagBinding("decor.skyline",true),
                        tr("Натисни на фон Dock, щоб вимкнути вогні.","Click the Dock background to switch the lights.","Нажми на фон Dock, чтобы погасить огни."))
                 divider

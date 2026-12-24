@@ -127,6 +127,12 @@ struct FriendJournal: Codable, Equatable {
     var care:[String:Date] = [:]
     var asleepUntil:Date?
     var toys:[String:String] = [:]
+    /// Points, credits and other bookkeeping must never wake a sleeping pet.
+    struct Appearance:Equatable {
+        var toys:[String:String]
+        var asleepUntil:Date?
+    }
+    var appearance:Appearance { .init(toys:toys,asleepUntil:asleepUntil) }
     var level:Int { 1 + min(49,max(0,points)/50) }
     func sleeping(at date:Date) -> Bool { asleepUntil.map { $0 > date } == true }
     func mood(_ action:FriendAction,at date:Date) -> Double {

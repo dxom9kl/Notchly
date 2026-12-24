@@ -23,10 +23,10 @@ struct DockBarView: View {
         ZStack(alignment:.topLeading) {
             DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact,
                         glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail,
-                        decor:theme.scenic ? DockDecor(spec.slots,state,store):DockDecor())
+                        decor:theme.scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor())
                 .frame(width:box.width,height:box.height)
                 .contentShape(Rectangle())
-                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width,background:true) }
+                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width) }
                 .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
                 .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
                     DockTransfer.receive(providers,store:store,profile:spec.profile.id)
@@ -152,7 +152,6 @@ private struct DockTileButton: View {
 
     private var button: some View {
         Button {
-            state.react(at:g.center(index)/g.span)
             state.owner?.activate(slot,at:index,in:state)
         } label: {
             artwork.frame(width:size.width,height:size.height)
@@ -171,7 +170,10 @@ private struct DockTileButton: View {
                     if let app = slot.app, store.options.showBadges, let text = store.appBadges[app.processIdentifier], !text.isEmpty {
                         Text(text).foregroundStyle(.white).font(.system(size:max(9,u*0.2),weight:.bold))
                             .lineLimit(1).padding(.horizontal,4).frame(minWidth:15,minHeight:15)
-                            .background(.red,in:Capsule())
+                            .background(Color(dock:0xc92236),in:Capsule())
+                            .overlay { Capsule().stroke(.white.opacity(0.85),lineWidth:0.7) }
+                            .shadow(color:.black.opacity(0.45),radius:1.1,y:0.5)
+                            .allowsHitTesting(false)
                     }
                 }
                 .overlay {

@@ -205,7 +205,7 @@ private struct AgentCard: View {
                 VStack(spacing: 4) {
                     Text(verbatim: money.text).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText(value: money.left))
                         .foregroundStyle(money.left > 0 ? .white : obCoral).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                    Text(agents.balanceWarning(agent) ?? tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
                 }
             } else { nothing }
             Spacer(minLength: 0)
@@ -291,7 +291,7 @@ private struct AgentTile: View {
             } else if let money = usage?.money {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: money.text).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(money.left > 0 ? .white : obCoral)
-                    Text(tr("на рахунку", "on the account")).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.58))
+                    Text(agents.balanceWarning(agent) ?? tr("на рахунку", "on the account")).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.58))
                 }.lineLimit(1)
             } else if agent == .claude, !agents.claudeLinked {
                 Text(tr("Під’єднай Claude у налаштуваннях, щоб бачити відсотки.", "Connect Claude in Settings to see the percentages.")).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.62))

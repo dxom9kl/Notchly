@@ -125,6 +125,7 @@ struct DockRunningMark: View {
     var selected: Bool
     var vertical: Bool
 
+    @Environment(\.colorSchemeContrast) private var contrast
     private var resolved: DockMarker {
         if marker != .theme { return marker }
         switch theme {
@@ -140,10 +141,11 @@ struct DockRunningMark: View {
                 Capsule().fill(color)
                     .frame(width:resolved == .line ? 20:resolved == .dash ? (theme == .stereo ? 8:11):resolved == .glow ? 18:3.8,
                            height:resolved == .line || resolved == .glow ? 2.5:resolved == .dash ? 3:3.8)
+                    .overlay { Capsule().stroke(.black.opacity(contrast == .increased ? 0.98:0.56),lineWidth:contrast == .increased ? 1.5:0.72) }
             }
         }
         .rotationEffect(.degrees(vertical ? 90:0))
-        .opacity(selected ? 1:0.70)
+        .opacity(selected || contrast == .increased ? 1:0.78)
         .shadow(color:color.opacity(0.96),radius:resolved == .glow || theme == .stereo || theme == .sunset ? 4:0)
     }
 }

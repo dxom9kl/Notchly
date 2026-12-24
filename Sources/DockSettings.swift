@@ -480,6 +480,14 @@ struct DockTour: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dismiss) private var dismiss
     @State private var page = 0
+    private func choice(_ label:String,_ icon:String,_ on:Binding<Bool>) -> some View {
+        HStack(spacing:10) {
+            Image(systemName:icon).foregroundStyle(Color(dock:0xd8c6ff)).frame(width:20)
+            Text(label).lineLimit(1).minimumScaleFactor(0.78)
+            Spacer(minLength:8)
+            Toggle(label,isOn:on).labelsHidden().accessibilityLabel(label)
+        }
+    }
     private var cards: [(String,String,String)] {
         [
             ("rectangle.stack.fill",tr("З чого почати","Choose what to show","Что включить"),
@@ -510,12 +518,13 @@ struct DockTour: View {
             ZStack {
                 LinearGradient(colors:[Color(dock:0x34314a),Color(dock:0x19192a)],startPoint:.topLeading,endPoint:.bottomTrailing)
                 if page == 0 {
-                    VStack(alignment:.leading,spacing:9) {
-                        Toggle(tr("Показувати чубчик","Show the idle notch","Показывать чёлку в покое"),isOn:$hub.options.behavior.showsIdleNotch)
-                        Toggle("Dock",isOn:$store.options.enabled)
-                        Toggle(tr("Клавіші захоплення","Studio shortcuts","Сочетания Studio"),isOn:Binding(
+                    VStack(spacing:10) {
+                        choice(tr("Показувати чубчик","Show the idle notch","Показывать чёлку в покое"),
+                               "macbook",$hub.options.behavior.showsIdleNotch)
+                        choice("Dock","dock.rectangle",$store.options.enabled)
+                        choice(tr("Клавіші захоплення","Studio shortcuts","Сочетания Studio"),"viewfinder",Binding(
                             get:{studio.options.shortcutsEnabled},set:{ studio.options.setFlag("shortcuts",$0) }))
-                        Toggle("⌥ Tab",isOn:store.flagBinding("windows.switcher"))
+                        choice("⌥ Tab","rectangle.on.rectangle",store.flagBinding("windows.switcher"))
                     }.toggleStyle(.switch).controlSize(.small).font(.system(size:13,weight:.medium))
                         .padding(.horizontal,22)
                 } else {

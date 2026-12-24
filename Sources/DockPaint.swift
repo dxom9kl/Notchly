@@ -10,9 +10,9 @@ extension Color {
 extension DockTheme {
     var bright: Bool { self == .stereo || self == .railway }
     var optical: Bool { [.aurora,.clear,.frost,.prism,.spectrum].contains(self) }
-    var foreground: Color { bright ? Color(dock: 0x1b2235) : .white }
+    var foreground: Color { bright || self == .meadow ? Color(dock: 0x1b2235) : .white }
     var paper:Bool { self == .coffee || self == .winter }
-    var tileInk:Color { paper ? Color(dock:0x4c3326):foreground }
+    var tileInk:Color { paper ? Color(dock:0x4c3326):self == .meadow ? .white:foreground }
     var tileColor:Color {
         switch self {
         case .winter,.coffee:Color(dock:0xffebce)
@@ -123,8 +123,18 @@ struct DockSurface: View {
     var decor = DockDecor()
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
+        if theme.scenic {
+            DockSceneClock(theme:theme,decor:decor,moving:animate && !reduce,vertical:vertical,reaction:reaction) { frame in
+                surface(frame)
+            }
+        } else { surface(.init()) }
+    }
+
+    private func surface(_ frame:DockSceneFrame) -> some View {
         GeometryReader { proxy in
             let w = proxy.size.width, h = proxy.size.height
             let edge = vertical ? (orientation == .left ? DockEdge.left:.right):.bottom
@@ -135,19 +145,16 @@ struct DockSurface: View {
             let tone = theme == .sunset ? Color(dock:decor.accent):theme.frameColor
             ZStack {
                 material(short)
-                if theme.scenic {
-                    if animate && !reduce {
-                        TimelineView(.animation(minimumInterval: 1/24)) { tick in
-                            scene(tick.date.timeIntervalSinceReferenceDate)
-                        }
-                    } else { scene(3.0) }
-                }
+                if theme.scenic { scene(frame) }
                 if theme == .stereo { DockStereo(vertical:vertical) }
             }
             .frame(width:max(0,w+(vertical ? rise:-cut)),height:max(0,h+(vertical ? -cut:rise)))
             .clipShape(shape)
             .overlay {
-                if theme.optical || theme == .dew || theme == .mist {
+                if contrast == .increased {
+                    shape.stroke(.black.opacity(0.88),lineWidth:3)
+                    shape.stroke(.white.opacity(0.93),lineWidth:1.4)
+                } else if theme.optical || theme == .dew || theme == .mist {
                     shape.stroke(.black.opacity(0.22),lineWidth:0.6)
                     shape.stroke(LinearGradient(colors:[tone.opacity(0.11),tone.opacity(0.87),tone.opacity(0.19),tone.opacity(0.03)],
                                                 startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:theme.line)
@@ -159,7 +166,7 @@ struct DockSurface: View {
             }
             .overlay {
                 if !vertical {
-                    DockCrown(theme:theme,decor:decor,animated:animate,impact:point,reaction:reaction)
+                    DockCrown(theme:theme,decor:decor,frame:frame,impact:point)
                 }
             }
             .shadow(color:theme == .rain || theme == .sunset ? tone.opacity(0.48):.black.opacity(backdrop ? 0.23:0.08),
@@ -181,6 +188,13 @@ struct DockSurface: View {
         if let glass,theme.optical && !solid {
             DockLensView(theme:theme,backdrop:glass,radius:radius,opacity:sample ? 1:0.72)
         }
+        if transparent {
+            // Keep light marks legible when the material sits over white
+            // windows. The refraction is still visible through this tint.
+            let clear = theme == .clear || theme == .prism || theme == .spectrum
+            let amount = contrast == .increased ? 0.56:scheme == .light ? (clear ? 0.31:0.39):(clear ? 0.15:0.21)
+            Color(dock:0x111124).opacity(amount)
+        }
         if theme == .glass || theme == .dew || theme == .mist || theme == .filament {
             LinearGradient(stops:[.init(color:.white.opacity(0.08),location:0),
                                   .init(color:.clear,location:0.4),
@@ -189,22 +203,22 @@ struct DockSurface: View {
         }
     }
 
-    private func scene(_ t: Double) -> some View {
+    private func scene(_ frame:DockSceneFrame) -> some View {
         Canvas { context,size in
             if vertical {
                 context.translateBy(x: size.width, y: 0)
                 context.rotate(by: .degrees(90))
             }
             let w = vertical ? size.height : size.width, h = vertical ? size.width : size.height
-            DockLandscape.draw(theme, &context, w, h, CGFloat(t.truncatingRemainder(dividingBy: 14400)),
-                               elapsed: reaction > 0 ? t - reaction:100, x: point * w, decor:decor)
+            DockLandscape.draw(theme, &context, w, h, frame, x:point*w, decor:decor)
         }
     }
 }
 
 private enum DockLandscape {
-    static func draw(_ theme: DockTheme, _ c: inout GraphicsContext, _ w: CGFloat, _ h: CGFloat, _ t: CGFloat, elapsed: Double, x: CGFloat, decor: DockDecor) {
+    static func draw(_ theme: DockTheme, _ c: inout GraphicsContext, _ w: CGFloat, _ h: CGFloat, _ frame:DockSceneFrame, x:CGFloat, decor:DockDecor) {
         guard min(w,h) > 0 else { return }
+        let t = CGFloat(frame.time), elapsed = frame.age
         func disk(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat) -> Path { Path(ellipseIn:.init(x:x-r,y:y-r,width:2*r,height:2*r)) }
         func rect(_ x:CGFloat,_ y:CGFloat,_ width:CGFloat,_ height:CGFloat)->Path { Path(.init(x:x,y:y,width:width,height:height)) }
         func mod(_ n:CGFloat,_ limit:CGFloat)->CGFloat { n-limit*floor(n/limit) }
@@ -223,10 +237,27 @@ private enum DockLandscape {
             c.fill(rect(0,0,w,2),with:.color(Color(dock:0xe6b985).opacity(0.66)))
             c.fill(rect(0,h-3,w,3),with:.color(.black.opacity(0.23)))
         case .sunset:
-            let sunX = w*0.7, sunY = h*0.35, r = h*0.42
-            c.fill(disk(sunX,sunY,r), with:.linearGradient(.init(colors:[.yellow,Color(dock:decor.accent)]),startPoint:.init(x:sunX,y:0),endPoint:.init(x:sunX,y:h*0.7)))
+            let day = frame.sky.day, night = frame.sky.night
+            let sky = [Color(dock:0x145080),Color(dock:0x25416e),Color(dock:decor.accent).opacity(0.48)]
+            c.fill(rect(0,0,w,h),with:.linearGradient(.init(colors:sky.map { $0.opacity(day) }),
+                startPoint:.zero,endPoint:.init(x:0,y:h)))
+            if night > 0 {
+                c.fill(rect(0,0,w,h),with:.color(Color(dock:0x080d2e).opacity(night*0.91)))
+                for i in 0...Int(w/12) {
+                    let a = CGFloat(i)
+                    c.fill(disk(a*12+3,mod(a*43,h*0.57),0.75),with:.color(.white.opacity(night*(0.57+0.37*sin(a+t)))))
+                }
+            }
+            let sunX = w*0.7, sunY = h*(0.35-0.13*day+0.35*night), r = h*0.42
+            var diskLayer = c
+            diskLayer.opacity = 1-night
+            diskLayer.clip(to:disk(sunX,sunY,r))
+            diskLayer.fill(disk(sunX,sunY,r), with:.linearGradient(.init(colors:[.yellow,Color(dock:decor.accent)]),startPoint:.init(x:sunX,y:0),endPoint:.init(x:sunX,y:h*0.7)))
+            if night > 0 {
+                c.fill(disk(w*0.32,h*0.26,h*0.13),with:.color(Color(dock:0x9ef5ff).opacity(night*0.86)))
+            }
             for j in 0...6 {
-                c.fill(rect(sunX-r,sunY+CGFloat(j)*4,r*2,1.8),with:.color(Color(dock:0x723064)))
+                diskLayer.fill(rect(sunX-r,sunY+CGFloat(j)*4,r*2,1.8),with:.color(Color(dock:0x723064)))
             }
             var grid = Path()
             let base = h * 0.67
@@ -243,7 +274,7 @@ private enum DockLandscape {
             let night = theme == .pixelNight, block = max(3, (h/15).rounded())
             if !night {
                 for i in 0..<Int(w/113)+1 {
-                    let left = mod(CGFloat(i*141)+t*4,w+64)-32
+                    let left = (mod(CGFloat(i*141)+t*4,w+64)-32).rounded()
                     let y = (i%2 == 0 ? 2.0:4.0)*block
                     for n in 0...3 {
                         let dx = CGFloat([1,3,4,3][n])*block
@@ -254,14 +285,14 @@ private enum DockLandscape {
             for j in 0..<Int(w/block)+1 {
                 let n = CGFloat(j), left = n * block
                 let rise = (2+sin(n*0.27)+cos(n*0.51)).rounded()
-                let y = h-block*rise
+                let y = (h-block*rise).rounded()
                 c.fill(rect(left,y,block,h-y),with:.color(night ? .black.opacity(0.3) : Color(dock:0x284d3e)))
                 c.fill(rect(left,y,block,block),with:.color(night ? Color(dock:0x6d5dad) : Color(dock:0x99d857)))
                 if night && j.isMultiple(of:5) {
-                    c.fill(rect(left,mod(n*13,h/2),2,2),with:.color(.white.opacity(0.58+0.38*sin(n+t*1.4))))
+                    c.fill(rect(left,mod(n*13,h/2).rounded(),2,2),with:.color(.white.opacity(0.58+0.38*sin(n+t*1.4))))
                 }
             }
-            let sun = CGPoint(x:w*0.83,y:h*0.24)
+            let sun = CGPoint(x:(w*0.83).rounded(),y:(h*0.24).rounded())
             for row in -2...2 {
                 let offset = CGFloat(abs(row)==2 ? 1:2)*block
                 c.fill(rect(sun.x-offset,sun.y+CGFloat(row)*block,2*offset,block),with:.color((night ? Color.white : .yellow).opacity(0.76)))
@@ -272,7 +303,7 @@ private enum DockLandscape {
                 let left = CGFloat(j*15), height = h*0.21 + mod(CGFloat(j*13),h*0.49)
                 if rain {
                     c.fill(rect(left,h-height,14,height),with:.color(.black.opacity(0.36)))
-                    if decor.lights && !pressed {
+                    if decor.lights {
                         c.fill(rect(left+3,h-height+4,4,3),with:.color((j%2==0 ? Color.cyan : .pink).opacity(0.74)))
                     }
                 } else {
@@ -284,6 +315,7 @@ private enum DockLandscape {
                     c.fill(rect(left-1,h*0.88,18,h*0.12),with:.color(Color(dock:0xd7e9ee).opacity(0.74)))
                 }
             }
+            guard rain ? decor.rain:decor.snow else { return }
             for j in 0..<min(220,Int(w/5)) {
                 let n = CGFloat(j), y = mod(n*33+t*(rain ? 82:15)+n.truncatingRemainder(dividingBy:3)*t,h+10)-5
                 let left = mod(n*71+cos(n+t)*4-(rain ? y*0.25:0),w)

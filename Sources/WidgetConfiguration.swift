@@ -11,6 +11,14 @@ struct DockWidgetConfiguration: SettingsPart {
             store.edit(entry.id,profile:profile) { $0.options[key] = value.isEmpty ? nil:value }
         })
     }
+    private func budget(_ unit:AgentTotals.Budget.Unit,_ label:String,_ info:String) -> some View {
+        let value = option(unit.key)
+        return row(label,info) {
+            TextField("—",text:Binding(get:{ value.wrappedValue },set:{ value.wrappedValue = AgentTotals.Budget.digits($0) }))
+                .textFieldStyle(.roundedBorder).frame(width:142).multilineTextAlignment(.trailing)
+                .monospacedDigit().accessibilityLabel(label)
+        }
+    }
     var body:some View {
         switch widget {
         case .world,.time,.dial,.watch,.seconds,.dayTime,.dateLine,.flip,.dayRing,.bigTime,.dayNumber,.monthDots,.yearDots,.stacked,.week:
@@ -75,6 +83,15 @@ struct DockWidgetConfiguration: SettingsPart {
                     Text(tr("Область","Area","Область")).tag("area")
                 }.pickerStyle(.segmented).labelsHidden().frame(width:244)
             }
+            divider
+            budget(.tokens,tr("Токени на місяць","Monthly tokens","Токены на месяц"),
+                   tr("Локальна ціль. Залиш порожнім, щоб вимкнути.","Local target. Leave blank to turn it off.","Личная цель. Оставь поле пустым, чтобы отключить."))
+            divider
+            budget(.responses,tr("Відповіді на місяць","Monthly responses","Ответы за месяц"),
+                   tr("Тільки унікальні звіти з токенами.","Unique reports with token counts only.","Учитываются только уникальные отчёты с токенами."))
+            divider
+            budget(.credits,tr("Кредити скидання","Reset credits","Кредиты сброса"),
+                   tr("Ручна позначка, без списань.","A manual note. No charges.","Укажи остаток вручную. Списаний не будет."))
             divider
             route(.agents)
         case .agents,.sessions: divider;route(.agents)

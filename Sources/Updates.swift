@@ -10,7 +10,7 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     private var subscriptions = Set<AnyCancellable>()
     private var notice: NSPanel?
     private var hasStarted = false
-    private var offeredVersions = Set<String>()
+    private var offers = UpdateOffers()
     private var dismissal: Task<Void, Never>?
     @Published private(set) var canCheck = false
     @Published private(set) var automatic = true
@@ -56,9 +56,9 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     var supportsGentleScheduledUpdateReminders: Bool { true }
 
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
-        guard !state.userInitiated else { return }
+        guard !state.userInitiated,!preview else { return }
         available = update.displayVersionString
-        guard offeredVersions.insert(update.versionString).inserted else { return }
+        guard offers.shouldNotify(build:update.versionString,manual:state.userInitiated,preview:preview) else { return }
         showNotice(update.displayVersionString)
     }
 

@@ -8,6 +8,17 @@ struct CareTests {
         let domain = "care-test-" + UUID().uuidString
         let settings = UserDefaults(suiteName:domain)!
         defer { settings.removePersistentDomain(forName:domain) }
+        var sleepy = FriendAlbum()
+        let resting = sleepy.record(.hamster).appearance
+        for elapsed in 1...120 {
+            sleepy.credit(.hamster,minutes:1,at:time+Double(elapsed*60))
+            precondition(sleepy.record(.hamster).appearance == resting)
+        }
+        precondition(sleepy.record(.hamster).minutes == 120)
+        precondition(sleepy.interact(.hamster,.nap,at:time+7200))
+        precondition(sleepy.record(.hamster).appearance != resting)
+        sleepy.wake(.hamster)
+        precondition(sleepy.record(.hamster).appearance == resting)
         var album = FriendAlbum()
         precondition(album.gift(at:time))
         precondition(!album.gift(at:time) && album.gift(at:time+86400))

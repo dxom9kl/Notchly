@@ -7,6 +7,7 @@ struct AgentTotals: Equatable,Sendable {
         let date:Date
         var codex = 0
         var claude = 0
+        var responses = 0
         var codexReported = false
         var claudeReported = false
         var models:[String:Int] = [:]
@@ -16,12 +17,74 @@ struct AgentTotals: Equatable,Sendable {
         var total:Int { codex + claude }
     }
     var days:[Day]
+    // A rolling chart has 30 columns. On the 31st the first of the month
+    // still belongs to the budget, but not to the chart.
+    var extra:Day?
+    let monthStart:Date
+    struct Budget:Equatable {
+        enum Unit:String,CaseIterable {
+            case tokens, responses, credits
+            var key:String { "monthly."+rawValue }
+        }
+        static func digits(_ input:String) -> String {
+            String(input.lazy.filter { $0.isASCII && $0.isNumber }.prefix(12))
+        }
+        private var values:[String:String]
+        init(_ values:[String:String]) { self.values = values }
+        subscript(unit:Unit) -> Int? {
+            guard let value = values[unit.key],!value.isEmpty,value.count <= 12,
+                  Self.digits(value) == value,let count = Int(value),
+                  count > 0 || (unit == .credits && count == 0) else { return nil }
+            return count
+        }
+        struct Status:Equatable {
+            let used:Int
+            let limit:Int
+            var fraction:Double { min(1,Double(used)/Double(max(1,limit))) }
+            var left:Int { max(0,limit-used) }
+            var excess:Int { max(0,used-limit) }
+        }
+        func status(_ unit:Unit,month:Month) -> Status? {
+            guard month.reported,unit != .credits,let limit = self[unit] else { return nil }
+            return .init(used:max(0,unit == .tokens ? month.tokens:month.responses),limit:limit)
+        }
+    }
+    var calculatedMonth = false
     var partial = false
+    struct Month:Equatable {
+        var tokens = 0
+        var responses = 0
+        var reported = false
+    }
+    var month:Month? {
+        guard calculatedMonth else { return nil }
+        return (days+[extra].compactMap { $0 }).filter { $0.date >= monthStart }.reduce(into:Month()) { summary,day in
+            summary.tokens += day.total
+            summary.responses += day.responses
+            summary.reported = summary.reported || day.reported
+        }
+    }
+    mutating func restoreHistory(from previous:Self) {
+        var old = Dictionary(uniqueKeysWithValues:previous.days.map { ($0.date,$0) })
+        if let earlier = previous.extra { old[earlier.date] = earlier }
+        for i in days.indices.dropLast() {
+            if let known = old[days[i].date] { days[i] = known }
+        }
+        if let earlier = extra,let known = old[earlier.date] { extra = known }
+        // A gap (e.g. after travel or several days asleep) requires a fresh
+        // calculation instead of claiming the entire month was counted.
+        calculatedMonth = previous.calculatedMonth && days.dropLast().allSatisfy {
+            $0.date < monthStart || old[$0.date] != nil
+        } && (extra.map { old[$0.date] != nil } ?? true)
+        partial = partial || previous.partial
+    }
     var total:Int { days.reduce(0) { $0+$1.total } }
     init(at now:Date,calendar:Calendar = .current) {
+        monthStart = calendar.dateInterval(of:.month,for:now)?.start ?? calendar.startOfDay(for:now)
         days = (-29...0).compactMap { offset in
             calendar.date(byAdding:.day,value:offset,to:calendar.startOfDay(for:now)).map { Day(date:$0) }
         }
+        if let start = days.first?.date,monthStart < start { extra = Day(date:monthStart) }
     }
 
     private struct Record:Decodable {
@@ -115,7 +178,14 @@ struct AgentTotals: Equatable,Sendable {
                 amount = count
             }
             let date = calendar.startOfDay(for:time)
+            if date == extra?.date {
+                if codex { extra?.codex += amount;extra?.codexReported = true }
+                else { extra?.claude += amount;extra?.claudeReported = true }
+                if amount > 0 { extra?.responses += 1 }
+                continue
+            }
             guard let i = days.lastIndex(where: { $0.date == date }) else { continue }
+            if amount > 0 { days[i].responses += 1 }
             let model = codex ? (Self.model(event.payload?.model,codex:true) ?? cursor.model):Self.model(event.message?.model,codex:false)
             if let model,days[i].models[model] != nil || days[i].models.count < 50 {
                 days[i].models[model,default:0] += amount
@@ -127,7 +197,9 @@ struct AgentTotals: Equatable,Sendable {
 
     static func read(home:URL,at now:Date,days count:Int,includeCodex:Bool,includeClaude:Bool) -> AgentTotals {
         var result = Self(at:now)
-        let start = result.days.suffix(max(1,count)).first?.date ?? now
+        result.calculatedMonth = count >= 30
+        let windowStart = result.days.suffix(max(1,count)).first?.date ?? now
+        let start = result.calculatedMonth ? min(windowStart,result.monthStart):windowStart
         let files = FileManager.default
         var budget = count == 1 ? 40<<20:256<<20
         for (codex,key) in [(true,".codex/sessions"),(false,".claude/projects")] {
@@ -153,7 +225,7 @@ struct AgentTotals: Equatable,Sendable {
                 let limit = min(size,budget,24<<20)
                 budget -= limit
                 if size > limit { result.partial = true; try? file.seek(toOffset:UInt64(size-limit)) }
-                guard let data = try? file.read(upToCount:limit) else { continue }
+                guard let data = try? file.read(upToCount:limit) else { result.partial = true; continue }
                 counters.previous = nil
                 counters.model = nil
                 counters.samples.removeAll(keepingCapacity:true)

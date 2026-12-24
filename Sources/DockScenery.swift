@@ -5,12 +5,17 @@ struct DockDecor {
     struct Cargo: Identifiable {
         var id:String
         var icon:NSImage
-        var badge:Bool
+        var badge:String
     }
     var cargo:[Cargo] = []
     var lights = true
     var cleared:TimeInterval = 0
     var garland = true
+    var visible = false
+    var localTime = false
+    var badges = false
+    var animateBadges = false
+    var rain = true
     var skyline = true
     var accent:UInt32 = 0xff528d
     var showTrain = true
@@ -18,8 +23,13 @@ struct DockDecor {
     var showFish = true
 
     init() {}
-    @MainActor init(_ slots:[DockSlot],_ state:DockBarState,_ store:DockStore) {
+    @MainActor init(_ slots:[DockSlot],_ state:DockBarState,_ store:DockStore,animateBadges:Bool = false) {
         let flags = store.options
+        visible = state.shown
+        localTime = flags.flag("decor.localTime",true)
+        rain = flags.flag("decor.rain",true)
+        badges = flags.showBadges
+        self.animateBadges = animateBadges && visible
         garland = flags.flag("decor.garland",true)
         skyline = flags.flag("decor.skyline",true)
         lights = state.cityLights
@@ -31,7 +41,7 @@ struct DockDecor {
         guard state.layout.profile.theme == .railway else { return }
         for slot in slots where slot.app != nil {
             guard let app = slot.app,let icon = slot.image else { continue }
-            let badge = !(store.appBadges[app.processIdentifier] ?? "").isEmpty && store.options.showBadges
+            let badge = badges ? (store.appBadges[app.processIdentifier] ?? ""):""
             cargo.append(Cargo(id:slot.id,icon:icon,badge:badge))
         }
     }
@@ -42,22 +52,15 @@ struct DockDecor {
 struct DockCrown: View {
     let theme: DockTheme
     let decor: DockDecor
-    let animated: Bool
+    let frame: DockSceneFrame
     let impact: CGFloat
-    let reaction: TimeInterval
-    @Environment(\.accessibilityReduceMotion) private var still
 
     var body:some View {
         if [.coffee,.winter,.rain,.railway,.reef,.sunset].contains(theme) {
             GeometryReader { g in
                 let top = min(53,g.size.height*0.88)
-                Group {
-                    if !still && animated {
-                        TimelineView(.animation(minimumInterval:1/24)) { tick in
-                            canvas(g.size,top,tick.date.timeIntervalSinceReferenceDate)
-                        }
-                    } else { canvas(g.size,top,0) }
-                }.frame(width:g.size.width,height:top+g.size.height*0.25)
+                canvas(g.size,top,frame.time)
+                    .frame(width:g.size.width,height:top+g.size.height*0.25)
                     .offset(y:-top)
             }.allowsHitTesting(false).accessibilityHidden(true)
         }
@@ -68,19 +71,19 @@ struct DockCrown: View {
             guard w > 0,h > 0 else { return }
             c.translateBy(x:0,y:top)
             let unit = min(1.22,h/64)
-            let time = CGFloat(t.truncatingRemainder(dividingBy:7200))
-            let elapsed = reaction > 0 && t > 0 ? t-reaction:100
+            let time = CGFloat(t)
+            let elapsed = frame.age
             switch theme {
             case .coffee,.winter:
                 if decor.garland { var bulbs = c; Self.lamps(&bulbs,w,unit,time,theme == .winter) }
                 if theme == .winter,decor.snow {
-                    let growth = decor.cleared == 0 ? 1:min(1,max(0,(Date.timeIntervalSinceReferenceDate-decor.cleared)/60))
+                    let growth = frame.snow
                     Self.powder(&c,w,unit,time,growth)
                 }
             case .rain:
                 if decor.skyline { Self.towers(&c,w,unit,time,decor.lights) }
             case .railway:
-                if decor.showTrain { Self.train(&c,w,unit,time,decor.cargo,elapsed) }
+                if decor.showTrain { Self.train(&c,w,unit,time,decor.cargo,frame) }
             case .reef:
                 if decor.showFish && elapsed >= 0 && elapsed < 1.6 {
                     for i in 0..<12 {
@@ -175,16 +178,13 @@ struct DockCrown: View {
         }
     }
     private static func train(_ c:inout GraphicsContext,_ width:CGFloat,_ u:CGFloat,_ t:CGFloat,
-                              _ cargo:[DockDecor.Cargo],_ since:Double) {
+                              _ cargo:[DockDecor.Cargo],_ frame:DockSceneFrame) {
         c.scaleBy(x:u,y:u)
         let w = width/u
         let wheels = Color(dock:0x3f3442), face = Color(dock:0xffdda0), teal = Color(dock:0x3f8d93)
         let count = max(1,min(8,Int((w-52)/40),max(2,cargo.count)))
         let long = 61+CGFloat(count)*39
-        let ahead = CGFloat(min(1,max(0,since/3)))
-        let movement = t*35 + (ahead-1)*17
-        let nose = t == 0 ? min(w-8,w*0.57+long*0.5):movement.truncatingRemainder(dividingBy:w+long)+0.3*w
-        let front = nose > w+long ? nose-(w+long):nose
+        let front = CGFloat(DockSceneMotion.trainFront(width:Double(w),length:Double(long),seconds:Double(t)))
         c.clip(to:box(5,-56,max(1,w-10),58))
         c.fill(box(8,-2,w-16,2,1),with:.color(wheels))
         for i in 0...count {
@@ -212,7 +212,15 @@ struct DockCrown: View {
                 if i <= cargo.count {
                     let item = cargo[i-1]
                     c.draw(Image(nsImage:item.icon),in:CGRect(x:x+7,y:-34,width:21,height:21))
-                    if item.badge { c.fill(dot(x+26,-33,4),with:.color(.red)) }
+                    if !item.badge.isEmpty {
+                        let flash = frame.flashes.contains(item.id) ? frame.pulse:0
+                        let y = -33-4*flash
+                        if flash > 0 {
+                            c.stroke(dot(x+26,y,4+flash*6),with:.color(.white.opacity(0.8*flash)),lineWidth:1.3)
+                        }
+                        c.fill(dot(x+26,y,4+flash*1.5),with:.color(.red))
+                        c.stroke(dot(x+26,y,4+flash*1.5),with:.color(.white),lineWidth:0.9)
+                    }
                 } else {
                     for j in 0...2 { c.fill(box(x+4+CGFloat(j)*10,-21,7,6,1),with:.color(face)) }
                 }
