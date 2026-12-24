@@ -37,6 +37,8 @@ final class StudioOperation {
     private var countdown:Task<Void,Never>?
     private var panel:StudioDelayPanel?
     var busy:Bool { panel != nil }
+    var scrolling:StudioLongCapture?
+    var thumbnails:StudioThumbnails?
     var longAction:((StudioSelection)->Void)?
     var reset:(()->Void)?
     var interrupted:((StudioCommand)->Bool)?
@@ -86,6 +88,7 @@ final class StudioOperation {
     }
     func shutdown() {
         stop()
+        scrolling?.cancel();scrolling = nil;thumbnails?.shutdown();thumbnails = nil
         reset?()
     }
 }
@@ -108,8 +111,15 @@ extension IslandController {
             let w = size.width*ratio,h = size.height*ratio
             hub?.pins.add(image,frame:CGRect(x:box.midX-w/2,y:box.midY-h/2,width:w,height:h))
         }
-        hub.studio.showPreview = { [weak hub] _,output,file in
-            guard let hub,hub.options.shots.card else { return }
+        let thumbnails = StudioThumbnails(hub.studio)
+        studioOperation.thumbnails = thumbnails
+        studioOperation.ignore = { [weak thumbnails] in thumbnails?.ids ?? [] }
+        hub.pins.edit = { [weak hub] image in hub?.studio.edit(image,name:tr("Знімок","Screenshot")) }
+        hub.pins.save = { [weak hub] image in hub?.studio.export(.init(image:image,scale:1),ask:true) }
+        hub.studio.showPreview = { [weak hub,weak thumbnails] _,output,file in
+            guard let hub else { return }
+            if hub.studio.options.flag("thumb.show") { thumbnails?.show(output,file);return }
+            guard hub.options.shots.card else { return }
             let image = output.image
             let title = file == nil ? tr("Знімок скопійовано","Screenshot copied"):tr("Знімок збережено","Screenshot saved")
             hub.shots.announce(.init(title:title,detail:"\(image.width) × \(image.height)",image:Shots.small(image)))
@@ -119,6 +129,7 @@ extension IslandController {
         guard StudioCommand.capture.contains(command) || command.recording else {
             hub.studio.perform(command);return
         }
+        if let scroll = studioOperation.scrolling { scroll.finish(copy:false);return }
         if studioOperation.interrupted?(command) == true { return }
         if studioOperation.busy { studioOperation.stop();return }
         let settings = hub.studio.options
@@ -155,7 +166,27 @@ extension IslandController {
         if command == .recognition {
             center.quickRead(selection.image,scale:selection.scale,target:target);return
         }
-        if command.recording || command == .scroll {
+        if command == .scroll {
+            guard let session = StudioLongCapture(selection,options:prefs) else {
+                center.note(SurfaceError.scroll.localizedDescription);return
+            }
+            studioOperation.scrolling = session
+            session.completion = { [weak self,weak center,scale=selection.scale] image,copy in
+                self?.studioOperation.scrolling = nil
+                guard let center,let image else { return }
+                let scene = StudioSnapshot(page:.init(image.studioSize,scale:scale),source:.init(image:image),
+                                           name:StudioCommand.scroll.title)
+                if copy { center.finish(scene,save:false,copy:true) }
+                else if shots.draws { center.edit(scene) }
+                else { center.finish(scene,save:shots.saves,copy:shots.copies) }
+            }
+            session.failed = { [weak self] message in
+                self?.studioOperation.scrolling = nil
+                self?.hub.studio.note(message)
+            }
+            session.begin();return
+        }
+        if command.recording {
             studioOperation.longAction?(selection);return
         }
         let app = prefs.showApp ? selection.sourceName:nil

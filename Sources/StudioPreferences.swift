@@ -115,7 +115,7 @@ extension StudioSettings {
             divider
             toggle(tr("Запитувати шлях","Ask where to save","Спрашивать путь"),$center.options.ask)
             divider
-            toggle(tr("Додати PNG у буфер","Also put PNG on the clipboard","Добавлять PNG в буфер"),$center.options.compatible)
+            toggle(tr("Додати вибраний формат і TIFF у буфер","Include chosen format and TIFF when available","Добавлять выбранный формат и TIFF в буфер"),$center.options.compatible)
             divider
             toggle(tr("Копіювати шлях після збереження","Copy path on save","Копировать путь после сохранения"),$center.options.copyPath)
         }

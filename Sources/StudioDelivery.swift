@@ -105,6 +105,7 @@ extension StudioCenter {
                 guard let self else { return }
                 doc.saved(scene.page);doc.note(url.lastPathComponent)
                 self.onSave(url)
+                if settings.flag("thumb.show") { self.showPreview(scene,result,url) }
                 if settings.copyPath { self.copyText(url.path) }
                 await self.remember(scene,result,editor:window)
                 if close,!doc.dirty { window.close() }
@@ -130,6 +131,7 @@ extension StudioCenter {
                 if let clip,order == self.deliveryCounter {
                     guard clip.place(on:self.pasteboard) else { throw StudioFailure.write }
                     self.onCopy(clip.png)
+                    if settings.flag("thumb.show") { self.showPreview(scene,output,nil) }
                     doc.note(tr("Зображення скопійовано","Image copied","Изображение скопировано"))
                     if settings.flag("history.copies") { await self.remember(scene,output,editor:target) }
                     if settings.closeOnCopy,doc.page == scene.page { target.close() }

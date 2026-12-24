@@ -62,6 +62,32 @@ struct DockInterfaceTests {
         let screen = FrozenScreen(image:photo,frame:frame,windows:[.init(id:1,frame:.init(x:40,y:80,width:544,height:344),app:"Test")],displayID:99)
         let part = CGRect(x:30,y:90,width:365,height:183)
         let last = StudioLastArea(display:screen.display,area:part)
+        let thumbnail = StudioThumbnail(.init(image:photo,scale:1),file:nil)
+        thumbnail.size = .init(width:270,height:185)
+        try render(StudioThumbnailView(item:thumbnail,hovered:true),"capture-thumb",.init(width:306,height:226))
+        for anchor in ["tl","tr","bl","br"] {
+            let a = StudioThumbnails.frame(thumbnail.size,screen:frame,corner:anchor,index:0)
+            let b = StudioThumbnails.frame(thumbnail.size,screen:frame,corner:anchor,index:1)
+            precondition(frame.contains(a) && frame.contains(b) && !a.intersects(b))
+        }
+        let initial = CGRect(x:71,y:24,width:260,height:130)
+        let zoomed = PinnedPicture.zoomed(initial,anchor:CGPoint(x:78,y:104),ratio:0.5,width:360,maximum:800)
+        precondition(abs(zoomed.minX+zoomed.width*0.30-149)<0.001 && abs(zoomed.minY+zoomed.height*0.80-128)<0.001)
+        let status = StudioScrollStatus()
+        status.width = 760;status.height = 1820;status.preview = photo
+        try render(StudioLongControls(status:status),"capture-scroll",.init(width:254,height:436))
+        let owner = FrozenScreen.Window(id:18,frame:frame,app:"Test",pid:12345)
+        let sample = StudioSelection(command:.scroll,image:photo,display:screen.display,area:part,owner:owner)
+        let check = StudioScrollTarget(sample,top:frame.maxY)!
+        precondition(check.matches([owner]))
+        let over = FrozenScreen.Window(id:25,frame:part,app:"Other",pid:321)
+        precondition(!check.matches([over,owner]) && !check.matches([over]) && !check.matches([]))
+        var switched = owner;switched.pid = 234
+        precondition(!check.matches([switched]))
+        let moved = FrozenScreen.Window(id:owner.id,frame:frame.offsetBy(dx:12,dy:0),app:"Test",pid:owner.pid)
+        precondition(!check.matches([moved]))
+        let rect = StudioPlacement.controls(.init(width:212,height:396),near:part,on:frame)
+        precondition(frame.contains(rect) && !rect.intersects(part))
         for command in StudioCommand.capture + [.recordScreen,.gif,.recordArea] {
             let session = CaptureSession(options:.init(),source:shots.source,still:true)
             session.presentsWindows = false
