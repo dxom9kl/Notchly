@@ -9,7 +9,9 @@ struct DockBarView: View {
     private var spec: DockLayout { state.layout }
     private var g: DockGeometry { spec.geometry }
     private var theme: DockTheme { spec.profile.theme }
-    private var motion: Bool { !reduce && !store.batterySaver && hub.options.behavior.animations }
+    /// Icons, workspaces and themes change softly on battery power too. Only the scenes and the pet rest there.
+    private var soft: Bool { !reduce && hub.options.behavior.animations }
+    private var motion: Bool { soft && !store.batterySaver }
     private var focusPoint:CGFloat? { state.keyboardPoint ?? state.pointer }
     private var hovered: Int? { focusPoint.flatMap(g.hit) }
     private var animating: Bool { motion && state.shown && (state.pointer != nil || state.reaction > 0 || store.options.flag("liveScenes")) }
@@ -17,7 +19,7 @@ struct DockBarView: View {
     var body: some View {
         let place = reduce ? nil:focusPoint, wanted = g.pulls(pointer:place)
         TimelineView(.animation(paused:!state.gliding)) { time in
-            row(state.swell.follow(wanted,touched:place != nil,at:time.date.timeIntervalSinceReferenceDate,softly:motion,closely:g.hover == .magnify),place ?? state.lastPointer)
+            row(state.swell.follow(wanted,touched:place != nil,at:time.date.timeIntervalSinceReferenceDate,softly:soft,closely:g.hover == .magnify),place ?? state.lastPointer)
                 .onChange(of:time.date) { state.frame() }
         }
     }
@@ -63,8 +65,8 @@ struct DockBarView: View {
         }
         .frame(width:spec.frame.width,height:spec.frame.height,alignment:.topLeading)
         .foregroundStyle(theme.foreground)
-        .animation(motion ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
-        .animation(motion ? .easeInOut(duration:0.25):nil,value:theme)
+        .animation(soft ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
+        .animation(soft ? .easeInOut(duration:0.25):nil,value:theme)
         .offset(x:state.shown || reduce || !g.edge.vertical ? 0:g.edge == .left ? -g.cross:g.cross,
                 y:state.shown || reduce || g.edge.vertical ? 0:g.cross)
         .opacity(state.shown ? 1:0)

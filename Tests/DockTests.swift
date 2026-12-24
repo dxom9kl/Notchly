@@ -269,7 +269,7 @@ struct DockTests {
             let next = close.follow([36,18],touched:true,at:time,softly:true,closely:true)
             largest = max(largest,next[0]-step[0]);step = next
         }
-        precondition(step == [36,18] && largest < 7 && (50.15...50.35).contains(time),"\(largest) \(time)")
+        precondition(step == [36,18] && largest < 3.5 && (50.25...50.6).contains(time),"\(largest) \(time)")
         for place in 0..<20 {
             let goal = [36-CGFloat(place),18+CGFloat(place)]
             precondition(close.follow(goal,touched:true,at:time+Double(place)/60,softly:true,closely:true) == goal)

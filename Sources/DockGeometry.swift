@@ -207,7 +207,8 @@ final class DockSwell {
     private var sizes: [CGFloat] = [], speeds: [CGFloat] = [], last: TimeInterval?
     private var elapsed: TimeInterval = 0, touched = false
     private(set) var resting = true
-    private static let rise = 0.26
+    /// After this time nothing is left between the pointer and the icons.
+    private static let arrival = 0.6
 
     /// `touched` says whether something points at the row. Arriving and leaving take a little longer than moving along.
     /// `closely` is the way of macOS: the icons rise once, and from then on they stay at the pointer without any delay.
@@ -221,7 +222,7 @@ final class DockSwell {
         let time = min(1.0/30, max(0, now - (last ?? now)))
         last = resting ? now:last.map { max($0, now) } ?? now
         elapsed += time
-        if closely && touched && elapsed >= Self.rise {
+        if closely && touched && elapsed >= Self.arrival {
             sizes = wanted; speeds = wanted.map { _ in 0 }; resting = true
             return sizes
         }
@@ -229,7 +230,7 @@ final class DockSwell {
         if resting { resting = false; return sizes }
         guard time > 0 else { return sizes }
         // The springs get harder on the way up, so the moment when they let go can't be seen.
-        let pace: CGFloat = !touched ? 19:closely ? 17 + 220 * pow(elapsed/Self.rise, 3):elapsed > 0.28 ? 27:17
+        let pace: CGFloat = !touched ? 15:closely ? 14 + 40 * pow(elapsed/0.36, 3):elapsed > 0.28 ? 27:15
         var quiet = true
         let fade = exp(-pace * time)
         for i in sizes.indices {
@@ -238,7 +239,10 @@ final class DockSwell {
             speeds[i] = (speeds[i] - pace * push * time) * fade
             if abs(sizes[i] - wanted[i]) > 0.05 || abs(speeds[i]) > 0.5 { quiet = false }
         }
-        if quiet { sizes = wanted; speeds = wanted.map { _ in 0 }; resting = true }
+        if quiet {
+            sizes = wanted; speeds = wanted.map { _ in 0 }; resting = true
+            if touched { elapsed = max(elapsed, Self.arrival) }
+        }
         return sizes
     }
 }
