@@ -8,7 +8,12 @@ import AppKit
 enum FilmExportTests {
     static func portraits(_ folder:URL) async throws {
         func matches(_ pixel:UInt32,_ expected:UInt32) -> Bool {
-            [0,8,16].allSatisfy { abs(Int((pixel >> $0)&255)-Int((expected >> $0)&255)) < 30 }
+            for shift in [0,8,16] {
+                let actual = Int((pixel >> shift) & 0xff)
+                let target = Int((expected >> shift) & 0xff)
+                if abs(actual-target) >= 30 { return false }
+            }
+            return true
         }
         func sample(_ image:CGImage,_ x:CGFloat,_ y:CGFloat) -> UInt32 {
             StudioRaster.sample(image,at:.init(x:x*CGFloat(image.width),y:y*CGFloat(image.height)))!

@@ -115,18 +115,27 @@ struct WindowSwitcherView: View {
                     list.indices.contains(i) ? (i,list[i]):nil
                 },id:\.item.id) { i,item in
                     if list.indices.contains(i) {
-                        let d = CGFloat(i-index)
-                        let side = min(g.size.width*(fan ? 0.40:0.352),g.size.height*1.50)
-                        tile(item,i)
-                            .frame(width:side,height:g.size.height*(fan ? 0.76:0.91))
-                            .scaleEffect(max(0.72,1-abs(d)*(fan ? 0.095:0.164)))
-                            .rotationEffect(.degrees(fan ? d*9:0),anchor:.bottom)
-                            .offset(x:d*side*(fan ? 0.32:0.95),y:fan ? abs(d)*11:0)
-                            .zIndex(3-abs(d))
+                        angledTile(item,i,area:g.size,fan:fan)
                     }
                 }
             }.frame(width:g.size.width,height:g.size.height).clipped()
         }
+    }
+    private func angledTile(_ item:DesktopWindow,_ i:Int,area:CGSize,fan:Bool) -> some View {
+        let distance = CGFloat(i-index)
+        let steps = abs(distance)
+        let width:CGFloat = min(area.width*(fan ? 0.40:0.352),area.height*1.50)
+        let height:CGFloat = area.height*(fan ? 0.76:0.91)
+        let scale:CGFloat = max(0.72,1-steps*(fan ? 0.095:0.164))
+        let rotation:Double = fan ? Double(distance)*9:0
+        let x:CGFloat = distance*width*(fan ? 0.32:0.95)
+        let y:CGFloat = fan ? steps*11:0
+        return tile(item,i)
+            .frame(width:width,height:height)
+            .scaleEffect(scale)
+            .rotationEffect(.degrees(rotation),anchor:.bottom)
+            .offset(x:x,y:y)
+            .zIndex(3-Double(steps))
     }
     private var dock: some View {
         ScrollViewReader { reader in
