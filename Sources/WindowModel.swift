@@ -71,6 +71,21 @@ struct DesktopWindow: Identifiable, Equatable, Sendable {
     }
 }
 
+enum DockStatusBadge {
+    static func display(_ text:String) -> String? {
+        let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        if value == "•" { return value }
+        let chars = value.hasSuffix("+") ? value.dropLast():value[...]
+        guard !chars.isEmpty,chars.allSatisfy({$0.isNumber}) else { return nil }
+        if let count = Int(chars) {
+            if count == 0 { return nil }
+            if count <= 99 { return value.hasSuffix("+") ? "\(count)+":String(count) }
+        }
+        return "99+"
+    }
+}
+
 struct WindowFilter: Equatable, Sendable {
     var currentSpace = false
     var currentDisplay = false

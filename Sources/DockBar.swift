@@ -109,9 +109,9 @@ private struct DockTileButton: View {
     var body: some View {
         Group {
             if slot.pinned,let item = slot.entry {
-                button.onDrag { DockTransfer.provider(item,profile:spec.profile.id) }
+                button.onDrag { state.beginDrag(); return DockTransfer.provider(item,profile:spec.profile.id) }
             } else if slot.role == .running,let url = slot.entry?.url {
-                button.onDrag { NSItemProvider(object:url as NSURL) }
+                button.onDrag { state.beginDrag(); return NSItemProvider(object:url as NSURL) }
             } else { button }
         }
         .overlay(alignment:.trailing) {
@@ -128,7 +128,11 @@ private struct DockTileButton: View {
             }
         }
         .onDrop(of:DockTransfer.accepted,isTargeted:$target) { providers in
-            DockTransfer.receive(providers,store:store,profile:spec.profile.id,before:slot.pinned ? slot.entry?.id:nil) {
+            if slot.role == .trash,providers.contains(where:{ $0.hasItemConformingToTypeIdentifier(DockTransfer.local.identifier) }) {
+                // Dropping a Dock pin here only removes the pin.
+                return DockTransfer.remove(providers,store:store,profile:spec.profile.id)
+            }
+            return DockTransfer.receive(providers,store:store,profile:spec.profile.id,before:slot.pinned ? slot.entry?.id:nil) {
                 DockTransfer.acceptFiles($0,at:slot,profile:spec.profile.id,hub:hub)
             }
         }
@@ -156,6 +160,11 @@ private struct DockTileButton: View {
                     }
                 }
                 .overlay { if target { RoundedRectangle(cornerRadius:u*0.24).strokeBorder(theme.accent,lineWidth:2) } }
+                .overlay(alignment:.bottomTrailing) {
+                    if let name = slot.entry?.browserBadge {
+                        BrowserBadge(name:name,side:max(12,u*0.36)).allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment:.topTrailing) {
                     if let app = slot.app, store.options.showBadges, let text = store.appBadges[app.processIdentifier], !text.isEmpty {
                         Text(text).foregroundStyle(.white).font(.system(size:max(9,u*0.2),weight:.bold))
@@ -166,8 +175,8 @@ private struct DockTileButton: View {
                 .overlay {
                     if let app = slot.app {
                         let sign: CGFloat = g.edge == .right ? 1:-1
-                        let color = store.options.tint.flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
-                        DockRunningMark(marker:store.options.marker,theme:theme,color:color,
+                        let color = store.options.tint(in:spec.profile).flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
+                        DockRunningMark(marker:store.options.marker(in:spec.profile),theme:theme,color:color,
                                         windows:store.windowCounts[app.processIdentifier] ?? 1,
                                         selected:selected,vertical:g.edge.vertical)
                             .offset(x:g.edge.vertical ? (u*0.5+2.5)*sign:0,y:g.edge.vertical ? 0:u*0.5+2.5)
@@ -263,6 +272,7 @@ struct DockBaseMenu: View {
             Button(tr("Роздільник","Divider")) { store.add(.init(kind:.divider),profile:profile) }
             Button(tr("Віджети…","Widgets…")) { store.options.selected = profile; store.displaySettings(.dockWidgets) }
         }
+        Button(tr("Улюбленці…","Pets…","Питомцы…")) { store.options.selected = profile;store.displaySettings(.dockPets) }
         Button(tr("Теми та значки…","Themes & icons…")) { store.options.selected = profile; store.displaySettings(.dockThemes) }
         Button(tr("Налаштувати Dock…","Configure Dock…")) { store.options.selected = profile; store.settings() }
     }
@@ -275,17 +285,41 @@ private struct DockSlotMenu: View {
     let store: DockStore
     private var profile: UUID { state.layout.profile.id }
 
+    private func direct(_ action:Player.DockAction,to app:NSRunningApplication) {
+        state.owner?.hub.player.direct(action,to:app) { [weak store] in
+            store?.notify(tr("Команда недоступна","Control unavailable","Управление недоступно"))
+        }
+    }
+
     var body: some View {
         if let app = slot.app {
+            if let player = state.owner?.hub.player,player.controls(app) {
+                Button { direct(.previous,to:app) } label: { Label(tr("Попередня композиція","Previous track","Предыдущий трек"),systemImage:"backward.fill") }
+                Button { direct(.toggle,to:app) } label: { Label(tr("Грати або призупинити","Play or pause","Пуск или пауза"),systemImage:"playpause.fill") }
+                Button { direct(.next,to:app) } label: { Label(tr("Наступна композиція","Next track","Следующий трек"),systemImage:"forward.fill") }
+                Divider()
+            }
             Button(tr("Усі вікна","All windows")) { state.owner?.applicationWindows(state,index,app,false) }
             if app.isHidden { Button(tr("Показати", "Show")) { app.unhide(); app.activate() } }
             else { Button(tr("Сховати", "Hide")) { app.hide() } }
-            if app.bundleIdentifier != "com.apple.finder" { Button(tr("Вийти","Quit")) { app.terminate() } }
+            if NSEvent.modifierFlags.contains(.option) {
+                Button(app.bundleIdentifier == "com.apple.finder" ? tr("Перезапустити Finder…","Relaunch Finder…","Перезапустить Finder…"):
+                        tr("Завершити примусово…","Force Quit…","Завершить принудительно…"),role:.destructive) {
+                    store.confirmQuit(app)
+                }
+            } else if app.bundleIdentifier != "com.apple.finder" {
+                Button(tr("Вийти","Quit")) { app.terminate() }
+            }
         }
         if let path = slot.appPath {
-            if let browser = slot.entry, ["Google Chrome","Chromium","Microsoft Edge","Brave Browser"].contains(URL(fileURLWithPath:path).deletingPathExtension().lastPathComponent) {
+            if let browser = slot.entry,let url = browser.url,DockBrowser(app:url) != nil {
                 Button(tr("Нове вікно","New window")) { store.open(browser,fresh:true) }
                 Button(tr("Приватне вікно","Private window")) { store.open(browser,incognito:true) }
+                if slot.pinned {
+                    Button(tr("Профілі…","Browser profiles…","Профили браузера…")) {
+                        store.options.selected = profile;store.editing = browser.id;store.settings()
+                    }
+                }
             }
             Button(tr("Вибрати значок…","Choose icon…")) { store.pickIcon(path,profile:profile) }
             if slot.stamp != nil || store.options.customIcons[path] != nil {
@@ -300,6 +334,9 @@ private struct DockSlotMenu: View {
         }
         if slot.role == .trash {
             Button(tr("Відкрити Смітник","Open Trash")) { store.openTrash() }
+            if store.options.flag("trash.status") {
+                Button(tr("Оновити стан","Refresh status","Обновить состояние")) { store.trash.check(retry:true) }
+            }
             Button(tr("Спорожнити Смітник…","Empty Trash…")) { store.emptyTrash() }
         }
         if slot.pinned, let entry = slot.entry {

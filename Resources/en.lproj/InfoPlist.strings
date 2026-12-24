@@ -1,5 +1,5 @@
 "Аудіофайли" = "Audio files";
-"NSAppleEventsUsageDescription" = "Notchly controls your player or browser and shows the current track. If you choose, it can also count unread Mail messages or ask Finder to empty the Trash.";
+"NSAppleEventsUsageDescription" = "Notchly controls your player or browser and shows the current track. If you choose, it can also count unread Mail messages or ask Finder whether the Trash is empty or tell it to empty the Trash.";
 "NSCalendarsFullAccessUsageDescription" = "Notchly shows selected calendar events and upcoming meetings in your Dock widgets.";
 "NSRemindersFullAccessUsageDescription" = "Notchly lets you view, add and complete reminders in the Dock.";
 "NSContactsUsageDescription" = "Choose contacts for quick calls and messages in your Dock.";

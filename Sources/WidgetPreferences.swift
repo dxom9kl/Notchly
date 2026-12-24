@@ -23,8 +23,8 @@ struct AccessPreferences: SettingsPart {
             tray.refresh()
         }
         if !tray.allowed {
-            accessibilityRequest(tray,detail:tr("Керує вікнами та значками в рядку меню.",
-                                               "Manage windows and menu bar icons.","Управление окнами и значками в строке меню."))
+            accessibilityRequest(tray,detail:tr("Дозволяє керувати вікнами, значками, клавішами гучності та яскравості.",
+                                               "Use windows, menu bar icons, volume and brightness keys.","Для управления окнами, значками и клавишами громкости и яркости."))
         }
         group {
             permission(tr("Календар","Calendar"),EKEventStore.authorizationStatus(for:.event) == .fullAccess,"Calendars")

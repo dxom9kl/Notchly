@@ -40,6 +40,20 @@ enum DockTransfer {
             else { store.drop(list, profile:profile,before:before) }
         }
     }
+    /// Only the local representation is accepted. A Finder drop onto this
+    /// target can never delete a file or a third-party item.
+    static func remove(_ providers:[NSItemProvider],store:DockStore,profile:UUID) -> Bool {
+        guard let provider = providers.first(where:{ $0.hasItemConformingToTypeIdentifier(local.identifier) }) else { return false }
+        provider.loadDataRepresentation(forTypeIdentifier:local.identifier) { data,_ in
+            guard let data,let item = try? JSONDecoder().decode(Mark.self,from:data),item.profile == profile else { return }
+            Task { @MainActor in
+                store.changeProfile(profile) { $0.items.removeAll(where:{ $0.id == item.id }) }
+                if store.editing == item.id { store.editing = nil }
+            }
+        }
+        return true
+    }
+
     @discardableResult
     static func urls(_ providers: [NSItemProvider], deliver: @escaping ([URL]) -> Void) -> Bool {
         let matching = providers.filter { $0.canLoadObject(ofClass:NSURL.self) }
@@ -72,10 +86,10 @@ enum DockTransfer {
             sheet.addButton(withTitle:tr("Перемістити", "Move"))
             NSApp.activate(ignoringOtherApps:true)
             guard sheet.runModal() == .alertSecondButtonReturn else { return }
-            NSWorkspace.shared.recycle(files) { _,error in
+            NSWorkspace.shared.recycle(files) { moved,error in
                 Task { @MainActor in
                     if error != nil { store.notify(tr("Перевір права доступу до файлів.", "Check file access.")) }
-                    else { store.trashFull = true }
+                    if !moved.isEmpty { store.trash.record(full:true) }
                 }
             }
             return

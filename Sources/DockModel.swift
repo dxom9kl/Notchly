@@ -255,6 +255,8 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
     var icons: DockIcons = .original
     var synchronizeIcons: Bool?
     var iconPack: UUID?
+    var marker: DockMarker?
+    var markerTint: String?
     func style(for theme:DockTheme) -> DockIcons {
         guard synchronizeIcons ?? (icons == .original) else { return icons }
         switch theme {
@@ -330,6 +332,14 @@ struct DockOptions: Codable, Equatable, Sendable {
     var locations: [String:DockPlacement] = [:]
     var marker = DockMarker.theme
     var tint: String?
+    func marker(in profile:DockProfile) -> DockMarker { profile.marker ?? marker }
+    func tint(in profile:DockProfile) -> String? { profile.marker == nil ? tint:profile.markerTint }
+    var wantsWindowCount:Bool {
+        marker(in:active) == .windows || locations.values.contains { location in
+            guard let p = profiles.first(where:{ $0.id == location.profile }) else { return false }
+            return marker(in:p) == .windows
+        }
+    }
     var pet = DockPet.automatic
     var popover = DockPopupStyle.liquid
     var agentDisplay: String?
@@ -366,12 +376,64 @@ struct DockOptions: Codable, Equatable, Sendable {
         case .main: main
         case .builtIn: builtIn
         case .external: !builtIn
-        case .custom: locations[screen]?.enabled ?? false
+        case .custom: locations[screen]?.enabled ?? flag("newDisplay")
         }
+    }
+
+    /// Display UUIDs survive a change of arrangement. Only the first
+    /// occurrence of a mirrored display should own a window.
+    func targetDisplays(_ connected:[(key:String,builtIn:Bool)]) -> [String] {
+        guard let primary = connected.first?.key else { return [] }
+        var seen = Set<String>()
+        let selected = connected.compactMap { display -> String? in
+            guard seen.insert(display.key).inserted,
+                  shows(screen:display.key,main:display.key == primary,builtIn:display.builtIn) else { return nil }
+            return display.key
+        }
+        if displays == .custom { return selected }
+        return selected.isEmpty ? [primary]:selected
+    }
+    mutating func useDisplays(_ scope:DockScreens,connected:[(key:String,builtIn:Bool)]) {
+        if scope == .custom {
+            for screen in connected where locations[screen.key] == nil {
+                let visible = shows(screen:screen.key,main:connected.first?.key == screen.key,builtIn:screen.builtIn)
+                locations[screen.key] = DockPlacement(enabled:visible)
+            }
+        }
+        displays = scope
+    }
+
+    /// One import destination, even after the workspace was renamed.
+    /// Reuse existing pin IDs and preserve local groups and custom entries.
+    mutating func importSystem(_ pins:[DockEntry]) {
+        let key = "space.imported"
+        let previous = preferences[key].flatMap(UUID.init(uuidString:))
+        var p = profiles.first { $0.id == previous } ?? DockProfile(.empty)
+        if !profiles.contains(where:{ $0.id == p.id }) { p.name = "macOS" }
+        var updated = [DockEntry]()
+        var seen = Set<String>()
+        let known = Dictionary(p.items.compactMap { item in item.pinKey.map { ($0,item) } },uniquingKeysWith:{ a,_ in a })
+        for item in pins {
+            guard item.valid,let pin = item.pinKey,seen.insert(pin).inserted else { continue }
+            updated.append(known[pin] ?? item)
+        }
+        guard !updated.isEmpty else { return }
+        for item in p.items where item.pinKey.map({ !seen.contains($0) }) ?? true { updated.append(item) }
+        p.items = updated
+        p.sanitize()
+        if let index = profiles.firstIndex(where:{ $0.id == p.id }) { profiles[index] = p }
+        else { profiles.append(p) }
+        preferences[key] = p.id.uuidString
+        selected = p.id
     }
 
     mutating func create(_ template: DockTemplate, applications: [String] = []) {
         var p = DockProfile(template, applications: applications)
+        if template == .personal {
+            p.items.removeAll { $0.kind == .widget }
+            let home:[DockWidget] = [.weather,.track,.favorites,.yearDots]
+            p.items += home.map(DockEntry.widget)
+        }
         let count = profiles.filter { $0.name.hasPrefix(p.name) }.count
         if count > 0 { p.name += " \(count + 1)" }
         profiles.append(p)
@@ -388,15 +450,20 @@ struct DockOptions: Codable, Equatable, Sendable {
     mutating func remove(_ id: UUID) {
         guard profiles.count > 1 else { return }
         profiles.removeAll { $0.id == id }
+        preferences["space.key."+id.uuidString] = nil
+        if preferences["space.imported"] == id.uuidString { preferences["space.imported"] = nil }
         if selected == id { selected = profiles[0].id }
         for key in Array(locations.keys) where locations[key]?.profile == id {
             locations[key]?.profile = nil
         }
     }
-    mutating func cycle(by n: Int = 1) {
+    mutating func cycle(by n:Int = 1,on screen:String? = nil) {
         guard !profiles.isEmpty else { return }
-        let current = profiles.firstIndex { $0.id == selected } ?? 0
-        selected = profiles[(current + (n % profiles.count) + profiles.count) % profiles.count].id
+        let local = screen.flatMap { locations[$0]?.profile }
+        let current = profiles.firstIndex { $0.id == (local ?? selected) } ?? 0
+        let next = profiles[(current + (n % profiles.count) + profiles.count) % profiles.count].id
+        if let screen,local != nil { locations[screen]?.profile = next }
+        else { selected = next }
     }
 
     mutating func sanitize() {
@@ -429,6 +496,8 @@ struct DockOptions: Codable, Equatable, Sendable {
                 }
                 if let name = raw["theme"] as? String, DockTheme(rawValue: name) == nil { raw["theme"] = DockTheme.glass.rawValue }
                 if let name = raw["icons"] as? String, DockIcons(rawValue: name) == nil { raw["icons"] = DockIcons.original.rawValue }
+                if let id = raw["iconPack"] as? String,UUID(uuidString:id) == nil { raw["iconPack"] = nil }
+                if let key = raw["marker"] as? String,DockMarker(rawValue:key) == nil { raw["marker"] = nil }
                 if let d = try? JSONSerialization.data(withJSONObject: raw),
                    let profile = try? decoder.decode(DockProfile.self, from: d) { valid.append(profile) }
             }

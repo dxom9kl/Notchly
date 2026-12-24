@@ -62,7 +62,15 @@ final class DockBarState: ObservableObject {
     @Published var snowCleared: TimeInterval = 0
     var hoverIndex: Int?
     var fullScreen = false
-    var menuOpen = false
+    private var presence = DockPresence()
+    private var dragEnd:Task<Void,Never>?
+    private var insideBar = false
+    var interacting:Bool { presence.busy || keyboardApp != nil }
+    private var mayConceal:Bool {
+        guard let owner,shown else { return false }
+        return presence.canConceal(automatic:owner.store.options.autoHide || fullScreen,inside:insideBar,
+                                   edge:isAtEdge,popup:owner.popup.display == layout.screen,keyboard:keyboardApp != nil)
+    }
     weak var owner: DockController?
     private var conceal: Task<Void,Never>?
     private var hiding: Task<Void,Never>?
@@ -89,6 +97,9 @@ final class DockBarState: ObservableObject {
         conceal?.cancel(); conceal = nil
         reveal?.cancel(); reveal = nil
         hover?.cancel()
+        dragEnd?.cancel(); dragEnd = nil
+        presence = DockPresence()
+        insideBar = false
         pointer = nil; hoverIndex = nil
         shown = false
         panel.ignoresMouseEvents = true
@@ -116,11 +127,37 @@ final class DockBarState: ObservableObject {
             self?.reaction = 0
         }
     }
+    func menu(_ id:ObjectIdentifier,began:Bool,at point:CGPoint) {
+        let associated = layout.geometry.box.insetBy(dx:-4,dy:-4).contains(point) || insideBar ||
+            (owner?.popup.display == layout.screen && owner?.popup.box.contains(point) == true)
+        presence.tracking(id,began:began,originatesHere:associated)
+        if presence.busy { hover?.cancel() }
+    }
+    func beginDrag() {
+        guard !presence.dragging else { return }
+        presence.drag(true)
+        hover?.cancel()
+        conceal?.cancel(); conceal = nil
+        // AppKit consumes mouseUp in some dragging sessions and on Esc.
+        // Check only while a button is actually held.
+        dragEnd = Task { [weak self] in
+            while NSEvent.pressedMouseButtons & 1 != 0 {
+                do { try await Task.sleep(for:.milliseconds(140)) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            self?.endDrag()
+            self?.owner?.track()
+        }
+    }
+    func endDrag() {
+        guard presence.dragging else { return }
+        dragEnd?.cancel(); dragEnd = nil
+        presence.drag(false)
+    }
     func track(_ point: CGPoint) {
         guard let owner else { return }
         let options = owner.store.options
         let edge = layout.atEdge(point)
-        let kept = owner.popup.display == layout.screen || menuOpen || keyboardApp != nil
         if !shown && (options.autoHide || fullScreen) {
             if edge && !isAtEdge {
                 if options.immediate { show() }
@@ -142,18 +179,21 @@ final class DockBarState: ObservableObject {
         if overPet != friendHover { friendHover = overPet }
         let near = g.box.insetBy(dx:-3,dy:-3).contains(point)
         var inside = near || overPet
-        if !near && pointer != nil {
+        if !inside && pointer != nil {
             // Holding the pointer over a raised icon keeps the row open.
             let reach = 7+g.amplification*g.unit
             let expanded = g.box.insetBy(dx:g.edge.vertical ? -reach:-5,dy:g.edge.vertical ? -5:-reach)
             inside = expanded.contains(point) && layout.frame.contains(point)
         }
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
-        if (options.autoHide || fullScreen) && !inside && !edge && !kept {
+        insideBar = inside
+        if mayConceal {
             if conceal == nil {
                 conceal = Task { [weak self] in
                     do { try await Task.sleep(for:.milliseconds(485)) } catch { return }
-                    self?.hide(immediate:false)
+                    guard let self else { return }
+                    conceal = nil
+                    if mayConceal { hide(immediate:false) }
                 }
             }
         } else { conceal?.cancel(); conceal = nil }
@@ -164,11 +204,12 @@ final class DockBarState: ObservableObject {
         if index != hoverIndex {
             hover?.cancel()
             hoverIndex = index
-            if keyboardApp == nil,let index, layout.slots.indices.contains(index),let app = layout.slots[index].app, options.flag("windows.hover",true) {
+            if let index,layout.slots.indices.contains(index),layout.slots[index].role == .trash { owner.store.trash.check() }
+            if !interacting,let index, layout.slots.indices.contains(index),let app = layout.slots[index].app, options.flag("windows.hover",true) {
                 let delay = options.hoverDelay
                 hover = Task { [weak self] in
                     do { try await Task.sleep(for:.seconds(delay)) } catch { return }
-                    guard let self, let owner = self.owner, !menuOpen, !owner.popup.showing || owner.popup.hover,
+                    guard let self, let owner = self.owner, !interacting, !owner.popup.showing || owner.popup.hover,
                           layout.slots.indices.contains(index),layout.slots[index].app == app else { return }
                     owner.applicationWindows(self, index, app, true)
                 }
@@ -190,6 +231,9 @@ final class DockController {
     private var monitors = [Any]()
     private var pendingLayout: Task<Void,Never>?
     private var leave: Task<Void,Never>?
+    private var screenCheck:Task<Void,Never>?
+    private var covered = Set<String>()
+    private var checksFullScreen = false
     private var serving = false
     var resting = false { didSet { if oldValue != resting { update() } } }
     var capturing = false { didSet { if oldValue != capturing { update() } } }
@@ -209,9 +253,19 @@ final class DockController {
             update()
         }.store(in:&updates)
         let center = NotificationCenter.default
+        center.publisher(for:NSMenu.didBeginTrackingNotification)
+            .merge(with:center.publisher(for:NSMenu.didEndTrackingNotification))
+            .sink { [weak self] event in
+                guard let self,serving,let menu = event.object as? NSMenu else { return }
+                let begins = event.name == NSMenu.didBeginTrackingNotification
+                let point = NSEvent.mouseLocation
+                for bar in bars.values { bar.menu(ObjectIdentifier(menu),began:begins,at:point) }
+                track()
+            }.store(in:&updates)
         NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didActivateApplicationNotification)
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 self?.clearance.connect()
+                self?.checkDisplays()
                 self?.queue()
             }.store(in:&updates)
         center.publisher(for:NSApplication.didChangeScreenParametersNotification)
@@ -219,6 +273,7 @@ final class DockController {
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 self?.popup.hide(immediate:true)
                 self?.update()
+                self?.checkDisplays()
             }.store(in:&updates)
         hub.$language.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         store.$running.map { _ in () }.merge(with:store.$revision.map { _ in () },store.$trashFull.map { _ in () })
@@ -232,6 +287,7 @@ final class DockController {
         }.store(in:&updates)
         store.$activePID.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.switcher.refreshBadges() }.store(in:&updates)
+        popup.didOpen = { [weak self] in self?.track() }
         popup.didClose = { [weak self] in
             guard let self else { return }
             switcher.clearPreview()
@@ -268,7 +324,8 @@ final class DockController {
         clearance.release()
         switcher.stop()
         pendingLayout?.cancel()
-        leave?.cancel()
+        screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); checksFullScreen = false
+        leave?.cancel(); leave = nil
         popup.hide(immediate:true)
         for bar in bars.values { bar.hide(immediate:true) }
         bars.removeAll()
@@ -285,28 +342,48 @@ final class DockController {
             self?.update()
         }
     }
+    private func checkDisplays() {
+        screenCheck?.cancel()
+        guard serving,checksFullScreen else { covered.removeAll();return }
+        // Wait for the Space transition. Ordinary icon updates, pointer
+        // movement and animation frames never query the window server.
+        screenCheck = Task { [weak self] in
+            do { try await Task.sleep(for:.milliseconds(240)) } catch { return }
+            let screens = Dictionary(NSScreen.screens.map { ($0.dockKey,WindowSystem.display($0)) },
+                                     uniquingKeysWith:{ a,_ in a })
+            let next = await Task.detached(priority:.utility) {
+                DockPresence.covered(screens,by:DockPresence.visibleBounds())
+            }.value
+            guard !Task.isCancelled,let self,self.serving,next != self.covered else { return }
+            covered = next
+            update()
+        }
+    }
     private func update() {
-        systemDock.refresh(store)
-        hub.widgets.sync(hub)
+        let screens = NSScreen.screens
         let options = store.options
-        guard options.enabled, !resting, !capturing else { stop(); return }
+        let keys = options.targetDisplays(screens.map { ($0.dockKey,$0.internalPanel) })
+        let targets = keys.compactMap { key in screens.first { $0.dockKey == key } }
+        // If the user disables the last custom display, restore their
+        // system Dock immediately. Suspension during capture is temporary.
+        if !screens.isEmpty || !options.enabled {
+            systemDock.refresh(store,hasPanel:!targets.isEmpty)
+        }
+        hub.widgets.sync(hub)
+        guard options.enabled, !resting, !capturing, !targets.isEmpty else { stop(); return }
         if !serving { serving = true; store.start(); listen() }
+        if checksFullScreen != options.hideInFullScreen {
+            checksFullScreen = options.hideInFullScreen
+            checkDisplays()
+        }
         store.updateEnergy()
         switcher.refreshBadges()
-        let screens = NSScreen.screens
-        let primary = screens.first?.dockKey
-        let allowed = screens.filter {
-            options.shows(screen:$0.dockKey,main:$0.dockKey == primary,builtIn:$0.internalPanel)
-        }
-        let targets = allowed.isEmpty ? Array(screens.prefix(1)) : allowed
         var rendered = Set<String>()
         var reserved:[String:WindowClearance] = [:]
         for screen in targets {
-            // In a full-screen space macOS removes the menu inset. Respect
-            // autohiding menu bars in a regular space.
-            let full = options.hideInFullScreen && NSApp.currentSystemPresentationOptions.contains(.fullScreen)
-                && screen.visibleFrame.maxY >= screen.frame.maxY-1
             let key = screen.dockKey
+            let full = options.hideInFullScreen && (covered.contains(key) ||
+                (screens.count == 1 && NSApp.currentSystemPresentationOptions.contains(.fullScreen)))
             rendered.insert(key)
             var profile = options.profile(on:key)
             if let preview = store.previewing,profile.id == options.selected { profile.theme = preview }
@@ -327,7 +404,10 @@ final class DockController {
             }
             let entered = full && !bar.fullScreen
             bar.fullScreen = full
-            if entered { bar.hide(immediate:true) }
+            if entered {
+                if popup.display == key { popup.hide(immediate:true) }
+                bar.hide(immediate:true)
+            }
             else if (!options.autoHide && !full) || bar.shown { bar.show() }
             if !options.autoHide && !full && options.flag("dock.reserve") {
                 let amount = layout.geometry.cross+10
@@ -350,6 +430,8 @@ final class DockController {
             }
             if let entry = expandedWidget, !entries.contains(where:{ $0.id == entry.id }) { entries.append(entry) }
         }
+        store.trash.use(serving && store.options.showTrash && store.options.flag("trash.status") &&
+            bars.values.contains { bar in bar.shown && bar.layout.slots.contains { $0.role == .trash } })
         store.local.use(Set(entries.compactMap(\.localID)),saving:store.batterySaver)
         hub.widgets.update(entries.filter { $0.widget != nil },hub:hub,expanded:expandedWidget?.widget?.monitor == true)
     }
@@ -380,16 +462,20 @@ final class DockController {
         if store.reservedFrames != areas { store.reservedFrames = areas; onLayout() }
     }
     private func listen() {
-        let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDragged,.rightMouseDragged]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching:moves,handler:{ [weak self] _ in self?.track() }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in self?.track(); return e }) { monitors.append(m) }
+        let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDragged,.rightMouseDragged,.leftMouseUp]
+        if let m = NSEvent.addGlobalMonitorForEvents(matching:moves,handler:{ [weak self] event in self?.track(event) }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in self?.track(e); return e }) { monitors.append(m) }
     }
-    func track() {
+    func track(_ event:NSEvent? = nil) {
         guard serving else { return }
         let point = NSEvent.mouseLocation
-        for bar in bars.values { bar.track(point) }
+        for bar in bars.values {
+            if event?.type == .leftMouseUp { bar.endDrag() }
+            if event?.type == .leftMouseDragged && (bar.pointer != nil || bar.layout.geometry.box.contains(point)) { bar.beginDrag() }
+            bar.track(point)
+        }
         if popup.hover, let screen = popup.display, let bar = bars[screen],
-           !popup.box.insetBy(dx:-6,dy:-6).contains(point), bar.pointer == nil {
+           !popup.box.insetBy(dx:-6,dy:-6).contains(point), bar.pointer == nil, !bar.interacting {
             if leave == nil {
                 leave = Task { [weak self] in
                     do { try await Task.sleep(for:.milliseconds(300)) } catch { return }

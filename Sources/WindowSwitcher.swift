@@ -112,21 +112,34 @@ final class WindowSwitcher {
     }
     func refreshBadges() {
         refreshTask?.cancel()
-        guard barShowing,store.options.enabled,
-              store.options.showBadges && AXIsProcessTrusted() || store.options.marker == .windows else { return }
+        guard barShowing,store.options.enabled else { return }
+        let badges = store.options.showBadges && AXIsProcessTrusted()
+        let count = store.options.wantsWindowCount
+        let extras = store.options.showRunning && store.options.flag("accessories")
+        if !badges && !store.appBadges.isEmpty { store.appBadges = [:] }
+        if !count && !store.windowCounts.isEmpty { store.windowCounts = [:] }
+        if !extras { store.includeWindows([]) }
+        guard badges || count || extras else { return }
         let apps = store.running
         let paths = Dictionary(apps.compactMap { app in app.bundleURL.map { ($0.path,app.processIdentifier) } },uniquingKeysWith:{ a,_ in a })
-        let count = store.options.marker == .windows
-        let badges = store.options.showBadges
+        let other = extras ? NSWorkspace.shared.runningApplications.filter {
+            $0.activationPolicy == .accessory && $0 != NSRunningApplication.current && $0.bundleURL != nil && !$0.isTerminated
+        }:[]
         let saving = store.batterySaver
         refreshTask = Task { [weak self] in
             do { try await Task.sleep(for:.milliseconds(saving ? 930:300)) } catch { return }
             let values = await Task.detached(priority:.utility) {
                 let labels = badges ? WindowSystem.badges(paths):[:]
-                let counts = count ? Dictionary(grouping:WindowSystem.read(apps).filter { $0.number != nil },by:\.pid).mapValues(\.count):[:]
-                return (labels,counts)
+                let windows = count || extras ? WindowSystem.read(apps+other).filter { $0.number != nil }:[]
+                let counts = count ? Dictionary(grouping:windows,by:\.pid).mapValues(\.count):[:]
+                let owners = Set(other.map(\.processIdentifier))
+                let visible = Set(windows.filter {
+                    owners.contains($0.pid) && $0.current && $0.frame.width >= 150 && $0.frame.height >= 100
+                }.map(\.pid))
+                return (labels,counts,visible)
             }.value
             guard let self, !Task.isCancelled else { return }
+            if extras { store.includeWindows(values.2) }
             if store.appBadges != values.0 { store.appBadges = values.0 }
             if store.windowCounts != values.1 { store.windowCounts = values.1 }
             // Update badges when messages arrive without an activation.

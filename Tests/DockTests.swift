@@ -12,12 +12,47 @@ struct DockTests {
         var o = DockOptions(applications: apps)
         precondition(!o.enabled && o.shows(screen: "1", main: true, builtIn: false))
         o.enabled = true
+        var markers = o
+        markers.marker = .windows
+        markers.tint = "ef4325"
+        precondition(markers.wantsWindowCount && markers.marker(in:markers.active) == .windows)
+        markers.active.marker = .glow
+        markers.active.markerTint = "54aa38"
+        precondition(!markers.wantsWindowCount && markers.tint(in:markers.active) == "54aa38")
+        let testedMarkers = try JSONEncoder().encode(markers)
+        precondition(DockOptions.decode(testedMarkers) == markers)
+        markers.active.marker = nil
+        precondition(markers.wantsWindowCount && markers.tint(in:markers.active) == "ef4325")
         var custom = o
         let imported = DockEntry(kind:.widget,value:"user.build.1",options:["localName":"Build","localWidth":"2.5"])
         precondition(custom.active.add(imported) && imported.label == "Build" && imported.units == 2.5)
         let restored = try JSONEncoder().encode(custom)
         precondition(DockOptions.decode(restored)?.active.items.last?.localID == "build.1")
         precondition(!custom.active.add(DockEntry(kind:.widget,value:"user.../etc")))
+        let importedSet = [DockEntry.app(apps[0]),.app(apps[1])]
+        var fromSystem = DockOptions()
+        fromSystem.importSystem(importedSet + importedSet)
+        precondition(fromSystem.profiles.count == 2 && fromSystem.active.items.count == 2)
+        let originalID = fromSystem.active.items[0].id
+        fromSystem.active.name = "Local"
+        let group = DockEntry(kind:.group,value:"",alias:"Tools",members:apps)
+        fromSystem.active.add(group)
+        fromSystem.active.items[0].alias = "Editor"
+        fromSystem.importSystem(importedSet.reversed().map { DockEntry.app($0.value) })
+        precondition(fromSystem.profiles.count == 2 && fromSystem.active.name == "Local")
+        precondition(fromSystem.active.items[1].id == originalID && fromSystem.active.items[1].alias == "Editor")
+        precondition(fromSystem.active.items.last == group)
+        precondition(DockTemplate.allCases.count == 8)
+        var signatures = Set<[DockWidget]>()
+        for template in DockTemplate.allCases where template != .empty {
+            var set = DockOptions()
+            set.create(template,applications:apps)
+            let widgets = set.active.items.compactMap(\.widget)
+            precondition(!widgets.isEmpty && signatures.insert(widgets).inserted)
+            set.active.items = []
+            set.create(template,applications:apps)
+            precondition(set.active.items.compactMap(\.widget) == widgets)
+        }
         let original = o.active
         precondition(!o.active.add(.app(apps[0])))
         let new = DockEntry.widget(.world)
@@ -38,6 +73,27 @@ struct DockTests {
         o.displays = .custom
         precondition(o.shows(screen:"A",main:false,builtIn:false) && !o.shows(screen:"B",main:true,builtIn:true))
         precondition(o.profile(on: "A").id == original.id && o.profile(on: "B").id == o.selected)
+        var displays = o
+        let connected = [(key:"A",builtIn:true),(key:"B",builtIn:false),(key:"B",builtIn:false)]
+        displays.displays = .all
+        precondition(displays.targetDisplays(connected) == ["A","B"] && displays.targetDisplays([]).isEmpty)
+        displays.displays = .external
+        precondition(displays.targetDisplays(connected) == ["B"] && displays.targetDisplays([connected[0]]) == ["A"])
+        displays.locations.removeAll()
+        displays.useDisplays(.custom,connected:connected)
+        precondition(displays.targetDisplays(connected) == ["B"])
+        displays.locations["B"]?.enabled = false
+        precondition(displays.targetDisplays(connected).isEmpty)
+        displays.setFlag("newDisplay",true)
+        precondition(displays.targetDisplays(connected+[("C",false)]) == ["C"])
+        displays.locations["A"]?.profile = original.id
+        displays.locations["A"]?.enabled = true
+        displays.cycle(on:"A")
+        precondition(displays.profile(on:"A").id == o.selected && displays.selected == o.selected)
+        displays.cycle(by:-1,on:"C")
+        precondition(displays.profile(on:"A").id == o.selected && displays.selected == original.id)
+        displays.cycle(by:-1,on:"A")
+        precondition(displays.profile(on:"A").id == original.id && displays.selected == original.id)
         o.duplicate()
         let copy = o.active
         o.cycle()

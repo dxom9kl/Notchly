@@ -24,6 +24,9 @@ struct DockSettings: SettingsPart {
     @State private var tour = false
     @State private var replaceDock = false
     @State private var renaming = false
+    @State private var choosingApps = false
+    @State private var removing = false
+    @StateObject private var listener = KeyListener()
     @State private var name = ""
     @State private var screens = NSScreen.screens
     private var profile: DockProfile { store.options.active }
@@ -82,10 +85,34 @@ struct DockSettings: SettingsPart {
     @ViewBuilder private var workspaces:some View {
         DockHero(hub:hub,store:store)
         heading(tr("Робочий простір","Workspace"))
-        group { workspaceControls; divider; entries }
+        group {
+            workspaceControls
+            divider
+            entries
+            divider
+            workspaceKey
+        }
         if let id = store.editing,let item = profile.items.first(where:{ $0.id == id }) {
             DockEntryEditor(store:store,profile:selected,entry:item).id(id)
         }
+        DockAvailability(store:store,hub:hub)
+    }
+
+    private var workspaceKey:some View {
+        let id = selected
+        let key = store.options.spaceShortcut(id)
+        let taken = store.spaceConflicts.contains(id) || (key.isSet && key.belongsToSystem)
+        let message = taken ? tr("Ця комбінація зайнята. Вибери іншу.","Shortcut in use. Choose another.","Сочетание занято. Выбери другое."):
+            tr("Перехід на дисплеї під курсором, коли Dock увімкнено.",
+               "Switch on the display under the pointer when the Dock is on.",
+               "Переключает раздел на экране под курсором, пока Dock включён.")
+        return row(tr("Перейти до розділу","Switch to this workspace","Открыть этот раздел"),message) {
+            KeyRecorder(combo:Binding(get:{store.options.spaceShortcut(id)},set:{ combo in
+                if !store.options.setSpaceShortcut(combo,for:id) {
+                    store.notify(tr("Ця комбінація зайнята. Вибери іншу.","Shortcut in use. Choose another.","Сочетание занято. Выбери другое."))
+                }
+            }),name:.selectWorkspace,listener:listener)
+        }.id(id)
     }
 
     private var workspaceControls: some View {
@@ -94,6 +121,13 @@ struct DockSettings: SettingsPart {
             Button { name = profile.name; renaming = true } label: { Image(systemName:"pencil") }
                 .help(tr("Перейменувати","Rename")).popover(isPresented:$renaming) {
                     HStack {
+                        Menu {
+                            ForEach(["house.fill","briefcase.fill","paintpalette.fill","star.fill","gamecontroller.fill","film.fill",
+                                     "chevron.left.forwardslash.chevron.right","cup.and.saucer.fill","book.fill","moon.stars.fill",
+                                     "hammer.fill","heart.fill","person.fill","graduationcap.fill","headphones","camera.fill"],id:\.self) { symbol in
+                                Button { store.options.active.symbol = symbol } label:{ Image(systemName:symbol) }
+                            }
+                        } label:{ Image(systemName:profile.symbol) }.fixedSize()
                         TextField(tr("Назва","Name"),text:$name).frame(width:165)
                         Button(tr("Готово","Done")) { store.changeProfile(selected) { $0.name = name }; renaming = false }.keyboardShortcut(.defaultAction)
                     }.padding(14)
@@ -111,7 +145,7 @@ struct DockSettings: SettingsPart {
             Button { removeProfile = selected } label: { Image(systemName:"trash") }
                 .disabled(store.options.profiles.count <= 1)
                 .help(tr("Видалити простір","Delete workspace"))
-                .confirmationDialog(tr("Видалити «\(profile.name)»?", "Delete “\(profile.name)”?"),
+                .confirmationDialog(tr("Видалити «\(profile.name)»?", "Delete “\(profile.name)”?", "Удалить раздел «\(profile.name)»?"),
                                     isPresented:Binding(get:{ removeProfile != nil },set:{ if !$0 { removeProfile = nil } }),
                                     titleVisibility:.visible,presenting:removeProfile) { id in
                     Button(tr("Видалити","Delete"),role:.destructive) { store.options.remove(id) }
@@ -132,7 +166,8 @@ struct DockSettings: SettingsPart {
                 }
             }
             HStack(spacing:8) {
-                Button { store.selectFiles(onlyApps:true) } label: { Label(tr("Програми","Apps"),systemImage:"plus") }
+                Button { choosingApps = true } label: { Label(tr("Програми","Apps"),systemImage:"plus") }
+                    .sheet(isPresented:$choosingApps) { DockAppsPicker(store:store,apps:hub.apps,profile:selected) }
                 Button { hub.settingsPage = .dockWidgets } label: { Label(tr("Віджети","Widgets"),systemImage:"square.grid.2x2") }
                 Menu {
                     Button(tr("Додати файли або папки…","Add files or folders…")) { store.selectFiles() }
@@ -157,8 +192,18 @@ struct DockSettings: SettingsPart {
                 Spacer()
                 Button(tr("Теми","Themes")) { hub.settingsPage = .dockThemes }
             }
-            Text(tr("Перетягни, щоб змінити порядок. Натисни для налаштування.",
-                    "Drag to reorder. Click an item to edit it.")).foregroundStyle(.secondary).font(.caption)
+            HStack {
+                Text(tr("Перетягни, щоб змінити порядок. Натисни для налаштування.",
+                        "Drag to reorder. Click an item to edit it.")).foregroundStyle(.secondary).font(.caption)
+                Spacer()
+                Label(tr("Прибрати з Dock","Remove from Dock"),systemImage:"minus.circle")
+                    .font(.caption.weight(.medium)).foregroundStyle(removing ? .red:.secondary)
+                    .padding(.horizontal,10).frame(height:27)
+                    .background((removing ? Color.red:Color.primary).opacity(removing ? 0.18:0.04),in:Capsule())
+                    .onDrop(of:[DockTransfer.local],isTargeted:$removing) { providers in
+                        DockTransfer.remove(providers,store:store,profile:selected)
+                    }
+            }
         }.padding(.vertical,11)
             .background(.tint.opacity(overDrop ? 0.1:0),in:RoundedRectangle(cornerRadius:12))
             .onDrop(of:DockTransfer.accepted,isTargeted:$overDrop) { providers in
@@ -208,9 +253,23 @@ struct DockSettings: SettingsPart {
         heading(tr("Дисплеї","Displays"))
         group {
             row(tr("Показувати на","Show on")) {
-                Picker("",selection:$store.options.displays) {
+                Picker("",selection:Binding(get:{ store.options.displays },set:{ scope in
+                    store.options.useDisplays(scope,connected:screens.map { ($0.dockKey,$0.internalPanel) })
+                })) {
                     ForEach(DockScreens.allCases,id:\.self) { Text($0.title).tag($0) }
                 }.labelsHidden().fixedSize()
+                Button(tr("Визначити","Identify","Определить")) { DisplayNumbers.shared.show() }
+            }
+            if store.options.displays == .custom {
+                divider
+                toggle(tr("На нових екранах","Include new displays","На новых экранах"),Binding(
+                    get:{ store.options.flag("newDisplay") },
+                    set:{ flag in
+                        var draft = store.options
+                        draft.useDisplays(.custom,connected:screens.map { ($0.dockKey,$0.internalPanel) })
+                        draft.setFlag("newDisplay",flag)
+                        store.options = draft
+                    }))
             }
             ForEach(screens,id:\.dockKey) { screen in
                 if store.options.displays == .custom || store.options.shows(screen:screen.dockKey,main:screen == screens.first,builtIn:screen.internalPanel) {
@@ -222,7 +281,10 @@ struct DockSettings: SettingsPart {
             row(tr("Агенти внизу","Bottom agent activity")) {
                 Picker("",selection:$store.options.agentDisplay) {
                     Text(tr("Разом із чолкою","Follow the notch")).tag(String?.none)
-                    ForEach(screens,id:\.dockKey) { s in Text(s.localizedName).tag(Optional(s.dockKey)) }
+                    if let key = store.options.agentDisplay,!screens.contains(where:{ $0.dockKey == key }) {
+                        Text(tr("Від’єднано · біля чолки","Disconnected · follow notch","Отключён · у чёлки")).tag(Optional(key))
+                    }
+                    ForEach(screens,id:\.dockKey) { s in Text(DisplayNumbers.name(s)).tag(Optional(s.dockKey)) }
                 }.labelsHidden().frame(maxWidth:225)
             }
         }.onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)) { _ in screens = NSScreen.screens }
@@ -232,12 +294,31 @@ struct DockSettings: SettingsPart {
         heading(tr("Вміст та поведінка","Contents and behavior"))
         group {
             toggle(tr("Запущені програми","Running apps"),$store.options.showRunning)
+            if store.options.showRunning {
+                divider
+                toggle(tr("Програми рядка меню з відкритим вікном","Menu bar apps with open windows","Приложения строки меню с открытым окном"),
+                       store.flagBinding("accessories"),
+                       tr("Закріплені значки лишаються, коли вікно закривається.",
+                          "Pinned icons stay after the window closes.","Закреплённые значки останутся после закрытия окна."))
+            }
             divider; toggle(tr("Ставити запущені програми перед віджетами","Group running apps before widgets"),
                              Binding(get:{ store.options.flag("groupRunning") },set:{ store.options.setFlag("groupRunning",$0) }))
             divider; toggle(tr("Кнопка простору та улюбленця","Workspace and pet button"),
                              Binding(get:{ store.options.flag("workspaceButton",true) },set:{ store.options.setFlag("workspaceButton",$0) }))
             divider; toggle("Finder",$store.options.showFinder)
             divider; toggle(tr("Смітник","Trash"),$store.options.showTrash)
+            if store.options.showTrash {
+                divider
+                toggle(tr("Стан Смітника","Trash status","Состояние Корзины"),store.flagBinding("trash.status"),
+                       tr("Запитувати у Finder лише те, чи Смітник порожній. Потрібен дозвіл на автоматизацію.",
+                          "Ask Finder only if the Trash is empty. Requires Automation access.",
+                          "Узнавать у Finder, пуста ли Корзина. Требуется разрешение на автоматизацию."))
+                if store.options.flag("trash.status"),store.trashUnavailable {
+                    row(tr("Перевір доступ до Finder","Check Finder access","Проверь доступ к Finder")) {
+                        Button(tr("Повторити","Retry")) { store.trash.check(retry:true) }
+                    }
+                }
+            }
             divider; toggle(tr("Кнопка додавання","Add button"),$store.options.showAdd)
             divider; toggle(tr("Ховати активну програму повторним кліком","Click the active app to hide it"),$store.options.hideActive)
             divider; toggle(tr("Показувати вміст папок у Dock","Show folder contents in the Dock"),store.flagBinding("folderPopup",true))
@@ -267,13 +348,13 @@ private struct DockDisplayOptions: View {
     let screen: NSScreen
     private var value: Binding<DockPlacement> {
         let key = screen.dockKey
-        return Binding(get:{ store.options.locations[key] ?? DockPlacement(enabled:store.options.displays != .custom) },
+        return Binding(get:{ store.options.locations[key] ?? DockPlacement(enabled:store.options.displays != .custom || store.options.flag("newDisplay")) },
                        set:{ store.options.locations[key] = $0 })
     }
     var body: some View {
         VStack(alignment:.leading,spacing:9) {
             HStack {
-                Label(screen.localizedName,systemImage:screen.internalPanel ? "laptopcomputer":"display")
+                Label(DisplayNumbers.name(screen),systemImage:screen.internalPanel ? "laptopcomputer":"display").lineLimit(1)
                 Spacer()
                 if store.options.displays == .custom { Toggle("",isOn:value.enabled).labelsHidden().controlSize(.small) }
             }
@@ -366,13 +447,9 @@ struct DockEntryEditor: SettingsPart {
                         Button(tr("Скинути","Reset")) { store.icons.reset(entry.value,store:store,profile:profile) }
                     }
                 }
-                if ["Google Chrome","Brave Browser","Chromium","Microsoft Edge"].contains(entry.url?.deletingPathExtension().lastPathComponent) {
+                if let url = entry.url,let browser = DockBrowser(app:url) {
                     divider
-                    row(tr("Профіль браузера","Browser profile"),tr("Назва папки. Наприклад, Profile 1.", "Folder name, such as Profile 1.")) {
-                        TextField("Default",text:Binding(get:{ entry.options["profile"] ?? "" },
-                                      set:{ v in store.edit(entry.id,profile:profile) { $0.options["profile"] = v.isEmpty ? nil:v } }))
-                            .textFieldStyle(.roundedBorder).frame(width:152)
-                    }
+                    BrowserPicker(store:store,profile:profile,entry:entry,browser:browser).id(entry.id)
                 }
             }
             if entry.kind == .group {
@@ -384,12 +461,7 @@ struct DockEntryEditor: SettingsPart {
                     }.padding(.vertical,4)
                 }
                 Button(tr("Додати файли, папки або програми…","Add files, folders or apps…")) {
-                    let picker = NSOpenPanel()
-                    picker.canChooseDirectories = true; picker.allowsMultipleSelection = true
-                    guard picker.runModal() == .OK else { return }
-                    store.edit(entry.id,profile:profile) { item in
-                        for url in picker.urls where !item.members.contains(url.path) { item.members.append(url.path) }
-                    }
+                    store.selectMembers(entry.id,profile:profile)
                 }.padding(.vertical,10)
             }
             if let widget = entry.widget {

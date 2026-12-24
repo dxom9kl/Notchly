@@ -33,7 +33,7 @@ struct SupportReport {
     var screenCapture:Bool
     @MainActor static func capture(_ hub:Hub) -> SupportReport {
         let dock = hub.dock,settings = dock.options,info = hub.options.popups
-        let conflicts = hub.refusedKeys.count + dock.shortcutsFailed.count + dock.utilityConflicts.count
+        let conflicts = hub.refusedKeys.count + dock.shortcutsFailed.count + dock.utilityConflicts.count + dock.spaceConflicts.count
         let windows = WindowPreferences(settings.preferences)
         let displays = NSScreen.screens.map {
             Screen(width:Int($0.frame.width),height:Int($0.frame.height),scale:$0.backingScaleFactor,notch:$0.safeAreaInsets.top > 0)

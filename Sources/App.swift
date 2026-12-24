@@ -51,7 +51,11 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shots = hub.$options.map(\.shots).removeDuplicates { ($0.area, $0.screen, $0.words) == ($1.area, $1.screen, $1.words) }
         // While somebody chooses new keys in the settings, the old ones must not do anything.
         let resting = NotificationCenter.default.publisher(for: .init("NotchlyKeysRest")).map { $0.object as? Bool == true }.prepend(false).removeDuplicates()
-        hub.dock.$options.map { WindowPreferences($0.preferences) }.removeDuplicates()
+        hub.dock.$options.map { value in
+            var prefs = WindowPreferences(value.preferences)
+            prefs.workspaces = value.enabled && prefs.workspaces
+            return prefs
+        }.removeDuplicates()
             .combineLatest(resting).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests in
                 guard let self else { return }
                 controller.dock.switcher.end(immediate:true)
@@ -66,8 +70,8 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 bind(.backWindow,.init(48,held+512),prefs.enabled) { $0.dock.switcher.hotkey(direction:-1,same:false) }
                 bind(.sameWindow,.init(50,2048),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:1,same:true) }
                 bind(.priorWindow,.init(50,2560),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:-1,same:true) }
-                bind(.nextSpace,.init(124,6144),prefs.workspaces) { $0.hub.dock.options.cycle() }
-                bind(.priorSpace,.init(123,6144),prefs.workspaces) { $0.hub.dock.options.cycle(by:-1) }
+                bind(.nextSpace,.init(124,6144),prefs.workspaces) { $0.hub.dock.cycle(1) }
+                bind(.priorSpace,.init(123,6144),prefs.workspaces) { $0.hub.dock.cycle(-1) }
                 if !rests { hub.dock.shortcutsFailed = conflicts }
             }.store(in:&observations)
         let utilities = hub.dock.$options.map { value in
@@ -115,6 +119,18 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             hub.studio.refused = extra
             refreshMenus()
         }.store(in: &observations)
+        hub.dock.$options.map(SpaceBindings.init).removeDuplicates()
+            .combineLatest(resting).receive(on:DispatchQueue.main)
+            .sink { [weak self] plan,rests in
+                guard let self else { return }
+                let active = rests ? []:plan.items.map { ($0.id,$0.key) }
+                let refused = hotKeys.workspaces(active) { [weak self] id in
+                    guard let store = self?.controller?.hub.dock,store.options.enabled else { return }
+                    let display = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+                    store.switchTo(id,on:display?.dockKey)
+                }
+                if !rests { hub.dock.spaceConflicts = plan.duplicates.union(refused) }
+            }.store(in:&observations)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

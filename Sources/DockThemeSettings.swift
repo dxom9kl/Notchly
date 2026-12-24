@@ -260,24 +260,50 @@ struct DockThemeSettings: SettingsPart {
             }.padding(12).background(SettingsPaint.group,in:RoundedRectangle(cornerRadius:10,style:.continuous))
         }
     }
+    private var independent:Binding<Bool> {
+        .init(get:{profile.marker != nil},set:{ on in
+            store.changeProfile(profile.id) { item in
+                item.marker = on ? store.options.marker:nil
+                item.markerTint = on ? store.options.tint:nil
+            }
+        })
+    }
+    private var marker:Binding<DockMarker> {
+        .init(get:{store.options.marker(in:profile)},set:{ value in
+            if profile.marker == nil { store.options.marker = value }
+            else { store.options.active.marker = value }
+        })
+    }
+    private var tint:Binding<String?> {
+        .init(get:{store.options.tint(in:profile)},set:{ value in
+            if profile.marker == nil { store.options.tint = value }
+            else { store.options.active.markerTint = value }
+        })
+    }
     @ViewBuilder private var ornaments: some View {
         heading(tr("Поведінка теми","Theme behavior"))
         group {
+            toggle(tr("Окремий індикатор для цього простору","Customize markers in this workspace","Свои индикаторы для этого раздела"),independent)
+            divider
             row(tr("Активні програми","Running apps")) {
-                Picker("",selection:$store.options.marker) {
+                Picker("",selection:marker) {
                     ForEach(DockMarker.allCases,id:\.self) { Text($0.title).tag($0) }
                 }.labelsHidden().fixedSize()
             }
             divider
             row(tr("Колір індикатора","Indicator color")) {
                 ForEach(["ffffff","66e9ce","66adff","c598ff","fd87a2","ffca6d"],id:\.self) { hex in
-                    Button { store.options.tint = hex } label: {
+                    Button { tint.wrappedValue = hex } label: {
                         Circle().fill(Color(dock:UInt32(hex,radix:16)!)).frame(width:17,height:17)
                             .overlay(Circle().strokeBorder(.primary.opacity(0.27)))
-                            .overlay { if store.options.tint == hex { Image(systemName:"checkmark").font(.system(size:10,weight:.bold)).foregroundStyle(.black) } }
+                            .overlay { if tint.wrappedValue == hex { Image(systemName:"checkmark").font(.system(size:10,weight:.bold)).foregroundStyle(.black) } }
                     }.buttonStyle(.plain).accessibilityLabel(hex)
                 }
-                Button(tr("Авто","Auto")) { store.options.tint = nil }
+                ColorPicker("",selection:Binding(get:{
+                    tint.wrappedValue.flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? profile.theme.accent
+                },set:{ tint.wrappedValue = String(format:"%06x",StudioInk.hex($0)) }),supportsOpacity:false)
+                .labelsHidden().accessibilityLabel(tr("Колір індикатора","Indicator color"))
+                Button(tr("Авто","Auto")) { tint.wrappedValue = nil }
             }
             divider
             switch profile.theme {

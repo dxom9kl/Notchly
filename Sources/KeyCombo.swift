@@ -49,6 +49,11 @@ struct KeyCombo: Codable, Equatable {
         kVK_F13: "F13", kVK_F14: "F14", kVK_F15: "F15", kVK_F16: "F16", kVK_F17: "F17", kVK_F18: "F18", kVK_F19: "F19", kVK_F20: "F20"
     ]
 
+    var recordable:Bool {
+        guard isSet,Self.names[Int(code)] != nil,modifiers & ~UInt32(cmdKey|optionKey|controlKey|shiftKey) == 0 else { return false }
+        return modifiers & UInt32(cmdKey|controlKey|optionKey) != 0 || Self.functionKeys.contains(Int(code))
+    }
+
     /// Whether macOS itself does something with these keys.
     var belongsToSystem: Bool {
         var list: Unmanaged<CFArray>?
@@ -63,12 +68,13 @@ struct KeyCombo: Codable, Equatable {
 /// Global shortcuts. macOS tells Notchly only about these keys, so no permission is needed and no other key is seen.
 @MainActor
 final class HotKeys {
-    enum Name: UInt32, CaseIterable { case panel = 1, area, screen, words, nextWindow, backWindow, sameWindow, priorWindow, nextSpace, priorSpace, pasteBoard, terminal, photoQuick, photoRepeat, photoScroll, studioHistory, studioClipboard, studioPin, studioClear, movieArea, movieScreen, movieGIF }
+    enum Name: UInt32, CaseIterable { case panel = 1, area, screen, words, nextWindow, backWindow, sameWindow, priorWindow, nextSpace, priorSpace, pasteBoard, terminal, photoQuick, photoRepeat, photoScroll, studioHistory, studioClipboard, studioPin, studioClear, movieArea, movieScreen, movieGIF, selectWorkspace }
     // The signature is as old as the first shortcut of the panel.
     private static let signature: OSType = 0x4F425259
     private var handler: EventHandlerRef?
-    private var keys: [Name: EventHotKeyRef] = [:]
-    private var acts: [Name: () -> Void] = [:]
+    private var keys: [UInt32:EventHotKeyRef] = [:]
+    private var acts: [UInt32:()->Void] = [:]
+    private static let firstWorkspace:UInt32 = 10_000
 
     init() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
@@ -76,32 +82,47 @@ final class HotKeys {
             var key = EventHotKeyID()
             guard let data, let event, GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
                                                          MemoryLayout<EventHotKeyID>.size, nil, &key) == noErr,
-                  key.signature == HotKeys.signature, let name = Name(rawValue: key.id) else { return OSStatus(eventNotHandledErr) }
+                  key.signature == HotKeys.signature else { return OSStatus(eventNotHandledErr) }
             let keys = Unmanaged<HotKeys>.fromOpaque(data).takeUnretainedValue()
-            MainActor.assumeIsolated { keys.acts[name]?() }
+            MainActor.assumeIsolated { keys.acts[key.id]?() }
             return noErr
         }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), &handler)
     }
 
     /// False if macOS doesn't give these keys away.
     @discardableResult func set(_ name: Name, _ combo: KeyCombo, act: @escaping () -> Void) -> Bool {
-        remove(name)
+        register(name.rawValue,combo,act:act)
+    }
+
+    func workspaces(_ list:[(UUID,KeyCombo)],select:@escaping (UUID)->Void) -> Set<UUID> {
+        for number in Array(keys.keys) where number >= Self.firstWorkspace { unregister(number) }
+        var taken = Set<UUID>()
+        for (index,item) in list.enumerated() {
+            let (id,combo) = item
+            guard combo.recordable else { continue }
+            if !register(Self.firstWorkspace+UInt32(index),combo,act:{ select(id) }) { taken.insert(id) }
+        }
+        return taken
+    }
+    private func register(_ number:UInt32,_ combo:KeyCombo,act:@escaping ()->Void) -> Bool {
+        unregister(number)
         guard combo.isSet else { return true }
         var key: EventHotKeyRef?
-        guard handler != nil, RegisterEventHotKey(combo.code, combo.modifiers, EventHotKeyID(signature: Self.signature, id: name.rawValue),
+        guard handler != nil, RegisterEventHotKey(combo.code, combo.modifiers, EventHotKeyID(signature: Self.signature, id: number),
                                                   GetApplicationEventTarget(), 0, &key) == noErr, let key else { return false }
-        keys[name] = key
-        acts[name] = act
+        keys[number] = key
+        acts[number] = act
         return true
     }
 
-    func remove(_ name: Name) {
-        if let key = keys.removeValue(forKey: name) { UnregisterEventHotKey(key) }
-        acts[name] = nil
+    func remove(_ name: Name) { unregister(name.rawValue) }
+    private func unregister(_ number:UInt32) {
+        if let key = keys.removeValue(forKey:number) { UnregisterEventHotKey(key) }
+        acts[number] = nil
     }
 
     func stop() {
-        Name.allCases.forEach(remove)
+        Array(keys.keys).forEach(unregister)
         if let handler { RemoveEventHandler(handler) }
         handler = nil
     }

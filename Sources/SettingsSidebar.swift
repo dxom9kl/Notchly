@@ -1,19 +1,36 @@
 import SwiftUI
 
-private extension SettingsPage {
+extension SettingsPage {
+    static func matching(_ query:String) -> [SettingsPage] {
+        let terms = query.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !terms.isEmpty else { return allCases }
+        return allCases.filter { page in
+            let label = page.title+" "+page.keywords
+            return terms.allSatisfy { label.localizedCaseInsensitiveContains($0) }
+        }
+    }
+    private static var indicatorTerms:String {
+        "ярк яркость яркости яскравість яскравості brightness громкость громкости гучність гучності volume клавиши клавіші hotkeys"
+    }
     // Search for the setting as well as the page that contains it.
     var keywords: String {
         switch self {
-        case .access: "accessibility permissions privacy microphone camera доступ микрофон камера запись екрана"
+        case .access: "accessibility permissions privacy microphone camera доступ разрешения дозволи микрофон камера запись екрана экрана " + Self.indicatorTerms
         case .dockMotion: "liquid spring popup window previews minimize genie движение эффекты сворачивание"
         case .dockWorkshop: "custom icons packs стили значков иконки"
         case .dockDisplays: "screens multiple displays мониторы екран"
         case .dockPets: "cat dog hamster хомяк хом’як кот пес"
-        case .dockSpaces: "apps profiles groups applications программы папки приложения профили"
-        case .dockClock,.dockWeather,.dockCalendar,.dockPaste,.dockTerminal,.dockMetrics,.dockDeveloper: title
+        case .dockSpaces: "разделы горячие клавиши сочетания spaces shortcut key apps profiles groups applications программы папки приложения профили"
+        case .dockClock: "часы время таймер дата годинник час время циферблат clock time face world"
+        case .dockWeather: "weather city погода город місто"
+        case .dockCalendar: "calendar reminders календарь календар нагадування напоминания"
+        case .dockPaste: "clipboard paste history буфер обмена обміну история історія"
+        case .dockTerminal: "terminal shell command терминал консоль команда"
+        case .dockMetrics: "metrics processor memory traffic монитор процессор память сеть пам’ять мережа CPU RAM"
+        case .dockDeveloper: "GitHub commits developer коммиты разработка програмування"
         case .appearance: tr("розмір чолки кути матеріал прозорість скло", "size notch corner radius material opacity glass shade")
         case .compact: tr("камера значки ширина музика хвиля заряд завантаження гучність живий хом’як", "camera icons width music waveform charging downloads volume live hamster pet") + " AirPods"
-        case .popups: tr("гучність звук яскравість екран клавіатура підсвітка картки завантаження анімація мова введення заряд ліміти", "volume mute brightness display keyboard light backlight cards hud downloads notification indicator charging limits playback keys input source pixels smooth ring duration") + " AirPods"
+        case .popups: Self.indicatorTerms+" выключить включить положение расположение место placement сверху снизу верх низ знизу зверху top bottom " + tr("гучність звук яскравість екран клавіатура підсвітка картки завантаження анімація мова введення заряд ліміти", "volume mute brightness display keyboard light backlight cards hud downloads notification indicator charging limits playback keys input source pixels smooth ring duration") + " AirPods"
         case .tabs: tr("порядок меню навігація значки сторінки закріпити кількість стиль", "navigation pages bottom order rearrange icons pin number style pearl line glass")
         case .home: tr("програми файли годинник час дата фото блоки хом’як", "apps files clock time date photo blocks hamster pet")
         case .behavior: tr("вібрація наведення затримка анімації сторінка", "haptics vibration hover delay animations start page")
@@ -23,7 +40,7 @@ private extension SettingsPage {
         case .dockWidgets: DockWidget.allCases.map(\.label).joined(separator:" ") + " widgets gallery"
         case .windows: tr("вікна перегляд перемикання", "option tab switcher previews keyboard windows") + " ⌥Tab"
         case .media: tr("музика браузер відтворення програми звук хвиля пауза фільтри", "music browser playback apps sound wave pause filters sources") + " YouTube Music Apple Spotify Safari Chrome"
-        case .shots: tr("скріншот скрін знімок екран область вікно текст малювати стрілка маркер гарячі клавіші папка буфер", "screenshot capture area window screen text OCR draw arrow highlighter shortcut hotkey folder clipboard")
+        case .shots: "запись экран видео выделение монтаж редактор текст перевод захват скриншот снимок область облако отправка скролл запись экрана микрофон зйомка запис відео переклад хмара studio gif record recording cloud export video scroll webp subtitles S3 Drive ImgBB " + tr("скріншот скрін знімок екран область вікно текст малювати стрілка маркер гарячі клавіші папка буфер", "screenshot capture area window screen text OCR draw arrow highlighter shortcut hotkey folder clipboard")
         case .agents: tr("активність сповіщення ліміти ШІ ключі запитання текст", "activity notifications AI limits keys balances questions hover privacy badge") + " Agents Pro Claude Code Codex API DeepSeek Kimi MiniMax OpenRouter"
         case .menuBar: tr("сховати приховані видимі значки монітор процесор пам’ять температура вікно доступ стиль стрілка", "hide hidden visible icons monitor CPU RAM processor memory temperature popup grid list accessibility style meters rings arrow restore")
         case .about: tr("версія оновлення клавіатура клавіші", "version updates keyboard shortcuts")
@@ -43,12 +60,7 @@ struct SettingsSidebar: View {
     @Namespace private var selection
 
     private var results: [SettingsPage] {
-        let terms = search.split(whereSeparator: \.isWhitespace)
-        guard !terms.isEmpty else { return SettingsPage.allCases }
-        return SettingsPage.allCases.filter { item in
-            let label = item.title + " " + item.keywords
-            return terms.allSatisfy { label.localizedCaseInsensitiveContains(String($0)) }
-        }
+        SettingsPage.matching(search)
     }
 
     private func section(_ item: SettingsPage) -> String? {

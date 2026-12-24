@@ -71,3 +71,8 @@ run FilmExportTests Tests/FilmFixture.swift Sources/Language.swift Sources/Studi
 run FilmLiveTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/FilmExportEngine.swift Sources/FilmLiveWriter.swift Sources/FilmProject.swift
 run CloudTests Sources/Language.swift Sources/CloudModel.swift Sources/CloudHTTP.swift Sources/CloudS3.swift Sources/CloudDrive.swift Sources/CloudTransfer.swift Sources/CloudLogin.swift
 run IconPackTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/IconPack.swift Sources/IconPhoto.swift
+run BrowserPinTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/BrowserPins.swift
+run DirectoryTests Sources/DockDirectory.swift
+run SpaceBindingsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/KeyCombo.swift Sources/SpaceBindings.swift
+run DockPresenceTests Sources/DockPresence.swift
+run TrashTests Sources/TrashWatch.swift

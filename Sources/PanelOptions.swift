@@ -137,6 +137,13 @@ struct PanelOptions: Equatable {
         enum Kind: CaseIterable {
             case volume, display, keyboard, media, input, airpods, power, download, shot, agent, question
 
+            /// The notch owns all top presentations. At the bottom an
+            /// explicitly chosen monitor affects only agent-related events.
+            func display(in options:Popups,agent:String?,connected:Set<String>,fallback:String) -> String {
+                guard edge(in:options) == .bottom, self == .agent || self == .question,
+                      let agent,connected.contains(agent) else { return fallback }
+                return agent
+            }
             func edge(in options: Popups) -> Edge {
                 switch self {
                 case .volume: options.volumeEdge

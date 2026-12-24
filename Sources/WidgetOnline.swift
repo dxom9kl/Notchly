@@ -272,7 +272,7 @@ struct DockOnlinePanel:View {
             Task {
                 defer { finding = false }
                 do {
-                    cities = try await DockPublicData.shared.cities(input,language:tr("uk","en"))
+                    cities = try await DockPublicData.shared.cities(input,language:AppLanguage.current.rawValue)
                     if cities.isEmpty { message = tr("Місто не знайдено.","No matching city.") }
                 } catch { message = error.localizedDescription }
             }

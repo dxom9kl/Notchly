@@ -38,6 +38,38 @@ struct DockInterfaceTests {
         win.close()
         turn(0.015)
     }
+    static func browsingChecks(_ hub:Hub,_ store:DockStore) throws {
+        let directory = output.appendingPathComponent("Sample folder",isDirectory:true)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        for name in ["Contact sheet.png","Summer sketch.heic","Studio recording.mp4","Draft.txt","Export.gif"] {
+            try Data().write(to:directory.appendingPathComponent(name))
+        }
+        let file = DockEntry(kind:.folder,value:directory.path)
+        let popup = DockFolderView(entry:file,configure:{},close:{})
+        try render(popup,"folder-files",.init(width:380,height:415),settle:0.54)
+        let group = DockFolderView(entry:.init(kind:.group),configure:{},close:{},add:{})
+        try render(group,"folder-group",.init(width:380,height:415))
+        let browser = DockEntry.app("/Applications/Google Chrome.app")
+        let profiles = ["Default","Profile 1","Profile 2"].map { DockBrowser.Profile(id:$0,identity:"fixture") }
+        let before = store.options
+        store.add(browser)
+        let id = store.options.selected
+        store.changeProfile(id) { space in
+            precondition(space.browser(browser.id,profile:profiles[1],copy:false))
+            precondition(space.browser(browser.id,profile:profiles[2],copy:true))
+        }
+        let menu = BrowserPicker(store:store,profile:id,entry:store.options.active.items.first(where:{$0.id == browser.id})!,
+                                 browser:.chrome,choices:profiles)
+        try render(VStack { menu }.padding(20),"folder-profiles",.init(width:610,height:273))
+        let again = store.slots(store.options.active,catalog:hub.apps,allowLoading:false)
+        precondition(again.compactMap { $0.entry?.browserBadge } == ["1","2"])
+        store.options = before
+        let domain = ["persistent-apps":(DockStore.apps+DockStore.apps).map { ["tile-data":["file-data":["_CFURLString":URL(fileURLWithPath:$0).absoluteString]]] }]
+        let pins = DockEntry.systemPins(domain)
+        precondition(pins.map(\.value) == DockStore.apps)
+        print("Test folder, empty group, browser pins, profile badges and deduplication passed")
+    }
     static func reportChecks(_ hub:Hub) throws {
         var report = SupportReport.capture(hub)
         report.monitors = [.init(width:1440,height:900,scale:2,notch:true)]
@@ -373,6 +405,31 @@ struct DockInterfaceTests {
             try render(view,"hover-"+edge.rawValue,layout.frame.size)
             bar.track(.init(x:-300,y:-300))
             precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            if edge == .bottom {
+                store.options.autoHide = true
+                let menu = NSMenu()
+                let child = NSMenu()
+                let center = CGPoint(x:before.midX,y:before.midY)
+                let exit = CGPoint(x:-500,y:-500)
+                bar.track(center)
+                bar.track(exit)
+                bar.menu(ObjectIdentifier(menu),began:true,at:center)
+                bar.menu(ObjectIdentifier(child),began:true,at:exit)
+                bar.menu(ObjectIdentifier(menu),began:false,at:exit)
+                turn(0.58)
+                precondition(bar.shown && bar.interacting)
+                bar.menu(ObjectIdentifier(child),began:false,at:exit)
+                bar.track(exit)
+                bar.keyboardApp = 357
+                turn(0.58)
+                precondition(bar.shown && bar.interacting)
+                bar.keyboardApp = nil
+                bar.track(exit)
+                turn(0.58)
+                precondition(!bar.shown && !bar.interacting)
+                store.options.autoHide = false
+                print("✓ Bar held across nested menus and keyboard use, then concealed once")
+            }
             bar.hide(immediate:true)
         }
         for page in [SettingsPage.dock,.dockThemes,.dockWidgets,.windows,.shots] {
@@ -382,6 +439,14 @@ struct DockInterfaceTests {
         }
         let lang = hub.language
         hub.language = .ru
+        for query in ["яркость","brightness","яскравість"] {
+            let filtered = SettingsPage.matching(query)
+            precondition(filtered.contains(.access) && filtered.contains(.popups))
+        }
+        precondition(SettingsPage.matching("Яркость снизу") == [.popups])
+        precondition(SettingsPage.matching("  запись   видео ").contains(.shots))
+        precondition(SettingsPage.matching(" ").count == SettingsPage.allCases.count)
+        precondition(tr("Група","Group") == "Группа" && tr("Робочий простір","Workspace") == "Раздел")
         let reference:[SettingsPage] = [.dockThemes,.dockWidgets,.windows,.dockSpaces,.dockMotion,.dockWorkshop,.dockPets,.dock,.dockDisplays,.dockClock,.popups,.shots]
         for page in reference {
             hub.settingsPage = page
@@ -395,6 +460,7 @@ struct DockInterfaceTests {
         userStore.options.enabled = true
         try iconChecks(hub,userStore)
         try reportChecks(hub)
+        try browsingChecks(hub,userStore)
         try userStore.local.registerInbox("preview-build")
         userStore.local.customize("preview-build",name:"Build",seconds:nil,width:2)
         let feed = userStore.local.find("preview-build")!

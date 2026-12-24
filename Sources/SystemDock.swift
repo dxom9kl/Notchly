@@ -64,7 +64,7 @@ final class SystemDock {
     private var applying = false
     private weak var owner:DockStore?
 
-    func refresh(_ store:DockStore) {
+    func refresh(_ store:DockStore,hasPanel:Bool) {
         guard !applying else { return }
         applying = true
         defer { applying = false }
@@ -77,7 +77,7 @@ final class SystemDock {
                 }
                 started = true
             }
-            guard store.options.enabled && store.options.flag(Self.key) else {
+            guard hasPanel && store.options.enabled && store.options.flag(Self.key) else {
                 try stop()
                 return
             }

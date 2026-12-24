@@ -171,6 +171,10 @@ struct OptionsTests {
             let roundTrip = try! JSONDecoder().decode(Popups.self, from: data)
             precondition(roundTrip == positions)
             for kind in Popups.Kind.allCases {
+                let alternate = (kind == .agent || kind == .question) && mask & 4 != 0
+                precondition(kind.display(in:roundTrip,agent:"B",connected:["A","B"],fallback:"A") == (alternate ? "B":"A"))
+                precondition(kind.display(in:roundTrip,agent:"B",connected:["A"],fallback:"A") == "A")
+                precondition(kind.display(in:roundTrip,agent:nil,connected:["A","B"],fallback:"A") == "A")
                 let atBottom = (mask & 1 != 0 && kind == .volume)
                     || (mask & 2 != 0 && [.display, .keyboard].contains(kind))
                     || (mask & 4 != 0 && [.agent, .question].contains(kind))

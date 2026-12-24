@@ -106,7 +106,7 @@ enum WindowSystem {
             for item in items.prefix(160) {
                 guard let url:URL = value(kAXURLAttribute,item),let pid = paths[url.path],
                       let text:String = value("AXStatusLabel",item), !text.isEmpty else { continue }
-                result[pid] = String(text.prefix(5))
+                result[pid] = DockStatusBadge.display(text)
             }
         }
         return result

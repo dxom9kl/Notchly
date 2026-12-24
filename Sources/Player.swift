@@ -627,6 +627,36 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         seek(seconds / length)
     }
 
+    enum DockAction { case toggle,previous,next }
+
+    func controls(_ app:NSRunningApplication) -> Bool {
+        guard let id = app.bundleIdentifier,!app.isTerminated else { return false }
+        return AudioSource(rawValue:id) != nil && options.allows(id)
+    }
+
+    /// A menu opened on Music must never accidentally control a browser,
+    /// Spotify or the last global Now Playing source.
+    func direct(_ action:DockAction,to app:NSRunningApplication,failed:@escaping ()->Void) {
+        guard controls(app),let id = app.bundleIdentifier,let source = AudioSource(rawValue:id) else { return failed() }
+        let pid = app.processIdentifier
+        let command:PlayerCommand
+        switch action {
+        case .previous:command = .previous
+        case .toggle:command = .toggle
+        case .next:command = .next
+        }
+        events.async { [weak self] in
+            do {
+                guard NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == id else {
+                    DispatchQueue.main.async { failed() }
+                    return
+                }
+                try AudioBridge(source:source,pid:pid).perform(command)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.1) { self?.refresh() }
+            } catch { DispatchQueue.main.async { failed() } }
+        }
+    }
+
     private func send(_ command: PlayerCommand) {
         let id = bundle ?? ""
         guard !id.isEmpty || (options.allApps && options.exceptions.isEmpty && !options.filtersSites) else { return }

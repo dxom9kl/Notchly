@@ -3,6 +3,9 @@ import Foundation
 @main
 struct WindowTests {
     static func main() {
+        precondition(DockStatusBadge.display("0") == nil && DockStatusBadge.display(" 1 ") == "1")
+        precondition(DockStatusBadge.display("99+") == "99+" && DockStatusBadge.display("103") == "99+")
+        precondition(DockStatusBadge.display("sensitive") == nil && DockStatusBadge.display("•") == "•")
         let display = CGRect(x:0,y:0,width:1440,height:900)
         let w = DesktopWindow(pid:912,number:25,title:"Page 10",application:"Browser",frame:display)
         let w2 = DesktopWindow(pid:741,number:99,title:"Project",application:"Notes",frame:display)

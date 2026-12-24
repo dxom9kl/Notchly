@@ -84,11 +84,18 @@ final class DockStore: ObservableObject {
     @Published var message: String?
     @Published var shortcutsFailed = Set<String>()
     @Published var utilityConflicts = Set<String>()
+    @Published var spaceConflicts = Set<UUID>()
     @Published var viewLocalWidgets = false
     @Published var editing: UUID?
     @Published var previewing: DockTheme?
     @Published private(set) var batterySaver = false
-    @Published var trashFull = false
+    @Published private(set) var trashFull = false
+    @Published private(set) var trashUnavailable = false
+    lazy var trash = TrashWatch { [weak self] status in
+        guard let self else { return }
+        if trashUnavailable != (status == .unavailable) { trashUnavailable = status == .unavailable }
+        if status != .unavailable,trashFull != (status == .full) { trashFull = status == .full }
+    }
     @Published var windowCounts = [pid_t:Int]()
     @Published var appBadges = [pid_t:String]()
     private var write: DispatchWorkItem?
@@ -96,6 +103,7 @@ final class DockStore: ObservableObject {
     private var images = [String:NSImage]()
     private var pending = Set<String>()
     private var stack: [pid_t] = []
+    private var accessoryWindows = Set<pid_t>()
     private let defaults: UserDefaults
     private var dismissed: Task<Void,Never>?
     var settings: () -> Void = {}
@@ -154,6 +162,18 @@ final class DockStore: ObservableObject {
             nc.publisher(for:event).receive(on:DispatchQueue.main)
                 .sink { [weak self] _ in self?.updateApps() }.store(in:&updates)
         }
+        for event in [NSWorkspace.didMountNotification,NSWorkspace.didUnmountNotification,
+                      NSWorkspace.didDeactivateApplicationNotification] {
+            nc.publisher(for:event).receive(on:DispatchQueue.main)
+                .sink { [weak self] info in
+                    guard let self,trash.enabled else { return }
+                    if info.name == NSWorkspace.didDeactivateApplicationNotification {
+                        let app = info.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                        guard app?.bundleIdentifier == "com.apple.finder" else { return }
+                    }
+                    trash.check()
+                }.store(in:&updates)
+        }
         NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.updateEnergy() }.store(in:&updates)
         updateApps()
@@ -168,6 +188,7 @@ final class DockStore: ObservableObject {
     }
     func stop() {
         updates.removeAll()
+        trash.use(false)
         dismissed?.cancel()
         images.removeAll()
         pending.removeAll()
@@ -182,10 +203,18 @@ final class DockStore: ObservableObject {
         }
     }
 
+    func includeWindows(_ ids:Set<pid_t>) {
+        guard ids != accessoryWindows else { return }
+        accessoryWindows = ids
+        updateApps()
+    }
+
     private func updateApps() {
         let ws = NSWorkspace.shared
         let list = ws.runningApplications.filter { app in
-            app != NSRunningApplication.current && !app.isTerminated && app.activationPolicy == .regular && app.bundleURL != nil
+            app != NSRunningApplication.current && !app.isTerminated && app.bundleURL != nil &&
+                (app.activationPolicy == .regular ||
+                 (app.activationPolicy == .accessory && options.flag("accessories") && accessoryWindows.contains(app.processIdentifier)))
         }
         let pids = Set(list.map(\.processIdentifier))
         let front = ws.frontmostApplication?.processIdentifier ?? 0
@@ -230,7 +259,9 @@ final class DockStore: ObservableObject {
                 default: break
                 }
             }
-            slots.append(.init(id:item.id.uuidString,role:.item,name:item.alias.isEmpty ? app?.localizedName ?? item.label : item.alias,
+            let name = item.alias.isEmpty ? app?.localizedName ?? item.label:item.alias
+            let caption = item.profileLabel.map { name+" · "+$0 } ?? name
+            slots.append(.init(id:item.id.uuidString,role:.item,name:caption,
                                glyph:item.glyph,entry:item,app:app,image:image))
         }
         // Optionally insert unpinned running apps before the first tool group.
@@ -316,6 +347,19 @@ final class DockStore: ObservableObject {
         }
     }
 
+    func selectMembers(_ id:UUID,profile:UUID) {
+        let picker = NSOpenPanel()
+        picker.canChooseDirectories = true
+        picker.allowsMultipleSelection = true
+        picker.prompt = tr("Додати","Add")
+        NSApp.activate(ignoringOtherApps:true)
+        guard picker.runModal() == .OK else { return }
+        edit(id,profile:profile) { item in
+            guard item.kind == .group else { return }
+            for url in picker.urls where !item.members.contains(url.path) { item.members.append(url.path) }
+        }
+    }
+
     func selectFiles(profile: UUID? = nil, onlyApps: Bool = false) {
         let picker = NSOpenPanel()
         picker.canChooseDirectories = !onlyApps
@@ -338,13 +382,14 @@ final class DockStore: ObservableObject {
     func importDock() {
         let pins = DockEntry.systemPins(UserDefaults.standard.persistentDomain(forName:"com.apple.dock") ?? [:])
         guard !pins.isEmpty else { return notify(tr("Не вдалося знайти закріплені програми.", "No pinned apps could be read.")) }
-        var p = DockProfile(.empty)
-        p.name = "macOS"
-        p.items = pins
-        options.profiles.append(p)
-        options.selected = p.id
+        options.importSystem(pins)
     }
 
+    func cycle(_ direction:Int) {
+        let point = NSEvent.mouseLocation
+        let display = NSScreen.screens.first { $0.frame.contains(point) }
+        options.cycle(by:direction,on:display?.dockKey)
+    }
     func switchTo(_ profile: UUID, on screen: String? = nil) {
         guard options.profiles.contains(where: { $0.id == profile }) else { return }
         if let screen, options.locations[screen]?.profile != nil { options.locations[screen]?.profile = profile }
@@ -358,21 +403,24 @@ final class DockStore: ObservableObject {
             if !ws.open(url) { notify(tr("Не вдалося відкрити елемент.", "Unable to open this item.")) }
             return
         }
-        let browser = ["Google Chrome","Brave Browser","Microsoft Edge","Chromium"].contains(url.deletingPathExtension().lastPathComponent)
-        let profile = browser ? item.options["profile"] : nil
-        if !fresh && !incognito && profile == nil, let app, !app.isTerminated {
+        let browser = DockBrowser(app:url)
+        let specific = item.options["profile"] != nil
+        if !fresh && !incognito && !specific, let app, !app.isTerminated {
             if app.isActive && options.hideActive { app.hide(); return }
             if app.isHidden { app.unhide() }
             if app.activate(options: []) { return }
         }
         let config = NSWorkspace.OpenConfiguration()
-        if browser {
-            var args = [String]()
-            if let profile, profile == "Default" || profile.range(of:#"^Profile [0-9]+$"#,options:.regularExpression) != nil {
-                args.append("--profile-directory="+profile)
+        if browser != nil || specific {
+            guard let args = browser?.arguments(item,fresh:fresh,incognito:incognito) else {
+                notify(tr("Профіль недоступний. Вибери інший профіль у Dock.",
+                          "Profile unavailable. Choose a profile in Dock settings.",
+                          "Профиль недоступен. Выбери другой в настройках Dock."))
+                if let space = options.profiles.first(where:{ $0.items.contains(where:{ $0.id == item.id }) }) {
+                    options.selected = space.id;editing = item.id;settings()
+                }
+                return
             }
-            if incognito { args.append(url.lastPathComponent.contains("Edge") ? "--inprivate" : "--incognito") }
-            if fresh || incognito { args.append("--new-window") }
             config.arguments = args
             config.createsNewApplicationInstance = !args.isEmpty
         }

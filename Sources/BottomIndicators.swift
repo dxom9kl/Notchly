@@ -19,6 +19,7 @@ final class BottomIndicators {
     private var hover: DispatchWorkItem?
     private var exit: DispatchWorkItem?
     private var followsPointer = false
+    private var badgeDisplay:String?
     private(set) var card: NotchCard?
     var openAgents: () -> Void = {}
     var capturing = false { didSet { refresh() } }
@@ -66,18 +67,35 @@ final class BottomIndicators {
             badge.hide()
             return
         }
-        let chosen = hub.dock.options.agentDisplay.flatMap { key in NSScreen.screens.first { $0.dockKey == key } }
-        guard !hub.volume.rests, !capturing, let screen = (activity.visible ? chosen : nil) ?? NSScreen.notchlyDisplay else {
+        guard !hub.volume.rests, !capturing, let fallback = NSScreen.notchlyDisplay else {
             dismiss()
             badge.hide()
             return
         }
+        let screens = NSScreen.screens
+        let connected = Set(screens.map(\.dockKey))
+        func target(_ source:NotchCard.Kind) -> NSScreen {
+            let id = source.display(in:options,agent:hub.dock.options.agentDisplay,
+                                    connected:connected,fallback:fallback.dockKey)
+            return screens.first(where:{ $0.dockKey == id }) ?? fallback
+        }
+        let screen = target(.agent)
+        if let badgeDisplay,badgeDisplay != screen.dockKey {
+            hover?.cancel()
+            // A disconnected or newly assigned monitor may be a projector.
+            // Move the question mark, never an open question's contents.
+            if card?.kind == .question { dismiss() }
+            badge.hide()
+        }
+        badgeDisplay = screen.dockKey
         if followsPointer {
             if activity.questions.isEmpty { dismiss() }
             else { card = .question(activity.questions) }
         }
-        let visible = screen.visibleFrame
-        var y = max(visible.minY,hub.dock.reservedFrames[screen.dockKey]?.maxY ?? visible.minY) + 14
+        func origin(_ display:NSScreen) -> CGFloat {
+            let lower = display.visibleFrame.minY
+            return max(lower,hub.dock.reservedFrames[display.dockKey]?.maxY ?? lower) + 14
+        }
         let scale = hub.options.appearance.scale
         let still = still, hamster = hub.options.compact.liveHamster
         if activity.visible {
@@ -87,21 +105,22 @@ final class BottomIndicators {
                 AgentStrip(activity: activity, camera: 0, side: side, moves: !still, liveHamster: hamster)
                     .frame(width: size.width, height: size.height).contentShape(Capsule())
             }.buttonStyle(.plain).onHover { [weak self] in self?.overBadge($0) }
-            badge.present(strip, size: size, scale: scale, area: visible, y: y,
+            badge.present(strip, size: size, scale: scale, area: screen.visibleFrame, y: origin(screen),
                           interactive: true, still: still)
-            y = badge.frame.maxY + 7
         } else {
             hover?.cancel()
             badge.hide()
         }
         guard let card else { return }
+        let destination = target(card.kind)
+        let y = activity.visible && destination.dockKey == screen.dockKey ? badge.frame.maxY+7 : origin(destination)
         let body = NotchCardView(card: card, still: still, options: options, liveHamster: hamster)
             .id(card.kind)
             .onHover { [weak self] inside in self?.overCard(inside) }
             .onTapGesture { [weak self] in
                 if card.kind == .agent { self?.dismiss(); self?.openAgents() }
             }
-        notice.present(body, size: card.size(options), scale: scale, area: visible, y: y,
+        notice.present(body, size: card.size(options), scale: scale, area: destination.visibleFrame, y: y,
                        interactive: !card.isIndicator, still: still)
     }
 

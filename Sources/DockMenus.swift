@@ -2,6 +2,34 @@ import AppKit
 import SwiftUI
 
 extension DockStore {
+    func confirmQuit(_ app:NSRunningApplication) {
+        guard app != NSRunningApplication.current,!app.isTerminated,let name = app.localizedName else { return }
+        let finder = app.bundleIdentifier == "com.apple.finder"
+        let action = finder ? tr("Перезапустити Finder","Relaunch Finder","Перезапустить Finder"):
+            tr("Завершити примусово","Force Quit","Завершить принудительно")
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = finder ? action+"?":action+" “"+name+"”?"
+        alert.informativeText = finder ?
+            tr("Дочекайся завершення копіювання файлів.","Wait for file transfers to finish first.","Сначала дождись завершения операций с файлами."):
+            tr("Незбережені зміни можуть бути втрачені.","Unsaved changes may be lost.","Несохранённые изменения могут быть потеряны.")
+        alert.addButton(withTitle:tr("Скасувати","Cancel"))
+        alert.addButton(withTitle:action).hasDestructiveAction = true
+        NSApp.activate(ignoringOtherApps:true)
+        guard alert.runModal() == .alertSecondButtonReturn,!app.isTerminated else { return }
+        if finder {
+            guard let url = app.bundleURL,app.terminate() else { return }
+            Task {
+                for _ in 0..<40 where !app.isTerminated { try? await Task.sleep(for:.milliseconds(100)) }
+                if app.isTerminated,NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").isEmpty {
+                    _ = try? await NSWorkspace.shared.openApplication(at:url,configuration:.init())
+                }
+            }
+        } else if !app.forceTerminate() {
+            notify(tr("Програма не завершила роботу.","The application did not quit.","Не удалось завершить приложение."))
+        }
+    }
+
     func openTrash() {
         if let url = URL(string:"trash://"), NSWorkspace.shared.open(url) { return }
         let fallback = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash")
@@ -19,8 +47,8 @@ extension DockStore {
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         var error: NSDictionary?
         NSAppleScript(source:"tell application id \"com.apple.finder\" to empty trash")?.executeAndReturnError(&error)
-        if error == nil { trashFull = false }
-        else { openTrash() }
+        if error == nil { trash.record(full:false) }
+        else { notify(tr("Перевір дозвіл Finder в «Автоматизації».","Check Finder access in Automation.","Проверь доступ к Finder в разделе «Автоматизация».")) }
     }
     func flagBinding(_ name: String,_ fallback: Bool = false) -> Binding<Bool> {
         Binding(get:{ self.options.flag(name,fallback) },set:{ self.options.setFlag(name,$0) })
@@ -41,6 +69,7 @@ extension DockStore {
             values.enabled = options.enabled
             values.customIcons = options.customIcons
             values.preferences = options.preferences
+            values.preferences["trash.status"] = nil
             values.pet = options.pet
             values.marker = options.marker
             values.tint = options.tint
@@ -50,10 +79,12 @@ extension DockStore {
             let base = DockOptions()
             options.marker = base.marker
             options.tint = base.tint
+            options.active.marker = nil
+            options.active.markerTint = nil
             options.active.theme = base.active.theme
             options.preferences["liveScenes"] = nil
         case .dockDisplays:
-            options.displays = .main; options.agentDisplay = nil; options.locations.removeAll()
+            options.displays = .main; options.agentDisplay = nil; options.locations.removeAll();options.preferences["newDisplay"] = nil
         case .dockPets:
             options.pet = .automatic
         case .dockWorkshop:
@@ -117,7 +148,9 @@ extension DockController {
                     close();store.open(entry);return
                 }
                 present(from:bar,at:i,size:.init(width:380,height:415)) {
-                    DockFolderView(entry:entry,configure:configure,close:close)
+                    DockFolderView(entry:entry,configure:configure,close:close,add:entry.kind == .group ? { [weak self] in
+                        self?.store.selectMembers(entry.id,profile:profile.id)
+                    }:nil)
                 }
             case .widget:
                 if let id = entry.localID {
@@ -239,70 +272,117 @@ struct DockFolderView: View {
     let entry: DockEntry
     let configure: () -> Void
     let close: () -> Void
+    var add: (() -> Void)? = nil
     @State private var folder: URL?
     @State private var history: [URL?] = []
-    @State private var children: [URL] = []
+    @State private var children: [DockDirectory.Item] = []
     @State private var search = ""
     @State private var failed = false
     @State private var ready = false
+    @State private var complete = false
     @State private var grid = false
-
-    private var files: [URL] { children.filter { search.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(search) } }
+    @State private var order = DockDirectory.Order.newest
+    @State private var limit = DockDirectory.page
+    @State private var refresh = 0
+    private struct Request:Equatable {
+        let url:URL?
+        let order:DockDirectory.Order
+        let refresh:Int
+    }
+    private var files: [DockDirectory.Item] {
+        guard !search.isEmpty else { return children }
+        return children.filter { $0.name.localizedCaseInsensitiveContains(search) }
+    }
     private var path: URL? { folder ?? entry.url }
     var body: some View {
+        let found = files
         VStack(spacing:12) {
             DockPopoverTitle(title:folder?.lastPathComponent ?? entry.label,symbol:entry.glyph,
-                             subtitle:ready ? "\(children.count)":"…",configure:configure,close:close)
-            HStack {
+                             subtitle:ready ? "\(children.count)"+(complete ? "":"…"):"…",configure:configure,close:close)
+            HStack(spacing:6) {
                 Button { if let previous = history.popLast() { folder = previous } } label: { Image(systemName:"chevron.left") }
                     .disabled(history.isEmpty)
                 TextField(tr("Знайти","Search"),text:$search).textFieldStyle(.roundedBorder)
+                    .onChange(of:search) { _,_ in limit = DockDirectory.page }
+                if path != nil {
+                    Menu {
+                        Picker("",selection:$order) {
+                            Text(tr("Спочатку нові","Newest first","Сначала новые")).tag(DockDirectory.Order.newest)
+                            Text(tr("За назвою","By name","По имени")).tag(DockDirectory.Order.name)
+                        }
+                        Divider()
+                        Button(tr("Оновити","Refresh")) { refresh += 1 }
+                    } label:{ Image(systemName:"arrow.up.arrow.down") }
+                        .menuStyle(.borderlessButton).fixedSize()
+                }
                 Button { grid.toggle() } label: { Image(systemName:grid ? "list.bullet":"square.grid.2x2") }
                     .help(tr("Змінити подання","Change view"))
             }
             if !ready { ProgressView().controlSize(.small).frame(maxHeight:.infinity) }
-            else if failed || files.isEmpty {
-                Text(failed ? tr("Немає доступу. Відкрий у Finder.", "Access unavailable. Open in Finder."):tr("Тут порожньо","No items"))
-                    .foregroundStyle(.secondary).frame(maxHeight:.infinity)
+            else if failed || found.isEmpty {
+                VStack(spacing:12) {
+                    Image(systemName:failed ? "folder.badge.questionmark":entry.glyph).font(.title)
+                    Text(failed ? tr("Немає доступу. Відкрий у Finder.", "Access unavailable. Open in Finder."):tr("Тут порожньо","No items"))
+                        .foregroundStyle(.secondary)
+                    if failed { Button(tr("Повторити","Retry")) { refresh += 1 } }
+                }.frame(maxHeight:.infinity)
             } else {
                 ScrollView {
                     LazyVGrid(columns:[GridItem(.adaptive(minimum:grid ? 72:284),spacing:6)],spacing:grid ? 10:3) {
-                        ForEach(files,id:\.self) { url in
-                            Button {
-                                if url.hasDirectoryPath && url.pathExtension.lowercased() != "app" {
-                                    history.append(folder); folder = url
-                                } else { close(); NSWorkspace.shared.open(url) }
-                            } label: {
-                                DockFileCell(url:url,grid:grid)
-                            }.buttonStyle(DockPressStyle()).onDrag { NSItemProvider(object:url as NSURL) }
-                            .contextMenu {
-                                Button(tr("Відкрити", "Open")) { close(); NSWorkspace.shared.open(url) }
-                                Button(tr("Показати у Finder","Show in Finder")) { close(); NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                        ForEach(found.prefix(limit)) { item in
+                            cell(item).onAppear {
+                                if limit < found.count,item.id == found[limit-1].id { limit += DockDirectory.page }
                             }
                         }
                     }
-                }
+                    if found.count > limit {
+                        Button(tr("Ще","More")) { limit += DockDirectory.page }
+                            .frame(maxWidth:.infinity,minHeight:34)
+                            .accessibilityLabel(tr("Більше файлів","More files","Больше файлов"))
+                    }
+                }.id(path)
             }
             if let path {
                 Divider()
                 Button { close(); NSWorkspace.shared.open(path) } label: {
                     Label(tr("Відкрити у Finder","Open in Finder"),systemImage:"arrow.up.forward.app").frame(maxWidth:.infinity)
                 }.buttonStyle(.borderless)
+            } else if let add {
+                Divider()
+                Button { close();add() } label:{
+                    Label(tr("Додати до групи…","Add to group…","Добавить в группу…"),systemImage:"plus.circle.fill")
+                }.buttonStyle(.borderless)
             }
         }.padding(17)
-        .task(id:path) {
-            let chosen = path, members = entry.members
-            ready = false; failed = false; search = ""
-            let next = await Task.detached(priority:.userInitiated) { () -> [URL]? in
-                guard let chosen else { return members.map { URL(fileURLWithPath:$0) } }
-                return (try? FileManager.default.contentsOfDirectory(at:chosen,includingPropertiesForKeys:[.isDirectoryKey],options:.skipsHiddenFiles))?.sorted {
-                    $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
+        .task(id:Request(url:path,order:order,refresh:refresh)) {
+            let chosen = path
+            ready = false;failed = false;complete = false
+            limit = DockDirectory.page
+            do {
+                for try await page in DockDirectory.read(chosen,members:entry.members,order:order) {
+                    guard !Task.isCancelled else { return }
+                    children = page.items
+                    complete = page.complete
+                    ready = true
                 }
-            }.value
-            guard !Task.isCancelled else { return }
-            failed = next == nil
-            children = next ?? []
-            ready = true
+            } catch {
+                guard !Task.isCancelled else { return }
+                failed = true;children = [];ready = true;complete = true
+            }
+        }.onChange(of:path) { _,_ in search = "" }
+    }
+    private func cell(_ item:DockDirectory.Item) -> some View {
+        let url = item.url
+        return Button {
+            if item.folder {
+                history.append(folder);folder = url
+            } else { close();NSWorkspace.shared.open(url) }
+        } label: {
+            DockFileCell(url:url,grid:grid,remote:item.remote,directory:item.folder)
+        }.buttonStyle(DockPressStyle()).onDrag { NSItemProvider(object:url as NSURL) }
+        .contextMenu {
+            Button(tr("Відкрити","Open")) { close();NSWorkspace.shared.open(url) }
+            Button(tr("Показати у Finder","Show in Finder")) { close();NSWorkspace.shared.activateFileViewerSelecting([url]) }
         }
     }
 }
@@ -310,6 +390,8 @@ struct DockFolderView: View {
 struct DockFileCell: View {
     let url: URL
     var grid = false
+    var remote = false
+    var directory:Bool?
     @State private var icon: NSImage?
     @State private var over = false
     var body: some View {
@@ -317,17 +399,19 @@ struct DockFileCell: View {
         layout {
             Group {
                 if let icon { Image(nsImage:icon).resizable().scaledToFit() }
-                else { Image(systemName:url.hasDirectoryPath ? "folder":"doc") }
+                else { Image(systemName:remote ? "icloud":(directory ?? url.hasDirectoryPath) ? "folder":"doc") }
             }.frame(width:grid ? 40:22,height:grid ? 40:22)
             Text(url.lastPathComponent).font(.system(size:grid ? 10:12)).lineLimit(1).truncationMode(.middle)
             if !grid {
                 Spacer()
-                if url.hasDirectoryPath { Image(systemName:"chevron.right").foregroundStyle(.tertiary) }
+                if directory ?? url.hasDirectoryPath { Image(systemName:"chevron.right").foregroundStyle(.tertiary) }
             }
         }.padding(.horizontal,6).frame(maxWidth:.infinity).frame(height:grid ? 68:31)
             .contentShape(Rectangle()).background(.white.opacity(over ? 0.13:0.036),in:RoundedRectangle(cornerRadius:9))
             .onHover { over = $0 }.help(url.lastPathComponent)
             .task(id:url) {
+                icon = nil
+                guard !remote else { return }
                 let path = url.path
                 let image = await Task.detached(priority:.utility) { AppCatalog.picture(path) }.value
                 if !Task.isCancelled { icon = image }

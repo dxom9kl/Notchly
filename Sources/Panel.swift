@@ -126,6 +126,7 @@ final class IslandController: NSObject {
     private var lastMouseInside = false
     private var editing = false
     private var screenTop = CGPoint.zero
+    private var notchScreenKey:String?
     private var swipe = SwipeReader()
     private var waiting: [NSEvent] = []
     /// Where the panel was before it became smaller under a resting mouse. As long as the mouse stays there, it counts as inside.
@@ -260,6 +261,8 @@ final class IslandController: NSObject {
         bubble.restore()
         hub.apps.prepare(hub.options.home.apps)
         hub.dock.openPage = { [weak self] page in self?.expand(page) }
+        hub.dock.$options.map(\.agentDisplay).removeDuplicates().dropFirst().receive(on:DispatchQueue.main)
+            .sink { [weak self] _ in self?.bottom.refresh() }.store(in:&observations)
         dock.onLayout = { [weak self] in self?.bottom.refresh() }
         dock.start()
     }
@@ -391,7 +394,10 @@ final class IslandController: NSObject {
         pendingShrink?.cancel()
         pendingShrink = nil
         bottom.refresh()
-        guard let screen = NSScreen.notchlyDisplay else { return }
+        let current = NSScreen.notchlyDisplay
+        if current?.dockKey != notchScreenKey,hub.card?.kind == .question { hideCard() }
+        notchScreenKey = current?.dockKey
+        guard let screen = current else { return }
         hub.volume.brightness.reconnect()
         let height = screen.safeAreaInsets.top
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, height > 0 {

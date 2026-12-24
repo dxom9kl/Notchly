@@ -103,6 +103,7 @@ final class DockPopupHost {
     private var handlers: [Any] = []
     private var closeJob: Task<Void,Never>?
     private var reveal:DockReveal?
+    var didOpen: () -> Void = {}
     var didClose: () -> Void = {}
     var showing: Bool { key != nil }
     private(set) var box = CGRect.zero
@@ -154,6 +155,7 @@ final class DockPopupHost {
             }
             return event
         }) { handlers.append(token) }
+        didOpen()
         return true
     }
 
