@@ -2,9 +2,48 @@
 
 Open the panel with **⌃⌥O** and press **⌘,**. In Advanced Settings, **⌘F** focuses search. Try a feature name such as **brightness**, **YouTube** or **вкладки**. Press **Return** to open the first match or **Esc** to clear the query.
 
-[Search demo](demos/settings.mp4) · [Agent activity](#agent-activity) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
+[Search demo](demos/settings.mp4) · [Screenshots](#screenshots) · [Agent activity](#agent-activity) · [Menu bar](#menu-bar) · [Popups](#popups) · [Tabs](#tabs) · [Media](#media)
 
 The videos use Notchly’s views with sample data. Some show selected controls next to the result to make changes easier to follow.
+
+## Screenshots
+
+<p align="center">
+  <img src="screenshots.gif" width="640" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn, and the finished picture flies into the notch">
+</p>
+
+| Keys | What happens |
+| --- | --- |
+| **⇧⌘S** | The screen freezes. Drag an area or click a window. |
+| **⌥⇧⌘S** | The whole screen is captured at once. |
+| **⌃⇧⌘S** | Drag over a picture, a video or a window, and the words in it are copied as text. |
+
+The first time macOS asks for **Screen Recording**. Allow Notchly in **System Settings → Privacy & Security** and open it again. Notchly captures only when you press one of these keys or a button on the Screenshots page.
+
+> [!NOTE]
+> **⇧⌘S** is Save As in some apps, and Notchly takes these keys while it runs. Under **Advanced Settings → Screenshots**, click a shortcut to record another one, or click **✕** to remove it.
+
+### Choose an area
+
+The magnifier shows single pixels and their color. Press **C** to copy the color, **T** to switch to text and **Space** for the whole screen. **Esc** or a right click cancels. You can still move the area and drag its edges afterwards, or use the arrow keys.
+
+### Draw on it
+
+| Key | Tool | Key | Tool |
+| --- | --- | --- | --- |
+| **A** | Arrow | **H** | Highlighter |
+| **L** | Line | **T** | Text |
+| **R** | Rectangle | **N** | Steps 1, 2, 3 |
+| **E** | Oval | **B** | Hide details |
+| **P** | Pencil | **V** | Move what you have drawn |
+
+**Tab** changes the color and **[** and **]** the size. **⌘Z** takes a step back. Press **Return** or click **Done** to copy and save the picture. **⌘S** asks where to save it, and the pin keeps it above all windows.
+
+### Find it again
+
+The Screenshots page keeps the last 30. Click a card to copy the picture or drag it into another app. The buttons on a card draw on it again, pin it, show it in the Finder or move it to the Trash. New files go to **Pictures → Notchly** unless you choose another folder.
+
+Under **Afterwards** you decide whether Notchly opens the drawing tools, copies the picture, saves a file and shows a card.
 
 ## Agent activity
 
@@ -90,7 +129,7 @@ Accessibility allows Notchly to handle supported volume and brightness keys. Bri
 
 [Watch the tab bar shrink from eight pages to five](demos/tabs.mp4)
 
-Right-click the tab bar and open **Visible tabs** to turn individual pages on or off. **Customize tabs** opens the full settings. Keep at least one tab and use the arrows to reorder pages. Swipes and **⌘1** through **⌘8** follow the visible order. The shortcuts work while the panel has focus.
+Right-click the tab bar and open **Visible tabs** to turn individual pages on or off. **Customize tabs** opens the full settings. Keep at least one tab and use the arrows to reorder pages. Swipes and **⌘1** through **⌘9** follow the visible order. The shortcuts work while the panel has focus.
 
 Choose **Glass**, **Pearl** or **Line**. The active label and pin button have separate switches. If the Settings tab is hidden, **⌘,** still opens Advanced Settings.
 
