@@ -394,7 +394,7 @@ struct SettingsView: SettingsPart {
         case .tabs: TabsSettings(hub: hub)
         case .behavior: behavior
         case .home: home
-        case .access: AccessPreferences(tray:tray)
+        case .access: AccessPreferences(hub:hub,tray:tray)
         case .dock,.dockDisplays,.dockSpaces: DockSettings(hub:hub,store:hub.dock,section:page)
         case .dockMotion: WindowSettings(store:hub.dock,motionPage:true)
         case .dockWorkshop: DockWorkshop(hub:hub,store:hub.dock)
@@ -403,7 +403,7 @@ struct SettingsView: SettingsPart {
             WidgetPreferences(hub:hub,store:hub.dock,page:page)
         case .dockThemes: DockThemeSettings(hub:hub,store:hub.dock)
         case .dockWidgets: DockGallery(hub:hub,store:hub.dock)
-        case .windows: WindowSettings(store:hub.dock)
+        case .windows: WindowSettings(store:hub.dock,input:hub.inputSafety)
         case .media: MediaSettings(hub: hub, catalog: hub.apps)
         case .shots: ShotSettings(hub: hub, shots: hub.shots)
         case .bubble: BubbleSettings(hub: hub)

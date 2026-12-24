@@ -64,6 +64,7 @@ final class AccessibilityGuide {
     }
 
     private static func openSettings(_ access: Access) {
+        NotificationCenter.default.post(name:InputSafety.willOpenSettings,object:nil)
         for page in ["com.apple.settings.PrivacySecurity.extension", "com.apple.preference.security"] {
             if let url = URL(string: "x-apple.systempreferences:\(page)?\(access.anchor)"),
                NSWorkspace.shared.open(url) { return }

@@ -49,6 +49,33 @@ struct DockLeaseTests {
                 }
             }
         }
+        // Simulate a hard restart. A second Dock took over the same
+        // autohide flag but set its own delay before Notchly came back.
+        for delay:Double? in [1000,0.73,nil,3600] {
+            let saved = DockAutohide(hidden:false,delay:nil)
+            try PropertyListEncoder().encode(saved).write(to:defaults,options:.atomic)
+            let owner = try preferences.begin(owner:123)
+            try preferences.apply(owner)
+            let outside = DockAutohide(hidden:true,delay:delay)
+            try preferences.write(outside,.init(.suppressed,outside))
+            let unrelated = try preferences.recoverAfterExit(UUID())
+            precondition(unrelated == .missing)
+            var restarts = 0,writes = 0
+            let reboot = DockLease(url:ticket,read:preferences.read,write:{ setting,changes in
+                writes += 1
+                try preferences.write(setting,changes)
+            },reload:{ restarts += 1;return true })
+            let recovery = try reboot.recoverAfterExit(owner.session)
+            let current = try reboot.read()
+            if delay == 3600 {
+                precondition(recovery == .restored && writes == 1 && restarts == 1 && current == saved)
+            } else {
+                precondition(recovery == .superseded && writes == 0 && restarts == 0 && current == outside)
+            }
+            let gone = try reboot.ticket()
+            precondition(gone == nil)
+            checks += 1
+        }
         try Data([1,4,8]).write(to:ticket)
         do { _ = try preferences.begin(owner:88);fatalError("corrupt recovery") } catch is DecodingError {}
         print("PASS \(checks) Dock preference, exit, pipe EOF and intervening edit scenarios in a temporary file")

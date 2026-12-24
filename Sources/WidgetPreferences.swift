@@ -3,11 +3,54 @@ import SwiftUI
 import AVFoundation
 import Contacts
 import EventKit
+import Speech
+
+struct InputSafetySettings: SettingsPart {
+    @ObservedObject var input:InputSafety
+    private var detail:String {
+        if input.gate.settings {
+            return tr("Закрий Системні параметри. Поки вони відкриті, клавішами керує macOS.",
+                      "Quit System Settings to continue. macOS handles keys while it is open.",
+                      "Заверши «Системные настройки». Пока они открыты, клавишами управляет macOS.")
+        }
+        if input.gate.interrupted {
+            return tr("Клавіші повернуто macOS. Після перевірки доступу їх можна ввімкнути вручну.",
+                      "macOS is handling these keys again. Check access before turning them back on.",
+                      "Клавишами снова управляет macOS. После проверки доступа их можно включить вручную.")
+        }
+        if !input.gate.trusted {
+            return tr("Для заміни індикаторів і ⌘Tab потрібен Універсальний доступ. ⌥Tab працює окремо.",
+                      "Replacing system indicators and ⌘Tab needs Accessibility. ⌥Tab works independently.",
+                      "Для замены индикаторов и ⌘Tab нужен универсальный доступ. ⌥Tab работает отдельно.")
+        }
+        if DockStore.preview {
+            return tr("У Preview заміна клавіш діє до виходу. Індикатори агентів і ⌥Tab працюють окремо.",
+                      "In Preview this lasts until quit. Agent indicators and ⌥Tab work independently.",
+                      "В Preview замена клавиш действует до выхода. Индикаторы агентов и ⌥Tab работают отдельно.")
+        }
+        return tr("Для власних індикаторів звуку, яскравості й заміни ⌘Tab. ⌥Tab працює окремо.",
+                  "For volume, brightness and ⌘Tab replacement. ⌥Tab works independently.",
+                  "Для своих индикаторов звука, яркости и замены ⌘Tab. ⌥Tab работает отдельно.")
+    }
+    var body:some View {
+        let label = tr("Системні клавіші","System keys","Системные клавиши")
+        row(label,detail) {
+            if input.gate.settings || !input.gate.trusted {
+                Button(tr("Перевірити ще раз","Check again"),action:input.check)
+            }
+            Toggle(label,isOn:Binding(get:{ input.gate.open },set:input.setEnabled))
+                .labelsHidden().controlSize(.small)
+                .disabled(input.gate.settings || !input.gate.trusted || input.gate.asleep)
+        }
+    }
+}
 
 struct AccessPreferences: SettingsPart {
+    let hub:Hub
     @ObservedObject var tray:MenuBarIcons
     @State private var revision = 0
     var body:some View {
+        group { InputSafetySettings(input:hub.inputSafety) }
         group {
             permission(tr("Універсальний доступ","Accessibility","Универсальный доступ"),tray.allowed,"Accessibility")
             divider
@@ -19,8 +62,7 @@ struct AccessPreferences: SettingsPart {
         }
         .id(revision)
         .onReceive(NotificationCenter.default.publisher(for:NSApplication.didBecomeActiveNotification)) { _ in
-            revision += 1
-            tray.refresh()
+            check()
         }
         if !tray.allowed {
             accessibilityRequest(tray,detail:tr("Дозволяє керувати вікнами, значками, клавішами гучності та яскравості.",
@@ -32,6 +74,30 @@ struct AccessPreferences: SettingsPart {
             permission(tr("Нагадування","Reminders"),EKEventStore.authorizationStatus(for:.reminder) == .fullAccess,"Reminders")
             divider
             permission(tr("Контакти","Contacts","Контакты"),CNContactStore.authorizationStatus(for:.contacts) == .authorized,"Contacts")
+            divider
+            permission(tr("Субтитри на пристрої","On-device captions","Субтитры на устройстве"),SFSpeechRecognizer.authorizationStatus() == .authorized,"SpeechRecognition")
+        }
+        group {
+            row(tr("Музика й браузери","Music and browsers","Музыка и браузеры"),
+                tr("Для керування Music і Spotify та визначення відео можна надати доступ у розділі «Автоматизація». Вибір профілю браузера потрібен лише для його значка.",
+                   "Allow Automation for Music, Spotify or video detection. Only a browser shortcut needs its selected profile.",
+                   "Доступ к Music, Spotify и распознаванию видео настраивается в «Автоматизации». Профиль браузера нужен только для его ярлыка.")) {
+                Button(tr("Автоматизація…","Automation…","Автоматизация…")) { open("Automation") }
+            }
+        }
+        Button(tr("Перевірити ще раз","Check again"),action:check)
+    }
+    private func check() {
+        revision &+= 1
+        hub.inputSafety.check()
+        tray.checkAccess()
+        hub.widgets.people.refresh()
+        hub.widgets.calendar.refresh()
+    }
+    private func open(_ key:String) {
+        NotificationCenter.default.post(name:InputSafety.willOpenSettings,object:nil)
+        if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_"+key) {
+            NSWorkspace.shared.open(url)
         }
     }
     private func permission(_ label:String,_ allowed:Bool,_ key:String) -> some View {
@@ -40,7 +106,7 @@ struct AccessPreferences: SettingsPart {
                 Label(tr("Дозволено","Allowed","Разрешено"),systemImage:"checkmark.circle.fill").foregroundStyle(.green)
             }
             Button(tr("Налаштування системи…","System Settings…","Системные настройки…")) {
-                if let url = URL(string:"x-apple.systempreferences:com.apple.preference.security?Privacy_"+key) { NSWorkspace.shared.open(url) }
+                open(key)
             }
         }
     }

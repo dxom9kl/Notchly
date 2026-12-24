@@ -142,6 +142,25 @@ struct DockInterfaceTests {
         print("Test folder, empty group, browser pins, profile badges and deduplication passed")
     }
     static func reportChecks(_ hub:Hub) throws {
+        let session = InputSafety(preview:true)
+        let safe = InputSafety(preview:true)
+        let lost = InputSafety(preview:true)
+        for control in [session,safe,lost] { control.send(.trusted(true)) }
+        safe.send(.settings(true))
+        lost.send(.disabled)
+        try render(VStack(spacing:12) {
+            InputSafetySettings(input:session)
+            Divider()
+            InputSafetySettings(input:safe)
+            Divider()
+            InputSafetySettings(input:lost)
+        }.padding(22),"input-recovery",.init(width:604,height:326))
+        session.send(.request(true))
+        session.send(.settings(true))
+        session.send(.trusted(false))
+        session.send(.settings(false))
+        session.send(.trusted(true))
+        precondition(!session.gate.open && session.gate.interrupted)
         var report = SupportReport.capture(hub)
         report.monitors = [.init(width:1440,height:900,scale:2,notch:true)]
         report.version = "2.0.0";report.build = "22";report.preview = true

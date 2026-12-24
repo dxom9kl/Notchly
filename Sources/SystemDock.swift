@@ -73,7 +73,18 @@ final class SystemDock {
             if !started {
                 if let old = try Self.operation.ticket() {
                     if kill(old.owner,0) == 0 && old.owner != getpid() { throw DockLease.Failure.active }
-                    try Self.operation.restore(old.session)
+                    _ = try Self.operation.recoverAfterExit(old.session)
+                    started = true
+                    // A stale receipt means neither the app nor its helper
+                    // finished a normal exit. Never take over again on startup.
+                    if store.options.flag(Self.key) {
+                        store.options.setFlag(Self.key,false)
+                        store.flush()
+                        store.notify(tr("Після перерваного сеансу керування Dock вимкнено.",
+                                        "Dock replacement was turned off after an interrupted session.",
+                                        "После прерванного сеанса замена Dock отключена."))
+                    }
+                    return
                 }
                 started = true
             }
@@ -90,6 +101,14 @@ final class SystemDock {
                 return
             }
             let op = Self.operation
+            let existing = try Self.read()
+            if existing.hidden == true,let delay = existing.delay,delay >= 60 {
+                store.options.setFlag(Self.key,false)
+                store.notify(tr("Інша програма вже приховала Dock. Його параметри збережено.",
+                                "Dock already has a long hide delay. Its settings were preserved.",
+                                "Для Dock уже задана долгая задержка. Его настройки сохранены."))
+                return
+            }
             let receipt = try op.begin(owner:getpid())
             session = receipt
             guard let executable = Bundle.main.executableURL else { throw DockLease.Failure.save }

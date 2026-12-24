@@ -275,9 +275,16 @@ final class IslandController: NSObject {
         }.store(in: &observations)
         hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.hub.devicesChanged() }.store(in: &observations)
-        hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
-            self?.hub.volume.takeKeys()
-        }.store(in: &observations)
+        let input = hub.inputSafety
+        hub.volume.interrupted = { [weak input] in input?.send(.disabled) }
+        input.recheck = { [weak self] in self?.hub.tray.checkAccess() }
+        input.onChange = { [weak self] state in
+            self?.hub.volume.inputAllowed = state.open
+        }
+        input.start()
+        hub.tray.$allowed.removeDuplicates().sink { [weak input] trusted in
+            input?.send(.trusted(trusted))
+        }.store(in:&observations)
         bubble.toShelf = { [weak self] in self?.drop($0) }
         bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
@@ -471,6 +478,7 @@ final class IslandController: NSObject {
         guard initial else { return }
         hub.monitor.suspended = true
         hub.power.suspended = true
+        hub.inputSafety.send(.asleep(true))
         hub.volume.rests = true
         hub.player.suspended = true
         hub.widgets.day.suspended = true
@@ -489,6 +497,8 @@ final class IslandController: NSObject {
         hub.monitor.suspended = false
         hub.power.suspended = false
         hub.volume.rests = false
+        hub.inputSafety.check()
+        hub.inputSafety.send(.asleep(false))
         hub.player.suspended = false
         dock.resting = false
         hub.widgets.day.suspended = false

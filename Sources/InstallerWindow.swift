@@ -71,7 +71,8 @@ enum OtherCopies {
     static func quit() async -> Bool {
         let mine = NSRunningApplication.current, opened = mine.launchDate ?? .now
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            .filter { $0 != mine && ($0.launchDate ?? .distantPast) <= opened }
+            .filter { $0 != mine && AppEntrance.older($0.launchDate ?? .distantPast,pid:$0.processIdentifier,
+                                                       than:opened,owner:mine.processIdentifier) }
         previousName = others.count == 1 ? others.first?.bundleURL?.lastPathComponent : nil
         others.forEach { $0.terminate() }
         for _ in 0..<50 where !others.allSatisfy(\.isTerminated) { try? await Task.sleep(for: .milliseconds(100)) }

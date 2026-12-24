@@ -39,9 +39,18 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         #if NOTCHLY_PREVIEW
         previewChecks()
         #endif
-        if pendingFiles.isEmpty {
-            if controller.hub.options.behavior.showsIdleNotch { controller.expand(nil, for: 8) }
-        } else {
+        enter(reopen:false)
+    }
+
+    private func enter(reopen:Bool) {
+        guard let controller else { InstallerWindow.bringForward();return }
+        let hub = controller.hub
+        switch AppEntrance.route(pending:!pendingFiles.isEmpty,reopen:reopen,notch:hub.options.behavior.showsIdleNotch,
+                                 dock:hub.dock.options.enabled,menu:hub.options.menuBar.icon,shortcut:hub.shortcut) {
+        case .panel: controller.expand(nil,for:8)
+        case .settings: hub.openSettings()
+        case .background: break
+        case .files:
             let batch = pendingFiles
             pendingFiles.removeAll()
             application(NSApp,open:batch)
@@ -82,13 +91,17 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shots = hub.$options.map(\.shots).removeDuplicates { ($0.area, $0.screen, $0.words) == ($1.area, $1.screen, $1.words) }
         // While somebody chooses new keys in the settings, the old ones must not do anything.
         let resting = NotificationCenter.default.publisher(for: .init("NotchlyKeysRest")).map { $0.object as? Bool == true }.prepend(false).removeDuplicates()
+        let commandAvailable = hub.inputSafety.$gate.map(\.open).removeDuplicates()
+        commandAvailable.sink { [weak self] ready in
+            if !ready { self?.commandTab.stop() }
+        }.store(in:&observations)
         hub.dock.$options.map { value in
             var prefs = WindowPreferences(value.preferences)
             prefs.workspaces = value.enabled && prefs.workspaces
             return prefs
         }.removeDuplicates()
-            .combineLatest(resting,hub.tray.$allowed.removeDuplicates()).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests, allowed in
-                guard let self else { return }
+            .combineLatest(resting,commandAvailable).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests, allowed in
+                guard let self,allowed == controller.hub.inputSafety.gate.open else { return }
                 controller.dock.switcher.settingsChanged()
                 commandTab.stop()
                 var conflicts = Set<String>()
@@ -103,7 +116,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     let using = allowed && commandTab.start(available:{ [weak self] in
                         guard let dock = self?.controller?.dock,!dock.capturing,!dock.resting,NSApp.modalWindow == nil else { return false }
                         return true
-                    },advance:{ [weak self] direction in
+                    },disabled:{ [weak self] in self?.controller?.hub.inputSafety.send(.disabled) },advance:{ [weak self] direction in
                         self?.controller?.dock.switcher.hotkey(direction:direction,same:false)
                     })
                     if !using { conflicts.insert("⌘ Tab") }
@@ -174,10 +187,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let controller {
-            if controller.hub.options.behavior.showsIdleNotch { controller.expand(nil,for:8) }
-            else { controller.hub.openSettings() }
-        } else { InstallerWindow.bringForward() }
+        enter(reopen:true)
         return true
     }
 
@@ -224,11 +234,12 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.hub.inputSafety.stop()
+        commandTab.stop()
         controller?.studioOperation.shutdown()
         controller?.hub.studio.shutdown()
         controller?.dock.shutdown()
         controller?.hub.tray.stop()
-        commandTab.stop()
         hotKeys.stop()
     }
 

@@ -41,10 +41,10 @@ run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOpti
 run InstallationTests Sources/Installation.swift
 run AccessibilityTests Sources/AccessibilityApp.swift
 run LyricsTests Sources/Lyrics.swift
-run VolumeTests Sources/Volume.swift Sources/Brightness.swift
+run VolumeTests Sources/InputSafety.swift Sources/Volume.swift Sources/Brightness.swift
 run ShotsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/ScreenShooter.swift Sources/Shots.swift
 run KeysTests Sources/Keys.swift
-run OutputsTests Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/MenuDevices.swift Sources/AirPods.swift Sources/Power.swift
+run OutputsTests Sources/InputSafety.swift Sources/Volume.swift Sources/Brightness.swift Sources/SoundOutputs.swift Sources/OutputDevices.swift Sources/MenuDevices.swift Sources/AirPods.swift Sources/Power.swift
 run SwipeTests Sources/Swipe.swift
 run WindowTests Sources/Language.swift Sources/WindowModel.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/WindowFlightPlan.swift
 run WidgetTimeTests Sources/Language.swift Sources/WidgetTime.swift
@@ -80,7 +80,8 @@ run DirectoryTests Sources/DockDirectory.swift
 run SpaceBindingsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/KeyCombo.swift Sources/SpaceBindings.swift
 run DockPresenceTests Sources/DockPresence.swift
 run TrashTests Sources/TrashWatch.swift
-run CommandTabTests Sources/CommandTab.swift
+run InputSafetyTests Sources/InputSafety.swift
+run CommandTabTests Sources/InputSafety.swift Sources/CommandTab.swift
 run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
 run QuotaChoiceTests Sources/AgentUsage.swift
 run AgentHookTests Sources/AgentHook.swift

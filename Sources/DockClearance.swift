@@ -15,6 +15,12 @@ final class DockClearance {
     private var observer:AXObserver?
     private var watched:AXUIElement?
     private var owner:pid_t?
+    var paused = false {
+        didSet {
+            guard paused != oldValue else { return }
+            if paused { disconnect() } else { connect() }
+        }
+    }
     private var pending:Task<Void,Never>?
 
     static func coords(_ rect:CGRect) -> CGRect {
@@ -30,11 +36,11 @@ final class DockClearance {
         connect()
     }
     func connect() {
-        guard !displayAreas.isEmpty else { return }
+        guard !paused,!displayAreas.isEmpty else { return }
         let next = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if owner == next,owner != nil { schedule();return }
         disconnect()
-        guard let next,next != getpid(),AXIsProcessTrusted() else { return }
+        guard let next,next != getpid(),NSWorkspace.shared.frontmostApplication?.bundleIdentifier != "com.apple.systempreferences", AXIsProcessTrusted() else { return }
         let target = AXUIElementCreateApplication(next)
         AXUIElementSetMessagingTimeout(target,0.07)
         var source:AXObserver?
@@ -91,7 +97,7 @@ final class DockClearance {
         return subrole == kAXStandardWindowSubrole && minimised != true && fullscreen != true
     }
     private func apply() {
-        guard let watched,let owner,NSWorkspace.shared.frontmostApplication?.processIdentifier == owner,
+        guard !paused,let watched,let owner,NSWorkspace.shared.frontmostApplication?.processIdentifier == owner,
               let window:AXUIElement = WindowSystem.value(kAXFocusedWindowAttribute,watched),
               let rect = frame(window),isRegular(window) else { return }
         if let i = changed.firstIndex(where:{ CFEqual($0.window,window) }) {

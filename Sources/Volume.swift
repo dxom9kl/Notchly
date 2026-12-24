@@ -125,50 +125,24 @@ final class VolumeKeys: @unchecked Sendable {
     private let lock = NSLock()
     private var wanted = Wanted()
     private let tell: @MainActor (Press) -> Void
-    private var tap: CFMachPort?
-    private var loop: CFRunLoop?
-
-    /// Nil without the permission.
-    init?(_ tell: @escaping @MainActor (Press) -> Void) {
+    private var port:InputPort?
+    init?(disabled:@escaping @MainActor ()->Void,_ tell:@escaping @MainActor (Press)->Void) {
         self.tell = tell
-        guard AXIsProcessTrusted() else { return nil }
-        let handler: CGEventTapCallBack = { _, type, event, info in
-            guard let info, Unmanaged<VolumeKeys>.fromOpaque(info).takeUnretainedValue().takes(type, event) else { return Unmanaged.passUnretained(event) }
-            return nil
-        }
-        // Only system events: letters and other keys never come here.
-        tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap, eventsOfInterest: 1 << 14,
-                                callback: handler, userInfo: Unmanaged.passUnretained(self).toOpaque())
-        guard let tap else { return nil }
-        let thread = Thread { [self] in
-            lock.withLock { loop = CFRunLoopGetCurrent() }
-            CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
-            CFRunLoopRun()
-        }
-        thread.name = "obriy.volume.keys"
-        thread.qualityOfService = .userInteractive
-        thread.start()
+        guard let port = InputPort(name:"obriy.volume.keys",mask:1 << 14,disabled:disabled,filter:{ [weak self] type,event in
+            guard type.rawValue == 14 else { return false }
+            return self?.takes(event) ?? false
+        }) else { return nil }
+        self.port = port
     }
-
     func want(_ new: Wanted) { lock.withLock { wanted = new } }
-
-    var active:Bool { tap.map { CGEvent.tapIsEnabled(tap:$0) } ?? false }
-
-    /// The thread keeps this object until it has ended.
+    var active:Bool { port?.accepting == true }
     func stop() {
         want(.init())
-        if let tap { CFMachPortInvalidate(tap) }
-        lock.withLock { loop.map(CFRunLoopStop) }
+        port?.stop()
     }
+    deinit { port?.stop() }
 
-    /// Whether macOS doesn't get this event.
-    private func takes(_ type: CGEventType, _ event: CGEvent) -> Bool {
-        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
-            if type == .tapDisabledByTimeout, let tap, AXIsProcessTrusted() {
-                CGEvent.tapEnable(tap: tap, enable: true)
-            }
-            return false
-        }
+    private func takes(_ event:CGEvent) -> Bool {
         guard event.type.rawValue == 14, let subtype = CGEventField(rawValue: 99), let data = CGEventField(rawValue: 149),
               event.getIntegerValueField(subtype) == 8,
               let press = Self.route(Int(event.getIntegerValueField(data)), flags: event.flags,
@@ -211,7 +185,9 @@ final class Volume {
     let brightness = Brightness()
     private var indicators = (display: false, keyboard: false, transport: false)
     /// Leave control to macOS while this login session is inactive.
-    var rests = false { didSet { wantKeys() } }
+    var rests = false { didSet { if rests != oldValue { takeKeys() } } }
+    var inputAllowed = false { didSet { if inputAllowed != oldValue { takeKeys() } } }
+    var interrupted:()->Void = { }
     var enabled = false {
         didSet {
             guard enabled != oldValue else { return }
@@ -318,7 +294,7 @@ final class Volume {
         guard ProcessInfo.processInfo.systemUptime >= quietUntil,
               let device, let now = SoundDevice.level(of:device) else { return }
         sync(now)
-        if enabled && (keys?.active != true || !AXIsProcessTrusted()) { takeKeys() }
+        if inputAllowed && keys != nil && !AXIsProcessTrusted() { interrupted() }
     }
 
     // Core Audio also reports the slider, Bluetooth, Siri and keys left to
@@ -328,15 +304,17 @@ final class Volume {
     }
 
     func takeKeys() {
-        guard (enabled || brightness.displayKeys || brightness.keyboardKeys || indicators.transport), AXIsProcessTrusted() else {
+        guard inputAllowed, !rests, (enabled || brightness.displayKeys || brightness.keyboardKeys || indicators.transport), AXIsProcessTrusted() else {
             keys?.stop()
             keys = nil
             return
         }
-        if keys?.active == true { wantKeys(); return }
-        keys?.stop()
-        keys = VolumeKeys { [weak self] press in
-            guard let self, !self.rests else { return }
+        if let keys {
+            if keys.active { wantKeys() } else { interrupted() }
+            return
+        }
+        keys = VolumeKeys(disabled:{ [weak self] in self?.interrupted() }) { [weak self] press in
+            guard let self, self.inputAllowed, !self.rests else { return }
             switch press.action {
             case .sound(let key):
                 guard self.enabled else { return }
@@ -348,7 +326,7 @@ final class Volume {
                 if self.indicators.transport { self.transport(key) }
             }
         }
-        wantKeys()
+        if keys == nil { interrupted() } else { wantKeys() }
     }
 
     /// Displays without a volume of their own leave the keys to macOS.

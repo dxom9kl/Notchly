@@ -4,6 +4,7 @@ import AppKit
 struct WindowSettings: SettingsPart {
     @ObservedObject var store: DockStore
     var motionPage = false
+    var input:InputSafety? = nil
     private var preferences: WindowPreferences { .init(store.options.preferences) }
     @State private var ax = AXIsProcessTrusted()
     @State private var access = CGPreflightScreenCaptureAccess()
@@ -32,6 +33,7 @@ struct WindowSettings: SettingsPart {
                     }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 if preferences.command {
+                    if let input { InputSafetySettings(input:input) }
                     Text(tr("Для заміни ⌘Tab потрібен Універсальний доступ. Щоб повернути системне сполучення, вибери ⌥Tab.",
                             "Replacing ⌘Tab needs Accessibility. Select ⌥Tab to return ⌘Tab to macOS.",
                             "Для замены ⌘Tab нужен универсальный доступ. Выбери ⌥Tab, чтобы вернуть ⌘Tab системе."))

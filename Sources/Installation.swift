@@ -88,3 +88,18 @@ struct Installation {
         for item in [app] + inside { removexattr(item.path, "com.apple.quarantine", XATTR_NOFOLLOW) }
     }
 }
+
+/// A file or studio URL always takes priority. Reopening is also the escape
+/// hatch when a user has switched off the notch and every menu entry point.
+enum AppEntrance:Equatable {
+    case panel,settings,files,background
+    static func route(pending:Bool,reopen:Bool,notch:Bool,dock:Bool,menu:Bool,shortcut:Bool) -> Self {
+        if pending { return .files }
+        if notch { return .panel }
+        if reopen || (!dock && !menu && !shortcut) { return .settings }
+        return .background
+    }
+    static func older(_ other:Date,pid:Int32,than opened:Date,owner:Int32) -> Bool {
+        other < opened || (other == opened && pid < owner)
+    }
+}

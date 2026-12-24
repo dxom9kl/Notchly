@@ -122,10 +122,17 @@ final class WindowSwitcher {
         store.refreshWindows = { [weak self] in self?.refreshBadges() }
         dock.applicationWindows = { [weak self] bar,i,app,automatic in self?.preview(app,at:i,bar:bar,automatic:automatic) }
     }
+    private var accessPaused = false
+    func pauseAccessibility(_ value:Bool) {
+        guard accessPaused != value else { return }
+        accessPaused = value
+        if value { settingsChanged() }
+        refreshBadges()
+    }
     func refreshBadges() {
         refreshTask?.cancel()
         guard barShowing,store.options.enabled else { return }
-        let badges = store.options.showBadges && AXIsProcessTrusted()
+        let badges = !accessPaused && store.options.showBadges && AXIsProcessTrusted()
         let count = store.options.wantsWindowCount
         let extras = store.options.showRunning && store.options.flag("accessories")
         if !badges && !store.appBadges.isEmpty { store.appBadges = [:] }
@@ -169,7 +176,7 @@ final class WindowSwitcher {
         let selection = WindowSelection(prefs.filter.apply(rows,screen:rect,pid:filter),preferences:prefs,icons:icons)
         selection.theme = store.options.profile(on:screen.dockKey).theme
         selection.settings = { [weak self] in self?.end(); self?.store.displaySettings(.windows) }
-        selection.refreshDetails(rows,in:rect,pid:filter)
+        if !accessPaused { selection.refreshDetails(rows,in:rect,pid:filter) }
         selection.minimize = { [weak self] item,image in self?.animateMinimize(item,image:image) }
         return selection
     }

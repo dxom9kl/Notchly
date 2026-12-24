@@ -9,6 +9,20 @@ struct InstallationTests {
 
     static func main() throws {
         defer { try? files.removeItem(at: root) }
+        for flags in 0..<64 {
+            let files = flags & 1 != 0,reopen = flags & 2 != 0,notch = flags & 4 != 0
+            let route = AppEntrance.route(pending:files,reopen:reopen,notch:notch,
+                                          dock:flags & 8 != 0,menu:flags & 16 != 0,shortcut:flags & 32 != 0)
+            if files { precondition(route == .files) }
+            else if notch { precondition(route == .panel) }
+            else if reopen || flags & 56 == 0 { precondition(route == .settings) }
+            else { precondition(route == .background) }
+        }
+        let now = Date()
+        precondition(AppEntrance.older(now,pid:123,than:now,owner:124))
+        precondition(!AppEntrance.older(now,pid:124,than:now,owner:123))
+        precondition(!AppEntrance.older(now+4,pid:122,than:now,owner:123))
+        print("PASS 64 launch and reopen combinations, deterministic simultaneous launch order")
         let applications = try folder("Applications"), own = root.appendingPathComponent("Own", isDirectory: true)
         let target = applications.appendingPathComponent("Notchly.app")
 

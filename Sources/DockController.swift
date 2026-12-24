@@ -291,6 +291,12 @@ final class DockController {
     func start() {
         guard updates.isEmpty else { return }
         switcher.bind(self)
+        hub.inputSafety.$gate.map { $0.settings || !$0.trusted }.removeDuplicates()
+            .receive(on:DispatchQueue.main).sink { [weak self] paused in
+                guard let self else { return }
+                clearance.paused = paused
+                switcher.pauseAccessibility(paused)
+            }.store(in:&updates)
         store.settings = { [weak self] in self?.openSettings(.dock) }
         store.displaySettings = { [weak self] in self?.openSettings($0) }
         store.$options.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] _ in

@@ -58,6 +58,21 @@ struct DockLease {
         guard try read() == .suppressed else { throw Failure.save }
         guard reload() else { throw Failure.reload }
     }
+    /// A reboot can outlive both the app and its pipe watcher. If the delay
+    /// has since changed, ownership of the pair is lost. In particular another
+    /// Dock may now rely on the same enabled autohide flag.
+    enum Recovery:Equatable { case missing,restored,superseded }
+    func recoverAfterExit(_ id:UUID) throws -> Recovery {
+        guard try ticket()?.session == id else { return .missing }
+        let current = try read()
+        if current.delay != DockAutohide.suppressed.delay {
+            guard try ticket()?.session == id else { return .missing }
+            try FileManager.default.removeItem(at:url)
+            return .superseded
+        }
+        return try restore(id) ? .restored:.missing
+    }
+
     @discardableResult
     func restore(_ id:UUID) throws -> Bool {
         guard let receipt = try ticket(), receipt.session == id else { return false }

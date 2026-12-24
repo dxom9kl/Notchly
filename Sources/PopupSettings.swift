@@ -119,6 +119,8 @@ struct PopupSettings: SettingsPart {
         }
         heading(tr("Системні індикатори", "System indicators"))
         group {
+            InputSafetySettings(input:hub.inputSafety)
+            divider
             toggle(tr("Гучність і тиша", "Volume and mute"), $hub.options.compact.volume)
             divider
             toggle(NotchCard.Kind.display.title, $hub.options.popups.display,
