@@ -46,13 +46,13 @@ struct DockHero: View {
             HStack(spacing:6) {
                 ForEach(sample) { slot in
                     if slot.role == .workspace {
-                        DockCompanion(pet:store.options.pet.resolved(for:theme),symbol:p.symbol,side:44,moving:over && !store.batterySaver,hovered:over)
+                        Image(systemName:p.symbol).font(.system(size:23,weight:.medium)).frame(width:44,height:44)
                     } else if let entry = slot.entry, let w = entry.widget {
                         DockWidgetTile(hub:hub,entry:entry,widget:w,theme:theme,size:CGSize(width:44,height:44),live:false,sample:true)
                             .frame(width:44,height:44)
                     } else {
                         DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,
-                                   style:originals ? .original:p.icons,side:44,foreground:theme.foreground)
+                                   style:originals ? .original:p.style(for:theme),side:44,foreground:theme.foreground)
                     }
                 }
             }.padding(10).foregroundStyle(theme.foreground)
@@ -81,10 +81,18 @@ struct DockWorkshop: SettingsPart {
                 .gesture(DragGesture(minimumDistance:0).onChanged { _ in originals = true }.onEnded { _ in originals = false })
             Button { if let p = history.popLast(),p.id == profile.id {
                 store.options.active.icons = p.icons
+                store.options.active.synchronizeIcons = p.synchronizeIcons
             } } label: { Image(systemName:"arrow.uturn.backward") }.disabled(history.isEmpty).help(tr("Скасувати зміну","Undo style"))
         }
         DockHero(hub:hub,store:store,originals:originals)
-        heading(tr("Стиль значків","Icon style"))
+        HStack {
+            heading(tr("Стиль значків","Icon style","Стиль значков"))
+            Spacer()
+            Toggle(tr("За темою","Match theme","Вместе с темой"),isOn:Binding(
+                get:{ profile.synchronizeIcons ?? (profile.icons == .original) },
+                set:{ value in remember(); store.options.active.synchronizeIcons = value }
+            )).toggleStyle(.switch).controlSize(.small)
+        }
         LazyVGrid(columns:[GridItem(.adaptive(minimum:126,maximum:192),spacing:10)],spacing:11) {
             ForEach(DockIcons.allCases,id:\.self) { style in iconCell(style) }
         }
@@ -98,9 +106,9 @@ struct DockWorkshop: SettingsPart {
     }
 
     private func iconCell(_ style: DockIcons) -> some View {
-        let selected = profile.icons == style
+        let selected = profile.style(for:profile.theme) == style && profile.synchronizeIcons == false
         let sample = store.slots(profile,catalog:hub.apps).filter { $0.appPath != nil }.prefix(3)
-        return Button { if !selected { remember(); store.options.active.icons = style } } label: {
+        return Button { if !selected { remember(); store.options.active.icons = style; store.options.active.synchronizeIcons = false } } label: {
             VStack(spacing:6) {
                 HStack(spacing:-1) {
                     ForEach(Array(sample)) { item in
@@ -154,7 +162,7 @@ struct DockThemeSettings: SettingsPart {
                         store.previewing = nil
                     } label: {
                         DockChoice(label:theme.label,selected:profile.theme == theme,hovered:mouseTheme == theme) {
-                            DockMiniature(theme:theme,items:slots,style:profile.icons,animated:mouseTheme == theme && !store.batterySaver)
+                            DockMiniature(theme:theme,items:slots,style:profile.style(for:theme),animated:mouseTheme == theme && !store.batterySaver)
                         }
                     }.buttonStyle(DockPressStyle())
                         .onHover { inside in
@@ -187,6 +195,41 @@ struct DockThemeSettings: SettingsPart {
                 Button(tr("Авто","Auto")) { store.options.tint = nil }
             }
             divider
+            switch profile.theme {
+            case .winter,.coffee:
+                toggle(tr("Гірлянда","Lights","Гирлянда"),store.flagBinding("decor.garland",true),"")
+                if profile.theme == .winter {
+                    divider
+                    toggle(tr("Сніг","Snow","Снег"),store.flagBinding("decor.snow",true),
+                           tr("Натисни на фон Dock, щоб прибрати сніг.","Click the Dock background to clear the snow.","Нажми на фон Dock, чтобы убрать снег."))
+                }
+                divider
+            case .sunset:
+                row(tr("Колір заходу","Sunset color","Цвет заката")) {
+                    ForEach(["ff528d","8657f3","ff9b36","71ebef"],id:\.self) { hex in
+                        Button { store.options.preferences["decor.sunset"] = hex } label: {
+                            Circle().fill(Color(dock:UInt32(hex,radix:16)!)).frame(width:18,height:18)
+                                .overlay { if store.options.preferences["decor.sunset"] ?? "ff528d" == hex {
+                                    Image(systemName:"checkmark").foregroundStyle(.white).font(.system(size:10,weight:.bold))
+                                }}
+                        }.buttonStyle(.plain).accessibilityLabel(hex)
+                    }
+                }
+                divider
+            case .rain:
+                toggle(tr("Хмарочоси","Skyline","Небоскрёбы"),store.flagBinding("decor.skyline",true),
+                       tr("Натисни на фон Dock, щоб вимкнути вогні.","Click the Dock background to switch the lights.","Нажми на фон Dock, чтобы погасить огни."))
+                divider
+            case .railway:
+                toggle(tr("Потяг із програмами","App train","Поезд с приложениями"),store.flagBinding("decor.train",true),
+                       tr("Вагони показують запущені програми.","Carriages hold your running apps.","В вагонах едут запущенные приложения."))
+                divider
+            case .reef:
+                toggle(tr("Рибки","Fish","Рыбки"),store.flagBinding("decor.fish",true),
+                       tr("Натисни на фон Dock, щоб погодувати рибок.","Click the Dock background to feed the fish.","Нажми на фон Dock, чтобы покормить рыбок."))
+                divider
+            default: EmptyView()
+            }
             toggle(tr("Постійний рух","Always animate scenes"),store.flagBinding("liveScenes"),
                    tr("У вимкненому стані анімація оживає при наведенні.","When off, scenes come alive on hover."))
         }

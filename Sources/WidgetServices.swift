@@ -57,13 +57,14 @@ extension DockWidget {
     var popupSize: CGSize {
         switch self {
         case .time,.world,.dial,.dayTime,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip:
-            return .init(width:342,height:356)
+            return .init(width:316,height:360)
         case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.nextEvent,.agenda,.twoEvents,.meeting:
-            return .init(width:365,height:508)
-        case .timer,.focus,.stopwatch,.waterTimer: return .init(width:339,height:389)
+            return .init(width:518,height:246)
+        case .timer,.stopwatch: return .init(width:316,height:298)
+        case .focus,.waterTimer: return .init(width:312,height:328)
         case .water,.waterMini,.glass: return .init(width:317,height:322)
         case .mail: return .init(width:344,height:343)
-        case .track,.art,.player,.miniPlayer,.titleOnly: return .init(width:360,height:390)
+        case .track,.art,.player,.miniPlayer,.titleOnly: return .init(width:320,height:220)
         case .volume,.output,.muteMic: return .init(width:326,height:308)
         case .web,.shortcut: return .init(width:380,height:210)
         case .units: return .init(width:339,height:348)
@@ -102,7 +103,7 @@ struct DockWidgetTile:View {
             case .nextEvent,.agenda,.twoEvents,.meeting,.tasks:
                 DockCalendarFace(data:services.calendar,entry:entry,size:size)
             case .note,.water,.glass,.waterMini:
-                WidgetDailyFace(day:services.day,entry:entry,unit:unit)
+                WidgetDailyFace(day:services.day,entry:entry,unit:unit,horizontal:size.width >= unit*1.77)
             case .mail,.contact,.favorites:
                 DockPeopleFace(data:services.people,entry:entry,unit:unit)
             case .track,.art,.titleOnly,.player,.miniPlayer:
@@ -129,7 +130,14 @@ struct DockWidgetTile:View {
                     .overlay(shape.strokeBorder(theme.foreground.opacity(0.15)))
             }
         }.frame(width:size.width,height:size.height)
-            .background(sample ? Color(dock:0x39373c):theme.foreground.opacity(0.095),in:RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
+            .foregroundStyle(theme.tileInk)
+            .environment(\.colorScheme,theme.bright || theme.paper ? .light:.dark)
+            .background(sample && !theme.scenic ? Color(dock:theme.bright ? 0xf7eee1:0x39373c):theme.tileColor,in:RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
+            .overlay {
+                if theme.paper {
+                    RoundedRectangle(cornerRadius:unit*0.21,style:.continuous).strokeBorder(Color(dock:0x916e46).opacity(0.45),lineWidth:1)
+                }
+            }
             .clipShape(RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
             .accessibilityLabel(widget.label)
     }
@@ -146,19 +154,30 @@ struct DockWidgetPanel:View {
     private var services:WidgetServices { hub.widgets }
 
     var body:some View {
-        VStack(alignment:.leading,spacing:13) {
-            DockPopoverTitle(title:entry.label,symbol:widget.symbol,configure:configure,close:close)
-            panel.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-        }.foregroundStyle(.primary).padding(17)
+        switch widget {
+        case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip,.timer,.stopwatch,
+             .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.nextEvent,.agenda,.twoEvents,.meeting,
+             .track,.art,.player,.miniPlayer,.titleOnly:
+            panel.frame(maxWidth:.infinity,maxHeight:.infinity).contentShape(Rectangle())
+                .contextMenu {
+                    Button(tr("Налаштувати","Configure","Настроить"),action:configure)
+                    Button(tr("Закрити","Close","Закрыть"),action:close)
+                }
+        default:
+            VStack(alignment:.leading,spacing:13) {
+                DockPopoverTitle(title:entry.label,symbol:widget.symbol,configure:configure,close:close)
+                panel.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+            }.foregroundStyle(.primary).padding(17)
+        }
     }
     @ViewBuilder private var panel:some View {
         switch widget {
-        case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip:
-            VStack(alignment:.leading,spacing:10) { WorldClockPanel(entry:entry) }
+        case .dial,.dayTime,.time,.world,.dayRing,.bigTime,.seconds,.stacked,.watch,.flip,.timer,.stopwatch:
+            WidgetChronology(data:services.day,store:store,profile:profile,entry:entry)
         case .dayNumber,.dateLine,.yearDots,.monthDots,.calendar,.week,.tasks,.nextEvent,.agenda,.twoEvents,.meeting:
             DockCalendarPanel(data:services.calendar,entry:entry)
         case .water,.glass,.waterMini,.note: WidgetDailyPanel(day:services.day,entry:entry)
-        case .focus,.timer,.stopwatch,.waterTimer: WidgetTimerPanel(data:services.day,entry:entry)
+        case .focus,.waterTimer: WidgetTimerPanel(data:services.day,entry:entry)
         case .mail,.contact,.favorites: DockPeoplePanel(data:services.people,store:store,profile:profile,initial:entry)
         case .track,.art,.titleOnly,.player,.miniPlayer: DockMusicPanel(player:hub.player,audio:services.audio,close:close)
         case .output,.volume,.muteMic,.switches: DockSoundPanel(audio:services.audio,sound:hub.sound,widget:widget)

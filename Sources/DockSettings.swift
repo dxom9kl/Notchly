@@ -22,6 +22,7 @@ struct DockSettings: SettingsPart {
     @State private var showLink = false
     @State private var overDrop = false
     @State private var tour = false
+    @State private var replaceDock = false
     @State private var renaming = false
     @State private var name = ""
     @State private var screens = NSScreen.screens
@@ -46,15 +47,36 @@ struct DockSettings: SettingsPart {
 
     @ViewBuilder private var generalControls:some View {
         group {
-            row(tr("Показувати Dock","Show Dock"),tr("Перетягни сюди програми або файли. Натисни на хом’яка для зміни простору.",
-                "Drag apps or files onto the Dock. Click the companion to switch workspaces.")) {
+            row(tr("Показувати Dock","Show Dock"),tr("Перетягни сюди програми або файли. Натисни на роздільник, щоб змінити простір.",
+                "Drag apps or files here. Click a divider to switch workspaces.",
+                "Перетащи сюда программы или файлы. Нажми на разделитель, чтобы сменить раздел.")) {
                 Button { tour = true } label: { Image(systemName:"questionmark.circle").font(.system(size:15)) }
                     .buttonStyle(.plain).help(tr("Короткий огляд","Quick tour"))
                 Toggle("Dock",isOn:$store.options.enabled).labelsHidden().controlSize(.small)
             }
+            if store.options.enabled {
+                divider
+                toggle(tr("Сховати системний Dock","Hide the macOS Dock","Скрыть системный Dock"),Binding(
+                    get:{ store.options.flag("dock.system") },
+                    set:{ hide in
+                        if hide { replaceDock = true }
+                        else { store.options.setFlag("dock.system",false) }
+                    }),
+                    tr("Повертається після вимкнення панелі або виходу з Notchly.",
+                       "Returns when you turn off the bar or quit Notchly.",
+                       "Вернётся, когда ты отключишь панель или закроешь Notchly."))
+            }
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }
         .sheet(isPresented:$tour) { DockTour(store:store) }
+        .alert(tr("Сховати системний Dock?","Hide the macOS Dock?","Скрыть системный Dock?"),isPresented:$replaceDock) {
+            Button(tr("Скасувати","Cancel","Отмена"),role:.cancel) {}
+            Button(tr("Сховати","Hide","Скрыть")) { store.options.setFlag("dock.system",true) }
+        } message: {
+            Text(tr("Notchly тимчасово змінить автоприховування та затримку й перезапустить Dock. Закріплені програми залишаться.",
+                    "Notchly temporarily changes auto-hide and its delay, then restarts the macOS Dock. Pinned apps stay in place.",
+                    "Notchly временно изменит автоскрытие и задержку появления, затем перезапустит системный Dock. Закреплённые приложения останутся на месте."))
+        }
     }
 
     @ViewBuilder private var workspaces:some View {

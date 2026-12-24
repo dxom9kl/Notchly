@@ -13,6 +13,7 @@ final class DockCalendar: ObservableObject {
         var place: String?
         var link: URL?
         var calendar: String
+        var color:Color = .blue
         var status: String { allDay ? tr("Увесь день","All day"):start.formatted(date:.omitted,time:.shortened) }
     }
     struct Reminder: Identifiable,Equatable {
@@ -71,16 +72,8 @@ final class DockCalendar: ObservableObject {
             let now = Date()
             let all = store.calendars(for:.event)
             calendars = all.map { ($0.calendarIdentifier,$0.title) }
-            let predicate = store.predicateForEvents(withStart:Calendar.current.startOfDay(for:now),end:now+14*86400,calendars:all)
-            events = store.events(matching:predicate).filter { $0.endDate > now && $0.status != .canceled }
-                .sorted { $0.startDate < $1.startDate }.prefix(150).map { event in
-                    let link = [event.url,event.location.flatMap(URL.init(string:))].compactMap { $0 }.first {
-                        ["https","http"].contains($0.scheme?.lowercased() ?? "") && $0.host != nil
-                    }
-                    return Event(id:event.calendarItemIdentifier+"-"+String(event.startDate.timeIntervalSince1970),
-                                 title:event.title ?? "",start:event.startDate,end:event.endDate,allDay:event.isAllDay,
-                                 place:event.location,link:link,calendar:event.calendar.calendarIdentifier)
-                }
+            let until = Calendar.current.date(byAdding:.day,value:14,to:now) ?? now+14*86400
+            events = query(start:Calendar.current.startOfDay(for:now),end:until,since:now,all:all,limit:150)
             next = Task { [weak self] in
                 do { try await Task.sleep(for:.seconds(90),tolerance:.seconds(6)) } catch { return }
                 self?.refresh()
@@ -101,6 +94,27 @@ final class DockCalendar: ObservableObject {
                 }
             }
         } else { reminders = [] }
+    }
+    private func query(start:Date,end:Date,since:Date,all:[EKCalendar],limit:Int) -> [Event] {
+        guard !all.isEmpty, end > start else { return [] }
+        let predicate = store.predicateForEvents(withStart:start,end:end,calendars:all)
+        return store.events(matching:predicate).filter { $0.endDate > since && $0.status != .canceled }
+                .sorted { $0.startDate < $1.startDate }.prefix(limit).map { event in
+                    let link = [event.url,event.location.flatMap(URL.init(string:))].compactMap { $0 }.first {
+                        ["https","http"].contains($0.scheme?.lowercased() ?? "") && $0.host != nil
+                    }
+                    return Event(id:event.calendarItemIdentifier+"-"+String(event.startDate.timeIntervalSince1970),
+                                 title:event.title ?? "",start:event.startDate,end:event.endDate,allDay:event.isAllDay,
+                                 place:event.location,link:link,calendar:event.calendar.calendarIdentifier,
+                                 color:event.calendar.cgColor.map { Color(cgColor:$0) } ?? .blue)
+                }
+    }
+    func month(_ dates:[Date],entry:DockEntry) -> [Event] {
+        guard access,!active.isEmpty,let start = dates.first,let last = dates.last,
+              let end = Calendar.current.date(byAdding:.day,value:1,to:last) else { return [] }
+        let selected = entry.options["calendar"] ?? ""
+        let all = store.calendars(for:.event).filter { selected.isEmpty || $0.calendarIdentifier == selected }
+        return query(start:start,end:end,since:start,all:all,limit:1200).filter { entry.widget != .meeting || !$0.allDay }
     }
     func list(_ entry:DockEntry) -> [Event] {
         let selected = entry.options["calendar"]
@@ -145,14 +159,27 @@ struct DockCalendarFace: View {
             let horizontal = size.width >= 1.4*unit
             let layout = horizontal ? AnyLayout(HStackLayout(spacing:6)):AnyLayout(VStackLayout(spacing:2))
             layout {
-                if w == .agenda { Text(Date().formatted(.dateTime.day())).font(.system(size:unit*0.49,weight:.bold,design:.rounded)) }
+                if w == .agenda {
+                    TimelineView(.everyMinute) { now in
+                        let date = WidgetCalendars(now.date)
+                        VStack(spacing:0) {
+                            Text(date.format(.dateTime.weekday(.abbreviated)).uppercased())
+                                .font(.system(size:unit*0.17,weight:.bold)).foregroundStyle(.red)
+                            Text(date.format(.dateTime.day())).font(.system(size:unit*0.39,weight:.bold,design:.rounded))
+                        }.frame(width:unit*0.76,height:unit*0.78).background(.primary.opacity(0.09),in:RoundedRectangle(cornerRadius:unit*0.15))
+                    }
+                }
                 else if w != .twoEvents { Image(systemName:entry.glyph).font(.system(size:unit*0.44)) }
                 VStack(alignment:.leading,spacing:2) {
                     if let event = list.first {
                         Text(event.title).fontWeight(.semibold)
                         if w == .twoEvents && list.count > 1 { Text(list[1].title).opacity(0.75) }
+                        else if w == .meeting,let place = event.place { Text(event.status+"  ·  "+place).opacity(0.7) }
                         else { Text(event.status).opacity(0.7).monospacedDigit() }
-                    } else { Text(data.access ? tr("Вільно","Free"):entry.label) }
+                    } else {
+                        Text(data.access ? tr("Вільно","Free"):tr("Календар","Calendar","Календарь")).fontWeight(.semibold)
+                        if !data.access { Text(tr("Дати доступ","Allow access","Дать доступ")).opacity(0.64) }
+                    }
                 }.font(.system(size:unit*0.24)).lineLimit(1).minimumScaleFactor(0.63)
             }
         }
@@ -166,74 +193,141 @@ struct DockCalendarPanel: View {
     @State private var text = ""
     @State private var chosen:Date?
     private var tasks:Bool { entry.widget == .tasks }
+    @State private var monthItems:[DockCalendar.Event] = []
+    @State private var hovered = false
     private var dates: [Date] { WidgetCalendars(month).dates(month:true) }
+    private var info:Date { chosen ?? .now }
+    private var rows: [DockCalendar.Event] {
+        if let chosen,let day = Calendar.current.dateInterval(of:.day,for:chosen) {
+            return monthItems.filter { $0.start < day.end && $0.end > day.start }
+        }
+        return data.list(entry)
+    }
 
     var body: some View {
-        VStack(alignment:.leading,spacing:9) {
-            if !tasks { calendar }
+        Group {
+            if tasks { agenda }
+            else {
+                HStack(alignment:.top,spacing:18) {
+                    agenda.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    calendar.frame(width:232)
+                }.padding(.horizontal,18).padding(.vertical,13)
+            }
+        }.onAppear { data.refresh(); refreshMonth() }
+            .onChange(of:month) { _,_ in refreshMonth() }
+            .onChange(of:data.events) { _,_ in refreshMonth() }
+            .onChange(of:data.access) { _,_ in refreshMonth() }
+    }
+
+    private func refreshMonth() {
+        if !tasks { monthItems = data.month(dates,entry:entry) }
+    }
+    private var agenda: some View {
+        VStack(alignment:.leading,spacing:6) {
+            if !tasks {
+                let now = WidgetCalendars(info)
+                HStack(spacing:5) {
+                    Button { month = Date(); chosen = nil } label: {
+                        Text(now.format(.dateTime.weekday(.abbreviated)).uppercased()).foregroundStyle(.red)
+                    }
+                    Text(now.format(.dateTime.day()))
+                    Text("W"+String(now.int(.weekOfYear))).foregroundStyle(.orange)
+                    Spacer()
+                    Button(action:openCalendar) { Image(systemName:"arrow.up.forward.app") }
+                        .help(tr("Відкрити Календар","Open Calendar","Открыть Календарь")).foregroundStyle(.secondary)
+                }.font(.system(size:11,weight:.bold)).buttonStyle(.plain).frame(height:17)
+            }
             if let issue = data.issue { Text(issue).font(.caption).foregroundStyle(.orange) }
             if tasks ? !data.tasks:!data.access {
-                WidgetAccess(icon:tasks ? "checklist":"calendar",name:tasks ? tr("Нагадування","Reminders"):tr("Календар","Calendar"),
+                WidgetAccess(icon:tasks ? "checklist":"calendar",name:tasks ? tr("Нагадування","Reminders","Напоминания"):tr("Календар","Calendar","Календарь"),
                              URLKey:tasks ? "Privacy_Reminders":"Privacy_Calendars") { data.request(tasks) }
             } else if tasks { taskList }
             else { events }
-        }.onAppear { data.refresh() }
+        }
     }
     private var calendar:some View {
-        VStack(spacing:6) {
-            HStack {
-                Button { month = Date(); chosen = nil } label: { Text(month.formatted(.dateTime.month(.wide).year())).fontWeight(.semibold) }
+        let marked = Set(monthItems.map { Calendar.current.startOfDay(for:$0.start) })
+        return VStack(spacing:6) {
+            HStack(spacing:11) {
+                if hovered {
+                    Button { move(-1) } label: { Image(systemName:"chevron.left") }
+                    Button { move(1) } label: { Image(systemName:"chevron.right") }
+                    Text(WidgetCalendars(month).format(.dateTime.year())).foregroundStyle(.secondary)
+                }
                 Spacer()
-                Button { move(-1) } label: { Image(systemName:"chevron.left") }
-                Button { move(1) } label: { Image(systemName:"chevron.right") }
-            }.buttonStyle(.plain)
-            LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:7),spacing:3) {
-                ForEach(Array(dates.prefix(7)),id:\.self) { d in
-                    Text(d.formatted(.dateTime.weekday(.narrow))).font(.caption).foregroundStyle(.secondary)
+                Button { month = Date(); chosen = nil } label: {
+                    Text(WidgetCalendars(month).format(.dateTime.month(.abbreviated)).uppercased()).foregroundStyle(.red)
+                }
+            }.buttonStyle(.plain).font(.system(size:11,weight:.bold)).frame(height:17)
+            LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:3),count:7),spacing:2.5) {
+                ForEach(Array(dates.prefix(7).enumerated()),id:\.offset) { _,d in
+                    Text(WidgetCalendars(d).format(.dateTime.weekday(.narrow)).uppercased()).font(.system(size:10.5,weight:.semibold)).foregroundStyle(.secondary).frame(height:20)
                 }
                 ForEach(dates,id:\.self) { d in
                     let today = Calendar.current.isDateInToday(d)
                     let same = Calendar.current.isDate(month,equalTo:d,toGranularity:.month)
                     let active = chosen.map { Calendar.current.isDate(d,inSameDayAs:$0) } ?? false
                     Button { chosen = active ? nil:d } label: {
-                        Text(d.formatted(.dateTime.day())).font(.system(size:12,weight:today ? .bold:.regular))
-                            .frame(width:24,height:22).background(today ? Color.blue:active ? Color.white.opacity(0.27):.clear,in:Capsule())
-                            .opacity(same ? 1:0.42)
+                        Text(String(Calendar.current.component(.day,from:d))).font(.system(size:12,weight:.semibold))
+                            .frame(width:24,height:24)
+                            .foregroundStyle(today ? Color.white:Color.primary)
+                            .background(today ? Color.red:active ? Color.primary.opacity(0.23):.clear,in:Circle())
+                            .overlay { if active { Circle().strokeBorder(.primary.opacity(0.6)) } }
+                            .overlay(alignment:.bottom) {
+                                if marked.contains(d) { Circle().fill(.primary.opacity(0.8)).frame(width:3,height:3) }
+                            }
+                            .opacity(same ? (Calendar.current.isDateInWeekend(d) && !today ? 0.58:1):0.23)
                     }.buttonStyle(.plain)
                 }
             }
-        }
+        }.onHover { hovered = $0 }
     }
     private func move(_ offset:Int) {
-        month = Calendar.current.date(byAdding:.month,value:offset,to:month) ?? month; chosen = nil
+        let current = Calendar.current.dateInterval(of:.month,for:month)?.start ?? month
+        month = Calendar.current.date(byAdding:.month,value:offset,to:current) ?? month
+        chosen = month
+    }
+    private func openCalendar() {
+        if let url = URL(string:"calshow:\(Int(info.timeIntervalSinceReferenceDate))") { NSWorkspace.shared.open(url) }
     }
     @ViewBuilder private var events: some View {
-        Divider()
-        let rows = data.list(entry).filter { e in chosen.map { Calendar.current.isDate(e.start,inSameDayAs:$0) } ?? true }
-        if rows.isEmpty {
-            Text(tr("Немає подій серед наступних 14 днів","No matching events in the next 14 days")).foregroundStyle(.secondary).font(.callout)
-        }
-        ScrollView {
-            LazyVStack(alignment:.leading,spacing:8) {
-                ForEach(rows) { event in
-                    HStack {
-                        VStack(alignment:.leading,spacing:3) {
-                            Text(event.title).lineLimit(1).fontWeight(.medium)
-                            Text(event.start.formatted(date:.abbreviated,time:.omitted)+" · "+event.status).font(.caption).foregroundStyle(.secondary)
-                            if let place = event.place, event.link == nil { Text(place).lineLimit(1).font(.caption) }
+        let list = rows
+        if list.isEmpty {
+            VStack(spacing:8) {
+                Image(systemName:"calendar.badge.checkmark").font(.title)
+                Text(chosen == nil ? tr("Два тижні без подій","No events in the next 14 days","Нет событий на ближайшие 14 дней"):
+                        tr("Вільний день","Nothing scheduled","Свободный день"))
+                    .font(.callout).multilineTextAlignment(.center)
+            }.foregroundStyle(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity)
+        } else {
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:5) {
+                    ForEach(Array(list.enumerated()),id:\.element.id) { i,event in
+                        if chosen == nil, !Calendar.current.isDate(event.start,inSameDayAs:i == 0 ? Date():list[i-1].start) {
+                            Text(WidgetCalendars(event.start).format(.dateTime.weekday().month().day()).uppercased())
+                                .font(.system(size:10.5,weight:.semibold)).foregroundStyle(.secondary).padding(.top,3)
                         }
-                        Spacer()
-                        if let url = event.link { Link(tr("Приєднатися","Join"),destination:url).help(url.host ?? "") }
-                    }.padding(.horizontal,9).padding(.vertical,6).background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:10))
+                        HStack(spacing:6) {
+                            Capsule().fill(event.color).frame(width:3,height:25)
+                            VStack(alignment:.leading,spacing:1) {
+                                Text(event.title).font(.system(size:12.5,weight:.semibold))
+                                if event.allDay { Text(event.status).font(.caption) }
+                                else {
+                                    let start = WidgetCalendars(event.start).format(.dateTime.hour().minute())
+                                    let end = WidgetCalendars(event.end).format(.dateTime.hour().minute())
+                                    Text(start+" – "+end).font(.system(size:11,weight:.medium))
+                                }
+                            }.lineLimit(1)
+                            Spacer()
+                            if let url = event.link {
+                                Link(destination:url) { Image(systemName:"video.fill").padding(5) }.help(url.host ?? "")
+                            }
+                        }.padding(.horizontal,7).padding(.vertical,6)
+                            .foregroundStyle(event.color).background(event.color.opacity(0.18),in:RoundedRectangle(cornerRadius:7))
+                            .help(event.place ?? event.title)
+                    }
                 }
-            }
-        }
-        HStack {
-            Spacer()
-            Button(tr("Відкрити Календар","Open Calendar")) {
-                let d = chosen ?? Date()
-                if let url = URL(string:"calshow:\(Int(d.timeIntervalSinceReferenceDate))") { NSWorkspace.shared.open(url) }
-            }.buttonStyle(.link)
+            }.scrollIndicators(.hidden)
         }
     }
     @ViewBuilder private var taskList:some View {

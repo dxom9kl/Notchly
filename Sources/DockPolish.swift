@@ -148,15 +148,21 @@ struct DockFlyMotion: AnimatableModifier {
 final class DockReveal:ObservableObject {
     @Published var open = false
     private(set) var closing = false
+    private var began: TimeInterval?
     let style:DockPopupStyle
     let reduced:Bool
     init(_ style:DockPopupStyle,reduced:Bool) { self.style = style; self.reduced = reduced }
     func set(_ open:Bool) {
         guard open != self.open else { return }
-        closing = !open
+        let now = ProcessInfo.processInfo.systemUptime
+        let fraction = began.map { max(0,min(1,(now-$0)/DockRise.duration)) } ?? 1
+        if open { began = now }
+        // Reversing a partially open card on the closing curve would change
+        // its size in one frame. Retrace the outgoing arc until fully settled.
+        closing = !open && fraction >= 1
         let anim:Animation
         if reduced { anim = .easeOut(duration:open ? 0.095:0.075) }
-        else if !open { anim = style == .liquid ? .linear(duration:DockRise.collapse):.easeInOut(duration:0.14) }
+        else if !open { anim = style == .liquid ? .linear(duration:DockRise.collapse*max(0.15,fraction)):.easeInOut(duration:0.14) }
         else {
             switch style {
             case .spring: anim = .spring(response:0.32,dampingFraction:0.81)

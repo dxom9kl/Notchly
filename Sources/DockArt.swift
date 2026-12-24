@@ -27,30 +27,78 @@ struct DockAppArt: View {
         }
     }
 
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius:side*(style == .pixel ? 0.07:0.23),style:.continuous)
+    private var motif:(String,UInt32) {
+        switch name.lowercased() {
+        case "finder": ("folder",0x6380ad)
+        case "safari","google chrome","arc","firefox","brave browser": ("globe",0xd1a664)
+        case "music","spotify": ("headphones",0x80a98d)
+        case "terminal","iterm","warp","alacritty": ("terminal",0x827aa4)
+        case "messages","telegram","whatsapp": ("bubble.left",0x85ab9d)
+        case "calendar": ("calendar",0xda8270)
+        case "notes": ("pencil.and.scribble",0xe6b55a)
+        case "system settings","system preferences": ("gearshape",0x968fb1)
+        case "mail","spark": ("envelope",0x6287bb)
+        case "photos": ("photo",0xc5849d)
+        case "codex","xcode","visual studio code": ("chevron.left.forwardslash.chevron.right",0x639ecc)
+        case "clock": ("clock",0x564840)
+        case "preview": ("photo.on.rectangle",0x55799a)
+        case "app store": ("app",0x529cca)
+        case "passwords": ("key",0x5c5264)
+        default: ("",0x735c54)
+        }
+    }
+
+    @ViewBuilder private var lineArt:some View {
+        if !motif.0.isEmpty {
+            Image(systemName:motif.0).font(.system(size:side*0.48,weight:.regular,design:.rounded)).symbolRenderingMode(.monochrome)
+        } else if let image {
+            Image(nsImage:DockIconPixels.shared.image(image,pixel:false)).renderingMode(.template)
+                .resizable().interpolation(.high).scaledToFit().padding(side*0.05)
+        } else { art }
+    }
+
+    private var enamel:some View {
+        let shape = RoundedRectangle(cornerRadius:side*0.22,style:.continuous)
+        let jewel = Color(dock:motif.1)
+        let base = style == .violet ? Color(dock:0x131325):jewel
+        let light = style == .violet ? jewel.opacity(0.16):Color.white.opacity(style == .snow ? 0.23:0.18)
+        let ink = style == .violet ? jewel.opacity(0.96):Color(dock:style == .snow ? 0xeaf8ff:0xfff2de)
+        return ZStack {
+            shape.fill(base)
+            shape.fill(LinearGradient(colors:[light,.clear,.black.opacity(0.19)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            shape.strokeBorder(.white.opacity(style == .violet ? 0.13:0.32),lineWidth:max(0.5,side*0.025))
+            lineArt.foregroundStyle(ink).shadow(color:style == .violet ? jewel.opacity(0.75):.black.opacity(0.22),radius:style == .violet ? 3:1,y:0.5)
+            if style == .snow {
+                Capsule().fill(.white.opacity(0.91)).frame(width:side*0.49,height:side*0.042)
+                    .offset(x:-side*0.03,y:-side*0.46)
+            }
+        }.frame(width:side*0.89,height:side*0.89).shadow(color:.black.opacity(0.20),radius:0.8,y:1)
+    }
+
+    @ViewBuilder var body: some View {
+        let shape = RoundedRectangle(cornerRadius:side*0.22,style:.continuous)
         Group {
             switch style {
             case .original: art
-            case .brand: art.saturation(1.36).contrast(1.08)
+            case .brand:
+                if motif.0.isEmpty { art.saturation(1.36).contrast(1.08) }
+                else { enamel }
             case .monochrome: art.saturation(0).contrast(1.13)
             case .lens:
                 art.padding(side*0.08).background(.white.opacity(0.13),in:Circle())
                     .overlay(Circle().stroke(LinearGradient(colors:[.white,.white.opacity(0.02),.white.opacity(0.53)],startPoint:.topLeading,endPoint:.bottomTrailing), lineWidth:0.9))
-            case .ink,.pixel:
-                ZStack {
-                    shape.fill(tint.opacity(style == .pixel ? 0.18:0.05))
-                    shape.strokeBorder(tint.opacity(0.77),lineWidth:style == .pixel ? 2:1)
-                    if image != nil {
-                        Text(verbatim:String(name.prefix(2)).uppercased())
-                            .font(.system(size:side*0.35,weight:.bold,design:style == .pixel ? .monospaced:.rounded))
-                            .lineLimit(1).minimumScaleFactor(0.52)
-                    } else { art }
-                }.foregroundStyle(tint)
+            case .pixel:
+                if let image {
+                    Image(nsImage:DockIconPixels.shared.image(image,pixel:true)).renderingMode(.original)
+                        .resizable().interpolation(.none).scaledToFit()
+                } else { art }
+            case .ink:
+                lineArt.foregroundStyle(foreground)
+            case .amber,.snow,.violet: enamel
             case .neon:
                 art.shadow(color:.pink.opacity(0.8),radius:2,x:-1.5).shadow(color:.cyan.opacity(0.8),radius:2,x:1.5)
-            default:
-                art.saturation(style == .sorbet ? 0.66:0.24).colorMultiply(tint)
+            case .sorbet:
+                art.saturation(0.62).colorMultiply(tint)
                     .padding(side*0.035).background(tint.opacity(0.23),in:shape)
                     .overlay(shape.strokeBorder(tint.opacity(0.5),lineWidth:0.85))
             }

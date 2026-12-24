@@ -5,6 +5,7 @@ struct DockChoice<Content:View>: View {
     let label:String
     let selected:Bool
     let hovered:Bool
+    var subtitle:String?
     var height:CGFloat = 74
     var space:CGFloat = 7
     var inset:CGFloat = 8
@@ -17,6 +18,10 @@ struct DockChoice<Content:View>: View {
             Text(label).font(.system(size:12.25,weight:.semibold))
                 .foregroundStyle(.primary.opacity(0.90))
                 .lineLimit(1).minimumScaleFactor(0.8).frame(height:16)
+            if let subtitle {
+                Text(subtitle).font(.system(size:11.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    .lineLimit(2).minimumScaleFactor(0.88).frame(maxWidth:.infinity).frame(height:30,alignment:.top).padding(.horizontal,4)
+            }
         }
         .padding(inset)
         .background(hovered ? Color.primary.opacity(0.06):SettingsPaint.group,in:shape)
@@ -80,7 +85,6 @@ struct DockPets: SettingsPart {
             ForEach(DockPet.allCases,id:\.self) { pet in
                 Button {
                     store.options.pet = pet
-                    store.options.setFlag("workspaceButton",pet != .off)
                 } label: {
                     DockChoice(label:pet.title,selected:store.options.pet == pet,hovered:hovering == pet,height:102) {
                         ZStack {
@@ -88,15 +92,48 @@ struct DockPets: SettingsPart {
                             if pet == .off {
                                 Image(systemName:"nosign").foregroundStyle(.secondary).font(.system(size:30))
                             } else {
-                                DockCompanion(pet:pet.resolved(for:store.options.active.theme),symbol:store.options.active.symbol,
-                                              side:61,moving:hovering == pet && !store.batterySaver,hovered:hovering == pet)
+                                let type = pet.resolved(for:store.options.active.theme)
+                                FriendSample(kind:type,side:51,move:hovering == pet && !store.batterySaver)
                             }
                         }
                     }
                 }.buttonStyle(DockPressStyle()).onHover { over in hovering = over ? pet:nil }
             }
         }
-        group { toggle(tr("Кнопка просторів","Workspace button","Кнопка разделов"),store.flagBinding("workspaceButton",true)) }
+        let pet = store.options.pet.resolved(for:store.options.active.theme)
+        let follows = store.options.pet == .automatic
+        let present = pet != .off && (!follows || [.coffee,.winter,.rain].contains(store.options.active.theme))
+        if follows {
+            Text(tr("У Lo-fi живе кіт, у Різдві — Санта, в Неоновому дощі — дрон. Для інших тем вибери улюбленця.",
+                    "Lo-fi has a cat, Christmas has Santa and Neon Rain has a drone. Pick a pet for the other themes.",
+                    "В Lo-fi живёт кот, в Рождестве — Санта, в «Неоновом дожде» — дрон. Для остальных тем выбери питомца."))
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        group {
+            toggle(tr("Прогулянки","Walk along the Dock","Прогулки по Dock"),store.flagBinding("pet.motion",true),
+                   tr("На нижній панелі. Натисни на улюбленця, щоб відкрити цю сторінку.",
+                      "On the bottom Dock. Click the pet to come back here.",
+                      "На нижней панели. Нажми на питомца, чтобы вернуться сюда."))
+            if NSScreen.screens.count > 1 {
+                divider
+                row(tr("Дисплей","Display","Дисплей")) {
+                    Picker("",selection:store.textBinding("pet.screen")) {
+                        Text(tr("Авто","Auto","Авто")).tag("")
+                        ForEach(NSScreen.screens,id:\.dockKey) { display in
+                            Text(display.localizedName).tag(display.dockKey)
+                        }
+                    }.labelsHidden().fixedSize()
+                }
+            }
+            divider
+            toggle(tr("Догляд","Pet care","Уход"),store.flagBinding("pet.care",true),
+                   tr("Вимикай без втрати прогресу.","Taking a break keeps your progress.","Можно выключить, прогресс сохранится."))
+            divider
+            toggle(tr("Кнопка просторів","Workspace button","Кнопка разделов"),store.flagBinding("workspaceButton",true))
+        }
+        if present && pet.keepsJournal && store.options.flag("pet.care",true) {
+            DockPlayroom(kind:pet,care:store.care,move:!store.batterySaver).id(pet)
+        }
     }
 }
 

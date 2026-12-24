@@ -19,10 +19,13 @@ struct DockContour: Shape {
             let u = max(1,(min(w,short)/20).rounded())
             let corner = [CGPoint(x:0,y:4*u),CGPoint(x:u,y:4*u),CGPoint(x:u,y:2*u),CGPoint(x:2*u,y:2*u),
                           CGPoint(x:2*u,y:u),CGPoint(x:4*u,y:u),CGPoint(x:4*u,y:0)]
-            p.addLines(corner)
-            p.addLines(corner.reversed().map { .init(x:w-$0.x,y:$0.y) })
-            p.addLines(corner.map { .init(x:w-$0.x,y:h-$0.y) })
-            p.addLines(corner.reversed().map { .init(x:$0.x,y:h-$0.y) })
+            // Path.addLines starts a new subpath. The entire silhouette
+            // must be a single polygon, or only the four corners are filled.
+            var outline = corner
+            outline += corner.reversed().map { CGPoint(x:w-$0.x,y:$0.y) }
+            outline += corner.map { CGPoint(x:w-$0.x,y:h-$0.y) }
+            outline += corner.reversed().map { CGPoint(x:$0.x,y:h-$0.y) }
+            p.addLines(outline)
             p.closeSubpath()
         } else if rise > 0 && theme == .dew {
             let width = min(short*0.91,max(0,w/2-r))

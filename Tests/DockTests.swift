@@ -58,6 +58,10 @@ struct DockTests {
         let repaired = DockOptions.decode(bad)!
         precondition(repaired.edge == .bottom && repaired.size == 36 && repaired.length == 1 && repaired.active == o.active)
         precondition(DockOptions.decode(Data([0xfe,0xff])) == nil)
+        var themed = DockProfile(.empty)
+        precondition(themed.style(for:.meadow) == .pixel)
+        themed.synchronizeIcons = false
+        precondition(themed.style(for:.meadow) == .original)
         for edge in DockEdge.allCases {
             for n in [0,1,3,12,28,96] {
                 for width in [520, 1024, 1512, 3840] {
@@ -71,6 +75,15 @@ struct DockTests {
                         for j in tiles.indices.dropFirst() {
                             let before = tiles[j-1], after = tiles[j]
                             precondition(before.center+g.widths[j-1]*before.scale/2 <= after.center-g.widths[j]*after.scale/2+0.01)
+                        }
+                        let joined = DockGeometry.popover(size:.init(width:240,height:180),from:g.anchor(i),edge:edge,area:screen,gap:-1,tray:g.box)
+                        precondition(screen.contains(joined))
+                        if g.span > 320 {
+                            if edge.vertical {
+                                precondition(joined.maxY < g.box.maxY && joined.minY > g.box.minY)
+                            } else {
+                                precondition(joined.maxX < g.box.maxX && joined.minX > g.box.minX)
+                            }
                         }
                         let panel = DockGeometry.popover(size:.init(width:420,height:330), from:g.anchor(i),edge:edge,area:screen)
                         precondition(screen.contains(panel))

@@ -11,6 +11,20 @@ extension DockTheme {
     var bright: Bool { self == .stereo || self == .railway }
     var optical: Bool { [.aurora,.clear,.frost,.prism,.spectrum].contains(self) }
     var foreground: Color { bright ? Color(dock: 0x1b2235) : .white }
+    var paper:Bool { self == .coffee || self == .winter }
+    var tileInk:Color { paper ? Color(dock:0x4c3326):foreground }
+    var tileColor:Color {
+        switch self {
+        case .winter,.coffee:Color(dock:0xffebce)
+        case .meadow:Color(dock:0x513824)
+        case .pixelNight:Color(dock:0x140f2e)
+        case .sunset:Color(dock:0x291534).opacity(0.87)
+        case .rain:Color(dock:0x0e1021).opacity(0.94)
+        case .reef:Color(dock:0x044458).opacity(0.71)
+        case .railway,.stereo:.clear
+        default:foreground.opacity(0.095)
+        }
+    }
     var accent: Color {
         let rgb: UInt32
         switch self {
@@ -105,6 +119,7 @@ struct DockSurface: View {
     var focus: CGFloat = 0.5
     var orientation: DockEdge = .bottom
     var detached: CGFloat = 0
+    var decor = DockDecor()
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
 
@@ -116,7 +131,7 @@ struct DockSurface: View {
             let rise = theme == .dew ? short*0.18:0
             let cut = theme == .mist ? max(0,min((vertical ? h:w)-short,detached)):0
             let shape = DockContour(theme:theme,edge:edge,short:short,focus:focus)
-            let tone = theme.frameColor
+            let tone = theme == .sunset ? Color(dock:decor.accent):theme.frameColor
             ZStack {
                 material(short)
                 if theme.scenic {
@@ -139,6 +154,11 @@ struct DockSurface: View {
                     shape.stroke(tone.opacity(0.91),lineWidth:theme.line)
                 } else {
                     shape.stroke(tone.opacity(0.67),lineWidth:theme.line)
+                }
+            }
+            .overlay {
+                if !vertical {
+                    DockCrown(theme:theme,decor:decor,animated:animate,impact:point,reaction:reaction)
                 }
             }
             .shadow(color:theme == .rain || theme == .sunset ? tone.opacity(0.48):.black.opacity(backdrop ? 0.23:0.08),
@@ -176,33 +196,34 @@ struct DockSurface: View {
             }
             let w = vertical ? size.height : size.width, h = vertical ? size.width : size.height
             DockLandscape.draw(theme, &context, w, h, CGFloat(t.truncatingRemainder(dividingBy: 14400)),
-                               elapsed: t - reaction, x: point * w)
+                               elapsed: reaction > 0 ? t - reaction:100, x: point * w, decor:decor)
         }
     }
 }
 
 private enum DockLandscape {
-    static func draw(_ theme: DockTheme, _ c: inout GraphicsContext, _ w: CGFloat, _ h: CGFloat, _ t: CGFloat, elapsed: Double, x: CGFloat) {
+    static func draw(_ theme: DockTheme, _ c: inout GraphicsContext, _ w: CGFloat, _ h: CGFloat, _ t: CGFloat, elapsed: Double, x: CGFloat, decor: DockDecor) {
         guard min(w,h) > 0 else { return }
-        let one = CGFloat(1), ink = Color.black.opacity(0.25)
-        let a = theme.accent
         func disk(_ x:CGFloat,_ y:CGFloat,_ r:CGFloat) -> Path { Path(ellipseIn:.init(x:x-r,y:y-r,width:2*r,height:2*r)) }
         func rect(_ x:CGFloat,_ y:CGFloat,_ width:CGFloat,_ height:CGFloat)->Path { Path(.init(x:x,y:y,width:width,height:height)) }
         func mod(_ n:CGFloat,_ limit:CGFloat)->CGFloat { n-limit*floor(n/limit) }
         let pressed = elapsed >= 0 && elapsed < 3
         switch theme {
         case .coffee:
-            for j in 0..<Int(w/27)+1 {
-                let x = CGFloat(j)*27
-                c.fill(rect(x,0,one,9+CGFloat(j%3)*2), with:.color(ink))
-                let alpha = 0.54 + 0.38*sin(t*1.1+x)
-                c.fill(disk(x,8+CGFloat(j%3)*2,3),with:.color(a.opacity(alpha)))
-                c.fill(disk(x,8+CGFloat(j%3)*2,7),with:.color(a.opacity(alpha*0.18)))
+            for row in 0..<6 {
+                var grain = Path()
+                grain.move(to:.init(x:0,y:h*CGFloat(row)/6))
+                for i in 0...Int(w/14)+1 {
+                    let x = CGFloat(i)*14
+                    grain.addLine(to:.init(x:x,y:h*CGFloat(row)/6+1.1*sin(x/35+CGFloat(row))))
+                }
+                c.stroke(grain,with:.color(.black.opacity(0.08)),lineWidth:1.25)
             }
-            c.fill(rect(0,h-5,w,4),with:.color(.orange.opacity(0.25)))
+            c.fill(rect(0,0,w,2),with:.color(Color(dock:0xe6b985).opacity(0.66)))
+            c.fill(rect(0,h-3,w,3),with:.color(.black.opacity(0.23)))
         case .sunset:
             let sunX = w*0.7, sunY = h*0.35, r = h*0.42
-            c.fill(disk(sunX,sunY,r), with:.linearGradient(.init(colors:[.yellow,.pink]),startPoint:.init(x:sunX,y:0),endPoint:.init(x:sunX,y:h*0.7)))
+            c.fill(disk(sunX,sunY,r), with:.linearGradient(.init(colors:[.yellow,Color(dock:decor.accent)]),startPoint:.init(x:sunX,y:0),endPoint:.init(x:sunX,y:h*0.7)))
             for j in 0...6 {
                 c.fill(rect(sunX-r,sunY+CGFloat(j)*4,r*2,1.8),with:.color(Color(dock:0x723064)))
             }
@@ -216,16 +237,26 @@ private enum DockLandscape {
                 let y = base+mod(t*3+CGFloat(j)*h*0.09,h-base)
                 grid.move(to:.init(x:0,y:y));grid.addLine(to:.init(x:w,y:y))
             }
-            c.stroke(grid,with:.color(.pink.opacity(0.5)),lineWidth:0.75)
+            c.stroke(grid,with:.color(Color(dock:decor.accent).opacity(0.55)),lineWidth:0.75)
         case .pixelNight,.meadow:
             let night = theme == .pixelNight, block = max(3, (h/15).rounded())
+            if !night {
+                for i in 0..<Int(w/113)+1 {
+                    let left = mod(CGFloat(i*141)+t*4,w+64)-32
+                    let y = (i%2 == 0 ? 2.0:4.0)*block
+                    for n in 0...3 {
+                        let dx = CGFloat([1,3,4,3][n])*block
+                        c.fill(rect(left-dx,y+CGFloat(n)*block,2*dx,block),with:.color(.white.opacity(0.8)))
+                    }
+                }
+            }
             for j in 0..<Int(w/block)+1 {
                 let n = CGFloat(j), left = n * block
                 let rise = (2+sin(n*0.27)+cos(n*0.51)).rounded()
                 let y = h-block*rise
                 c.fill(rect(left,y,block,h-y),with:.color(night ? .black.opacity(0.3) : Color(dock:0x284d3e)))
                 c.fill(rect(left,y,block,block),with:.color(night ? Color(dock:0x6d5dad) : Color(dock:0x99d857)))
-                if j.isMultiple(of:5) {
+                if night && j.isMultiple(of:5) {
                     c.fill(rect(left,mod(n*13,h/2),2,2),with:.color(.white.opacity(0.58+0.38*sin(n+t*1.4))))
                 }
             }
@@ -240,11 +271,16 @@ private enum DockLandscape {
                 let left = CGFloat(j*15), height = h*0.21 + mod(CGFloat(j*13),h*0.49)
                 if rain {
                     c.fill(rect(left,h-height,14,height),with:.color(.black.opacity(0.36)))
-                    if !pressed {
+                    if decor.lights && !pressed {
                         c.fill(rect(left+3,h-height+4,4,3),with:.color((j%2==0 ? Color.cyan : .pink).opacity(0.74)))
                     }
-                } else if !pressed {
-                    c.fill(disk(left,0,5+mod(CGFloat(j*7),5)),with:.color(.white.opacity(0.88)))
+                } else {
+                    let height = h*0.35+mod(CGFloat(j*15),h*0.4)
+                    var tree = Path()
+                    tree.addLines([.init(x:left-10,y:h),.init(x:left+4,y:h-height),.init(x:left+17,y:h)])
+                    tree.closeSubpath()
+                    c.fill(tree,with:.color(Color(dock:0x0c2533).opacity(0.44)))
+                    c.fill(rect(left-1,h*0.88,18,h*0.12),with:.color(Color(dock:0xd7e9ee).opacity(0.74)))
                 }
             }
             for j in 0..<min(220,Int(w/5)) {
@@ -257,10 +293,19 @@ private enum DockLandscape {
                 } else { c.fill(disk(left,y,j%2==0 ? 1:1.6),with:.color(.white.opacity(0.62))) }
             }
         case .reef:
+            for j in 0..<Int(w/62)+1 {
+                let left = CGFloat(j*62)+sin(t*0.51+CGFloat(j))*6
+                var shaft = Path()
+                shaft.addLines([.init(x:left,y:0),.init(x:left+9,y:0),.init(x:left+6,y:h),.init(x:left-25,y:h)])
+                shaft.closeSubpath()
+                c.fill(shaft,with:.linearGradient(.init(colors:[.white.opacity(0.29),.clear]),
+                       startPoint:.init(x:0,y:0),endPoint:.init(x:0,y:h)))
+            }
             for j in 0..<max(4,Int(w/16)) {
                 let n = CGFloat(j), y = h-mod(n*47+t*(9+CGFloat(j%4)),h)
                 c.stroke(disk(mod(n*53+sin(t+n)*4,w),y,CGFloat(1+j%4)),with:.color(.cyan.opacity(0.39)),lineWidth:1)
             }
+            if !decor.showFish { return }
             for j in 0..<max(2,Int(w/140)) {
                 let natural = mod(CGFloat(j*131)+t*CGFloat(j%2==0 ? 19:28),w+36)-16
                 let blend = pressed ? sin(elapsed*Double.pi/3) : 0
@@ -272,17 +317,13 @@ private enum DockLandscape {
                 c.fill(disk(left+4,y-1,1),with:.color(.black))
             }
         case .railway:
-            c.fill(rect(0,h-3,w,3),with:.color(a))
-            for j in 0...Int(w/51) {
-                let left = CGFloat(j)*51
-                c.fill(rect(left,5,47,h-12),with:.color(Color(dock:0x99d3cf).opacity(0.2)))
-                c.fill(rect(left,4,48,2),with:.color(a.opacity(0.52)))
-                for offset:CGFloat in [9,37] {
-                    let x = left + offset
-                    c.fill(disk(x,h-6,6),with:.color(.black))
-                    c.fill(disk(x+sin(t*2)*2,h-6+cos(t*2)*2,1.5),with:.color(a))
-                }
+            for j in 0...Int(w/42) {
+                let x = CGFloat(j)*42
+                c.fill(rect(x,0,1,h),with:.color(.brown.opacity(0.14)))
+                c.fill(rect(x+1,0,1,h),with:.color(.white.opacity(0.16)))
             }
+            c.fill(rect(0,0,w,1.6),with:.color(Color(dock:0x785950)))
+            c.fill(rect(0,h-3,w,3),with:.color(Color(dock:0x8a5639)))
         default: break
         }
     }

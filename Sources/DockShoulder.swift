@@ -95,9 +95,10 @@ struct DockExtrusion:AnimatableModifier {
                 .offset(x:(opening.edge == .left ? 0:m)+dx,y:m+dy)
                 .opacity(sample.ink)
                 .allowsHitTesting(sample.ink > 0.98)
+                .frame(width:opening.outer.width,height:opening.outer.height,alignment:.topLeading)
+                .clipShape(shape)
         }
         .frame(width:opening.outer.width,height:opening.outer.height)
-        .clipShape(shape)
         .contentShape(shape)
     }
 }

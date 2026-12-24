@@ -7,6 +7,7 @@ final class WindowSelection: ObservableObject {
     @Published var nav: WindowNavigator {
         didSet { if oldValue.selection?.pid != nav.selection?.pid { moved() } }
     }
+    @Published var opening:DockOpening?
     @Published var tip:CGFloat?
     @Published var tipEdge = DockEdge.bottom
     @Published var leaving = false
@@ -207,15 +208,19 @@ final class WindowSwitcher {
             bar.show()
         }
         let (anchor,edge) = source(for:state.nav.selection,screen:screen)
-        let frame = DockGeometry.popover(size:size,from:anchor,edge:edge,area:screen.visibleFrame,gap:7)
-        let opening = DockOpening(style:.spring,edge:edge,source:anchor,frame:frame)
+        let tray = dock?.bars[screen.dockKey]?.layout.geometry.box
+        let join = tray != nil && store.options.popover == .liquid
+        let frame = DockGeometry.popover(size:size,from:anchor,edge:edge,area:screen.visibleFrame,
+                                         gap:join ? -1:7,tray:join ? tray:nil)
+        let opening = DockOpening(style:join ? .liquid:.spring,edge:edge,source:anchor,frame:frame,tray:tray)
         state.tipEdge = edge
-        state.tip = edge.vertical ? opening.origin.y:opening.origin.x
-        return (frame,opening.origin)
+        state.tip = join ? nil:edge.vertical ? opening.origin.y:opening.origin.x
+        state.opening = join ? opening:nil
+        return (join ? opening.outer:frame,opening.origin)
     }
     private func follow(_ state:WindowSelection) {
         guard state === current,let screen = sourceScreen,state.preferences.presentation == .dock,panel.isVisible else { return }
-        let (frame,_) = dockFrame(state,screen,panel.frame.size)
+        let (frame,_) = dockFrame(state,screen,state.opening?.frame.size ?? panel.frame.size)
         guard frame.origin != panel.frame.origin else { return }
         if prefs.motion == .instant || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.setFrameOrigin(frame.origin)
@@ -319,9 +324,10 @@ final class WindowSwitcher {
         sourceScreen = nil
         panel.ignoresMouseEvents = true
         if !immediate && panel.isVisible && prefs.motion != .instant && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            withAnimation(.easeIn(duration:0.125)) { state?.leaving = true }
+            let joined = state?.opening != nil && prefs.fly
+            withAnimation(joined ? .linear(duration:DockRise.collapse):.easeIn(duration:0.125)) { state?.leaving = true }
             clearing = Task { [weak self] in
-                do { try await Task.sleep(for:.milliseconds(155)) } catch { state?.clear(); return }
+                do { try await Task.sleep(for:.milliseconds(joined ? 218:155)) } catch { state?.clear(); return }
                 if self?.current == nil { self?.panel.clear() }
                 state?.clear()
             }

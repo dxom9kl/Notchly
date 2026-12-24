@@ -8,7 +8,7 @@ enum WindowPresentation: String, CaseIterable, Sendable {
         case .grid: tr("Сітка","Grid")
         case .ribbon: tr("Стрічка","Ribbon")
         case .stage: tr("Сцена","Stage")
-        case .dock: "Dock"
+        case .dock: tr("Від Dock","From Dock","Из Dock")
         case .fan: tr("Віяло","Fan")
         case .list: tr("Список","List")
         }

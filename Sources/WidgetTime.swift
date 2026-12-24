@@ -109,6 +109,61 @@ struct WidgetCalendars {
     }
 }
 
+/// A local workday divided into real hours. Spring days have 23 cells and
+/// autumn days 25. Every zone is evaluated at the same instant, including DST.
+struct WorkdayBand {
+    struct Cell: Identifiable {
+        let id: Date
+        let duration: TimeInterval
+        let busy: Int
+        let shared: Bool
+        let now: Bool
+    }
+    let cells: [Cell]
+    let best: DateInterval?
+
+    init(local: WidgetCalendars, others: [TimeZone]) {
+        let date = local.date
+        let day = local.calendar.dateInterval(of: .day, for: date) ?? DateInterval(start: date, duration: 86400)
+        let zones = Set([local.zone] + others)
+        let calendars = zones.map { zone in
+            var c = local.calendar
+            c.timeZone = zone
+            return c
+        }
+        var samples: [Cell] = []
+        var time = day.start
+        var start: Date?
+        var longest: DateInterval?
+        while time < day.end {
+            let end = min(time.addingTimeInterval(3600), day.end)
+            let count = calendars.filter { cal in
+                let a = cal.component(.hour, from: time)
+                let b = cal.component(.hour, from: end.addingTimeInterval(-1))
+                return a >= 9 && a < 18 && b >= 9 && b < 18
+            }.count
+            let shared = count == calendars.count
+            samples.append(Cell(id: time, duration: end.timeIntervalSince(time), busy: count,
+                                shared: shared, now: time <= date && date < end))
+            if shared {
+                let run = start ?? time
+                start = run
+                let candidate = DateInterval(start: run, end: end)
+                if candidate.duration > (longest?.duration ?? 0) { longest = candidate }
+            } else { start = nil }
+            time = end
+        }
+        cells = samples
+        best = longest
+    }
+
+    static func difference(_ zone: TimeZone, from base: TimeZone, at date: Date) -> String {
+        let minutes = (zone.secondsFromGMT(for: date) - base.secondsFromGMT(for: date)) / 60
+        let sign = minutes == 0 ? "±" : minutes > 0 ? "+" : "−"
+        return sign + String(abs(minutes)/60) + (minutes%60 == 0 ? "" : String(format:":%02d",abs(minutes)%60))
+    }
+}
+
 enum UnitFamily: String, CaseIterable {
     case length, mass, volume, temperature, speed, area, time, data, height
     var title: String {

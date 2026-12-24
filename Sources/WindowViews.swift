@@ -12,6 +12,24 @@ struct WindowSwitcherView: View {
     private var index: Int { state.nav.position }
     private var animated: Bool { !reduce && prefs.motion != .instant }
     var body: some View {
+        Group {
+            if let opening = state.opening,mode == .dock {
+                surface.frame(maxWidth:.infinity,maxHeight:.infinity)
+                    .modifier(DockExtrusion(opening:opening,theme:state.theme,reduced:!animated || prefs.motion == .fade,
+                                            closing:state.leaving,progress:shown && (!state.leaving || !prefs.fly) ? 1:0))
+                    .opacity(state.leaving && !prefs.fly ? 0:1)
+            } else {
+                separate
+            }
+        }
+        .environment(\.colorScheme,state.theme.bright ? .light:.dark).tint(state.theme.accent)
+        .onAppear {
+            let entrance:Animation = state.opening == nil ? .spring(response:0.31,dampingFraction:0.83):.linear(duration:DockRise.duration)
+            withAnimation(animated ? entrance:nil) { shown = true }
+        }
+        .animation(animated ? .spring(response:0.23,dampingFraction:0.84):nil,value:index)
+    }
+    private var surface:some View {
         VStack(spacing:12) {
             header
             Group {
@@ -29,6 +47,9 @@ struct WindowSwitcherView: View {
             footer
         }
         .padding(17)
+    }
+    private var separate:some View {
+        surface
         .background { DockCardFinish(theme:state.theme,corner:state.theme.pixel ? 9:24) }
         .overlay {
             if mode == .dock,let tip = state.tip {
@@ -37,13 +58,10 @@ struct WindowSwitcherView: View {
                     .overlay(arrow.stroke(Color.white.opacity(0.24),lineWidth:0.65))
             }
         }
-        .environment(\.colorScheme,state.theme.bright ? .light:.dark).tint(state.theme.accent)
         .padding(mode == .dock ? 10:3)
         .scaleEffect(animated && !shown ? (mode == .dock ? 0.45:prefs.motion == .focus ? 0.88:1):state.leaving && prefs.fly ? 0.78:1,anchor:origin)
         .offset(y:animated && !shown && prefs.motion == .rise ? 38:0)
         .opacity(shown && !state.leaving ? 1:0)
-        .onAppear { withAnimation(animated ? .spring(response:0.31,dampingFraction:0.83):nil) { shown = true } }
-        .animation(animated ? .spring(response:0.23,dampingFraction:0.84):nil,value:index)
     }
     private var header: some View {
         HStack(spacing:10) {

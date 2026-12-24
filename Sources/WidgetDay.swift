@@ -5,6 +5,7 @@ import AppKit
 final class WidgetDay: ObservableObject {
     struct Diary: Codable {
         var clocks: [UUID:WorkClock] = [:]
+        var clockTabs: [UUID:[String:UUID]]?
         var water = WaterDay(date:Date())
         var notes: [UUID:String] = [:]
         var snippets: [String] = []
@@ -50,12 +51,41 @@ final class WidgetDay: ObservableObject {
         state.clocks[entry.id] = result
         save(); schedule()
     }
+    /// The three tabs are usable even if only a clock was added. Keep
+    /// separate clocks for copies of a tile while preserving an in-flight
+    /// countdown if the first tile is pinned, removed or restored.
+    func companion(_ type:DockWidget, source:DockEntry, profile:DockProfile) -> DockEntry {
+        if source.widget == type { return source }
+        if let tile = profile.items.first(where:{ $0.widget == type }) { return tile }
+        var item = DockEntry.widget(type)
+        if let id = state.clockTabs?[profile.id]?[type.rawValue] { item.id = id }
+        return item
+    }
     func tidy(_ profiles:[DockProfile]) {
-        let keys = Set(profiles.flatMap(\.items).map(\.id))
-        if !Set(state.clocks.keys).isSubset(of:keys) {
-            state.clocks = state.clocks.filter { keys.contains($0.key) }
-            save(); schedule()
+        var diary = state
+        let pinned = Set(profiles.flatMap(\.items).map(\.id))
+        var keys = pinned
+        var map = [UUID:[String:UUID]]()
+        for profile in profiles {
+            var tabs = [String:UUID]()
+            for type in [DockWidget.timer, .stopwatch] {
+                let previous = diary.clockTabs?[profile.id]?[type.rawValue]
+                let current = profile.items.first { $0.widget == type }?.id
+                let id = current ?? previous ?? UUID()
+                if let previous, previous != id, !pinned.contains(previous),
+                   diary.clocks[id] == nil, let clock = diary.clocks[previous] {
+                    diary.clocks[id] = clock
+                }
+                tabs[type.rawValue] = id
+                keys.insert(id)
+            }
+            map[profile.id] = tabs
         }
+        guard diary.clockTabs != map || !Set(diary.clocks.keys).isSubset(of:keys) else { return }
+        diary.clockTabs = map
+        diary.clocks = diary.clocks.filter { keys.contains($0.key) }
+        state = diary
+        save(); schedule()
     }
     private func schedule() {
         tick?.cancel()
@@ -126,19 +156,31 @@ struct WidgetTimerFace: View {
         TimelineView(.periodic(from:Date(),by:timer.active ? 1:3600)) { instant in
             let date = instant.date
             let label = WorkClock.formatted(timer.seconds(date))
-            if entry.widget == .focus || entry.widget == .waterTimer || size.width < u*1.39 {
-                ZStack {
-                    WidgetRing(value:timer.progress(date),color:entry.widget == .waterTimer ? .cyan:theme.accent,track:theme.foreground)
-                    VStack(spacing:1) {
-                        Image(systemName:timer.resting ? "cup.and.saucer.fill":entry.glyph).font(.system(size:u*0.23))
-                        Text(label).font(.system(size:u*0.19,weight:.bold,design:.rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                    }.frame(width:u*0.75)
-                }.frame(width:u*0.94,height:u*0.94)
+            if (entry.widget == .focus || entry.widget == .waterTimer) && size.width >= u*1.65 {
+                HStack(spacing:u*0.07) {
+                    VStack(alignment:.leading,spacing:0) {
+                        if timer.kind == .focus {
+                            Text((timer.resting ? tr("Перерва","Break","Отдых"):tr("Фокус","Focus","Фокус"))+" \((max(0, timer.rounds - (timer.resting ? 1:0))%4)+1)/4")
+                                .font(.system(size:u*0.22,weight:.medium)).foregroundStyle(.secondary)
+                        } else {
+                            Label(tr("Вода","Water","Вода"),systemImage:"drop.fill")
+                                .font(.system(size:u*0.21,weight:.semibold)).foregroundStyle(.cyan)
+                        }
+                        Text(label).font(.system(size:u*0.40,weight:.semibold,design:.rounded)).monospacedDigit()
+                    }.frame(maxWidth:.infinity,alignment:.leading)
+                    Image(systemName:timer.active ? "pause.fill":"play.fill")
+                        .font(.system(size:u*0.20,weight:.bold)).frame(width:u*0.58,height:u*0.58)
+                        .background(.primary.opacity(0.11),in:Circle())
+                }.lineLimit(1).minimumScaleFactor(0.62).padding(.horizontal,u*0.18)
             } else {
-                HStack(spacing:5) {
-                    Image(systemName:timer.active ? "pause.fill":entry.glyph).font(.system(size:u*0.34))
-                    Text(label).font(.system(size:u*0.40,weight:.semibold,design:.rounded)).monospacedDigit().minimumScaleFactor(0.52).lineLimit(1)
-                }
+                let part = timer.progress(date)
+                let value = timer.kind == .stopwatch ? part:1-part
+                ZStack {
+                    WidgetRing(value:value,color:entry.widget == .waterTimer ? .cyan:theme.tileInk,
+                               track:theme.tileInk,line:max(1.3,u*0.06))
+                    Text(label).font(.system(size:u*0.21,weight:.semibold,design:.rounded)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.52).frame(width:u*0.71)
+                }.frame(width:u*0.86,height:u*0.86)
             }
         }
     }
@@ -148,53 +190,83 @@ struct WidgetTimerPanel: View {
     @ObservedObject var data: WidgetDay
     let entry: DockEntry
     var timer: WorkClock { data.clock(entry) }
+    private var presets: [Int] {
+        switch timer.kind {
+        case .water: [15,30,45,60,90]
+        case .focus: [5,15,25,45,60]
+        default: [1,5,10,25,60]
+        }
+    }
     var body: some View {
         VStack(spacing:12) {
-            TimelineView(.periodic(from:Date(),by:timer.active ? 1:3600)) { instant in
+            TimelineView(.periodic(from:Date(),by:timer.active ? (timer.kind == .stopwatch ? 0.1:1):3600)) { instant in
+                let elapsed = timer.progress(instant.date)
+                let part = timer.kind == .stopwatch ? elapsed:1-elapsed
                 ZStack {
-                    WidgetRing(value:timer.progress(instant.date),color:timer.resting ? .mint:.cyan,line:6)
+                    WidgetRing(value:part,color:timer.resting ? .mint:Color.primary.opacity(0.9),track:.primary,line:6)
                     VStack(spacing:2) {
-                        Text(WorkClock.formatted(timer.seconds(instant.date))).font(.system(size:31,weight:.semibold,design:.rounded))
-                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.66)
-                        if timer.kind == .focus {
-                            Text((timer.resting ? tr("Перерва","Break"):tr("Фокус","Focus"))+" · \(timer.rounds+1)")
+                        Text(WorkClock.formatted(timer.seconds(instant.date))).font(.system(size:27,weight:.semibold,design:.rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.60)
+                        if timer.kind == .stopwatch {
+                            Text(String(format:".%01d",Int(timer.elapsed(instant.date)*10)%10)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        } else if timer.kind == .focus {
+                            Text((timer.resting ? tr("Перерва","Break","Отдых"):tr("Фокус","Focus","Фокус"))+" · \(max(1,timer.rounds+(timer.resting ? 0:1)))")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
-                    }.frame(width:122)
-                }.frame(width:149,height:149)
-            }
-            HStack(spacing:20) {
-                Button { data.adjust(entry) { $0.reset() } } label: { Image(systemName:"arrow.counterclockwise") }
-                    .help(tr("Скинути","Reset"))
-                Button { data.adjust(entry) { $0.toggle(Date()) } } label: {
-                    Image(systemName:timer.active ? "pause.fill":"play.fill").frame(width:43,height:43)
-                        .background(.white,in:Circle()).foregroundStyle(.black)
-                }.help(timer.active ? tr("Пауза","Pause"):tr("Пуск","Start"))
-                if timer.kind == .stopwatch {
-                    Button { data.adjust(entry) { $0.mark(Date()) } } label: { Image(systemName:"flag.fill") }
-                        .disabled(!timer.active)
-                } else {
-                    Button { data.adjust(entry) { $0.duration += 60 } } label: { Image(systemName:"plus.circle") }
-                        .help(tr("Додати хвилину","Add a minute")).disabled(timer.resting)
+                    }.frame(width:115)
+                }.frame(width:136,height:136)
+            }.contextMenu {
+                if timer.kind != .stopwatch {
+                    Button(tr("Додати хвилину","Add a minute","Добавить минуту")) { data.adjust(entry) { $0.duration = min(86400,$0.duration+60) } }
+                        .disabled(timer.resting)
                 }
-            }.font(.system(size:17)).buttonStyle(.plain)
+            }
             if timer.kind == .stopwatch {
                 ScrollView {
-                    ForEach(Array(timer.laps.enumerated()),id:\.offset) { index,time in
-                        HStack { Text("#\(timer.laps.count-index)"); Spacer(); Text(String(format:"%.2f s",time)).monospacedDigit() }
-                    }
-                }
+                    LazyVStack(spacing:3) {
+                        ForEach(Array(timer.laps.enumerated()),id:\.offset) { index,time in
+                            HStack {
+                                Text("#\(timer.laps.count-index)").foregroundStyle(.secondary)
+                                Spacer()
+                                Text(String(format:"+%.2f",time-(index+1 < timer.laps.count ? timer.laps[index+1]:0)))
+                                Text(String(format:"%.2f s",time)).frame(minWidth:69,alignment:.trailing)
+                            }.font(.caption.monospacedDigit())
+                        }
+                    }.padding(.horizontal,14)
+                }.frame(minHeight:26,maxHeight:72)
             } else {
-                HStack {
-                    ForEach([1,5,15,25,45,60],id:\.self) { minutes in
-                        Button("\(minutes)") {
+                HStack(spacing:4) {
+                    ForEach(presets,id:\.self) { minutes in
+                        let chosen = Int(timer.duration/60) == minutes && !timer.resting
+                        Button {
                             data.adjust(entry) { $0.reset(); $0.duration = Double(minutes)*60 }
-                        }.buttonStyle(.bordered).controlSize(.small)
+                        } label: {
+                            Text(minutes == 60 ? tr("1 год","1 h","1 ч"):"\(minutes)"+tr(" хв"," min"," мин"))
+                                .font(.system(size:11,weight:.semibold)).lineLimit(1).minimumScaleFactor(0.72)
+                                .frame(maxWidth:.infinity).frame(height:27)
+                                .foregroundStyle(chosen ? Color.black:Color.primary)
+                                .background(chosen ? Color.white:Color.primary.opacity(0.12),in:Capsule())
+                        }.buttonStyle(.plain)
                     }
                 }.disabled(timer.active)
-                Text(tr("Хвилини","Minutes")).foregroundStyle(.secondary).font(.caption)
             }
-        }.frame(maxWidth:.infinity)
+            HStack(spacing:7) {
+                action(timer.active ? tr("Пауза","Pause","Пауза"):tr("Пуск","Start","Старт")) {
+                    data.adjust(entry) { $0.toggle(Date()) }
+                }
+                if timer.kind == .stopwatch {
+                    action(tr("Коло","Lap","Круг")) { data.adjust(entry) { $0.mark(Date()) } }.disabled(!timer.active)
+                }
+                action(tr("Скинути","Reset","Сбросить")) { data.adjust(entry) { $0.reset() } }
+            }
+        }.frame(maxWidth:.infinity,maxHeight:.infinity)
+    }
+    private func action(_ title:String,_ work:@escaping ()->Void) -> some View {
+        Button(action:work) {
+            Text(title).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.system(size:12,weight:.semibold)).frame(maxWidth:96).frame(height:33)
+                .background(.primary.opacity(0.11),in:Capsule())
+        }.buttonStyle(.plain)
     }
 }
 
@@ -202,32 +274,57 @@ struct WidgetDailyFace: View {
     @ObservedObject var day: WidgetDay
     let entry: DockEntry
     let unit: CGFloat
+    var horizontal = false
+
     var body: some View {
         if entry.widget == .note {
-            ZStack(alignment:.topLeading) {
-                RoundedRectangle(cornerRadius:unit*0.20).fill(LinearGradient(colors:[.yellow,Color(dock:0xffdb85)],startPoint:.top,endPoint:.bottom))
-                VStack(alignment:.leading,spacing:2) {
-                    Capsule().fill(.black.opacity(0.27)).frame(width:unit*0.43,height:2)
-                    Text(day.state.notes[entry.id] ?? entry.label).font(.system(size:unit*0.19,weight:.medium)).lineLimit(3)
-                        .multilineTextAlignment(.leading).foregroundStyle(.black.opacity(0.85))
-                }.padding(unit*0.12)
-            }.frame(width:unit*0.86,height:unit*0.90)
+            let note = day.state.notes[entry.id] ?? ""
+            HStack(spacing:unit*0.15) {
+                Image(systemName:"note.text").font(.system(size:unit*0.52,weight:.medium)).foregroundStyle(Color(dock:0xffd66a))
+                if horizontal {
+                    Text(note.isEmpty ? tr("Занотувати…","Write a note…","Новая заметка…"):note)
+                        .font(.system(size:unit*0.235,weight:.medium)).multilineTextAlignment(.leading).lineLimit(2)
+                        .frame(maxWidth:.infinity,alignment:.leading)
+                }
+            }.padding(.horizontal,unit*0.17)
         } else {
-            let n = day.state.water.value(.now), goal = day.state.water.goal
-            let value = min(1,Double(n)/Double(max(1,goal)))
-            ZStack(alignment:.bottom) {
-                RoundedRectangle(cornerRadius:unit*0.18).fill(.cyan.opacity(0.13))
-                Rectangle().fill(LinearGradient(colors:[.cyan,.blue],startPoint:.top,endPoint:.bottom))
-                    .frame(height:value*unit*0.87)
-                VStack(spacing:1) {
-                    Image(systemName:entry.widget == .glass ? "waterbottle.fill":"drop.fill").font(.system(size:unit*0.3))
-                    if entry.widget != .glass {
-                        Text(entry.widget == .waterMini ? "\(n)":"\(n)/\(goal)").font(.system(size:unit*0.22,weight:.bold,design:.rounded))
-                    }
-                }.frame(maxHeight:.infinity)
-            }.frame(width:unit*0.75,height:unit*0.87).clipShape(RoundedRectangle(cornerRadius:unit*0.18))
-                .overlay(RoundedRectangle(cornerRadius:unit*0.18).strokeBorder(.cyan.opacity(0.67)))
+            TimelineView(.everyMinute) { tick in
+                let n = day.state.water.value(tick.date), goal = day.state.water.goal
+                let value = min(1,Double(n)/Double(max(1,goal)))
+                if !horizontal || entry.widget == .waterMini {
+                    glass(value,n,goal)
+                } else {
+                    HStack(spacing:unit*0.1) {
+                        if entry.widget == .glass {
+                            glass(value,n,goal)
+                        } else {
+                            ZStack {
+                                WidgetRing(value:value,color:.cyan,track:.cyan,line:unit*0.075)
+                                Image(systemName:"drop.fill").font(.system(size:unit*0.27)).foregroundStyle(.cyan)
+                            }.frame(width:unit*0.65,height:unit*0.65)
+                        }
+                        Text("\(n)/\(goal)").font(.system(size:unit*0.31,weight:.semibold,design:.rounded))
+                            .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6).frame(maxWidth:.infinity)
+                        Image(systemName:"plus").font(.system(size:unit*0.22,weight:.bold)).frame(width:unit*0.53,height:unit*0.53)
+                            .background(.cyan.opacity(0.22),in:Circle())
+                    }.padding(.horizontal,unit*0.14)
+                }
+            }
         }
+    }
+    private func glass(_ value:Double,_ n:Int,_ goal:Int) -> some View {
+        ZStack(alignment:.bottom) {
+            RoundedRectangle(cornerRadius:unit*0.17).fill(.cyan.opacity(0.12))
+            Rectangle().fill(LinearGradient(colors:[.cyan,.blue],startPoint:.top,endPoint:.bottom))
+                .frame(height:value*unit*0.78)
+            VStack(spacing:1) {
+                Image(systemName:"drop.fill").font(.system(size:unit*0.27))
+                if entry.widget != .glass {
+                    Text(entry.widget == .waterMini ? "\(n)":"\(n)/\(goal)").font(.system(size:unit*0.20,weight:.bold,design:.rounded))
+                }
+            }.frame(maxHeight:.infinity)
+        }.frame(width:unit*0.63,height:unit*0.78).clipShape(RoundedRectangle(cornerRadius:unit*0.17))
+            .overlay(RoundedRectangle(cornerRadius:unit*0.17).strokeBorder(.cyan.opacity(0.67)))
     }
 }
 

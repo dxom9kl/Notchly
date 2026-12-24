@@ -104,6 +104,7 @@ final class DockStore: ObservableObject {
     var showStudio: () -> Void = {}
     var refreshWindows: () -> Void = {}
     var restoreSystem: () -> Void = {}
+    let care:DockCare
 
     static let finderPath = "/System/Library/CoreServices/Finder.app"
     static let apps = ["/Applications/Safari.app", "/System/Applications/Messages.app", "/System/Applications/Calendar.app",
@@ -112,6 +113,7 @@ final class DockStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.care = DockCare(defaults)
         var initial = DockOptions(applications: Self.apps.filter { FileManager.default.fileExists(atPath:$0) })
         initial.enabled = Self.preview
         if Self.preview {
@@ -201,7 +203,7 @@ final class DockStore: ObservableObject {
     func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true) -> [DockSlot] {
         let byPath = Dictionary(running.compactMap { app in app.bundleURL.map { ($0.path,app) } },uniquingKeysWith:{ a,_ in a })
         var slots: [DockSlot] = []
-        if options.flag("workspaceButton",true) || (profile.theme.scenic && options.pet != .off) {
+        if options.flag("workspaceButton",true) {
             slots.append(.init(id:"space",role:.workspace,name:profile.name,glyph:profile.symbol))
         }
         var pinned = Set(profile.items.filter { $0.kind == .application }.map(\.value))

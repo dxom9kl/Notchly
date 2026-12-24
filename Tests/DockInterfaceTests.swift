@@ -13,6 +13,8 @@ struct DockInterfaceTests {
         while Date() < end { _ = RunLoop.current.run(mode:.default,before:end) }
     }
     static func render<V:View>(_ view:V,_ key:String,_ size:CGSize,settle:TimeInterval = 0.09,dark:Bool = true) throws {
+        if let filter = ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"], !filter.isEmpty,
+           !filter.split(separator:",").contains(where:{ key.hasPrefix(String($0)) }) { return }
         let root = view.frame(width:size.width,height:size.height).background(dark ? Color(dock:0x16161c):Color(dock:0xf4f5fa))
             .environment(\.colorScheme,dark ? .dark:.light)
         let host = NSHostingView(rootView:root)
@@ -36,6 +38,118 @@ struct DockInterfaceTests {
         win.close()
         turn(0.015)
     }
+    static func checkClocks() throws {
+        let name = "NotchlyTest."+UUID().uuidString
+        let defaults = UserDefaults(suiteName:name)!
+        defer { defaults.removePersistentDomain(forName:name) }
+        let day = WidgetDay(defaults:defaults)
+        var p = DockProfile(.empty)
+        let source = DockEntry.widget(.time)
+        p.add(source)
+        day.tidy([p])
+        let countdown = day.companion(.timer,source:source,profile:p)
+        let lap = day.companion(.stopwatch,source:source,profile:p)
+        precondition(lap.id != countdown.id)
+        let date = Date()
+        day.adjust(countdown) { $0.duration = 120; $0.toggle(date) }
+        day.adjust(lap) { $0.toggle(date) }
+        let pinned = DockEntry.widget(.timer)
+        p.add(pinned)
+        day.tidy([p])
+        precondition(day.companion(.timer,source:source,profile:p).id == pinned.id)
+        precondition(day.clock(pinned).seconds(date+15) == 105)
+        p.items.removeAll { $0.id == pinned.id }
+        day.tidy([p])
+        let restored = WidgetDay(defaults:defaults)
+        let same = restored.companion(.timer,source:source,profile:p)
+        precondition(restored.clock(same).seconds(date+30) == 90)
+        precondition(restored.clock(lap).seconds(date+30) == 30)
+        restored.tidy([])
+        precondition(restored.state.clocks.isEmpty)
+        let reveal = DockReveal(.liquid,reduced:false)
+        reveal.set(true); reveal.set(false)
+        precondition(!reveal.closing && !reveal.open)
+    }
+
+    static func revealSamples(_ hub:Hub,owner:DockController) throws {
+        let area = CGRect(x:0,y:0,width:920,height:510)
+        var space = DockProfile(.empty)
+        space.theme = .midnight
+        let store = hub.dock
+        var slots = [DockSlot]()
+        let apps = ["/System/Library/CoreServices/Finder.app"]+Array(DockStore.apps.prefix(5))
+        for path in apps {
+            let item = DockEntry.app(path)
+            space.add(item)
+            slots.append(.init(id:item.id.uuidString,role:.item,name:item.label,glyph:"app",entry:item,
+                               image:NSWorkspace.shared.icon(forFile:path)))
+        }
+        slots.append(.init(id:"gap",role:.separator,name:"",glyph:""))
+        for widget in [DockWidget.track,.agenda,.dayTime,.timer,.stopwatch] {
+            let item = DockEntry.widget(widget)
+            space.add(item)
+            slots.append(.init(id:item.id.uuidString,role:.item,name:widget.label,glyph:widget.symbol,entry:item))
+        }
+        let sampleIcon = slots.first!.image!
+        let pixels = DockIconPixels.shared.image(sampleIcon,pixel:true)
+        precondition(pixels.size.width == 20 && pixels === DockIconPixels.shared.image(sampleIcon,pixel:true))
+        let outline = DockIconPixels.shared.image(sampleIcon,pixel:false)
+        precondition(outline.size.width == 92 && outline.isTemplate)
+        for (n,themes) in [Array(DockTheme.allCases.prefix(7)),Array(DockTheme.allCases.dropFirst(7).prefix(6)),Array(DockTheme.allCases.suffix(8))].enumerated() {
+            let step:CGFloat = n == 2 ? 137:105
+            let total = CGSize(width:area.width,height:step*CGFloat(themes.count)+22)
+            var bars:[DockBarState] = []
+            for theme in themes {
+                var copy = space
+                copy.theme = theme
+                let a = CGRect(x:0,y:0,width:area.width,height:step)
+                let spec = DockLayout(screen:"fixture",area:a,edge:.bottom,profile:copy,slots:slots,options:store.options)
+                let model = DockBarState(spec,owner:owner)
+                model.shown = true
+                if [.coffee,.winter,.rain].contains(theme) { model.mascot = DockPet.automatic.resolved(for:theme) }
+                bars.append(model)
+            }
+            let sheet = VStack(spacing:0) {
+                ForEach(Array(bars.enumerated()),id:\.offset) { _,bar in
+                    DockBarView(state:bar,store:store,hub:hub)
+                        .frame(width:area.width,height:step,alignment:.bottom)
+                        .overlay(alignment:.topLeading) {
+                            Text(bar.layout.profile.theme.label).font(.system(size:12,weight:.semibold))
+                                .foregroundStyle(.white.opacity(0.76)).padding(.leading,58).padding(.top,7)
+                        }
+                }
+            }.padding(.vertical,11)
+                .background(LinearGradient(colors:[Color(dock:0x333453),Color(dock:0x1c1a29)],startPoint:.topLeading,endPoint:.bottomTrailing))
+            try render(sheet,"palette-\(n)",total)
+        }
+        let layout = DockLayout(screen:"fixture",area:area.insetBy(dx:0,dy:14),edge:.bottom,profile:space,slots:slots,options:store.options)
+        let bar = DockBarState(layout,owner:owner)
+        bar.shown = true
+        for widget in [DockWidget.track,.agenda,.dayTime,.timer,.stopwatch] {
+            let i = layout.slots.firstIndex { $0.entry?.widget == widget }!
+            let source = layout.geometry.anchor(i)
+            let size = widget.popupSize
+            let frame = DockGeometry.popover(size:size,from:source,edge:.bottom,area:area,gap:-1,tray:layout.geometry.box)
+            let opening = DockOpening(style:.liquid,edge:.bottom,source:source,frame:frame,tray:layout.geometry.box)
+            let content = DockWidgetPanel(hub:hub,store:store,entry:layout.slots[i].entry!,widget:widget,
+                                          profile:space.id,configure:{},close:{})
+            let steps = widget == .timer ? Array(0...20):[14]
+            for step in steps {
+                let fraction = step > 14 ? CGFloat(20-step)/6:CGFloat(step)/14
+                let h = area.height
+                let stage = ZStack(alignment:.topLeading) {
+                    DockHorizon()
+                    DockBarView(state:bar,store:store,hub:hub)
+                        .position(x:layout.frame.midX,y:h-layout.frame.midY)
+                    content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                        .modifier(DockExtrusion(opening:opening,theme:space.theme,reduced:false,closing:step > 14,progress:fraction))
+                        .position(x:opening.outer.midX,y:h-opening.outer.midY)
+                }.frame(width:area.width,height:h)
+                try render(stage,"lift-"+widget.rawValue+"-"+String(format:"%02d",step),area.size,settle:0.05)
+            }
+        }
+    }
+
     static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -104,6 +218,21 @@ struct DockInterfaceTests {
             let size = CGSize(width:1180,height:800)
             try render(SettingsView(hub:hub,tray:hub.tray),"reference-"+String(describing:page),size,settle:page == .dockThemes ? 0.7:0.16)
         }
+        store.options.pet = .cat
+        try render(DockPlayroom(kind:.cat,care:store.care,move:false).padding(19),"playroom",.init(width:870,height:520))
+        let pets = [DockPet.cat,.dog,.hamster,.drone,.winter]
+        let poses = VStack(spacing:15) {
+            ForEach(pets,id:\.self) { pet in
+                HStack(spacing:20) {
+                    ForEach(0..<5,id:\.self) { step in
+                        DockFriend(kind:pet,time:Double(step)*0.13,side:58,asleep:step == 4,curious:step == 3,step:step < 4)
+                            .frame(width:122,height:86,alignment:.bottom)
+                    }
+                }
+            }
+        }
+        try render(poses,"friends",CGSize(width:720,height:536))
+        store.options.pet = .automatic
         hub.language = lang
         var nav = SettingsNavigation()
         nav.changed(.dock,.dockWidgets)
@@ -131,6 +260,16 @@ struct DockInterfaceTests {
             selection.nav.select(2)
             if mode == .dock { selection.tip = 0.37 }
             try render(WindowSwitcherView(state:selection,origin:.bottom),"windows-"+mode.rawValue,mode.size,settle:0.15)
+            if mode == .dock {
+                let f = CGRect(x:120,y:63,width:mode.size.width,height:mode.size.height)
+                let anchor = CGRect(x:250,y:0,width:50,height:63)
+                let tray = CGRect(x:0,y:0,width:920,height:63)
+                let link = DockOpening(style:.liquid,edge:.bottom,source:anchor,frame:f,tray:tray)
+                selection.tip = nil
+                selection.theme = .midnight
+                selection.opening = link
+                try render(WindowSwitcherView(state:selection,origin:link.origin),"joined-windows",link.outer.size)
+            }
             selection.clear()
         }
         for edge in DockEdge.allCases {
@@ -162,7 +301,17 @@ struct DockInterfaceTests {
             .init(date:String(i),level:i%11 < 4 ? 0:1+i%4,count:1+i%22)
         })
         try render(DockContributionSummary(grid:grid,size:.init(width:167,height:47)),"github-strip",.init(width:194,height:63))
-        for w in [DockWidget.dial,.timer,.note,.water,.web,.units,.emoji,.agents,.clipboard,.links,.shelf,.windows,.github,.cpu,.weather] {
+        for theme in DockTheme.allCases {
+            for edge in DockEdge.allCases {
+                let size = edge.vertical ? CGSize(width:64,height:512):CGSize(width:512,height:64)
+                let bounds = CGRect(origin:.zero,size:size)
+                let path = DockContour(theme:theme,edge:edge,short:64,focus:0.5).path(in:bounds)
+                precondition(path.contains(CGPoint(x:bounds.midX,y:bounds.midY)),"Empty theme \(theme)")
+            }
+        }
+        try checkClocks()
+        try revealSamples(hub,owner:owner)
+        for w in [DockWidget.dial,.track,.timer,.focus,.stopwatch,.calendar,.note,.water,.web,.units,.emoji,.agents,.clipboard,.links,.shelf,.windows,.github,.cpu,.weather] {
             let item = DockEntry.widget(w)
             let content = DockWidgetPanel(hub:hub,store:store,entry:item,widget:w,profile:profile.id,configure:{},close:{})
             try render(content,"card-"+w.id,w.popupSize)
@@ -239,5 +388,40 @@ private struct SampleTiles:View {
                 }
             }
         }.padding(20)
+    }
+}
+
+/// A deterministic vector background for the off-screen presentation. No
+/// screenshot, window content, clipboard history or wallpaper is read.
+private struct DockHorizon:View {
+    var body:some View {
+        LinearGradient(colors:[Color(dock:0x251e51),Color(dock:0x7d619a),Color(dock:0xe8968d),Color(dock:0x301c4d)],
+                       startPoint:.top,endPoint:.bottom).overlay {
+            Canvas { c,s in
+                let down = CGPoint(x:s.width*0.18,y:s.height*0.47)
+                let sun = CGRect(x:down.x-55,y:down.y-55,width:110,height:110)
+                c.fill(Path(ellipseIn:sun),with:.linearGradient(.init(colors:[Color(dock:0xffedcd),Color(dock:0xffad75)]),
+                    startPoint:CGPoint(x:sun.midX,y:sun.minY),endPoint:CGPoint(x:sun.midX,y:sun.maxY)))
+                for i in 0..<117 {
+                    let x = CGFloat((i*3067)%953),y = CGFloat((i*i*19)%174)
+                    let size:CGFloat = i%9 == 0 ? 2:1
+                    c.fill(Path(ellipseIn:CGRect(x:x,y:y,width:size,height:size)),with:.color(.white.opacity(0.48)))
+                }
+                let inks:[UInt32] = [0x774a72,0x553b6c,0x3d315c,0x231e46,0x131331]
+                for (i,color) in inks.enumerated() {
+                    let index = CGFloat(i)
+                    var path = Path()
+                    path.move(to:CGPoint(x:0,y:s.height))
+                    for x in stride(from:0,through:Int(s.width)+3,by:3) {
+                        let t = CGFloat(x)
+                        let wave = 42*sin(t/156+index*0.65)+23*cos(t/67-index*0.94)+5*cos(t/16+index)
+                        let rim = s.height*(0.52+index*0.074)+wave
+                        path.addLine(to:CGPoint(x:t,y:rim))
+                    }
+                    path.addLine(to:CGPoint(x:s.width,y:s.height)); path.closeSubpath()
+                    c.fill(path,with:.color(Color(dock:color)))
+                }
+            }
+        }
     }
 }

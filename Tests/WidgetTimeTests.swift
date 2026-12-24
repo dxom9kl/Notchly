@@ -32,6 +32,17 @@ struct WidgetTimeTests {
         precondition(leap.dates(month:false).count == 7 && leap.dates(month:true).count == 42)
         let city = WidgetCalendars(start,zone:"Asia/Tokyo")
         precondition(city.int(.hour) != leap.int(.hour))
+        let band = WorkdayBand(local:leap,others:[TimeZone(identifier:"Asia/Kolkata")!])
+        precondition(band.cells.count == 24 && band.cells.filter(\.now).count == 1)
+        precondition(band.best?.duration == 3*3600)
+        precondition(WorkdayBand.difference(TimeZone(identifier:"Asia/Kathmandu")!,from:leap.zone,at:start) == "+5:45")
+        let iso = ISO8601DateFormatter()
+        for (stamp,hours) in [("2026-03-08T14:00:00Z",23),("2026-11-01T14:00:00Z",25)] {
+            let local = WidgetCalendars(iso.date(from:stamp)!,zone:"America/New_York")
+            let states = WorkdayBand(local:local,others:[])
+            precondition(states.cells.count == hours && states.cells.filter(\.now).count == 1)
+            precondition(states.best?.duration == 9*3600)
+        }
         precondition(UnitFamily.height.convert("180",from:0,to:1) == "5′ 11″")
         precondition(UnitFamily.height.convert("6′ 0″",from:1,to:0) == 182.88.formatted(.number.precision(.significantDigits(1...9))))
         precondition(UnitFamily.temperature.convert("32",from:1,to:0) == "0")

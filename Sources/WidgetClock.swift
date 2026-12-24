@@ -64,7 +64,7 @@ struct WidgetClockFace: View {
                     .font(font(widget == .seconds ? 0.34:0.31))
             case .dayRing:
                 ZStack {
-                    WidgetRing(value:clock.dayShare,color:theme.accent,track:theme.foreground,line:u*0.08)
+                    WidgetRing(value:clock.dayShare,color:theme.accent,track:theme.tileInk,line:u*0.08)
                     Text("\(Int(clock.dayShare*100))%").font(font(0.25))
                 }.frame(width:u*0.84,height:u*0.84)
             case .stacked:
@@ -115,7 +115,7 @@ struct WidgetClockFace: View {
                 }
             default: EmptyView()
             }
-        }.lineLimit(1).minimumScaleFactor(0.45).foregroundStyle(theme.foreground)
+        }.lineLimit(1).minimumScaleFactor(0.45).foregroundStyle(theme.tileInk)
     }
 
     private func dots(_ clock:WidgetCalendars,year:Bool) -> some View {
@@ -180,31 +180,6 @@ struct DotGrid: View {
                 let box = CGRect(x:x,y:y,width:gap,height:gap).insetBy(dx:gap*0.15,dy:gap*0.15)
                 let mark:Color = i < today ? color:.white.opacity(0.17)
                 c.fill(Path(ellipseIn:box),with:.color(mark))
-            }
-        }
-    }
-}
-
-struct WorldClockPanel: View {
-    let entry: DockEntry
-    @State private var cities = ["America/Los_Angeles","Europe/Kyiv","Europe/London","Asia/Tokyo"]
-    var body: some View {
-        TimelineView(.periodic(from:Date(),by:1)) { context in
-            let local = WidgetCalendars(context.date,zone:entry.options["zone"])
-            HStack(spacing:14) {
-                AnalogClock(clock:local).frame(width:81,height:81)
-                VStack(alignment:.leading,spacing:2) {
-                    Text(local.format(.dateTime.hour().minute().second())).font(.system(size:25,weight:.bold,design:.rounded)).monospacedDigit()
-                    Text(local.format(.dateTime.weekday().month().day())).foregroundStyle(.secondary)
-                }
-            }.frame(maxWidth:.infinity)
-            ForEach(cities,id:\.self) { id in
-                let clock = WidgetCalendars(context.date,zone:id)
-                HStack {
-                    Text(id.split(separator:"/").last.map(String.init)?.replacingOccurrences(of:"_",with:" ") ?? id)
-                    Spacer()
-                    Text(clock.format(.dateTime.hour().minute())).monospacedDigit().fontWeight(.medium)
-                }.padding(.horizontal,13).frame(height:32).background(.white.opacity(0.07),in:RoundedRectangle(cornerRadius:10))
             }
         }
     }

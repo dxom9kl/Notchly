@@ -89,12 +89,25 @@ struct DockGeometry: Equatable {
             return Tile(center: center(i) + advance + growth/2, scale: 1 + growth/widths[i], lift: growth * 0.62+nudge)
         }
     }
-    static func popover(size: CGSize, from anchor: CGRect, edge: DockEdge, area: CGRect, gap: CGFloat = 10) -> CGRect {
+    static func popover(size: CGSize, from anchor: CGRect, edge: DockEdge, area: CGRect, gap: CGFloat = 10, tray: CGRect? = nil) -> CGRect {
         var p = CGPoint(x: anchor.midX-size.width/2, y: anchor.midY-size.height/2)
         switch edge {
         case .bottom: p.y = anchor.maxY+gap
         case .left: p.x = anchor.maxX+gap
         case .right: p.x = anchor.minX-size.width-gap
+        }
+        // Leave room for the shoulders where a card joins either end.
+        // A short Dock may be narrower than a calendar or a terminal.
+        if let tray {
+            let along = edge.vertical ? tray.height:tray.width
+            let card = edge.vertical ? size.height:size.width
+            let spare = max(0,(along-card)/2)
+            let shoulder = min(spare, max(18,min(32,0.06*along)))
+            if spare > 0 {
+                if edge.vertical { p.y = min(tray.maxY-card-shoulder,max(tray.minY+shoulder,p.y)) }
+                else { p.x = min(tray.maxX-card-shoulder,max(tray.minX+shoulder,p.x)) }
+            } else if edge.vertical { p.y = tray.midY-card/2 }
+            else { p.x = tray.midX-card/2 }
         }
         return CGRect(origin:p, size:size).contained(in: area.insetBy(dx: 6, dy: 6))
     }

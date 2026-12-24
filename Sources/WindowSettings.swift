@@ -145,36 +145,110 @@ struct WindowSettings: SettingsPart {
 }
 
 private struct WindowModeSample: View {
-    let mode: WindowPresentation
-    let selected: Bool
-    var body: some View {
-        VStack(spacing:7) {
-            ZStack {
-                switch mode {
-                case .grid:
-                    VStack(spacing:3) {
-                        ForEach(0..<2,id:\.self) { y in HStack(spacing:3) { ForEach(0..<3,id:\.self) { x in block(x == 1 && y == 0,21,15) } } }
-                    }
-                case .ribbon: HStack(spacing:4) { block(false,21,21); block(true,37,32); block(false,21,21) }
-                case .stage: VStack(spacing:3) { block(true,57,28); block(false,41,5) }
-                case .dock:
-                    HStack(alignment:.bottom,spacing:4) { block(false,15,15); block(true,24,24); block(false,15,15) }
-                        .padding(5).background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:9))
-                case .fan:
-                    block(false,36,28).rotationEffect(.degrees(-17)).offset(x:-19,y:4)
-                    block(false,36,28).rotationEffect(.degrees(17)).offset(x:19,y:4)
-                    block(true,39,31)
-                case .list:
-                    VStack(spacing:4) { block(false,68,8);block(true,68,8);block(false,68,8) }
-                }
-            }.frame(maxWidth:.infinity).frame(height:58)
-                .background(LinearGradient(colors:[Color(dock:0x2b334a),Color(dock:0x161523)],startPoint:.topLeading,endPoint:.bottomTrailing),in:RoundedRectangle(cornerRadius:11))
-            HStack { Text(mode.label); if selected { Image(systemName:"checkmark.circle.fill").foregroundStyle(.tint) } }
-                .font(.system(size:12,weight:.medium))
-        }.padding(6).background(.primary.opacity(0.045),in:RoundedRectangle(cornerRadius:15))
-            .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.tint.opacity(selected ? 0.84:0),lineWidth:1.4))
+    let mode:WindowPresentation
+    let selected:Bool
+    @State private var inside = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var summary:String {
+        switch mode {
+        case .grid: tr("Усі вікна, по три в ряд.","A gallery of windows, three per row.","Все окна по три в ряд.")
+        case .ribbon: tr("Вибране вікно в центрі стрічки.","The selected window stays in the center.","Выбранное окно в центре ленты.")
+        case .stage: tr("Велике вікно, програми під ним.","One large preview with apps below.","Крупное окно и значки под ним.")
+        case .dock: tr("З’являється біля значка програми.","Opens from the app icon in the Dock.","Раскрывается из значка в Dock.")
+        case .fan: tr("Стос вікон з одного краю до іншого.","Leaf through overlapping windows.","Листай окна, разложенные веером.")
+        case .list: tr("Пошук за назвою та клавіші 1–9.","Search by name and choose with 1–9.","Поиск по названию и выбор цифрами 1–9.")
+        }
     }
-    private func block(_ selected:Bool,_ w:CGFloat,_ h:CGFloat) -> some View {
-        RoundedRectangle(cornerRadius:4).fill(selected ? Color(dock:0x9addff):Color(dock:0x565d70)).frame(width:w,height:h)
+
+    var body:some View {
+        DockChoice(label:mode.label,selected:selected,hovered:inside,subtitle:summary,height:108,space:4) {
+            WindowSketch(mode:mode,progress:inside && !still ? 1:0)
+                .background(Color(dock:0x19181e)).clipped()
+        }
+        .accessibilityAddTraits(selected ? .isSelected:[])
+        .onHover { yes in withAnimation(still ? nil:.spring(response:0.43,dampingFraction:0.78)) { inside = yes } }
+    }
+}
+
+struct WindowSketch: View, Animatable {
+    let mode:WindowPresentation
+    var progress:CGFloat
+    var animatableData:CGFloat { get { progress } set { progress = newValue } }
+    private let colors:[UInt32] = [0x4978cc,0xf17a6b,0x9c75df,0x42aaa4,0xe99b56,0x786bc4]
+
+    var body:some View {
+        Canvas { c,s in draw(&c,s) }
+    }
+    private func draw(_ c:inout GraphicsContext,_ s:CGSize) {
+        let scale = min(s.height/108,s.width/224)
+        guard scale > 0 else { return }
+        c.translateBy(x:s.width/2,y:s.height/2)
+        c.scaleBy(x:scale,y:scale)
+        let t = progress
+        func box(_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ r:CGFloat) -> Path {
+            Path(roundedRect:CGRect(x:x,y:y,width:w,height:h),cornerRadius:r)
+        }
+        func tile(_ index:Int,_ x:CGFloat,_ y:CGFloat,_ w:CGFloat,_ h:CGFloat,_ current:Bool,_ angle:Double = 0) {
+            var g = c
+            let tint = Color(dock:colors[index%6])
+            g.translateBy(x:x,y:y)
+            g.rotate(by:.degrees(angle))
+            g.translateBy(x:-w*0.5,y:-h*0.5)
+            let mask = box(0,0,w,h,4.5)
+            if current { g.stroke(box(-2.5,-2.5,w+5,h+5,7),with:.color(.white.opacity(0.97)),lineWidth:1.45) }
+            g.fill(mask,with:.linearGradient(.init(colors:[tint,tint.opacity(0.68)]),
+                                            startPoint:.zero,endPoint:.init(x:w,y:h)))
+            g.clip(to:mask)
+            g.fill(box(0,0,w,h*0.22,0),with:.color(.black.opacity(0.29)))
+            for i in 0..<3 {
+                let light = [0xff735e,0xffcf55,0x60d18b] as [UInt32]
+                g.fill(box(4+3.5*CGFloat(i),h*0.10-1,2.5,2.5,1.3),with:.color(Color(dock:light[i])))
+            }
+            g.fill(box(0,h*0.22,w*0.24,h,0),with:.color(.black.opacity(0.16)))
+            for i in 0..<3 {
+                let line = w*[0.57,0.47,0.36][i]
+                g.fill(box(w*0.32,h*(0.36+CGFloat(i)*0.175),line,max(1.6,h*0.098),1.5),with:.color(.white.opacity(i == 0 ? 0.49:0.25)))
+            }
+        }
+        func apps(_ y:CGFloat,_ focus:Int) {
+            c.fill(box(-62,y-9,124,18,6),with:.color(.white.opacity(0.09)))
+            for i in 0..<6 {
+                let rise:CGFloat = i == focus ? 2:0
+                c.fill(box(CGFloat(i)*19-53.5-rise,y-6-rise*1.5,12+rise*2,12+rise*2,3),with:.color(Color(dock:colors[i])))
+            }
+        }
+        switch mode {
+        case .grid:
+            for i in 0..<6 {
+                tile(i,CGFloat(i%3-1)*62,CGFloat(i/3)*44-22,50,32,i == (t > 0.5 ? 4:1))
+            }
+        case .ribbon:
+            for i in 0...3 {
+                let d = CGFloat(i-1)-t, scale = max(0.64,1-abs(d)*0.28)
+                tile(i,d*82,0,82*scale,57*scale,abs(d)<0.5)
+            }
+        case .stage:
+            tile(t > 0.5 ? 3:1,0,-11,96+4*t,58,true)
+            apps(37,t > 0.5 ? 3:1)
+        case .dock:
+            let anchor = 19*t-9
+            c.fill(box(anchor-58,-37,116,68,10),with:.color(.white.opacity(0.11)))
+            for i in [0,2,1] { tile(i+1,anchor+CGFloat(i-1)*35,-9,i == 1 ? 48:28,i == 1 ? 36:25,i == 1) }
+            apps(36,t > 0.5 ? 3:2)
+        case .fan:
+            for i in [0,4,1,3,2] {
+                let d = CGFloat(i-2)
+                tile(i,d*(29+5*t),abs(d)*7-4,73,52,i == 2,Double(d)*(10+2*t))
+            }
+        case .list:
+            c.fill(box(-76,-41,152,82,9),with:.color(.white.opacity(0.08)))
+            c.fill(box(-71,-18+18*t,142,18,5),with:.color(.white.opacity(0.17)))
+            for i in 0...3 {
+                let y = CGFloat(i)*18-27
+                c.fill(box(-64,y-5,10,10,3),with:.color(Color(dock:colors[i])))
+                c.fill(box(-47,y-2,CGFloat(43+(i*13)%39),4,2),with:.color(.white.opacity(0.5)))
+                c.fill(box(56,y-3,7,6,2),with:.color(.white.opacity(0.34)))
+            }
+        }
     }
 }

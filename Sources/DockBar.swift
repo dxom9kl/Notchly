@@ -22,10 +22,11 @@ struct DockBarView: View {
         let tail = spec.slots.count > 1 ? (g.widths.last ?? 0) + g.gap : 0
         ZStack(alignment:.topLeading) {
             DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact,
-                        glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail)
+                        glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail,
+                        decor:theme.scenic ? DockDecor(spec.slots,state,store):DockDecor())
                 .frame(width:box.width,height:box.height)
                 .contentShape(Rectangle())
-                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width) }
+                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width,background:true) }
                 .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
                 .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
                     DockTransfer.receive(providers,store:store,profile:spec.profile.id)
@@ -35,6 +36,10 @@ struct DockBarView: View {
                 if tiles.indices.contains(index) {
                     tile(slot,index,tiles[index])
                 }
+            }
+            if state.mascot != .off && state.shown && !g.edge.vertical {
+                DockWalk(state:state,care:store.care,kind:state.mascot,store:store,motion:motion)
+                    .frame(width:box.width,height:48).offset(x:o.x,y:o.y-48).zIndex(3)
             }
             if state.keyboardApp == nil,let i = hovered, spec.slots.indices.contains(i), !spec.slots[i].divider,
                store.options.showLabels, state.owner?.popup.showing != true {
@@ -109,6 +114,19 @@ private struct DockTileButton: View {
                 button.onDrag { NSItemProvider(object:url as NSURL) }
             } else { button }
         }
+        .overlay(alignment:.trailing) {
+            if let entry = slot.entry, size.width >= u*1.77 {
+                if entry.widget == .water || entry.widget == .glass {
+                    shortcut(tr("Додати склянку","Add a glass","Добавить стакан"),width:u*0.81) { hub.widgets.day.water(1) }
+                } else if entry.widget == .focus || entry.widget == .waterTimer {
+                    shortcut(tr("Пуск або пауза","Start or pause","Запуск или пауза"),width:u*0.91) {
+                        hub.widgets.day.adjust(entry) { $0.toggle(Date()) }
+                    }
+                } else if entry.widget == .track || entry.widget == .player || entry.widget == .miniPlayer {
+                    DockMediaControls(player:hub.player,unit:u,width:size.width,playerKeys:entry.widget != .track)
+                }
+            }
+        }
         .onDrop(of:DockTransfer.accepted,isTargeted:$target) { providers in
             DockTransfer.receive(providers,store:store,profile:spec.profile.id,before:slot.pinned ? slot.entry?.id:nil) {
                 DockTransfer.acceptFiles($0,at:slot,profile:spec.profile.id,hub:hub)
@@ -117,6 +135,13 @@ private struct DockTileButton: View {
         .contextMenu {
             DockSlotMenu(state:state,slot:slot,index:index,store:store)
         }
+    }
+
+    // Controls overlay the matching printed glyphs. They are siblings of
+    // the tile's button, so they never also send the open-panel action.
+    private func shortcut(_ title:String,width:CGFloat,_ act:@escaping ()->Void) -> some View {
+        Button(action:act) { Color.clear.frame(width:width,height:u).contentShape(Rectangle()) }
+            .buttonStyle(.plain).accessibilityLabel(title).help(title)
     }
 
     private var button: some View {
@@ -157,7 +182,7 @@ private struct DockTileButton: View {
             Capsule().fill(theme.foreground.opacity(0.27))
                 .frame(width:g.edge.vertical ? u*0.72:1.2,height:g.edge.vertical ? 1.2:u*0.72)
         } else if slot.role == .workspace {
-            DockCompanion(pet:store.options.pet.resolved(for:theme),symbol:slot.glyph,side:u,moving:live,hovered:hot)
+            Image(systemName:slot.glyph).font(.system(size:u*0.52,weight:.medium))
         } else if let entry = slot.entry, let widget = entry.widget {
             DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:size,live:live)
         } else if slot.role == .trash,let icon = slot.image {
@@ -168,7 +193,7 @@ private struct DockTileButton: View {
                 .frame(width:u*0.84,height:u*0.84)
                 .background(theme.foreground.opacity(hot ? 0.17:0.09),in:RoundedRectangle(cornerRadius:u*0.26))
         } else {
-            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.icons,side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground)
+            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground)
                 .saturation(theme == .graphite && !selected && !hot ? 0.15:theme == .coffee ? 0.68:1)
                 .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
         }
@@ -287,5 +312,31 @@ private struct DockSlotMenu: View {
         }
         Divider()
         DockBaseMenu(store:store,profile:profile,screen:state.layout.screen)
+    }
+}
+
+private struct DockMediaControls:View {
+    @ObservedObject var player:Player
+    let unit:CGFloat
+    let width:CGFloat
+    let playerKeys:Bool
+    var body:some View {
+        if !player.playing.isEmpty || player.song != nil || player.dockLocal {
+            let label = player.isPlaying ? tr("Пауза","Pause","Пауза"):tr("Відтворити","Play","Воспроизвести")
+            if playerKeys && width >= unit*2.9 {
+                HStack(spacing:0) {
+                    key(tr("Назад","Previous","Назад"),unit*0.56,player.previous)
+                    key(label,unit*0.56,player.toggle)
+                    key(tr("Далі","Next","Далее"),unit*0.56,player.next)
+                }
+                .frame(width:max(1,width-unit*1.07),height:unit,alignment:.bottomLeading)
+            } else if !playerKeys {
+                key(label,unit*0.74,player.toggle)
+            }
+        }
+    }
+    private func key(_ title:String,_ width:CGFloat,_ action:@escaping ()->Void) -> some View {
+        Button(action:action) { Color.clear.frame(width:width,height:unit*(playerKeys ? 0.54:1)).contentShape(Rectangle()) }
+            .buttonStyle(.plain).help(title).accessibilityLabel(title)
     }
 }

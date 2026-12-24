@@ -244,6 +244,19 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
     var symbol: String
     var theme: DockTheme
     var icons: DockIcons = .original
+    var synchronizeIcons: Bool?
+    func style(for theme:DockTheme) -> DockIcons {
+        guard synchronizeIcons ?? (icons == .original) else { return icons }
+        switch theme {
+        case .coffee:return .amber
+        case .winter:return .snow
+        case .sunset:return .neon
+        case .rain:return .violet
+        case .pixelNight,.meadow:return .pixel
+        case .graphite:return .monochrome
+        default:return icons
+        }
+    }
     var items: [DockEntry]
 
     init(_ template: DockTemplate = .personal, applications: [String] = []) {

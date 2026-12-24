@@ -129,7 +129,7 @@ final class DockPopupHost {
             case .right: fitted.width = min(size.width,max(1,source.minX-screen.minX-5))
             }
         }
-        let frame = DockGeometry.popover(size:fitted,from:source,edge:edge,area:screen,gap:shape == .liquid ? -1:13)
+        let frame = DockGeometry.popover(size:fitted,from:source,edge:edge,area:screen,gap:shape == .liquid ? -1:13,tray:shape == .liquid ? tray:nil)
         box = frame
         let opening = DockOpening(style:shape,edge:edge,source:source,frame:frame,tray:tray)
         panel.alphaValue = 1

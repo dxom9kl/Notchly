@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import CoreAudio
 import AVFoundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class DockAudio: ObservableObject {
@@ -14,10 +15,29 @@ final class DockAudio: ObservableObject {
     private var input: AudioObjectID?
     private var watch: Task<Void,Never>?
     private var last: Set<DockWidget> = []
+    @Published private(set) var sheets: [Song:Lyrics] = [:]
+    @Published var sheetError = false
+
+    /// Lyrics are supplied locally by the listener. Do not send metadata to
+    /// a search service simply because a tile was opened or hovered.
+    func attach(_ song:Song) {
+        let panel = NSOpenPanel()
+        panel.title = tr("Додати текст","Attach lyrics","Добавить текст")
+        panel.allowedContentTypes = [.plainText,UTType(filenameExtension:"lrc") ?? .text]
+        guard panel.runModal() == .OK,let url = panel.url else { return }
+        guard let size = try? url.resourceValues(forKeys:[.fileSizeKey]).fileSize,size < 1_048_576,
+              let raw = try? String(contentsOf:url,encoding:.utf8) else { sheetError = true; return }
+        let lrc = Lyrics(lrc:raw)
+        let words = lrc.isTimed ? lrc:Lyrics(plain:raw)
+        guard !words.lines.isEmpty else { sheetError = true; return }
+        if sheets.count >= 8, let key = sheets.keys.first { sheets.removeValue(forKey:key) }
+        sheets[song] = words
+    }
+    func forget(_ song:Song) { sheets.removeValue(forKey:song) }
 
     func use(_ ids:Set<DockWidget>,volume:Volume) {
         controller = volume
-        let active = ids.intersection([.output,.volume,.player,.miniPlayer,.track,.switches,.muteMic,.voice])
+        let active = ids.intersection([.output,.volume,.player,.miniPlayer,.track,.titleOnly,.art,.switches,.muteMic,.voice])
         if active == last { return }
         last = active
         volume.watchedByDock = !active.isEmpty
@@ -157,6 +177,18 @@ struct VoiceNotesPanel: View {
     }
 }
 
+struct WidgetAlbum:View {
+    let image:NSImage?
+    let side:CGFloat
+    var body:some View {
+        Image(nsImage:image ?? Hamster.record).resizable().interpolation(.high)
+            .aspectRatio(contentMode:image == nil ? .fit:.fill)
+            .frame(width:side,height:side)
+            .background(.primary.opacity(0.07))
+            .clipShape(RoundedRectangle(cornerRadius:side*0.19,style:.continuous))
+    }
+}
+
 struct WidgetMediaFace: View {
     @ObservedObject var player:Player
     let widget:DockWidget
@@ -164,43 +196,32 @@ struct WidgetMediaFace: View {
     var unit:CGFloat { min(size.width,size.height) }
     var body:some View {
         let wide = size.width > unit*1.5
-        let layout = wide ? AnyLayout(HStackLayout(spacing:6)):AnyLayout(VStackLayout(spacing:2))
+        let layout = wide ? AnyLayout(HStackLayout(spacing:unit*0.15)):AnyLayout(VStackLayout(spacing:unit*0.09))
         layout {
             if widget != .titleOnly {
-                ZStack(alignment:.bottomTrailing) {
-                    if let art = player.picture {
-                        Image(nsImage:art).resizable().scaledToFill()
-                            .frame(width:unit*0.88,height:unit*0.88)
-                            .clipShape(RoundedRectangle(cornerRadius:unit*0.21))
-                    } else {
-                        Image(systemName:"music.note").font(.system(size:unit*0.43,weight:.bold))
-                            .foregroundStyle(.white).frame(width:unit*0.88,height:unit*0.88)
-                            .background(LinearGradient(colors:[Color(dock:0xb277fc),Color(dock:0xeb6e97),Color(dock:0xffb47a)],startPoint:.topLeading,endPoint:.bottomTrailing),
-                                        in:RoundedRectangle(cornerRadius:unit*0.21))
-                    }
-                    if widget != .art {
-                        Image(systemName:player.isPlaying ? "waveform":"pause.fill").font(.system(size:unit*0.2,weight:.bold))
-                            .padding(3).background(.black.opacity(0.7),in:Circle()).foregroundStyle(.white)
-                    }
-                }
+                WidgetAlbum(image:player.picture,side:unit*0.82)
             }
             if widget != .art && (wide || widget == .titleOnly || size.height > unit*1.4) {
-                VStack(alignment:.leading,spacing:2) {
-                    Text(player.title.isEmpty ? tr("Музика","Music"):player.title)
-                        .font(.system(size:unit*0.245,weight:.semibold))
+                VStack(alignment:wide ? .leading:.center,spacing:unit*0.04) {
+                    Text(player.title.isEmpty ? tr("Музика","Music","Музыка"):player.title)
+                        .font(.system(size:unit*0.23,weight:.semibold))
                     if widget == .player || widget == .miniPlayer {
-                        HStack(spacing:unit*0.14) {
-                            Image(systemName:"backward.fill")
-                            Image(systemName:player.isPlaying ? "pause.fill":"play.fill")
-                            Image(systemName:"forward.fill")
-                        }.font(.system(size:unit*0.23)).opacity(0.8)
+                        HStack(spacing:0) {
+                            Image(systemName:"backward.fill").frame(width:unit*0.56)
+                            Image(systemName:player.isPlaying ? "pause.fill":"play.fill").frame(width:unit*0.56)
+                            Image(systemName:"forward.fill").frame(width:unit*0.56)
+                        }.frame(height:unit*0.4).font(.system(size:unit*0.24)).opacity(0.88)
                     } else {
-                        Text(player.song?.artist.isEmpty == false ? player.song!.artist:player.dockSource)
-                            .font(.system(size:unit*0.21)).opacity(0.7)
+                        Text(player.song?.artist.isEmpty == false ? player.song?.artist ?? "":player.dockSource.isEmpty ? "Notchly":player.dockSource)
+                            .font(.system(size:unit*0.21)).opacity(0.65)
                     }
-                }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
+                }.lineLimit(wide ? 1:2).frame(maxWidth:.infinity,alignment:wide ? .leading:.center)
+                if widget == .track && wide {
+                    Image(systemName:player.isPlaying ? "pause.fill":"play.fill")
+                        .font(.system(size:unit*0.24,weight:.semibold)).frame(width:unit*0.45)
+                }
             }
-        }
+        }.padding(wide ? .horizontal:.vertical,unit*0.10)
     }
 }
 
@@ -239,53 +260,122 @@ struct DockMusicPanel: View {
     @ObservedObject var player:Player
     @ObservedObject var audio:DockAudio
     let close:()->Void
+    @State private var details = false
+    @Environment(\.accessibilityReduceMotion) private var still
+    private var title:String { player.title.isEmpty ? tr("Немає відтворення","Nothing playing","Сейчас тихо"):player.title }
+
     var body:some View {
-        VStack(spacing:16) {
-            HStack(spacing:14) {
-                WidgetMediaFace(player:player,widget:.art,size:.init(width:88,height:88))
-                VStack(alignment:.leading,spacing:4) {
-                    Text(player.title.isEmpty ? tr("Немає відтворення","Nothing playing"):player.title).font(.system(size:17,weight:.bold,design:.rounded)).lineLimit(2)
-                    Text(player.song?.artist ?? "").lineLimit(1).foregroundStyle(.secondary)
-                    Text(player.dockSource).font(.caption).foregroundStyle(.secondary)
-                }.frame(maxWidth:.infinity,alignment:.leading)
+        VStack(alignment:.leading,spacing:14) {
+            HStack(alignment:.top,spacing:13) {
+                Button { details.toggle() } label: {
+                    WidgetAlbum(image:player.picture,side:84)
+                }.buttonStyle(.plain).help(tr("Джерело і гучність","Source and volume","Источник и громкость"))
+                VStack(alignment:.leading,spacing:3) {
+                    HStack(spacing:3) {
+                        Text(title).lineLimit(1).font(.system(size:15,weight:.semibold))
+                        Spacer(minLength:0)
+                        more
+                    }
+                    Text(player.song?.artist.isEmpty == false ? player.song?.artist ?? "":player.dockSource.isEmpty ? "Notchly":player.dockSource)
+                        .font(.system(size:13)).lineLimit(1).foregroundStyle(.secondary)
+                    Spacer(minLength:3)
+                    HStack(spacing:16) {
+                        transport("backward.fill",tr("Назад","Previous","Назад"),player.previous)
+                        transport(player.isPlaying ? "pause.fill":"play.fill",player.isPlaying ? tr("Пауза","Pause","Пауза"):tr("Відтворити","Play","Играть"),player.toggle)
+                        transport("forward.fill",tr("Далі","Next","Далее"),player.next)
+                    }.buttonStyle(.plain)
+                }.padding(.vertical,3)
+            }.frame(height:84)
+            if !details,let song = player.song,let sheet = audio.sheets[song] {
+                DockLyricLines(player:player,lyrics:sheet)
+            } else {
+                controls
             }
+        }.padding(.horizontal,17).padding(.vertical,15)
+            .animation(still ? nil:.easeInOut(duration:0.2),value:details)
+            .alert(tr("Не вдалося прочитати текст","Couldn’t load the lyrics","Не удалось прочитать текст"),isPresented:$audio.sheetError) {
+                Button("OK") {}
+            } message: { Text(tr("Вибери UTF-8 файл .lrc або .txt до 1 МБ.","Choose a UTF-8 .lrc or .txt file smaller than 1 MB.","Выбери файл .lrc или .txt в UTF-8 меньше 1 МБ.")) }
+    }
+    private func transport(_ name:String,_ label:String,_ action:@escaping()->Void) -> some View {
+        Button(action:action) { Image(systemName:name).font(.system(size:17,weight:.semibold)).frame(width:28,height:25).contentShape(Rectangle()) }
+            .accessibilityLabel(label).help(label)
+    }
+    private var more:some View {
+        Menu {
+            Button(tr("Відкрити аудіо…","Open audio…","Открыть аудио…")) { close(); player.pickLocal() }
+            if let song = player.song {
+                Button(tr("Додати текст…","Attach lyrics…","Добавить текст…")) { audio.attach(song); details = false }
+                if audio.sheets[song] != nil {
+                    Button(details ? tr("Текст","Lyrics","Текст песни"):tr("Гучність","Volume","Громкость")) { details.toggle() }
+                    Button(tr("Від’єднати текст","Detach lyrics","Убрать текст")) { audio.forget(song) }
+                }
+            }
+            if player.dockLocal {
+                Divider()
+                Toggle(tr("Перемішати","Shuffle","Перемешать"),isOn:$player.dockShuffle)
+                Toggle(tr("Повторити","Repeat","Повторить"),isOn:$player.dockRepeat)
+            }
+            if !player.playing.isEmpty {
+                Divider()
+                ForEach(player.playing,id:\.self) { id in Button(player.face(of:id).name) { player.choose(id) } }
+            }
+        } label: { Image(systemName:"ellipsis").frame(width:20,height:20).foregroundStyle(.secondary) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .accessibilityLabel(tr("Параметри","Options","Параметры"))
+    }
+    private var controls:some View {
+        VStack(spacing:9) {
             if let song = player.song, song.length > 0 {
                 TimelineView(.periodic(from:.now,by:player.isPlaying ? 1:3600)) { _ in
                     let duration = max(1,song.length)
-                    VStack(spacing:3) {
+                    VStack(spacing:0) {
                         Slider(value:Binding(get:{ min(duration,max(0,player.position)) },set:player.jump),in:0...duration)
+                            .controlSize(.small).tint(.primary)
                         HStack { Text(WorkClock.formatted(Int(max(0,player.position)))); Spacer(); Text(WorkClock.formatted(Int(duration))) }
                             .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
+            } else {
+                Button { close(); player.pickLocal() } label: {
+                    Label(tr("Відкрити аудіо…","Open audio…","Открыть аудио…"),systemImage:"folder")
+                        .font(.system(size:13,weight:.semibold)).frame(maxWidth:.infinity).frame(height:34)
+                        .background(.primary.opacity(0.09),in:Capsule())
+                }.buttonStyle(.plain)
             }
-            HStack(spacing:22) {
-                if player.dockLocal {
-                    Button { player.dockShuffle.toggle() } label: { Image(systemName:"shuffle").opacity(player.dockShuffle ? 1:0.4) }
-                }
-                Button(action:player.previous) { Image(systemName:"backward.fill") }
-                Button(action:player.toggle) {
-                    Image(systemName:player.isPlaying ? "pause.fill":"play.fill").frame(width:44,height:44)
-                        .background(.white,in:Circle()).foregroundStyle(.black)
-                }
-                Button(action:player.next) { Image(systemName:"forward.fill") }
-                if player.dockLocal {
-                    Button { player.dockRepeat.toggle() } label: { Image(systemName:"repeat.1").opacity(player.dockRepeat ? 1:0.4) }
-                }
-            }.font(.system(size:17)).buttonStyle(.plain)
-            WidgetVolumeSlider(audio:audio)
-            HStack {
-                if !player.playing.isEmpty {
-                    Menu(player.dockSource.isEmpty ? tr("Джерело","Source"):player.dockSource) {
-                        ForEach(player.playing,id:\.self) { id in
-                            Button(player.face(of:id).name) { player.choose(id) }
-                        }
-                    }.frame(maxWidth:175)
-                }
-                Spacer()
-                Button(tr("Відкрити аудіо…","Open audio…")) { close(); player.pickLocal() }
+            WidgetVolumeSlider(audio:audio).controlSize(.small)
+        }.frame(maxHeight:.infinity)
+    }
+}
+
+private struct DockLyricLines:View {
+    @ObservedObject var player:Player
+    let lyrics:Lyrics
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body:some View {
+        if lyrics.isTimed {
+            TimelineView(.periodic(from:.now,by:player.isPlaying ? 0.25:3600)) { _ in
+                let active = lyrics.index(at:player.position+0.12) ?? 0
+                VStack(alignment:.leading,spacing:5) {
+                    ForEach(lyrics.lines.dropFirst(active).prefix(3)) { line in
+                        Button { if let seconds = line.time { player.jump(to:seconds) } } label: {
+                            Text(line.text.isEmpty ? "•••":line.text)
+                                .font(.system(size:line.id == active ? 16:13.5,weight:.semibold))
+                                .opacity(line.id == active ? 1:line.id == active+1 ? 0.48:0.25)
+                                .lineLimit(line.id == active ? 2:1)
+                                .multilineTextAlignment(.leading)
+                                .frame(maxWidth:.infinity,minHeight:line.id == active ? 39:16,alignment:.topLeading)
+                        }.buttonStyle(.plain).transition(.opacity)
+                    }
+                }.animation(still ? nil:.easeOut(duration:0.22),value:active).frame(maxHeight:.infinity,alignment:.top)
             }
-        }.onAppear { player.refresh() }
+        } else {
+            ScrollView {
+                LazyVStack(alignment:.leading,spacing:6) {
+                    ForEach(lyrics.lines) { Text($0.text).font(.system(size:14,weight:.medium)) }
+                }.frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }
     }
 }
 

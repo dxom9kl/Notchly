@@ -55,6 +55,11 @@ final class DockBarState: ObservableObject {
     @Published var shown = false
     @Published var reaction: TimeInterval = 0
     @Published var impact: CGFloat = 0.5
+    @Published var mascot:DockPet = .off
+    var friendBox = CGRect.null
+    @Published var friendHover = false
+    @Published var cityLights = true
+    @Published var snowCleared: TimeInterval = 0
     var hoverIndex: Int?
     var menuOpen = false
     weak var owner: DockController?
@@ -97,7 +102,11 @@ final class DockBarState: ObservableObject {
             }
         }
     }
-    func react(at fraction: CGFloat) {
+    func react(at fraction: CGFloat, background:Bool = false) {
+        if background {
+            if layout.profile.theme == .rain { cityLights.toggle() }
+            if layout.profile.theme == .winter { snowCleared = Date.timeIntervalSinceReferenceDate }
+        }
         impact = min(1,max(0,fraction))
         reaction = Date.timeIntervalSinceReferenceDate
         reacted?.cancel()
@@ -128,8 +137,10 @@ final class DockBarState: ObservableObject {
         isAtEdge = edge
         guard shown else { return }
         let g = layout.geometry
+        let overPet = mascot != .off && friendBox.contains(point)
+        if overPet != friendHover { friendHover = overPet }
         let near = g.box.insetBy(dx:-3,dy:-3).contains(point)
-        var inside = near
+        var inside = near || overPet
         if !near && pointer != nil {
             // Holding the pointer over a raised icon keeps the row open.
             let reach = 7+g.amplification*g.unit
@@ -145,7 +156,7 @@ final class DockBarState: ObservableObject {
                 }
             }
         } else { conceal?.cancel(); conceal = nil }
-        let next = inside ? layout.axis(point):nil
+        let next = inside && !overPet ? layout.axis(point):nil
         guard pointer != next else { return }
         pointer = next
         let index = next.flatMap(g.hit)
@@ -170,6 +181,7 @@ final class DockController {
     let hub: Hub
     var store: DockStore { hub.dock }
     let popup = DockPopupHost()
+    private let systemDock = SystemDock()
     lazy var switcher = WindowSwitcher(store)
     private(set) var bars = [String:DockBarState]()
     private var updates = Set<AnyCancellable>()
@@ -235,6 +247,7 @@ final class DockController {
     }
     func shutdown() {
         updates.removeAll()
+        systemDock.exit()
         store.flush()
         stop()
         hub.widgets.shutdown(hub)
@@ -261,6 +274,7 @@ final class DockController {
         }
     }
     private func update() {
+        systemDock.refresh(store)
         hub.widgets.sync(hub)
         let options = store.options
         guard options.enabled, !resting, !capturing else { stop(); return }
@@ -323,6 +337,23 @@ final class DockController {
         for (key,bar) in bars where bar.shown && bar.layout.geometry.edge == .bottom {
             areas[key] = bar.layout.geometry.box
         }
+        let primary = NSScreen.screens.first?.dockKey
+        let requested = store.options.preferences["pet.screen"]
+        let chosen = [requested,primary].compactMap { $0 }.first { areas[$0] != nil } ?? areas.keys.sorted().first
+        var resident:DockPet?
+        for (key,bar) in bars {
+            let theme = bar.layout.profile.theme
+            let follow = store.options.pet == .automatic
+            let supported = !follow || [.coffee,.winter,.rain].contains(theme)
+            let pet: DockPet = key == chosen && supported ? store.options.pet.resolved(for:theme):.off
+            if bar.mascot != pet {
+                bar.mascot = pet
+                bar.friendBox = .null
+                bar.friendHover = false
+            }
+            if pet != .off { resident = pet }
+        }
+        store.care.visible(store.options.flag("pet.care",true) ? resident:nil)
         if store.reservedFrames != areas { store.reservedFrames = areas; onLayout() }
     }
     private func listen() {
