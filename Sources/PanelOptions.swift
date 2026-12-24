@@ -10,7 +10,7 @@ enum ClockStyle: String, CaseIterable, Codable {
 
 /// A part of Home. People choose what they want to see there.
 enum HomeBlock: String, Codable, CaseIterable {
-    case music, apps, agents, monitor, files, clipboard, clock
+    case music, apps, agents, monitor, files, clipboard, clock, hamster
 
     /// More of them don't fit on a small display.
     static let places = 5
@@ -25,7 +25,7 @@ enum HomeBlock: String, Codable, CaseIterable {
         case .monitor: 140
         case .files: 96
         case .clipboard: 132
-        case .clock: 86
+        case .clock, .hamster: 86
         }
     }
 
@@ -122,6 +122,7 @@ struct PanelOptions: Equatable {
         var power = true
         var downloads = true
         var volume = true
+        var liveHamster = true
 
         func width(camera: CGFloat, playing: Bool, listening: Bool, downloading: Bool, agentSide: CGFloat = 0) -> CGFloat {
             let visible = icons || camera == 0 || (music && playing) || (airpods && listening) || (downloads && downloading)
@@ -202,6 +203,7 @@ struct PanelOptions: Equatable {
     }
 
     struct Agents: Codable, Equatable {
+        enum Questions: String, Codable { case off, badge, preview }
         /// Cards about limits that are almost used up, gone or back.
         var cards = true
         /// Agents that the user doesn't want to see.
@@ -210,6 +212,7 @@ struct PanelOptions: Equatable {
         var codexActivity = false
         var claudeActivity = false
         var showCompletion = true
+        var questions = Questions.preview
         var watchesActivity: Bool { codexActivity || claudeActivity }
     }
 
@@ -410,6 +413,7 @@ extension PanelOptions.Agents {
         if let saved = try? values.decode(Bool.self, forKey: .codexActivity) { codexActivity = saved }
         if let saved = try? values.decode(Bool.self, forKey: .claudeActivity) { claudeActivity = saved }
         if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
+        if let saved = try? values.decode(Questions.self, forKey: .questions) { questions = saved }
     }
 }
 
@@ -427,6 +431,7 @@ extension PanelOptions.Compact {
         if let saved = try? values.decode(Bool.self, forKey: .downloads) { downloads = saved }
         // Added in 1.8.0.
         if let saved = try? values.decode(Bool.self, forKey: .volume) { volume = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .liveHamster) { liveHamster = saved }
     }
 }
 

@@ -17,6 +17,7 @@ struct Overview: View {
                     case .monitor: HomeMonitor(monitor: hub.monitor) { hub.visit(.monitor) }
                     case .files: HomeFiles(shelf: hub.shelf) { hub.visit(.shelf) }
                     case .clipboard: HomeClip(clipboard: hub.clipboard) { hub.visit(.clipboard) }
+                    case .hamster: HomeHamster(hub: hub)
                     case .clock:
                         Button { AppCatalog.open("/System/Applications/Calendar.app") } label: { HomeClock(options: hub.options.home, photo: hub.clockPhoto) }
                             .buttonStyle(SoftAction()).help(tr("Відкрити календар", "Open calendar"))
@@ -26,6 +27,36 @@ struct Overview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// This tile is optional. It observes only changes in playback, never track position.
+private struct HomeHamster: View {
+    @ObservedObject var hub: Hub
+    @State private var playing = false
+    @State private var greetings = 0
+    @State private var waving = false
+    @State private var hovering = false
+
+    var body: some View {
+        let mood = HamsterMood.current(hub.activity, playing: playing)
+        Button { greetings += 1 } label: {
+            if hub.options.compact.liveHamster {
+                LiveHamster(side: 82, mood: waving ? .happy : hovering && mood == .idle ? .curious : mood,
+                            moves: hub.options.behavior.animations)
+            } else { Hamster(side: 82) }
+        }
+        .buttonStyle(SoftAction())
+        .disabled(!hub.options.compact.liveHamster)
+        .accessibilityLabel(tr("Привітатися з хом’яком", "Say hello to the hamster"))
+        .onHover { hovering = $0 }
+        .onReceive(hub.player.$isPlaying.removeDuplicates()) { playing = $0 }
+        .task(id: greetings) {
+            guard greetings > 0 else { return }
+            waving = true
+            do { try await Task.sleep(for: .seconds(2.2)) } catch { return }
+            waving = false
+        }
     }
 }
 

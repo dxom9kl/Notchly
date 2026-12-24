@@ -6,7 +6,9 @@ struct AgentActivity: Equatable {
         var count = 0
         var finished = false
         var windows: [AgentUsage.Window] = []
-        var visible: Bool { count > 0 || finished }
+        var questions: [AgentQuestion] = []
+        var asking: Bool { !questions.isEmpty }
+        var visible: Bool { count > 0 || finished || asking }
 
         mutating func update(_ active: Int) {
             if active > count { finished = false }
@@ -17,8 +19,16 @@ struct AgentActivity: Equatable {
     var codex = Status()
     var claude = Status()
     var visible: Bool { codex.visible || claude.visible }
-    var completed: Bool { codex.finished || claude.finished }
+    var completed: Bool { (codex.finished && !codex.asking) || (claude.finished && !claude.asking) }
     var both: Bool { codex.visible && claude.visible }
+    var questions: [AgentQuestion] { codex.questions + claude.questions }
+
+    func asking(at offset: CGFloat, camera: CGFloat) -> Agent? {
+        guard abs(offset) >= camera / 2 else { return nil }
+        if offset < 0, codex.asking { return .codex }
+        if offset >= 0, claude.asking { return .claude }
+        return nil
+    }
 
     mutating func showLimits(_ usage: [Agent: AgentUsage]) {
         codex.windows = codex.visible ? usage[.codex]?.windows ?? [] : []

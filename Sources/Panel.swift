@@ -15,6 +15,11 @@ final class EdgePanel: GlassPanel {
                 return
             }
             if !owner.hub.open {
+                if owner.hub.card?.kind == .question, event.locationInWindow.y < frame.height - owner.hub.cameraHeight {
+                    // The compact question has real navigation and open buttons.
+                    super.sendEvent(event)
+                    return
+                }
                 owner.compactClick(event.locationInWindow.x - frame.width / 2)
                 return
             }
@@ -105,6 +110,8 @@ final class IslandController: NSObject {
     private var settling: DispatchWorkItem?
     private var hoverTask: DispatchWorkItem?
     private var cardTask: DispatchWorkItem?
+    private var questionExit: DispatchWorkItem?
+    private var demonstration: Task<Void, Never>?
     private var completions: [Agent: Task<Void, Never>] = [:]
     private var inputListener: NSObjectProtocol?
     private var lastInput: String?
@@ -196,13 +203,8 @@ final class IslandController: NSObject {
             .dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateSize() }.store(in: &observations)
         let activity = AgentActivityMonitor.shared
-        activity.$codexCount.combineLatest(activity.$claudeCount)
-            .sink { [weak self] codex, claude in
-                self?.changeActivity {
-                    $0.codex.update(codex)
-                    $0.claude.update(claude)
-                }
-            }.store(in: &observations)
+        activity.$snapshot.sink { [weak self] in self?.refreshActivity($0) }.store(in: &observations)
+        hub.previewQuestion = { [weak self] in self?.previewQuestion() }
         activity.onFinished = { [weak self] in self?.finished($0) }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.hub.open, !self.hub.pinned, self.holds == 0,
@@ -257,7 +259,8 @@ final class IslandController: NSObject {
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
         let options = hub.options.agents
-        AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity)
+        AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity,
+                                              questions: options.questions != .off, preview: options.questions == .preview)
         changeActivity {
             if !options.codexActivity || !options.showCompletion { $0.codex.finished = false }
             if !options.claudeActivity || !options.showCompletion { $0.claude.finished = false }
@@ -296,6 +299,37 @@ final class IslandController: NSObject {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
               let name = TISGetInputSourceProperty(source, kTISPropertyLocalizedName) else { return nil }
         return Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
+    }
+
+    private func previewQuestion() {
+        if hub.open { collapse() }
+        demonstration?.cancel()
+        demonstration = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            self?.demonstration = nil
+            self?.refreshActivity(AgentActivityMonitor.shared.snapshot)
+        }
+        refreshActivity(AgentActivityMonitor.shared.snapshot)
+    }
+
+    private func refreshActivity(_ update: AgentActivityScan.Update) {
+        changeActivity {
+            $0.codex.update(update.codex)
+            $0.claude.update(update.claude)
+            $0.codex.questions = update.questions.filter { $0.agent == .codex }
+            $0.claude.questions = update.questions.filter { $0.agent == .claude }
+            if demonstration != nil && !$0.claude.asking { $0.claude.questions = [.example] }
+        }
+        // Never leave an answered question (or a disabled preview) on the screen.
+        guard case .question(let shown) = hub.card, let first = shown.first else { return }
+        let current = orderedQuestions(first.agent)
+        if !current.contains(where: { $0.agent == first.agent && $0.session == first.session }) { hideCard() }
+        else if shown != current { hub.card = .question(current) }
+    }
+
+    private func orderedQuestions(_ preferred: Agent) -> [AgentQuestion] {
+        let activity = hub.activity
+        return preferred == .claude ? activity.claude.questions + activity.codex.questions : activity.questions
     }
 
     private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
@@ -358,7 +392,10 @@ final class IslandController: NSObject {
         panel.orderFrontRegardless()
     }
 
-    @objc private func rest() { hub.volume.rests = true }
+    @objc private func rest() {
+        hub.volume.rests = true
+        if hub.card?.kind == .question { hideCard() }
+    }
     @objc private func wake() {
         hub.volume.rests = false
         screenChanged()
@@ -460,6 +497,8 @@ final class IslandController: NSObject {
     }
 
     func hoverBegan() {
+        questionExit?.cancel()
+        if hub.card?.kind == .question { return }
         guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -467,14 +506,32 @@ final class IslandController: NSObject {
             // The volume or the brightness is there for a moment only, and the mouse may want the window below it.
             if hub.card?.isIndicator == true, mouse.y < screenTop.y - hub.cameraHeight { return }
             Haptics.tap()
-            let overAgent = hub.card == nil && pointsToAgent(mouse.x - screenTop.x)
+            let offset = mouse.x - screenTop.x
+            if hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
+                show(.question(orderedQuestions(agent)), untilExit: true)
+                return
+            }
+            let overAgent = hub.card == nil && pointsToAgent(offset)
             expand(overAgent ? .agents : hub.cardPage, for:0.36)
         }
         hoverTask = work
         DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
     }
 
-    func hoverEnded() { hoverTask?.cancel(); ignoreHover = false }
+    func hoverEnded() {
+        hoverTask?.cancel()
+        ignoreHover = false
+        guard !hub.open, hub.card?.kind == .question else { return }
+        questionExit?.cancel()
+        // Tracking areas are recreated when the panel grows. Give the pointer
+        // time to cross from the pixel badge to the card without dismissing it.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, !hub.open, hub.card?.kind == .question, !containsMouse() else { return }
+            hideCard()
+        }
+        questionExit = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+    }
 
     private func pointsToAgent(_ offset: CGFloat) -> Bool {
         guard hub.activity.visible else { return false }
@@ -490,6 +547,11 @@ final class IslandController: NSObject {
         // Whoever clicks here wants to use Notchly, with the keys too.
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
+        if hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
+            hoverTask?.cancel()
+            show(.question(orderedQuestions(agent)), untilExit: true)
+            return
+        }
         if hub.options.tabs.hidden.contains(.agents),
            (hub.card == nil && pointsToAgent(offset)) || hub.cardPage == .agents { hub.showActivity() }
         else if hub.card != nil { expand(hub.cardPage) }
@@ -508,12 +570,15 @@ final class IslandController: NSObject {
 
     /// A card extends the surface below the camera or below an open tab bar.
     /// Repeated key presses update the same view and restart only its dismissal.
-    private func show(_ card: NotchCard) {
+    private func show(_ card: NotchCard, untilExit: Bool = false) {
         guard !hub.volume.rests else { return }
+        questionExit?.cancel()
         cardTask?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hideCard() }
-        cardTask = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + card.seconds * hub.options.popups.duration.multiplier, execute: work)
+        if !untilExit {
+            let work = DispatchWorkItem { [weak self] in self?.hideCard() }
+            cardTask = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + card.seconds * hub.options.popups.duration.multiplier, execute: work)
+        }
         if card.kind == hub.card?.kind {
             hub.card = card
             return
@@ -819,6 +884,7 @@ final class IslandController: NSObject {
     }
 
     @objc func collapse() {
+        if !hub.open, hub.card?.kind == .question { hideCard(); return }
         guard hub.open else { return }
         cardTask?.cancel()
         hub.card = nil

@@ -11,6 +11,7 @@ extension HomeBlock {
         case .files: tr("Файли", "Files")
         case .clipboard: tr("Буфер", "Clipboard")
         case .clock: tr("Годинник", "Clock")
+        case .hamster: tr("Хом’як", "Hamster")
         }
     }
 
@@ -23,6 +24,7 @@ extension HomeBlock {
         case .files: SectionID.shelf.glyph
         case .clipboard: SectionID.clipboard.glyph
         case .clock: "clock.fill"
+        case .hamster: "pawprint.fill"
         }
     }
 }

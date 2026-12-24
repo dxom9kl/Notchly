@@ -50,15 +50,17 @@ struct OptionsTests {
         for block in HomeBlock.allCases where block != .clock && home.blocks.contains(block) { home.toggle(block) }
         home.toggle(HomeBlock.clock)
         precondition(home.blocks == [.clock])
+        home.toggle(.hamster)
+        precondition(home.blocks == [.clock, .hamster] && HomeBlock.hamster.width(agents: 0) == 86)
+        home.toggle(.hamster)
         func width(_ blocks: [HomeBlock], _ agents: Int = 2) -> CGFloat { HomeBlock.width(of: blocks, agents: agents) }
         precondition(width([.clock]) == 466 && width(PanelOptions.Home().blocks) == 889)
         precondition(width([.music, .agents, .clock], 1) < width([.music, .agents, .clock]))
-        // Every choice of five fits on the smallest display of a MacBook, even in the biggest size.
-        for skip in HomeBlock.allCases {
-            for other in HomeBlock.allCases where other != skip {
-                let five = HomeBlock.allCases.filter { $0 != skip && $0 != other }
-                precondition((width(five) + 48) * 1.3 <= 1280)
-            }
+        // Every valid combination fits on the smallest display, including newly added blocks.
+        let blocks = HomeBlock.allCases
+        for mask in 1..<(1 << blocks.count) where mask.nonzeroBitCount <= HomeBlock.places {
+            let selected = blocks.indices.filter { mask & (1 << $0) != 0 }.map { blocks[$0] }
+            precondition((width(selected) + 48) * 1.3 <= 1280)
         }
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false) == 199)
         precondition(options.compact.width(camera: 179, playing: false, listening: false, downloading: false, agentSide: 40) == 279)
@@ -137,11 +139,13 @@ struct OptionsTests {
         options.appearance.glass = false
         options.appearance.shade = 35
         options.compact.volume = false
+        options.compact.liveHamster = false
         options.popups = .init(style: .ring, duration: .long, display: false, keyboard: false,
                                transport: true, inputSource: true, illustrations: true)
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
-        options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true, showCompletion: false)
+        options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true,
+                               showCompletion: false, questions: .badge)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
@@ -150,6 +154,7 @@ struct OptionsTests {
         precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
         precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
         precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
+        precondition(fresh.agents.questions == .preview && fresh.compact.liveHamster)
         // A look of a newer version doesn't reset the other choices.
         for (key, saved) in [("panel.popups", #"{"style":"cloud","duration":"long","display":true,"illustrations":false}"#), ("panel.media", #"{"youtube":false,"allApps":true,"exceptions":["com.spotify.client"],"wave":"tide"}"#)] {
             let kept = defaults.data(forKey: key)!
@@ -207,7 +212,8 @@ struct OptionsTests {
         precondition(PanelOptions.load(defaults) == options && options.appearance.glass && options.appearance.shade == 10 && options.behavior.haptics)
 
         // Parts that a newer version knows are left out, and nothing at all is the usual Home.
-        for (saved, blocks) in [(#"["clock","music","weather"]"#, [HomeBlock.music, .clock]), ("[]", PanelOptions.Home().blocks), ("7", PanelOptions.Home().blocks),
+        for (saved, blocks) in [(#"["clock","music","weather"]"#, [HomeBlock.music, .clock]), (#"["hamster","music"]"#, [.music, .hamster]),
+                                ("[]", PanelOptions.Home().blocks), ("7", PanelOptions.Home().blocks),
                                 (#"["clock","clipboard","files","monitor","agents","apps","music"]"#, [.music, .apps, .agents, .monitor, .files])] {
             defaults.set(Data(#"{"apps":["/Applications/Chess.app"],"twelveHour":true,"showDate":false,"blocks":\#(saved)}"#.utf8), forKey: "panel.home")
             let home = PanelOptions.load(defaults).home

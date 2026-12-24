@@ -29,7 +29,9 @@ run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
 run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift Sources/MenuVisibility.swift Sources/MenuStatusOwners.swift Sources/MenuMicrophone.swift Sources/Language.swift
 run AgentsTests Sources/AgentUsage.swift Sources/AgentSources.swift
-run AgentActivityTests Sources/AgentUsage.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
+run AgentActivityTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
+run AgentQuestionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
+run LiveHamsterTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/LiveHamster.swift
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
 run AccessibilityTests Sources/AccessibilityApp.swift

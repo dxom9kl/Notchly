@@ -2,7 +2,7 @@ import Combine
 import CoreServices
 import Foundation
 
-/// Only the envelope of a log entry. No prompt, reply, command or tool result is decoded.
+/// Status needs only the envelope. Explicit question tools are handled separately.
 private struct ActivityLine: Decodable {
     struct Payload: Decodable {
         let type: String?
@@ -121,16 +121,23 @@ struct AgentActivityScan {
         var codex = 0, claude = 0
         var finished: [Agent] = []
         var expires: Date?
+        var questions: [AgentQuestion] = []
+
+        func matches(_ other: Self) -> Bool {
+            codex == other.codex && claude == other.claude && questions == other.questions
+        }
     }
     private struct Turn {
         let agent: Agent
         let time: Date
         let id: String?
+        var log = AgentQuestionLog()
     }
     private struct Probe: Decodable {
         let sessionId, status: String
     }
     private let codexRoot, claudeRoot, statusRoot: URL
+    private let questions, preview: Bool
     let roots: [URL]
     private var running: [URL: Turn] = [:]
     private var began = Date.distantFuture
@@ -151,7 +158,9 @@ struct AgentActivityScan {
     }
     private var stamps: [URL: Stamp] = [:]
 
-    init(home: URL, codex: Bool, claude: Bool) {
+    init(home: URL, codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true) {
+        self.questions = questions
+        self.preview = preview
         // Both the file enumerator and FSEvents return physical paths, even for
         // a symlinked home or session directory. Keep all keys in that form.
         func physical(_ url: URL) -> URL {
@@ -279,7 +288,12 @@ struct AgentActivityScan {
             let (state, time, id) = (event.state, event.time, event.id)
             if let old, time < old.time { continue }
             if state == .busy {
-                running[file] = Turn(agent: agent, time: time, id: id ?? old?.id)
+                var turn = Turn(agent: agent, time: time, id: id ?? old?.id)
+                if questions, let bytes = info.fileSize {
+                    if let old, id == nil || old.id == nil || old.id == id { turn.log = old.log }
+                    turn.log.read(file, agent: agent, size: bytes, cutoff: cutoff, preview: preview)
+                }
+                running[file] = turn
             } else {
                 // The last word of the file is that nothing runs in it any more.
                 running[file] = nil
@@ -293,9 +307,10 @@ struct AgentActivityScan {
         }
         var claude = Set<String>()
         let open = running.filter { file, turn in turn.agent == .codex || closed[Self.session(file)] == nil }
-        for (file, turn) in open {
+        for (file, turn) in open.sorted(by: { $0.key.path < $1.key.path }) {
             if turn.agent == .codex { result.codex += 1 }
             else { claude.insert(Self.session(file)) }
+            result.questions += turn.log.pending
         }
         for (probe, stamp) in statuses.values.sorted(by: { $0.time < $1.time }) {
             // A probe often lags behind a transcript write, in both directions.
@@ -305,9 +320,20 @@ struct AgentActivityScan {
             }) || finishedAt.contains(where: { path, time in
                 time > stamp && Self.session(path) == probe.sessionId
             }) { continue }
+            let session = probe.sessionId
+            let asking = result.questions.contains { $0.agent == .claude && $0.session == session }
             switch probe.status {
-            case "busy", "working", "running", "thinking", "executing": claude.insert(probe.sessionId)
-            case "waiting", "idle", "stopped", "waiting_for_input", "waiting_for_permission": claude.remove(probe.sessionId)
+            case "busy", "working", "running", "thinking", "executing": claude.insert(session)
+            case "waiting_for_permission" where questions && !asking:
+                result.questions.append(.init(agent: .claude, session: session, call: "permission", index: 0,
+                                              text: nil, permission: true))
+                claude.insert(session)
+            case "waiting", "waiting_for_input", "waiting_for_permission":
+                // A waiting process alone is often just an idle prompt.
+                if !asking { claude.remove(session) }
+            case "idle", "stopped":
+                claude.remove(session)
+                result.questions.removeAll { $0.agent == .claude && $0.session == session }
             default: break
             }
         }
@@ -324,7 +350,7 @@ private final class AgentSessionWatcher {
     private let timer: DispatchSourceTimer
     private var scan: AgentActivityScan
     private var stream: FSEventStreamRef?
-    private var reported: (Int, Int)?
+    private var reported: AgentActivityScan.Update?
     private var nextDiscovery = Date.distantPast
     var publish: ((AgentActivityScan.Update) -> Void)?
 
@@ -393,9 +419,8 @@ private final class AgentSessionWatcher {
         let untilCheck: TimeInterval = stream == nil ? 5 : update.expires == nil ? 45 : 4
         let delay = min(untilCheck, nextDiscovery.timeIntervalSinceNow, update.expires?.timeIntervalSinceNow ?? 45)
         timer.schedule(wallDeadline: .now() + max(0.1, delay), leeway: .milliseconds(250))
-        let counts = (update.codex, update.claude)
-        if let reported, reported == counts, update.finished.isEmpty { return }
-        reported = counts
+        if let reported, reported.matches(update), update.finished.isEmpty { return }
+        reported = update
         publish?(update)
     }
 
@@ -414,11 +439,12 @@ private final class AgentSessionWatcher {
 @MainActor
 final class AgentActivityMonitor: ObservableObject {
     static let shared = AgentActivityMonitor()
-    @Published private(set) var codexCount = 0
-    @Published private(set) var claudeCount = 0
+    @Published private(set) var snapshot = AgentActivityScan.Update()
+    var codexCount: Int { snapshot.codex }
+    var claudeCount: Int { snapshot.claude }
     var onFinished: ((Agent) -> Void)?
     private var watcher: AgentSessionWatcher?
-    private var enabled = (false, false)
+    private var enabled = (false, false, false, false)
     private let home: URL
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) { self.home = home }
@@ -429,21 +455,24 @@ final class AgentActivityMonitor: ObservableObject {
         watcher.rescan(completion: completion)
     }
 
-    func configure(codex: Bool, claude: Bool) {
-        guard enabled != (codex, claude) else { return }
-        enabled = (codex, claude)
+    func configure(codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true) {
+        guard enabled != (codex, claude, questions, preview) else { return }
+        enabled = (codex, claude, questions, preview)
         watcher?.stop()
         watcher = nil
-        if !codex { codexCount = 0 }
-        if !claude { claudeCount = 0 }
+        var retained = snapshot
+        if !codex { retained.codex = 0 }
+        if !claude { retained.claude = 0 }
+        retained.questions.removeAll { !questions || !preview || ($0.agent == .codex ? !codex : !claude) }
+        if !snapshot.matches(retained) { snapshot = retained }
         guard codex || claude else { return }
-        let next = AgentSessionWatcher(scan: AgentActivityScan(home: home, codex: codex, claude: claude))
+        let next = AgentSessionWatcher(scan: AgentActivityScan(home: home, codex: codex, claude: claude,
+                                                               questions: questions, preview: preview))
         watcher = next
         next.publish = { [weak self, weak next] update in
             DispatchQueue.main.async { [weak self, weak next] in
                 guard let self, let next, self.watcher === next else { return }
-                if self.codexCount != update.codex { self.codexCount = update.codex }
-                if self.claudeCount != update.claude { self.claudeCount = update.claude }
+                if !self.snapshot.matches(update) { self.snapshot = update }
                 for agent in update.finished { self.onFinished?(agent) }
             }
         }
