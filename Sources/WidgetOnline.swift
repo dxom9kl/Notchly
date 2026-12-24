@@ -14,32 +14,59 @@ extension DockEntry {
 final class DockOnline: ObservableObject {
     @Published private(set) var data:[URL:DockPublicData.Value] = [:]
     @Published private(set) var error = Set<URL>()
+    @Published private(set) var failure:[URL:DockPublicData.Failure] = [:]
+    @Published private(set) var updated:[URL:Date] = [:]
     @Published private(set) var loading = Set<URL>()
     var savingEnergy = false
+    private let source:DockPublicData?
     private var jobs:[URL:Task<Void,Never>] = [:]
+    private var visible = Set<URL>()
+    private var readers:[UUID:URL] = [:]
+    init(source:DockPublicData? = .shared) { self.source = source }
 
     func use(_ entries:[DockEntry]) {
-        let wanted = Set(entries.compactMap(\.publicSource))
+        visible = Set(entries.compactMap(\.publicSource))
+        sync()
+    }
+    func panel(_ id:UUID,source:URL?) {
+        readers[id] = source
+        sync()
+    }
+    func cities(_ name:String,language:String) async throws -> [WeatherPlace] {
+        try await source?.cities(name,language:language) ?? []
+    }
+    private func sync() {
+        let wanted = visible.union(readers.values)
         for url in Set(jobs.keys).subtracting(wanted) {
-            jobs[url]?.cancel(); jobs[url] = nil
-            data[url] = nil; loading.remove(url); error.remove(url)
+            jobs[url]?.cancel();jobs[url] = nil
+            data[url] = nil;loading.remove(url);error.remove(url)
+            failure[url] = nil;updated[url] = nil
         }
         for url in wanted where jobs[url] == nil { refresh(url) }
     }
-    func refresh(_ url:URL, force: Bool = false) {
+    func refresh(_ url:URL,force:Bool = false) {
+        guard let source,visible.contains(url) || readers.values.contains(url) else { return }
         jobs[url]?.cancel()
         jobs[url] = Task { [weak self] in
             var manual = force
+            if let (stamp,last) = await source.cached(url),!Task.isCancelled,self?.data[url] == nil {
+                self?.updated[url] = stamp
+                self?.data[url] = last
+            }
             while !Task.isCancelled {
                 self?.loading.insert(url)
                 do {
-                    let result = try await DockPublicData.shared.get(url,force:manual)
+                    let result = try await source.get(url,force:manual)
+                    let stored = await source.cached(url)?.0
                     guard let self,!Task.isCancelled else { return }
                     if data[url] != result { data[url] = result }
+                    updated[url] = stored ?? .now
+                    failure[url] = nil
                     error.remove(url)
                 } catch {
                     guard !Task.isCancelled else { return }
                     self?.error.insert(url)
+                    self?.failure[url] = error as? DockPublicData.Failure ?? .unavailable
                 }
                 manual = false
                 self?.loading.remove(url)
@@ -49,6 +76,7 @@ final class DockOnline: ObservableObject {
             }
         }
     }
+    deinit { jobs.values.forEach { $0.cancel() } }
 }
 
 struct DockOnlineFace: View {
@@ -61,7 +89,7 @@ struct DockOnlineFace: View {
     var body:some View {
         if let url = entry.publicSource,let result = data.data[url] {
             switch result {
-            case .weather(let w): forecast(w)
+            case .weather(let w): TimelineView(.everyMinute) { forecast(w,at:$0.date) }
             case .contributions(let g):
                 if entry.options["year"] == "1" {
                     ContributionCells(grid:g,columns:max(6,min(53,Int(size.width/3.5))))
@@ -77,47 +105,68 @@ struct DockOnlineFace: View {
                 }
         }
     }
-    @ViewBuilder private func forecast(_ w:WidgetForecast) -> some View {
-        let now = w.current, days = w.daily
-        let icon = WidgetForecast.symbol(now.weather_code,day:now.is_day == 1)
-        let temp = w.temperature(now.temperature_2m,fahrenheit:f)
+    @ViewBuilder private func forecast(_ w:WidgetForecast,at date:Date) -> some View {
+        let today = w.nextDays(at:date)
+        let temp = w.temperature(w.current.temperature_2m,fahrenheit:f)
         let layout = size.width > u*1.25 ? AnyLayout(HStackLayout(spacing:5)):AnyLayout(VStackLayout(spacing:1))
         Group {
             switch widget {
             case .wind:
                 layout {
-                    Image(systemName:"location.north.fill").rotationEffect(.degrees(now.wind_direction_10m))
+                    if let angle = w.direction {
+                        Image(systemName:"location.north.fill").rotationEffect(.degrees(angle))
+                    } else { Image(systemName:"wind") }
                     Text(w.wind(mph:entry.options["mph"] == "1"))
                 }
             case .sun:
-                if days.length > 0 {
-                    VStack(alignment:.leading,spacing:4) {
-                        Label(String(days.sunrise[0].suffix(5)),systemImage:"sunrise.fill")
-                        Label(String(days.sunset[0].suffix(5)),systemImage:"sunset.fill")
+                if let sun = w.nextSun(at:date) {
+                    HStack(spacing:6) {
+                        Image(systemName:sun.symbol).foregroundStyle(Color(dock:0xffbc68)).font(.system(size:u*0.42))
+                        VStack(alignment:.leading,spacing:1) {
+                            Text(w.local(sun.date,.dateTime.hour().minute())).fontWeight(.semibold)
+                            Text(w.timeLeft(sun,at:date)).font(.system(size:u*0.2)).opacity(0.8)
+                        }
                     }
-                }
+                } else { Label("–",systemImage:"sun.max") }
             case .hours,.days:
                 let hours = widget == .hours
-                let indices = hours ? Array(w.upcoming.prefix(3)):Array(0..<min(3,days.length))
+                let indices = Array((hours ? w.nextHours(at:date):today).prefix(3))
                 HStack(spacing:6) {
                     ForEach(indices,id:\.self) { i in
                         VStack(spacing:1) {
-                            Text(hours ? String(w.hourly.time[i].suffix(5).prefix(2)):String(days.time[i].suffix(2))).font(.system(size:u*0.17)).opacity(0.78)
-                            Image(systemName:WidgetForecast.symbol(hours ? w.hourly.weather_code[i]:days.weather_code[i])).symbolRenderingMode(.multicolor)
-                            Text(w.temperature(hours ? w.hourly.temperature_2m[i]:days.temperature_2m_max[i],fahrenheit:f))
+                            Text(hours ? w.local(w.hour(i),.dateTime.hour(.twoDigits(amPM:.omitted))):w.local(w.day(i),.dateTime.weekday(.abbreviated)))
+                                .font(.system(size:u*0.17)).opacity(0.78)
+                            Image(systemName:hours ? w.hourlySymbol(i):w.dailySymbol(i)).symbolRenderingMode(.multicolor)
+                            Text(w.temperature(hours ? w.hourlyValue(i):w.high(i),fahrenheit:f))
                         }
                     }
+                    if indices.isEmpty { Text("–") }
+                }
+            case .forecast:
+                HStack(spacing:5) {
+                    VStack(spacing:1) {
+                        Image(systemName:w.symbol).symbolRenderingMode(.multicolor).font(.system(size:u*0.4))
+                        if let day = today.first,let rain = WidgetForecast.percent(w.rain(day)) {
+                            Text(rain).font(.system(size:u*0.19,weight:.bold))
+                        }
+                    }
+                    if let day = today.first {
+                        VStack(alignment:.trailing,spacing:0) {
+                            Text(w.temperature(w.high(day),fahrenheit:f)).font(.system(size:u*0.36,weight:.semibold))
+                            Text(w.temperature(w.low(day),fahrenheit:f)).opacity(0.7)
+                        }
+                    } else { Text(temp) }
                 }
             default:
                 layout {
-                    Image(systemName:icon).symbolRenderingMode(.multicolor).font(.system(size:u*0.42))
+                    Image(systemName:w.symbol).symbolRenderingMode(.multicolor).font(.system(size:u*0.4))
                     VStack(spacing:1) {
-                        if widget == .dateWeather { Text(String(now.time.prefix(10).suffix(5))).font(.system(size:u*0.20)) }
-                        else if widget == .city { Text(entry.options["city"] ?? "").font(.system(size:u*0.21)) }
-                        Text(temp).font(.system(size:u*(widget == .degrees ? 0.28:0.38),weight:.semibold,design:.rounded))
-                        if widget == .forecast,days.length > 0 {
-                            Text(w.temperature(days.temperature_2m_min[0],fahrenheit:f)+" / "+w.temperature(days.temperature_2m_max[0],fahrenheit:f)).font(.system(size:u*0.19))
+                        if widget == .dateWeather { Text(w.local(date,.dateTime.day().month(.abbreviated))).font(.system(size:u*0.20)) }
+                        else if widget == .city {
+                            Text(entry.options["city"] ?? "").font(.system(size:u*0.21))
+                            Text(w.local(date,.dateTime.hour().minute())).font(.system(size:u*0.18)).opacity(0.8)
                         }
+                        Text(temp).font(.system(size:u*(widget == .degrees || widget == .city ? 0.28:0.38),weight:.semibold,design:.rounded))
                     }
                 }
             }
@@ -198,6 +247,8 @@ struct DockOnlinePanel:View {
     @State private var search = ""
     @State private var cities:[WeatherPlace] = []
     @State private var finding = false
+    @State private var searchJob:Task<Void,Never>?
+    @State private var token = UUID()
     @State private var message:String?
     private var item:DockEntry { store.options.profiles.first { $0.id == profile }?.items.first { $0.id == initial.id } ?? initial }
     private var github:Bool { item.widget == .github }
@@ -225,13 +276,18 @@ struct DockOnlinePanel:View {
                 }
             } else if let url = item.publicSource {
                 if data.error.contains(url) {
-                    Text(tr("Дані не оновились. Перевір адресу або повтори пізніше.","Update failed. Check the address or try again later."))
-                        .foregroundStyle(.orange).font(.caption)
+                    HStack {
+                        Text(failureMessage(url))
+                        if let stamp = data.updated[url] {
+                            Spacer(minLength:3)
+                            Label(stamp.formatted(date:.abbreviated,time:.shortened),systemImage:"clock.arrow.circlepath")
+                        }
+                    }.foregroundStyle(.orange).font(.caption)
                 }
                 if let result = data.data[url] {
                     switch result {
                     case .contributions(let grid): githubPanel(grid)
-                    case .weather(let w): forecast(w)
+                    case .weather(let w): TimelineView(.everyMinute) { WeatherDetails(w:w,item:item,date:$0.date) }
                     case .cities: EmptyView()
                     }
                 } else if data.loading.contains(url) { ProgressView().frame(maxWidth:.infinity,maxHeight:.infinity) }
@@ -250,13 +306,25 @@ struct DockOnlinePanel:View {
                     Link("Open-Meteo ↗",destination:URL(string:"https://open-meteo.com/")!).font(.caption)
                 }.controlSize(.small)
             }
-        }.onAppear { search = item.options[github ? "login":"city"] ?? "" }
+        }.onAppear {
+            search = item.options[github ? "login":"city"] ?? ""
+            data.panel(token,source:item.publicSource)
+        }.onChange(of:item.publicSource) { _,url in data.panel(token,source:url) }
+        .onChange(of:search) { _,_ in
+            searchJob?.cancel();searchJob = nil;finding = false
+            message = nil
+            cities.removeAll()
+        }
+        .onDisappear {
+            searchJob?.cancel()
+            data.panel(token,source:nil)
+        }
     }
     private func choose(_ city:WeatherPlace) {
         store.edit(initial.id,profile:profile) { item in
             item.options["city"] = city.name
-            item.options["lat"] = String(city.latitude)
-            item.options["lon"] = String(city.longitude)
+            item.options["lat"] = String(city.rounded.lat)
+            item.options["lon"] = String(city.rounded.lon)
         }
         cities.removeAll(); search = city.name
     }
@@ -268,13 +336,17 @@ struct DockOnlinePanel:View {
             guard ContributionGrid.url(input) != nil else { message = tr("Перевір ім’я користувача.","Check the username."); return }
             store.edit(item.id,profile:profile) { $0.options["login"] = input }
         } else {
+            guard !input.isEmpty else { return }
             finding = true
-            Task {
-                defer { finding = false }
+            searchJob?.cancel()
+            searchJob = Task {
+                defer { if !Task.isCancelled { finding = false } }
                 do {
-                    cities = try await DockPublicData.shared.cities(input,language:AppLanguage.current.rawValue)
+                    let choices = try await data.cities(input,language:AppLanguage.current.rawValue)
+                    guard !Task.isCancelled else { return }
+                    cities = choices.filter { WidgetForecast.url($0.latitude,$0.longitude) != nil }
                     if cities.isEmpty { message = tr("Місто не знайдено.","No matching city.") }
-                } catch { message = error.localizedDescription }
+                } catch { if !Task.isCancelled { message = error.localizedDescription } }
             }
         }
     }
@@ -294,49 +366,11 @@ struct DockOnlinePanel:View {
             Text(g.days.last?.date ?? "")
         }.font(.caption).foregroundStyle(.secondary)
     }
-    private func forecast(_ w:WidgetForecast) -> some View {
-        let now = w.current,days = w.daily
-        return VStack(alignment:.leading,spacing:10) {
-            HStack(spacing:12) {
-                Image(systemName:WidgetForecast.symbol(now.weather_code,day:now.is_day == 1)).symbolRenderingMode(.multicolor).font(.system(size:37))
-                VStack(alignment:.leading,spacing:3) {
-                    Text(item.options["city"] ?? "").font(.headline)
-                    Text(w.wind(mph:item.options["mph"] == "1")+"   ·   "+String(Int(min(100,max(0,now.relative_humidity_2m))))+"%")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Text(w.temperature(now.temperature_2m,fahrenheit:fahrenheit)).font(.system(size:38,weight:.medium,design:.rounded))
-            }
-            ScrollView(.horizontal) {
-                HStack(spacing:5) {
-                    ForEach(w.upcoming,id:\.self) { i in
-                        VStack(spacing:4) {
-                            Text(String(w.hourly.time[i].suffix(5))).font(.caption2).foregroundStyle(.secondary)
-                            Image(systemName:WidgetForecast.symbol(w.hourly.weather_code[i])).symbolRenderingMode(.multicolor)
-                            Text(w.temperature(w.hourly.temperature_2m[i],fahrenheit:fahrenheit)).font(.callout).monospacedDigit()
-                        }.frame(width:48,height:71).background(.white.opacity(0.075),in:RoundedRectangle(cornerRadius:11))
-                    }
-                }
-            }.scrollIndicators(.hidden).frame(height:74)
-            ScrollView {
-                ForEach(0..<days.length,id:\.self) { i in
-                    HStack {
-                        Text(String(days.time[i].suffix(5))).monospacedDigit()
-                        Spacer()
-                        Image(systemName:WidgetForecast.symbol(days.weather_code[i])).symbolRenderingMode(.multicolor)
-                        Spacer()
-                        Text(w.temperature(days.temperature_2m_min[i],fahrenheit:fahrenheit)).opacity(0.68)
-                        Text(w.temperature(days.temperature_2m_max[i],fahrenheit:fahrenheit)).fontWeight(.medium)
-                    }.padding(.vertical,4)
-                }
-            }
-            if days.length > 0 {
-                HStack {
-                    Label(String(days.sunrise[0].suffix(5)),systemImage:"sunrise.fill")
-                    Spacer()
-                    Label(String(days.sunset[0].suffix(5)),systemImage:"sunset.fill")
-                }.foregroundStyle(Color(dock:0xffc264))
-            }
+    private func failureMessage(_ url:URL) -> String {
+        switch data.failure[url] {
+        case .rateLimit:tr("Ліміт запитів. Спробуй пізніше.","Request limit reached. Try again later.","Лимит запросов. Повтори позже.")
+        case .notFound:tr("Профіль не знайдено.","Profile not found.","Профиль не найден.")
+        default:tr("Дані не оновились. Перевір адресу або повтори пізніше.","Update failed. Check the address or try again later.")
         }
     }
 }

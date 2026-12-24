@@ -330,6 +330,67 @@ struct DockInterfaceTests {
         func running() -> Bool { active }
         func stop() { active = false }
     }
+    private actor ForecastFixture {
+        var calls = 0
+        func obtain(_ url:URL) throws -> DockPublicData.Reply {
+            calls += 1
+            if calls > 1 { return .init(status:429,data:Data()) }
+            let now = Date()
+            let midnight = Calendar.current.startOfDay(for:now).timeIntervalSince1970
+            let hours = (0..<49).map { midnight+Double(3600*$0) }
+            let days = (0..<7).map { midnight+Double(86400*$0) }
+            let codes = [1,0,61,3,0,45,2,3]
+            let current:[String:Any] = ["time":now.timeIntervalSince1970,"temperature_2m":9.0,"apparent_temperature":6.4,
+                        "wind_speed_10m":14.5,"wind_gusts_10m":25.0,"wind_direction_10m":70,"relative_humidity_2m":68,
+                        "weather_code":1,"is_day":1]
+            let hourly:[String:Any] = ["time":hours,"temperature_2m":hours.indices.map { ($0%6)+4 },
+                                      "weather_code":hours.indices.map { codes[$0%codes.count] }]
+            let daily:[String:Any] = ["time":days,"temperature_2m_min":[1,0,-1,3,4,1,0],"temperature_2m_max":[10,7,6,7,10,9,8],
+                   "sunrise":days.map { $0+7.5*3600 },"sunset":days.map { $0+17.25*3600 },"weather_code":Array(codes.prefix(7)),
+                   "precipitation_probability_max":[5,1,75,60,15,5,10]]
+            let source:[String:Any] = ["timezone":TimeZone.current.identifier,"current":current,"hourly":hourly,"daily":daily]
+            return .init(status:200,data:try JSONSerialization.data(withJSONObject:source))
+        }
+    }
+    static func weatherChecks(_ store:DockStore) throws {
+        let fixture = ForecastFixture()
+        let transport = DockPublicData(fetch:{ try await fixture.obtain($0) })
+        let data = DockOnline(source:transport)
+        let items = DockWidget.allCases.filter { $0.group == .weather }.map { widget in
+            var row = DockEntry.widget(widget)
+            row.options = ["city":"Лиссабон","lat":"38.72","lon":"-9.14"]
+            return row
+        }
+        let url = items[0].publicSource!
+        data.use(items)
+        var limit = Date()+4
+        while data.data[url] == nil && Date() < limit { turn(0.015) }
+        guard case .weather(let forecast) = data.data[url] else { fatalError("missing fixture") }
+        precondition(items.count == 9 && data.data.count == 1 && forecast.nextHours(at:.now).count == 24)
+        let frame = CGSize(width:393,height:521)
+        try render(DockOnlinePanel(data:data,store:store,profile:UUID(),initial:items[0]).padding(18),"weather-panel",frame)
+        try render(LazyVGrid(columns:Array(repeating:GridItem(.flexible()),count:3),spacing:10) {
+            ForEach(items) { entry in
+                let widget = entry.widget!
+                let size = CGSize(width:widget.span*50,height:50)
+                DockOnlineFace(data:data,entry:entry,size:size,widget:widget)
+                    .frame(width:size.width,height:size.height)
+                    .background(Color(dock:0x272836),in:RoundedRectangle(cornerRadius:12))
+            }
+        }.padding(12),"weather-faces",.init(width:518,height:207))
+        data.refresh(url,force:true)
+        limit = Date()+4
+        while !data.error.contains(url) && Date() < limit { turn(0.015) }
+        precondition(data.failure[url] == .rateLimit && data.updated[url] != nil && data.data[url] != nil)
+        try render(DockOnlinePanel(data:data,store:store,profile:UUID(),initial:items[0]).padding(18),"weather-stale",frame)
+        let reader = UUID()
+        data.panel(reader,source:url)
+        data.use([])
+        precondition(data.data[url] != nil)
+        data.panel(reader,source:nil)
+        precondition(data.data.isEmpty && data.loading.isEmpty && data.updated.isEmpty)
+        print("✓ Nine weather faces share one feed, last good forecast, rate limit, panel-only lifetime")
+    }
     private actor CalendarFixture:AgendaProvider {
         var canRead = true
         var rejectWrite = false
@@ -897,6 +958,7 @@ struct DockInterfaceTests {
         try reportChecks(hub)
         try browsingChecks(hub,userStore)
         try galleryTests(hub,userStore)
+        try weatherChecks(store)
         try calendarChecks()
         try terminalChecks(store)
         try clipboardChecks()

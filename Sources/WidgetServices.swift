@@ -5,12 +5,15 @@ import SwiftUI
 final class WidgetServices {
     let day = WidgetDay()
     let calendar:DockCalendar
-    init(live:Bool = true) { calendar = DockCalendar(source:live ? AgendaStore():nil) }
+    init(live:Bool = true) {
+        calendar = DockCalendar(source:live ? AgendaStore():nil)
+        online = DockOnline(source:live ? .shared:nil)
+    }
     let people = DockPeople()
     let audio = DockAudio()
     let voice = VoiceNotes()
     let metrics = WidgetMetrics()
-    let online = DockOnline()
+    let online:DockOnline
     let ledger = AgentLedger()
     let terminal = DockTerminal()
     private var current = [DockEntry]()
