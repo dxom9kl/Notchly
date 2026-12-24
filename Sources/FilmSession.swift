@@ -88,7 +88,7 @@ struct FilmSession {
         return key.label
     }
     static func clock(_ t:Double,precise:Bool = false) -> String {
-        let ticks = Int(min(1_000_000,max(0,t.isFinite ? t:0))*10)
+        let ticks = Int(min(1_000_000,max(0,t.isFinite ? t:0))*10+0.001)
         let n = ticks/10
         let text = n>=3600 ? String(format:"%d:%02d:%02d",n/3600,n/60%60,n%60) : String(format:"%d:%02d",n/60,n%60)
         return precise ? text+"."+String(ticks%10):text

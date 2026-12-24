@@ -14,8 +14,8 @@ final class FilmWindows {
         return true
     }
     func edit(_ movie:FilmOpened,warning:String? = nil) async {
-        let key = movie.source.url.standardizedFileURL
-        let version = await delivery.store.recentRevision(key)
+        let key = movie.file ?? movie.source.url.standardizedFileURL
+        let version = await delivery.store.recentRevision(key,file:movie.file)
         guard !Task.isCancelled,!showIfOpen(key) else { return }
         let doc = FilmDocument(movie,delivery:delivery,revision:version)
         let entry = FilmWindow(doc)
@@ -48,19 +48,20 @@ final class FilmWindow:NSObject,NSWindowDelegate {
     var closed:()->Void = {}
     private var allowing = false
     private var closing = false
+    private var refused = false
     private var listener:Any?
 
     init(_ doc:FilmDocument) {
         self.doc = doc
         let visible = FilmEditor(doc:doc).ignoresSafeArea(.container,edges:.top)
-        window = StudioCenter.window(title:doc.filename+" — Notchly Studio",preferred:.init(width:1260,height:827),
+        window = StudioCenter.window(title:(doc.original.file?.deletingPathExtension().lastPathComponent ?? doc.filename)+" — Notchly Studio",preferred:.init(width:1260,height:827),
                                       minimum:.init(width:788,height:546),content:visible)
         super.init()
         window.styleMask.insert(.fullSizeContentView)
         window.titlebarAppearsTransparent = true;window.titleVisibility = .hidden
         window.appearance = NSAppearance(named:.darkAqua)
         window.backgroundColor = .init(white:0.075,alpha:1)
-        window.representedURL = doc.source.url
+        window.representedURL = doc.original.file ?? doc.source.url
         window.delegate = self
         doc.presentDialog = { [weak window] dialog,receive in
             guard let window else { return }
@@ -72,8 +73,14 @@ final class FilmWindow:NSObject,NSWindowDelegate {
             guard let self else { return }
             self.doc.delivery.center.share([file],id:self.id,window:self.window)
         }
-        listener = NSEvent.addLocalMonitorForEvents(matching:.keyDown) { [weak self] event in
+        listener = NSEvent.addLocalMonitorForEvents(matching:[.keyDown,.leftMouseDown]) { [weak self] event in
             let handled:Bool = MainActor.assumeIsolated {
+                if event.type == .leftMouseDown {
+                    // A click beside a text gives the keys back to the film, otherwise Space types and ⌫ deletes letters.
+                    if let self,event.window == self.window,let text = self.window.firstResponder as? NSTextView,
+                       !text.convert(text.visibleRect,to:nil).contains(event.locationInWindow) { self.window.makeFirstResponder(nil) }
+                    return false
+                }
                 guard let self,event.window == self.window,self.window.isKeyWindow,self.window.attachedSheet == nil,
                       !(self.window.firstResponder is NSTextView) else { return false }
                 if event.isARepeat && ![123,124].contains(event.keyCode) { return false }
@@ -94,8 +101,9 @@ final class FilmWindow:NSObject,NSWindowDelegate {
         doc.transport.stop()
         Task { @MainActor [weak self] in
             guard let self else { return }
-            if await doc.flush() { dismiss() }
-            else { closing = false }
+            // The reason of a failure is on the screen. Whoever closes the window once more means it.
+            if await doc.flush() || refused { dismiss() }
+            else { closing = false;refused = true }
         }
         return false
     }

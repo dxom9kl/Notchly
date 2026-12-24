@@ -148,7 +148,7 @@ private struct FilmFooter:View {
     @Environment(\.studioSkin) private var skin
     var body:some View {
         ViewThatFits(in:.horizontal) {
-            content(wide:true).fixedSize(horizontal:true,vertical:false).frame(maxWidth:.infinity)
+            content(wide:true)
             content(wide:false)
         }
     }

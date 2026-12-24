@@ -56,7 +56,10 @@ final class FilmLiveWriter {
     private var audio = [FilmChannel:AVAssetWriterInput]()
     private var offsets = [FilmChannel:Double]()
     private var last = [FilmChannel:CMTime]()
+    private var formats = [FilmChannel:CMFormatDescription]()
     private var lastImage:CVPixelBuffer?
+    /// Came during a pause or while the encoder was busy. On a calm screen no other picture follows.
+    private var waiting:CVPixelBuffer?
     private var finalized = false
     private(set) var clock = FilmClock()
     private(set) var frames = 0
@@ -108,7 +111,12 @@ final class FilmLiveWriter {
         guard writer.startWriting() else { throw writer.error ?? FilmError.output }
     }
     func pause(_ now:Double) { if !finalized { clock.pause(now) } }
-    func resume(_ now:Double) { if !finalized { clock.resume(now) } }
+    func resume(_ now:Double) { if !finalized { clock.resume(now);catchUp(now) } }
+    /// Also called with the clock of the controls, a few times a second.
+    func catchUp(_ now:Double) {
+        guard let waiting,!finalized,clock.pausedAt == nil,video.isReadyForMoreMediaData else { return }
+        image(waiting,source:.screen,host:now)
+    }
     func pointer(_ position:CGPoint,pressed:Bool,host:Double) {
         guard !finalized,let t = clock.sample(host) else { return }
         signals.point(.init(t:t,position:position,pressed:pressed))
@@ -148,6 +156,15 @@ final class FilmLiveWriter {
             return
         }
         guard let input = audio[source],let now = clock.sample(stamp),input.isReadyForMoreMediaData else { return }
+        // Other apps may change the format of a microphone. The writer can't follow: another rate changes
+        // the voice, another number of channels ends the whole recording.
+        if let format = sample.formatDescription {
+            if let first = formats[source],!CMFormatDescriptionEqual(first,otherFormatDescription:format) {
+                if source == .microphone { disconnectMicrophone() }
+                return
+            }
+            formats[source] = format
+        }
         let pts = CMTime.film(now)
         if let old = last[source],pts <= old { return }
         guard let copy = Self.retime(sample,to:pts) else { failure = FilmError.stream;return }
@@ -164,6 +181,7 @@ final class FilmLiveWriter {
             clock.begin(host)
             closeLostInput()
         }
+        if source == .screen,size == plan.size { waiting = buffer }
         guard let seconds = clock.sample(host) else { return }
         let time = CMTime.film(seconds)
         guard last[source].map({ time > $0 }) ?? true else { return }
@@ -178,7 +196,7 @@ final class FilmLiveWriter {
             guard size == plan.size else { failure = FilmError.format;return }
             guard video.isReadyForMoreMediaData else { dropped += 1;return }
             if adaptor.append(buffer,withPresentationTime:time) {
-                last[source] = time;lastImage = buffer;frames += 1
+                last[source] = time;lastImage = buffer;waiting = nil;frames += 1
             } else { failure = writer.error ?? FilmError.stream }
         }
     }
@@ -233,6 +251,9 @@ final class FilmLiveWriter {
         finalized = true
         let duration = max(time.seconds+1/Double(plan.fps),clock.elapsed(host))
         let end = CMTime.film(duration)
+        // What was on the screen during a pause stays out of the film.
+        if clock.pausedAt == nil,let waiting { lastImage = waiting }
+        waiting = nil
         if writer.status == .writing {
             let stamp = CMTime.film(duration-1/Double(plan.fps))
             if stamp > time+CMTime.film(0.0001),let lastImage,video.isReadyForMoreMediaData {
@@ -249,10 +270,15 @@ final class FilmLiveWriter {
         }
         if writer.status == .writing { await writer.finishWriting() }
         if let face,face.status == .writing { await face.finishWriting() }
-        guard writer.status == .completed else { throw writer.error ?? failure ?? FilmError.output }
+        var length = duration
+        if writer.status != .completed {
+            // Every four seconds are finished on their own. Better without the end than nothing at all.
+            guard let rest = try? await FilmSource.load(url) else { throw writer.error ?? failure ?? FilmError.output }
+            length = rest.duration
+        }
         let secondary = face?.status == .completed ? faceURL:nil
         if secondary == nil { try? FileManager.default.removeItem(at:faceURL) }
-        return .init(url:url,camera:secondary,signals:signals,duration:duration,frames:frames,
+        return .init(url:url,camera:secondary,signals:signals,duration:length,frames:frames,
                      channels:plan.inputs.filter { last[$0] != nil },dropped:dropped,lostMicrophone:lostMicrophone)
     }
 }

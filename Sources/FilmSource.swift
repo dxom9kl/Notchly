@@ -38,6 +38,8 @@ struct FilmMovie {
     let video:AVAssetTrack
     let tracks:[AVAssetTrack]
     let transform:CGAffineTransform
+    /// Where the pictures end. The sound may go on.
+    let end:Double
 }
 
 struct FilmSource {
@@ -64,13 +66,18 @@ struct FilmSource {
         guard let video = try await asset.loadTracks(withMediaType:.video).first else { throw FilmError.input }
         let audio = try await asset.loadTracks(withMediaType:.audio)
         let (raw,t,hz) = try await video.load(.naturalSize,.preferredTransform,.nominalFrameRate)
+        let (shortest,range) = try await video.load(.minFrameDuration,.timeRange)
         let duration = try await asset.load(.duration).seconds
         let oriented = CGRect(origin:.zero,size:raw).applying(t).standardized.size
         guard duration.isFinite,duration > 0,duration < 172800,
               oriented.studioAllowed,raw.studioAllowed,audio.count <= 12 else { throw FilmError.input }
         let transform = CGAffineTransform(a:t.a,b:-t.b,c:-t.c,d:t.d,tx:0,ty:0)
-        let movie = FilmMovie(asset:asset,video:video,tracks:audio,transform:transform)
-        let rate = hz.isFinite && hz > 0 ? min(240,Double(hz)):30
+        let movie = FilmMovie(asset:asset,video:video,tracks:audio,transform:transform,end:range.end.seconds)
+        let average = hz.isFinite && hz > 0 ? min(240,Double(hz)):30
+        // A calm screen gives few pictures, so their average isn't the rate of the film. The shortest one tells more.
+        let peak = shortest.isNumeric && shortest.seconds > 0 ? max(30,1/shortest.seconds):30
+        let uneven = average < 10 || shortest.isNumeric && shortest.seconds*average < 0.9
+        let rate = uneven ? [30.0,50,60,120].min { abs($0-peak) < abs($1-peak) } ?? 30:average
         return .init(url:url,size:oriented,duration:duration,fps:rate,movie:movie,gif:[])
     }
     static func readGIF(_ url:URL) throws -> Self {
@@ -153,7 +160,7 @@ final class FilmReadHead {
         guard read.canAdd(out) else { throw FilmError.input }
         read.add(out)
         if start > 0.6 {
-            let position = max(0,min(start,source.duration)-0.6)
+            let position = max(0,min(start,source.duration,movie.end)-0.6)
             read.timeRange = .init(start:.film(position),duration:.film(source.duration-position))
         }
         guard read.startReading() else { throw read.error ?? FilmError.input }

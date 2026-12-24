@@ -138,7 +138,7 @@ private struct StudioHistoryTile:View {
     let item:StudioRecord
     @State private var preview:CGImage?
     @State private var inside = false
-    private var url:URL? { center.vault.paths.image(item) }
+    private var url:URL? { center.isOriginal(item) ? nil:center.vault.paths.image(item) }
     var body:some View {
         Button { center.openRecord(item) } label:{
             VStack(alignment:.leading,spacing:7) {
@@ -168,8 +168,10 @@ private struct StudioHistoryTile:View {
             }
             .contextMenu {
                 Button(tr("Відкрити","Open")) { center.openRecord(item) }
-                Button(tr("Скопіювати","Copy")) { center.copyRecord(item) }
-                Button(StudioAction.save.title) { center.exportRecord(item) }
+                if !center.isOriginal(item) {
+                    Button(tr("Скопіювати","Copy")) { center.copyRecord(item) }
+                    Button(StudioAction.save.title) { center.exportRecord(item) }
+                }
                 if item.kind == .photo {
                     if center.cloud.active {
                         Button(StudioAction.upload.title) { center.flatRecord(item) { center.cloud.offer(StudioOutput(image:$0,scale:1)) } }

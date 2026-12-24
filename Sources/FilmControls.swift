@@ -248,6 +248,7 @@ struct FilmTransportHUD:View {
                         Circle().fill(paused ? .orange:red).frame(width:8,height:8)
                     }
                     Text(FilmSession.clock(panel.elapsed)).font(.system(size:14.5,weight:.semibold)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }.help(panel.dropped>0 ? "\(panel.dropped) "+tr("пропущено","dropped frames","пропущено кадров"):panel.activity)
                 Spacer(minLength:0)
                 action(paused ? "play.fill":"pause.fill",
@@ -264,8 +265,8 @@ struct FilmTransportHUD:View {
                         Text("\(n)").monospacedDigit().bold()
                     }.frame(width:29,height:29)
                 } else { ProgressView().controlSize(.small) }
-                Text(panel.activity).lineLimit(1)
-                Spacer()
+                Text(panel.activity).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength:0)
                 if panel.canCancel { action("xmark",tr("Скасувати","Cancel"),panel.cancel) }
             }
         }.font(.system(size:12.5,weight:.medium)).foregroundStyle(.white)

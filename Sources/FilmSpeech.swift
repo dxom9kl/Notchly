@@ -171,8 +171,9 @@ extension FilmDocument {
                     }
                     let buffer = try await withTaskCancellationHandler { try await work.value } onCancel:{ work.cancel() }
                     guard let buffer else { continue }
-                    let next = try await FilmRecognition().segment(buffer,start:from,with:recognizer)
-                    words += next
+                    do { words += try await FilmRecognition().segment(buffer,start:from,with:recognizer) }
+                    // Music or noise without a word is an error for macOS. The other parts still count.
+                    catch where (error as NSError).domain == "kAFAssistantErrorDomain" && (error as NSError).code == 1110 { continue }
                     if words.count>100_000 { throw FilmError.project }
                 }
                 try Task.checkCancellation()

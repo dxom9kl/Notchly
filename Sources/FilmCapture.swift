@@ -202,7 +202,11 @@ final class FilmCapture:NSObject,SCStreamOutput,SCStreamDelegate,AVCaptureVideoD
     }
     func progress() async -> (elapsed:Double,frames:Int,dropped:Int) {
         await withCheckedContinuation { reply in
-            queue.async { [self] in reply.resume(returning:(sink.clock.elapsed(FilmLiveWriter.hostTime()),sink.frames,sink.dropped)) }
+            queue.async { [self] in
+                let now = FilmLiveWriter.hostTime()
+                if listening { sink.catchUp(now) }
+                reply.resume(returning:(sink.clock.elapsed(now),sink.frames,sink.dropped))
+            }
         }
     }
 

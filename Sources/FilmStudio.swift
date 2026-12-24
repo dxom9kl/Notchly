@@ -83,7 +83,9 @@ final class FilmStudio {
                 } else {
                     do {
                         try await direct(video,options:options)
-                        await store.finalized(raw)
+                        // A copy is gone with the next ⌘C, so its original stays in the history.
+                        if options.after.saves { await store.finalized(raw) }
+                        else { try? await delivery.register(video.source.url,job:video.job) }
                     } catch {
                         let reason = error is CancellationError ? tr("Експорт скасовано. Оригінал збережено.",
                             "Export canceled. Original saved.","Экспорт отменён. Исходник сохранён."):error.localizedDescription

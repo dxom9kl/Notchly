@@ -23,6 +23,11 @@ extension StudioCenter {
                                     minimum:.init(width:360,height:260),content:StudioQuickLook(file:file))
         bring(previewWindow)
     }
+    /// The original of a recording has no pointer, no camera and no edits, and it shows what they cover. Only the editor makes a film of it.
+    func isOriginal(_ item:StudioRecord) -> Bool {
+        item.external?.deletingLastPathComponent().standardizedFileURL ==
+            vault.paths.root.appendingPathComponent("Movies/Recordings",isDirectory:true).standardizedFileURL
+    }
     func openRecord(_ item:StudioRecord) {
         if item.kind != .photo,let file = item.external { openMovie(file);return }
         Task { @MainActor [weak self] in
@@ -94,8 +99,15 @@ extension StudioCenter {
             guard answer == .alertSecondButtonReturn,let self else { return }
             Task { @MainActor in
                 do {
+                    let gone = if let item { [item] } else { await self.vault.items() }
                     if let item { try await self.vault.remove(item.id) }
                     else { try await self.vault.clear();await self.vault.cleanOrphans(before:.distantFuture) }
+                    // As the question says, nothing of a recording stays with Notchly.
+                    for file in gone.filter(self.isOriginal).compactMap(\.external) {
+                        for part in [file,file.deletingPathExtension().appendingPathExtension("camera.mov")] {
+                            try? FileManager.default.trashItem(at:part,resultingItemURL:nil)
+                        }
+                    }
                     self.reload()
                 } catch { self.report(error) }
             }

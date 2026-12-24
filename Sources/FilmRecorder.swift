@@ -30,6 +30,7 @@ final class FilmRecorder:NSObject {
     private var hideWhenVisible = false
     private var wasPressed = false
     private var primary:URL?
+    private var awake:NSObjectProtocol?
     var completion:(FilmRaw?,FilmSession,Error?)->Void = { _,_,_ in }
     var presentWindows = true
     var visible:()->Set<CGWindowID> = { [] }
@@ -160,6 +161,8 @@ final class FilmRecorder:NSObject {
         // Also handle sleep and a disappearing display during consent,
         // the countdown and stream startup, before the first frame exists.
         observe()
+        // Nobody touches the mouse during a long recording, and a sleeping display ends it.
+        awake = ProcessInfo.processInfo.beginActivity(options:[.idleDisplaySleepDisabled,.userInitiated],reason:"Screen recording")
         timerWindow(activating:true)
         let settings = panel.options
         operation = Task { @MainActor [self] in
@@ -331,6 +334,7 @@ final class FilmRecorder:NSObject {
             NotificationCenter.default.removeObserver(event)
         }
         safety.removeAll()
+        if let awake { ProcessInfo.processInfo.endActivity(awake);self.awake = nil }
         update?.cancel();update = nil
         if let tray { NSStatusBar.system.removeStatusItem(tray);self.tray = nil }
         (camera?.contentView as? FilmCamera)?.disconnect()

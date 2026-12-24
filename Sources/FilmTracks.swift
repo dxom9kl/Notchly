@@ -63,6 +63,7 @@ private struct FilmStrip:View {
     let tint:Color
     private var start:CGFloat { width*doc.edit.start/doc.duration }
     private var end:CGFloat { width*doc.edit.end/doc.duration }
+    @State private var grabbed:Double?
     var body:some View {
         let strips = player.strips,levels = player.waveform
         ZStack(alignment:.topLeading) {
@@ -100,6 +101,7 @@ private struct FilmStrip:View {
                     FilmStrip.hatch(deleted,&context)
                 }
             }
+            .frame(height:FilmLanes.strip)
             .clipShape(RoundedRectangle(cornerRadius:4))
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance:0).onChanged { event in
@@ -126,10 +128,12 @@ private struct FilmStrip:View {
             Image(systemName:"line.3.horizontal").font(.system(size:7,weight:.heavy)).foregroundStyle(.black.opacity(0.63))
         }.frame(width:10,height:FilmLanes.strip+6)
             .offset(y:-3)
-            .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("film.cut")).onChanged { event in
-                doc.clip(start:left,time:event.location.x/max(1,width)*doc.duration)
+            .gesture(DragGesture(minimumDistance:1,coordinateSpace:.named("film.cut")).onChanged { event in
+                // Counts from where the border was. A press beside its middle must not cut anything.
+                let from = grabbed ?? (left ? doc.edit.start:doc.edit.end);grabbed = from
+                doc.clip(start:left,time:from+event.translation.width/max(1,width)*doc.duration)
                 player.seek(left ? doc.edit.start:doc.edit.end)
-            })
+            }.onEnded { _ in grabbed = nil })
             .accessibilityLabel(left ? tr("Початок","Start","Начало"):tr("Кінець","End","Конец"))
     }
 }
@@ -140,6 +144,11 @@ private struct FilmRows:View {
     let width:CGFloat
     @State private var dragging:(block:FilmBlock,edge:FilmLanes.Drag)?
     @State private var scrubbing = false
+    @State private var pointed:UUID?
+    private func block(at p:CGPoint) -> FilmBlock? {
+        let row = Int(p.y/FilmLanes.height)
+        return lanes.rows.indices.contains(row) ? lanes.rows[row].blocks.first { bounds($0,row).contains(p) }:nil
+    }
     private func bounds(_ block:FilmBlock,_ row:Int) -> CGRect {
         CGRect(x:width*block.start/doc.duration,y:CGFloat(row)*FilmLanes.height+1,
                width:max(3,width*block.length/doc.duration),height:FilmLanes.height-2)
@@ -199,8 +208,10 @@ private struct FilmRows:View {
         .gesture(DragGesture(minimumDistance:0).onChanged(drag).onEnded { _ in
             dragging = nil;scrubbing = false
         })
+        .onContinuousHover { phase in if case .active(let p) = phase { pointed = block(at:p)?.id } }
         .contextMenu {
-            if let item = doc.focus {
+            // The block below the mouse, not the one that was chosen before.
+            if let item = doc.edit.blocks.first(where:{ $0.id == pointed }) {
                 Button(tr("Дублювати","Duplicate","Дублировать")) { doc.duplicate(item) }
                 Button(tr("Видалити","Delete"),role:.destructive) { doc.remove(item.id) }
             }
@@ -212,9 +223,8 @@ private struct FilmRows:View {
     private func drag(_ event:DragGesture.Value) {
         if dragging == nil && !scrubbing {
             let p = event.startLocation
-            let row = Int(p.y/FilmLanes.height)
-            if lanes.rows.indices.contains(row),let item = lanes.rows[row].blocks.first(where:{ bounds($0,row).contains(p) }) {
-                let box = bounds(item,row)
+            if let item = block(at:p) {
+                let box = bounds(item,Int(p.y/FilmLanes.height))
                 let grip = min(8,box.width/4)
                 let mode:FilmLanes.Drag = p.x<=box.minX+grip ? .leading:p.x>=box.maxX-grip ? .trailing:.move
                 dragging = (item,mode);doc.select(item)
@@ -248,12 +258,11 @@ private struct FilmPlayhead:View {
                 Spacer()
             }
         }
-        .frame(width:10).contentShape(Rectangle())
+        .frame(width:10)
         .shadow(color:.black.opacity(0.7),radius:1.2)
         .offset(x:x-5,y:0)
-        .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("film.cut")).onChanged {
-            player.seek($0.location.x/max(width,1)*duration)
-        })
+        // It stands on the border that was moved last and must not take the mouse from it. A press on the strip moves it anyway.
+        .allowsHitTesting(false)
     }
 }
 
@@ -272,7 +281,19 @@ struct FilmTracks:View {
                         VStack(spacing:FilmLanes.gap) {
                             FilmStrip(doc:doc,player:doc.transport,width:width,tint:tint)
                             if lanes.height>lanes.shown {
-                                ScrollView(.vertical) { FilmRows(doc:doc,lanes:lanes,width:width) }.frame(height:lanes.shown)
+                                ScrollViewReader { rows in
+                                    ScrollView(.vertical) {
+                                        FilmRows(doc:doc,lanes:lanes,width:width).background(alignment:.top) {
+                                            VStack(spacing:0) {
+                                                ForEach(lanes.rows.indices,id:\.self) { Color.clear.frame(height:FilmLanes.height).id($0) }
+                                            }
+                                        }
+                                    }.frame(height:lanes.shown)
+                                        // A new block has to be in sight.
+                                        .onChange(of:doc.selected,initial:true) { _,id in
+                                            if let row = lanes.rows.firstIndex(where:{ $0.blocks.contains { $0.id == id } }) { rows.scrollTo(row) }
+                                        }
+                                }
                             } else { FilmRows(doc:doc,lanes:lanes,width:width) }
                         }
                         filmAnchors(width)

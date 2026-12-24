@@ -133,7 +133,7 @@ extension FilmDocument {
         startWork(title) { doc in
             let url:URL
             if let destination { url = destination }
-            else { url = try await doc.delivery.store.scratch(render.profile.format.rawValue) }
+            else { url = try await doc.delivery.store.scratch(render.profile.format.rawValue,stem:doc.filename) }
             doc.progress = 0
             let token = doc.workID
             try await render.write(to:url,replace:replace) { [weak doc] portion in

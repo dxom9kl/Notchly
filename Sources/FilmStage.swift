@@ -71,6 +71,7 @@ private struct FilmHandles:View {
 struct FilmStage:View {
     @ObservedObject var doc:FilmDocument
     @ObservedObject var transport:FilmTransport
+    @State private var pressed:CGRect?
     var body:some View {
         GeometryReader { proxy in
             let size = proxy.size
@@ -78,7 +79,9 @@ struct FilmStage:View {
                 Color.black
                 if let frame = transport.frame {
                     let fit = frame.image.studioSize
-                    let ratio = min(size.width/fit.width,size.height/fit.height)
+                    // The handles for cropping lie on the edge and need some room around the picture.
+                    let room:CGFloat = doc.cropping ? 12:0
+                    let ratio = min((size.width-2*room)/fit.width,(size.height-2*room)/fit.height)
                     let w = max(0,fit.width*ratio),h = max(0,fit.height*ratio)
                     let origin = CGPoint(x:(size.width-w)/2,y:(size.height-h)/2)
                     Image(decorative:frame.image,scale:1).resizable().interpolation(.high)
@@ -141,10 +144,12 @@ struct FilmStage:View {
                     Rectangle().fill(.clear).contentShape(Rectangle())
                         .frame(width:art.width,height:art.height).position(x:art.midX,y:art.midY)
                         .gesture(DragGesture(minimumDistance:0,coordinateSpace:.named("film.scene")).onChanged { drag in
+                            // The picture moves to its new center at once. The mouse counts in the one that it pressed.
+                            let surface = pressed ?? surface;pressed = surface
                             let x = min(1,max(0,(drag.location.x-surface.minX)/max(1,surface.width)))
                             let y = min(1,max(0,(drag.location.y-surface.minY)/max(1,surface.height)))
                             doc.modify(item.id,group:"focus") { $0.focus = CGPoint(x:x,y:y) }
-                        })
+                        }.onEnded { _ in pressed = nil })
                     Image(systemName:"scope").font(.system(size:24,weight:.medium)).foregroundStyle(.white)
                         .background(tint.opacity(0.6),in:Circle()).shadow(radius:3)
                         .position(item.focus.applying(frame.transform).applying(display)).allowsHitTesting(false)
