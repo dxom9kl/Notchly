@@ -21,6 +21,7 @@ run WaveTests Sources/Language.swift Sources/MediaOptions.swift Sources/SoundWav
 run LanguageTests Sources/Language.swift Sources/SectionID.swift
 run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift
 run ClockTests Sources/ClockPhoto.swift
+run DockTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift
 run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
 run MonitorTests Sources/SystemMonitor.swift
 run PowerTests Sources/Power.swift
