@@ -12,6 +12,7 @@ extension NotchCard.Kind {
         case .power: tr("Живлення", "Charging")
         case .download: tr("Завантаження", "Download")
         case .agent: tr("Ліміт агента", "Agent limit")
+        case .shot: tr("Знімок екрана", "Screenshot")
         }
     }
 
@@ -27,6 +28,7 @@ extension NotchCard.Kind {
         case .power: .power(.init(level: 64, watts: 67, minutes: 39))
         case .download: .download(.init(url: URL(fileURLWithPath: "/Notchly.zip"), size: 6_812_374))
         case .airpods: .airpods(.init(model: .pro, charge: .init(left: 82, right: 76, box: 92)))
+        case .shot: .shot(.init(title: tr("Знімок скопійовано", "Screenshot copied"), detail: "1280 × 800  ·  Notchly", image: ShotNews.example))
         case .agent: .agent(.init(agent: .codex, window: .init(minutes: 300, share: 0.92, resets: nil), kind: .low))
         }
     }
@@ -107,6 +109,8 @@ struct PopupSettings: SettingsPart {
             divider
             toggle(tr("Завантаження з браузера", "Browser downloads"), $hub.options.compact.downloads,
                    tr("Також показувати прогрес і додавати файли на полицю.", "Also show progress and add downloads to Files."))
+            divider
+            toggle(tr("Знімки екрана", "Screenshots"), $hub.options.shots.card)
             divider
             toggle(tr("Попередження про ліміти", "Agent limit alerts"), $hub.options.agents.cards)
         }

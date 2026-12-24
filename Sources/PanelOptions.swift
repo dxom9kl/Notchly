@@ -63,6 +63,16 @@ struct PanelOptions: Equatable {
         func start(_ page: SectionID) -> SectionID {
             hidden.contains(page) ? visible.first ?? .overview : page
         }
+        /// Every page once. What is missing stands behind the page that it follows for everybody else.
+        static func completed(_ saved: [SectionID]) -> [SectionID] {
+            var order: [SectionID] = []
+            for page in saved where !order.contains(page) { order.append(page) }
+            for (index, page) in SectionID.allCases.enumerated() where !order.contains(page) {
+                let before = SectionID.allCases[..<index].last.flatMap(order.firstIndex(of:))
+                order.insert(page, at: before.map { $0 + 1 } ?? 0)
+            }
+            return order
+        }
     }
     struct Appearance: Codable, Equatable {
         static let sizes = 85.0 ... 130.0
@@ -176,6 +186,21 @@ struct PanelOptions: Equatable {
         var keeps = false
     }
 
+    /// Pictures of the screen: how to take them and where they go.
+    struct Shots: Codable, Equatable {
+        /// ⇧⌘S for a part of the screen, with ⌥ for all of it and with ⌃ for the text on it.
+        static let usual = (area: KeyCombo(1, 768), screen: KeyCombo(1, 2816), words: KeyCombo(1, 4864))
+        var area = usual.area, screen = usual.screen, words = usual.words
+        var copies = true
+        var saves = true
+        /// The path of the folder. Without one it is "Notchly" among the pictures.
+        var folder: String?
+        var card = true
+        /// Without the tools a picture is ready as soon as the mouse is released.
+        var draws = true
+        var ink = Ink.red, markerInk = Ink.amber, size = Mark.Size.medium
+    }
+
     struct Agents: Codable, Equatable {
         /// Cards about limits that are almost used up, gone or back.
         var cards = true
@@ -244,6 +269,7 @@ struct PanelOptions: Equatable {
     var tabs = Tabs()
     var bubble = Bubble()
     var agents = Agents()
+    var shots = Shots()
 
     static func load(_ defaults: UserDefaults = .standard) -> Self {
         func read<T: Decodable>(_ key: String) -> T? {
@@ -270,6 +296,7 @@ struct PanelOptions: Equatable {
         if let start = result.behavior.startPage, result.tabs.hidden.contains(start) { result.behavior.startPage = nil }
         if let value: Bubble = read("panel.bubble") { result.bubble = value }
         if let value: Agents = read("panel.agents") { result.agents = value }
+        if let value: Shots = read("panel.shots") { result.shots = value }
         return result
     }
 
@@ -293,6 +320,7 @@ struct PanelOptions: Equatable {
         if tabs != old.tabs { write(tabs, "panel.tabs") }
         if bubble != old.bubble { write(bubble, "panel.bubble") }
         if agents != old.agents { write(agents, "panel.agents") }
+        if shots != old.shots { write(shots, "panel.shots") }
     }
 }
 
@@ -310,12 +338,30 @@ extension PanelOptions.Popups {
     }
 }
 
+extension PanelOptions.Shots {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let saved = try? values.decode(KeyCombo.self, forKey: .area) { area = saved }
+        if let saved = try? values.decode(KeyCombo.self, forKey: .screen) { screen = saved }
+        if let saved = try? values.decode(KeyCombo.self, forKey: .words) { words = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .copies) { copies = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .saves) { saves = saved }
+        folder = try? values.decode(String.self, forKey: .folder)
+        if let saved = try? values.decode(Bool.self, forKey: .card) { card = saved }
+        if let saved = try? values.decode(Bool.self, forKey: .draws) { draws = saved }
+        if let saved = try? values.decode(Ink.self, forKey: .ink) { ink = saved }
+        if let saved = try? values.decode(Ink.self, forKey: .markerInk) { markerInk = saved }
+        if let saved = try? values.decode(Mark.Size.self, forKey: .size) { size = saved }
+    }
+}
+
 extension PanelOptions.Tabs {
     // Changing the bar's finish must not discard an earlier tab selection.
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
-        order = try values.decode([SectionID].self, forKey: .order)
-        hidden = try values.decode(Set<SectionID>.self, forKey: .hidden)
+        // A page that is new since then comes to its usual place, and one that only a newer version knows is left out.
+        order = Self.completed(try values.decode([String].self, forKey: .order).compactMap(SectionID.init))
+        hidden = Set(try values.decode([String].self, forKey: .hidden).compactMap(SectionID.init))
         if let saved = try? values.decode(Bool.self, forKey: .labels) { labels = saved }
         if let saved = try? values.decode(Bool.self, forKey: .showPin) { showPin = saved }
         if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }

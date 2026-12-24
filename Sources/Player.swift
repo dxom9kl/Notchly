@@ -256,7 +256,14 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var nextQuery = Date.distantPast
     private var commandMessageUntil = Date.distantPast
     private let local = "ua.obriy.audio"
-    var visible = false { didSet { if visible { refresh() } } }
+    var visible = false {
+        didSet {
+            timer?.tolerance = Self.tolerance(visible)
+            if visible { refresh() }
+        }
+    }
+    /// Nobody sees the seconds of a song in a closed panel. Then macOS may wake Notchly up together with others, which saves the battery.
+    private static func tolerance(_ visible: Bool) -> TimeInterval { visible ? 0.12 : 0.35 }
     var picture: NSImage? { artwork ?? sourceIcon }
     /// Where the song is at this very moment, between two looks at the player.
     var position: Double {
@@ -289,7 +296,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 }
             }
         }
-        tick.tolerance = 0.12
+        tick.tolerance = Self.tolerance(visible)
         RunLoop.main.add(tick,forMode:.common)
         timer = tick
     }
@@ -774,7 +781,7 @@ private struct PlayerCover: View {
     var body: some View {
         ZStack {
             if let image {
-                Image(nsImage: image).resizable().aspectRatio(contentMode: .fill)
+                Image(nsImage: image).filling()
             } else {
                 let dusk = [Color(red: 0.53, green: 0.35, blue: 1), Color(red: 0.98, green: 0.55, blue: 0.71), Color(red: 1, green: 0.80, blue: 0.56)]
                 LinearGradient(colors: dusk, startPoint: .topLeading, endPoint: .bottomTrailing)

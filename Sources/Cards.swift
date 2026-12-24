@@ -5,16 +5,17 @@ import UniformTypeIdentifiers
 /// News and controls always have a dedicated row below the camera. The
 /// current agent badges can remain in the wings while a card is visible.
 enum NotchCard: Equatable {
-    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News)
+    case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), shot(ShotNews)
     case volume(VolumeLevel), brightness(LightSource, Int), media(MediaCommand), input(String)
 
-    enum Kind: CaseIterable { case volume, display, keyboard, media, input, airpods, power, download, agent }
+    enum Kind: CaseIterable { case volume, display, keyboard, media, input, airpods, power, download, shot, agent }
     var kind: Kind {
         switch self {
         case .airpods: .airpods
         case .power: .power
         case .download: .download
         case .agent: .agent
+        case .shot: .shot
         case .volume: .volume
         case .brightness(let source, _): source == .display ? .display : .keyboard
         case .media: .media
@@ -34,6 +35,7 @@ enum NotchCard: Equatable {
         case .power: 5.6
         case .download: 5
         case .agent: 6
+        case .shot: 4.4
         case .volume, .brightness, .media, .input: 1.6
         }
     }
@@ -57,6 +59,7 @@ struct NotchCardView: View {
             case .power(let state): PowerCard(state: state, still: still)
             case .download(let file): DownloadCard(file: file, still: still)
             case .agent(let news): AgentNewsCard(news: news, still: still)
+            case .shot(let news): ShotCard(news: news, still: still)
             default: EmptyView()
             }
         } else {

@@ -95,6 +95,9 @@ final class IslandController: NSObject {
     let surface = DropSurface()
     let bubble = BubbleController()
     private lazy var settings = SettingsController(hub: hub)
+    private(set) var session: CaptureSession?
+    private var freezing = false
+    private let guide = AccessibilityGuide()
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
     private var resize: DispatchWorkItem?
@@ -208,6 +211,14 @@ final class IslandController: NSObject {
         }
         screenChanged()
         hub.showCard = { [weak self] in self?.show($0) }
+        hub.shots.announce = { [weak self] in self?.show(.shot($0)) }
+        hub.shots.copyPicture = { [weak self] in self?.hub.clipboard.put(picture: $0) }
+        hub.shots.copyWords = { [weak self] in self?.hub.clipboard.put(text: $0) }
+        hub.shots.capture = { [weak self] in self?.capture($0, leaving: true) }
+        hub.shots.edit = { [weak self] in self?.edit($0) }
+        hub.shots.pinUp = { [weak self] in self?.hub.pins.add($0, frame: $1) }
+        hub.pins.copy = { [weak self] in self?.hub.shots.copy($0) }
+        hub.shots.ask = { [weak self] in self?.askForScreen() }
         hub.airpods.announce = { [weak self] in self?.showAirPods() }
         hub.power.announce = { [weak self] in self?.show(.power($0)) }
         hub.power.$state.dropFirst().sink { [weak self] state in
@@ -257,6 +268,7 @@ final class IslandController: NSObject {
         followInputSource(popups.inputSource)
         hub.agentsChanged()
         bubble.options = hub.options.bubble
+        hub.shots.options = hub.options.shots
         Haptics.enabled = hub.options.behavior.haptics
     }
 
@@ -325,6 +337,8 @@ final class IslandController: NSObject {
     }
 
     @objc func screenChanged() {
+        // The frozen picture doesn't fit any more.
+        session?.act(.cancel)
         pendingShrink?.cancel()
         pendingShrink = nil
         guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
@@ -632,6 +646,69 @@ final class IslandController: NSObject {
             return view.subviews.contains(where: look)
         }
         return look(surface)
+    }
+
+    // MARK: Pictures of the screen
+
+    /// Freezes all displays, so that people can choose a part of them without a hurry.
+    func capture(_ start: CaptureKind, leaving: Bool = false) {
+        session?.hurry()
+        guard session == nil, !freezing else { return }
+        guard hub.shots.source.allowed() else { return askForScreen() }
+        freezing = true
+        Task {
+            defer { freezing = false }
+            if leaving, hub.open {
+                // The panel only brought people here.
+                collapse()
+                try? await Task.sleep(for: .seconds(reduceMotion ? 0.05 : Motion.settled))
+            }
+            // Nobody needs the closed notch in a picture. An open panel is something that people see.
+            let hidden = hub.open || hub.card != nil ? [] : [CGWindowID(max(0, panel.windowNumber))]
+            guard let screens = try? await hub.shots.source.freeze(Set(hidden)), !screens.isEmpty else { return askForScreen() }
+            begin().begin(screens, start: start, mouse: mouse, level: captureLevel)
+        }
+    }
+    /// Checks put it under the wallpaper.
+    var captureLevel = NSWindow.Level.screenSaver
+
+    private func edit(_ shot: Shot) {
+        guard session == nil, !freezing, let image = Shots.picture(shot.url),
+              let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return hub.shots.look() }
+        collapse()
+        let camera = screen.safeAreaInsets.top > 0 ? CGSize(width: hub.cameraWidth, height: hub.cameraHeight) : .zero
+        begin().edit(image, on: screen, camera: camera, level: captureLevel)
+    }
+
+    private func begin() -> CaptureSession {
+        let session = CaptureSession(options: hub.options.shots, source: hub.shots.source, still: reduceMotion)
+        self.session = session
+        // The panel neither opens nor closes below the frozen screen.
+        menuBegan()
+        session.deliver = { [weak self] in self?.hub.shots.take($0) }
+        session.read = { [weak self] in self?.hub.shots.read($0) }
+        session.color = { [weak self] in self?.hub.shots.picked($0) }
+        session.ended = { [weak self, weak session] in
+            guard let self, let model = session?.model else { return }
+            var options = hub.options.shots
+            (options.ink, options.markerInk, options.size) = (model.ink, model.markerInk, model.size)
+            if options != hub.options.shots { hub.options.shots = options }
+            self.session = nil
+            menuEnded()
+        }
+        return session
+    }
+
+    private func askForScreen() {
+        let asked = "panel.shots.asked"
+        // The first time macOS asks by itself and puts Notchly on its list. Later it stays silent, so somebody has to show the way.
+        guard UserDefaults.standard.bool(forKey: asked) else {
+            UserDefaults.standard.set(true, forKey: asked)
+            if hub.shots.source.ask() { return hub.shots.look() }
+            return show(.shot(ShotNews(kind: .failed, title: tr("Дозволь запис екрана", "Allow Screen Recording"), detail: tr("Увімкни Notchly у вікні macOS", "Turn on Notchly in the window of macOS"))))
+        }
+        collapse()
+        guide.show(hub.tray.accessApp, for: .screen) { [weak self] in self?.hub.shots.look() }
     }
 
     func dragBegan() {

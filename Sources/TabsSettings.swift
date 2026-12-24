@@ -36,8 +36,8 @@ struct TabsSettings: SettingsPart {
         }
         group {
             row(tr("Видимі вкладки", "Visible tabs"),
-                tr("Вимкни непотрібні вкладки. Стрілки змінюють порядок у меню, свайпах і ⌘1–⌘8.",
-                   "Turn off individual tabs below. The arrows reorder the menu, swipes and ⌘1–⌘8.")) {
+                tr("Вимкни непотрібні вкладки. Стрілки змінюють порядок у меню, свайпах і ⌘1–⌘9.",
+                   "Turn off individual tabs below. The arrows reorder the menu, swipes and ⌘1–⌘9.")) {
                 Text("\(tabs.visible.count) / \(tabs.order.count)").monospacedDigit().foregroundStyle(settingsAccent)
                 Stepper(tr("Кількість вкладок", "Tab count"), value: Binding(
                     get: { hub.options.tabs.visible.count }, set: { hub.options.tabs.count($0) }

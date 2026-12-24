@@ -79,6 +79,8 @@ final class Hub: ObservableObject {
     @Published var cameraWidth: CGFloat = 179
     @Published var cameraHeight: CGFloat = 32
     @Published var shortcut = false
+    /// Shortcuts that macOS didn't give to Notchly.
+    @Published var refusedKeys = Set<HotKeys.Name>()
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
     @Published var activity = AgentActivity()
@@ -88,6 +90,8 @@ final class Hub: ObservableObject {
     let power = Power()
     let downloads = Downloads()
     let clipboard = Clipboard()
+    let shots = Shots()
+    let pins = Pins()
     let apps = AppCatalog()
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
@@ -140,6 +144,7 @@ final class Hub: ObservableObject {
         switch card?.kind {
         case .download: .shelf
         case .agent: .agents
+        case .shot: if case .shot(let news) = card, news.kind == .words || news.kind == .color { .clipboard } else { .shots }
         default: nil
         }
     }
@@ -348,7 +353,8 @@ struct IslandRoot: View {
                            removal: AnyTransition(Focus(scale: 1)).animation(.easeOut(duration: 0.12)))
     }
     private var contentFade: AnyTransition {
-        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -8), scale: 0.97)).animation(Motion.page.delay(0.04)),
+        // No scale: a list that begins its life in a smaller panel stays scrolled a little to the side.
+        lowMotion ? .identity : .asymmetric(insertion: AnyTransition(Focus(from: CGSize(width: 0, height: -8), scale: 1)).animation(Motion.page.delay(0.04)),
                                             removal: AnyTransition(Focus(scale: 0.97)).animation(.easeOut(duration: 0.12)))
     }
 
@@ -418,6 +424,7 @@ struct IslandRoot: View {
                         case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
                         case .agents: AgentsPage(agents: hub.agents, hub: hub)
                         case .clipboard: ClipboardPage(clipboard: hub.clipboard, keys: hub.keys)
+                        case .shots: ShotsPage(shots: hub.shots, hub: hub)
                         case .apps: AppsPage(catalog: hub.apps, hub: hub)
                         case .prefs: PrefsPage(hub: hub)
                         }
@@ -511,7 +518,7 @@ struct CompactStrip: View {
                     if hub.activity.codex.visible {
                         AgentBadge(agent: .codex, status: hub.activity.codex, showsQuota: codexInline, moves: hub.options.behavior.animations && !reduced)
                     } else if playing, let art = player.picture {
-                        Image(nsImage: art).resizable().scaledToFill().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
+                        Image(nsImage: art).filling().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)
                     } else if playing {
                         Image(systemName: "music.note").foregroundStyle(obLilac)

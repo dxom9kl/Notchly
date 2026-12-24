@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Music, files, agent activity, system stats and hidden menu bar icons, one hover away.
+  Music, files, screenshots, agent activity, system stats and hidden menu bar icons, one hover away.
 </p>
 
 <p align="center">
@@ -25,6 +25,17 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
 <table>
   <tr>
     <td width="50%" valign="top">
+      <img src="docs/screenshots.gif" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn, and the finished picture flies into the notch">
+      <p><b>Screenshots</b><br>Press ⇧⌘S and drag an area or click a window. Add arrows, text and numbered steps, hide private details, and the finished picture is on your clipboard.</p>
+      <a href="docs/customization.md#screenshots">Take a screenshot</a>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/screenshots-page.png" alt="The last screenshots as cards in the notch, with buttons for an area, the screen and text">
+      <p><b>Your last screenshots</b><br>The last thirty wait in the notch. Click one to copy it, drag it into another app, draw on it again or pin it above your windows. ⌃⇧⌘S copies the text from any part of the screen.</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
       <a href="docs/demos/activity.mp4"><img src="docs/demos/activity.gif" alt="Two Codex sessions run alongside Claude Code. Green checks appear as tasks finish."></a>
       <p><b>Agent activity</b><br>See which coding agent is working, how many sessions are active and how much of your limit is left. A green check marks a finished turn.</p>
       <a href="docs/customization.md#agent-activity">Set up agents</a> · <a href="docs/demos/activity.mp4">MP4</a>
@@ -43,7 +54,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
     </td>
     <td width="50%" valign="top">
       <a href="docs/demos/tabs.mp4"><img src="docs/demos/tabs.gif" alt="Eight tabs become five, Music moves to the second slot, and the tab bar switches from Glass to Pearl to Line."></a>
-      <p><b>Tabs</b><br>Keep one to eight pages, change their order and pick a style. Swipes and keyboard shortcuts follow the same order.</p>
+      <p><b>Tabs</b><br>Keep one to nine pages, change their order and pick a style. Swipes and keyboard shortcuts follow the same order.</p>
       <a href="docs/customization.md#tabs">Arrange tabs</a> · <a href="docs/demos/tabs.mp4">MP4</a>
     </td>
   </tr>
@@ -122,7 +133,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
 
 ## Make it yours
 
-Open the panel with **⌃⌥O**, then press **⌘,** for Advanced Settings. Press **⌘F** to find a setting, even if its tab is hidden. The [settings guide](docs/customization.md) covers [agent activity](docs/customization.md#agent-activity), [menu bar icons](docs/customization.md#menu-bar), [popups](docs/customization.md#popups), [tabs](docs/customization.md#tabs) and [playback](docs/customization.md#media).
+Open the panel with **⌃⌥O**, then press **⌘,** for Advanced Settings. Press **⌘F** to find a setting, even if its tab is hidden. The [settings guide](docs/customization.md) covers [screenshots](docs/customization.md#screenshots), [agent activity](docs/customization.md#agent-activity), [menu bar icons](docs/customization.md#menu-bar), [popups](docs/customization.md#popups), [tabs](docs/customization.md#tabs) and [playback](docs/customization.md#media).
 
 Per-app hiding requires macOS 27. Earlier systems use a divider. On macOS 27 you can [keep icons hidden during audio calls](docs/customization.md#microphone-use-on-macos-27) with a blue microphone indicator beside the drawer. [Read the menu bar limitations](docs/customization.md#menu-bar) before enabling hiding, especially if you rely on system privacy indicators.
 
@@ -151,10 +162,18 @@ Press <kbd>Control</kbd> + <kbd>Option</kbd> + <kbd>O</kbd> or click the panel, 
 | <kbd>Return</kbd> | Press the button |
 | <kbd>Space</kbd> | Pause the music, or select a file |
 | <kbd>Delete</kbd> | Take a file or a clip out of Notchly |
-| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>8</kbd> | Open a visible page by its number |
+| <kbd>⌘</kbd> <kbd>1</kbd> to <kbd>⌘</kbd> <kbd>9</kbd> | Open a visible page by its number |
 | <kbd>⌘</kbd> <kbd>,</kbd> | Open Advanced Settings |
 | <kbd>⌘</kbd> <kbd>←</kbd> and <kbd>⌘</kbd> <kbd>→</kbd> | Previous or next song |
 | <kbd>Esc</kbd> | Close the panel |
+
+These work in every app. Change or remove them under **Advanced Settings → Screenshots**.
+
+| Keys | What they capture |
+| --- | --- |
+| <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | An area or a window |
+| <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | The whole screen |
+| <kbd>⌃</kbd> <kbd>⇧</kbd> <kbd>⌘</kbd> <kbd>S</kbd> | The text in an area |
 
 ## Install
 
@@ -178,6 +197,7 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 ## Privacy
 
 - **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
+- **Screenshots.** Notchly captures the screen only when you press a shortcut or a button for it, and macOS asks for the Screen Recording permission first. Pictures are saved in your Pictures folder. Text is recognized on your Mac. Nothing is uploaded.
 - **Agents.** Activity is opt-in. Notchly checks local session files for status events. It does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
 - **Permissions.** Accessibility lets Notchly find and open menu bar icons and handle supported media keys. The key listener receives system-defined events only. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
 - **Network use.** Update checks contact GitHub. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.

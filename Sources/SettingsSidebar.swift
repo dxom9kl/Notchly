@@ -12,6 +12,7 @@ private extension SettingsPage {
         case .behavior: tr("вібрація наведення затримка анімації сторінка", "haptics vibration hover delay animations start page")
         case .bubble: tr("файли струшування", "files shake")
         case .media: tr("музика браузер відтворення програми звук хвиля пауза фільтри", "music browser playback apps sound wave pause filters sources") + " YouTube Music Apple Spotify Safari Chrome"
+        case .shots: tr("скріншот скрін знімок екран область вікно текст малювати стрілка маркер гарячі клавіші папка буфер", "screenshot capture area window screen text OCR draw arrow highlighter shortcut hotkey folder clipboard")
         case .agents: tr("активність сповіщення ліміти ШІ ключі", "activity notifications AI limits keys balances") + " Claude Code Codex API DeepSeek Kimi MiniMax OpenRouter"
         case .menuBar: tr("сховати приховані видимі значки монітор процесор пам’ять температура вікно доступ стиль стрілка", "hide hidden visible icons monitor CPU RAM processor memory temperature popup grid list accessibility style meters rings arrow restore")
         case .about: tr("версія оновлення клавіатура клавіші", "version updates keyboard shortcuts")

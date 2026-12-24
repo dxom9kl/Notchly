@@ -82,7 +82,8 @@ final class Clipboard: ObservableObject {
         let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.look() }
         }
-        timer.tolerance = 0.15
+        // macOS looks after this timer and the one of the player at the same moment then.
+        timer.tolerance = 0.35
         RunLoop.main.add(timer, forMode: .common)
         monitor = timer
     }
@@ -144,6 +145,14 @@ final class Clipboard: ObservableObject {
         board.clearContents()
         if let picture = clip.picture { board.setData(picture, forType: .png) } else { board.setString(clip.text, forType: .string) }
         lastChange = board.changeCount
+    }
+
+    /// Something that Notchly itself has made, like a screenshot. The history gets it at once.
+    func put(text: String = "", picture: Data? = nil) {
+        board.clearContents()
+        if let picture { board.setData(picture, forType: .png) } else { board.setString(text, forType: .string) }
+        lastChange = board.changeCount
+        if recording { insert(Clip(text: text, picture: picture, app: Bundle.main.bundlePath)) }
     }
 
     func togglePin(_ clip: Clip) {

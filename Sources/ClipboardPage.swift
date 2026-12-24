@@ -68,9 +68,8 @@ struct ClipPicture: View {
     var body: some View {
         Color.clear
             .overlay {
-                if let image = Self.ready.object(forKey: clip.id as NSUUID) ?? image { Image(decorative: image, scale: 2).resizable().scaledToFill() }
+                if let image = Self.ready.object(forKey: clip.id as NSUUID) ?? image { Image(decorative: image, scale: 2).filling() }
             }
-            .clipped()
             .task(id: clip.id) {
                 image = nil
                 guard Self.ready.object(forKey: clip.id as NSUUID) == nil, let data = clip.picture else { return }

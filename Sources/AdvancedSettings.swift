@@ -9,6 +9,7 @@ var advancedTitle: String { tr("Додаткові налаштування", "A
 final class SettingsController: NSWindowController {
     private var observations = Set<AnyCancellable>()
     private let hub: Hub
+    private var host: NSHostingView<AnyView>?
 
     init(hub: Hub) {
         self.hub = hub
@@ -24,9 +25,7 @@ final class SettingsController: NSWindowController {
         window.isMovableByWindowBackground = false
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.minSize = NSSize(width: 760, height: 548)
-        let host = NSHostingView(rootView: SettingsView(hub: hub, tray: hub.tray))
-        host.sizingOptions = []
-        window.contentView = host
+        fill()
         window.center()
         window.setFrameAutosaveName("NotchlySettings")
         // A window saved by an older version can be too low for all pages in the sidebar.
@@ -39,7 +38,7 @@ final class SettingsController: NSWindowController {
         hub.$language.receive(on: DispatchQueue.main).sink { [weak window] _ in
             window?.title = "Notchly — " + advancedTitle
         }.store(in: &observations)
-        // Agents are asked only while their page is in front of the user. A closed window keeps its views.
+        // Agents are asked only while their page is in front of the user.
         hub.$settingsPage.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.follow(closing: false) }.store(in: &observations)
         let center = NotificationCenter.default
         center.publisher(for: NSWindow.willCloseNotification, object: window)
@@ -47,6 +46,25 @@ final class SettingsController: NSWindowController {
             .sink { [weak self] _ in self?.follow(closing: true) }.store(in: &observations)
         center.publisher(for: NSWindow.didDeminiaturizeNotification, object: window)
             .sink { [weak self] _ in self?.follow(closing: false) }.store(in: &observations)
+        center.publisher(for: NSWindow.willCloseNotification, object: window).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.empty() }.store(in: &observations)
+    }
+
+    /// All pages with their pictures take 40 MB. A closed window needs none of them.
+    private func fill() {
+        guard let window, host == nil else { return }
+        let view = NSHostingView(rootView: AnyView(SettingsView(hub: hub, tray: hub.tray)))
+        view.sizingOptions = []
+        window.contentView = view
+        host = view
+    }
+    private func empty() {
+        guard let window, let host, !window.isVisible, !window.isMiniaturized else { return }
+        // SwiftUI changes nothing in a hidden window by itself, and macOS holds on to this view.
+        host.rootView = AnyView(EmptyView())
+        host.layoutSubtreeIfNeeded()
+        window.contentView = NSView()
+        self.host = nil
     }
 
     required init?(coder: NSCoder) { fatalError("Notchly uses programmatic windows") }
@@ -58,6 +76,7 @@ final class SettingsController: NSWindowController {
     func show() {
         defer { follow(closing: false) }
         guard let window else { return }
+        fill()
         if window.isMiniaturized { window.deminiaturize(nil) }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -65,7 +84,7 @@ final class SettingsController: NSWindowController {
 }
 
 enum SettingsPage: CaseIterable {
-    case appearance, compact, popups, tabs, home, behavior, media, agents, menuBar, bubble, about
+    case appearance, compact, popups, tabs, home, behavior, media, shots, agents, menuBar, bubble, about
 
     var title: String {
         switch self {
@@ -76,6 +95,7 @@ enum SettingsPage: CaseIterable {
         case .behavior: tr("Поведінка", "Behavior")
         case .home: tr("Огляд", "Home")
         case .media: tr("Медіа", "Media")
+        case .shots: tr("Знімки екрана", "Screenshots")
         case .bubble: tr("Бульбашка", "Bubble")
         case .agents: tr("Агенти", "Agents")
         case .menuBar: tr("Рядок меню", "Menu bar")
@@ -92,6 +112,7 @@ enum SettingsPage: CaseIterable {
         case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
         case .media: "waveform"
+        case .shots: "camera.viewfinder"
         case .bubble: "bubbles.and.sparkles.fill"
         case .agents: "square.grid.3x3.fill"
         case .menuBar: "menubar.rectangle"
@@ -108,6 +129,7 @@ enum SettingsPage: CaseIterable {
         case .behavior: .orange
         case .home: .teal
         case .media: .purple
+        case .shots: .green
         case .bubble: .cyan
         case .agents: .indigo
         case .menuBar: .pink
@@ -236,6 +258,7 @@ private struct SettingsView: SettingsPart {
                         case .behavior: behavior
                         case .home: home
                         case .media: MediaSettings(hub: hub, catalog: hub.apps)
+                        case .shots: ShotSettings(hub: hub, shots: hub.shots)
                         case .bubble: BubbleSettings(hub: hub)
                         case .agents: AgentSettings(hub: hub, agents: hub.agents)
                         case .menuBar: menuBar
@@ -292,6 +315,7 @@ private struct SettingsView: SettingsPart {
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
         case .media: hub.options.media = .init()
+        case .shots: hub.options.shots = .init()
         case .bubble: hub.options.bubble = .init()
         case .agents: hub.options.agents = .init()
         case .menuBar:
@@ -661,6 +685,16 @@ private struct SettingsView: SettingsPart {
                 row(tr("Попередня або наступна пісня", "Previous or next song")) { Text("⌘ ←  ⌘ →").foregroundStyle(settingsAccent) }
                 divider
                 row(tr("Пауза або вибір файлу", "Pause, or select a file")) { Text(tr("Пробіл", "Space")).foregroundStyle(settingsAccent) }
+            }
+            group {
+                let shots = hub.options.shots
+                ForEach(Array([(tr("Зняти область або вікно", "Capture an area or a window"), shots.area), (tr("Зняти весь екран", "Capture the whole screen"), shots.screen),
+                               (tr("Скопіювати текст з екрана", "Copy text on the screen"), shots.words)].enumerated()), id: \.offset) { index, item in
+                    if index > 0 { divider }
+                    row(item.0) { Text(item.1.isSet ? item.1.label.map(String.init).joined(separator: "  ") : "–").foregroundStyle(settingsAccent) }
+                }
+                divider
+                row(tr("Інструменти на знімку", "Tools on a screenshot"), Mark.Kind.allCases.map { "\($0.key) \($0.title.lowercased())" }.joined(separator: "  ·  ")) { Text(verbatim: "↩  esc").foregroundStyle(settingsAccent) }
             }
         }
     }
