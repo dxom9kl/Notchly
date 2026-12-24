@@ -64,7 +64,7 @@ final class SystemMonitor: ObservableObject {
                 load = next
                 history = (old ? [] : history.suffix(Self.samples - 1)) + [next]
                 old = false
-                try? await Task.sleep(for: .seconds((onPage ? 1.5 : 3) * pace))
+                try? await Task.sleep(for: .seconds((onPage ? 1.5 : 3) * pace), tolerance: .seconds((onPage ? 0.1 : 0.5) * pace))
             }
         }
     }

@@ -27,7 +27,7 @@ struct ShotSource {
     var freeze: @MainActor (_ without: Set<CGWindowID>) async throws -> [FrozenScreen] = ScreenShooter.freeze
     /// One window alone, with its round corners and without anything that lies above it.
     var window: (CGWindowID) async -> CGImage? = ScreenShooter.window
-    var words: (CGImage) async -> String = ScreenShooter.words
+    var words: (CGImage) async -> String = TextReader.words
 }
 
 /// Takes pictures with ScreenCaptureKit. They stay in the memory of Notchly until somebody keeps one.
@@ -106,5 +106,48 @@ enum ScreenShooter {
             try? VNImageRequestHandler(cgImage: image).perform([request])
             return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
         }.value
+    }
+}
+
+/// Reads text in a program of its own. The models that macOS needs for it would stay in the memory of Notchly until it quits, 140 MB for a few words.
+/// The program is Notchly itself, started once more without windows and only for this one picture.
+enum TextReader {
+    static let flag = "--read-text"
+    /// Half a second is normal. Whoever needs that much longer is stuck.
+    private static let limit = 20.0
+
+    static func words(_ image: CGImage) async -> String {
+        guard let picture = await Shots.png(image, scale: 2), let program = Bundle.main.executableURL,
+              let answer = await Task.detached(priority: .userInitiated, operation: { ask(program, picture) }).value else { return await ScreenShooter.words(image) }
+        return answer
+    }
+
+    /// Nil if the program couldn't do its work.
+    private static func ask(_ program: URL, _ picture: Data) -> String? {
+        let helper = Process(), input = Pipe(), output = Pipe()
+        helper.executableURL = program
+        helper.arguments = [flag]
+        (helper.standardInput, helper.standardOutput, helper.standardError) = (input, output, FileHandle.nullDevice)
+        guard (try? helper.run()) != nil else { return nil }
+        // Nothing may stay behind and keep the Mac busy.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + limit) { if helper.isRunning { helper.terminate() } }
+        // A helper that has already gone must not take Notchly with it.
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+        try? input.fileHandleForWriting.write(contentsOf: picture)
+        try? input.fileHandleForWriting.close()
+        let answer = output.fileHandleForReading.readDataToEndOfFile()
+        helper.waitUntilExit()
+        return helper.terminationStatus == 0 ? String(decoding: answer, as: UTF8.self) : nil
+    }
+
+    /// What the program does: a picture comes in, its words go out.
+    static func run() -> Never {
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { exit(1) }
+        Task.detached {
+            FileHandle.standardOutput.write(Data(await ScreenShooter.words(image).utf8))
+            exit(0)
+        }
+        dispatchMain()
     }
 }

@@ -222,6 +222,8 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 @main
 struct NotchlyApp {
     @MainActor static func main() {
+        // Only words of a picture are wanted, no app.
+        if CommandLine.arguments.dropFirst().first == TextReader.flag { TextReader.run() }
         let app = NSApplication.shared
         let delegate = NotchlyDelegate()
         app.delegate = delegate

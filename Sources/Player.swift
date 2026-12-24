@@ -256,7 +256,14 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var nextQuery = Date.distantPast
     private var commandMessageUntil = Date.distantPast
     private let local = "ua.obriy.audio"
-    var visible = false { didSet { if visible { refresh() } } }
+    var visible = false {
+        didSet {
+            timer?.tolerance = Self.tolerance(visible)
+            if visible { refresh() }
+        }
+    }
+    /// Nobody sees the seconds of a song in a closed panel. Then macOS may wake Notchly up together with others, which saves the battery.
+    private static func tolerance(_ visible: Bool) -> TimeInterval { visible ? 0.12 : 0.35 }
     var picture: NSImage? { artwork ?? sourceIcon }
     /// Where the song is at this very moment, between two looks at the player.
     var position: Double {
@@ -289,7 +296,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
                 }
             }
         }
-        tick.tolerance = 0.12
+        tick.tolerance = Self.tolerance(visible)
         RunLoop.main.add(tick,forMode:.common)
         timer = tick
     }

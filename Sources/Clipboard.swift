@@ -82,7 +82,8 @@ final class Clipboard: ObservableObject {
         let timer = Timer(timeInterval: 0.8, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.look() }
         }
-        timer.tolerance = 0.15
+        // macOS looks after this timer and the one of the player at the same moment then.
+        timer.tolerance = 0.35
         RunLoop.main.add(timer, forMode: .common)
         monitor = timer
     }

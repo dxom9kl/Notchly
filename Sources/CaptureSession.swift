@@ -114,6 +114,8 @@ final class CaptureSession {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.acceptsMouseMovedEvents = true
+        // The picture has eight bits for a color. With sixteen, which macOS likes on a wide display, everything takes twice the memory.
+        panel.depthLimit = .twentyfourBitRGB
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         let view = CaptureView(screen: screen, model: model, session: self, picture: picture, still: still)
@@ -180,7 +182,8 @@ final class CaptureSession {
         guard !over else { return }
         over = true
         model.phase = .leaving
-        for panel in panels { panel.orderOut(nil); panel.contentView = nil }
+        for view in views { view.clear() }
+        for panel in panels { panel.orderOut(nil); panel.contentView = nil; panel.close() }
         panels = []
         views = []
         result()
@@ -212,7 +215,9 @@ final class CaptureView: NSView, NSTextViewDelegate {
     private var watching: Any?
 
     private let picture = CALayer(), shade = CAShapeLayer(), outline = CAShapeLayer(), grips = CAShapeLayer(), chosenMark = CAShapeLayer()
-    private let paper = PaperView(), front = LayerView()
+    /// The area with everything that was drawn, and above it the piece that changes just now.
+    private let paper = CALayer(), patch = CALayer()
+    private let front = LayerView()
     private let loupe: LoupeView
     private let label = SizeLabel()
     private var tools: ToolsHost?
@@ -227,7 +232,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         layer?.masksToBounds = true
         let whole = LayerView(frame: bounds)
         addSubview(whole)
-        for layer in [picture, shade] { whole.layer?.addSublayer(layer) }
+        for layer in [picture, paper, patch, shade] { whole.layer?.addSublayer(layer) }
         picture.contents = screen.image
         picture.frame = place ?? bounds
         picture.contentsGravity = .resize
@@ -235,9 +240,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         shade.fillRule = .evenOdd
         shade.fillColor = CGColor(gray: 0, alpha: 1)
         shade.opacity = 0
-        paper.frame = bounds
-        paper.draw = { [weak self] in self?.paint($0, $1) }
-        addSubview(paper)
+        for layer in [paper, patch] { layer.actions = ["contents": NSNull(), "hidden": NSNull(), "position": NSNull(), "bounds": NSNull()] }
         front.frame = bounds
         addSubview(front)
         let lilac = CGColor(srgbRed: 185 / 255, green: 162 / 255, blue: 1, alpha: 1)
@@ -288,7 +291,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     func leave() {
         window?.ignoresMouseEvents = true
         fade(shade, to: 0, 0.16)
-        for part in [bar, tools, label, loupe, front, paper] as [NSView?] { part?.isHidden = true }
+        for part in [bar, tools, label, loupe, front] as [NSView?] { part?.isHidden = true }
         fade(picture, to: 0, 0.16)
     }
     private func fade(_ layer: CALayer, to value: Float, from old: Float? = nil, _ seconds: Double) {
@@ -336,7 +339,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     /// Follows what the tools have changed.
     private func refresh() {
         guard model.phase != .leaving else { return }
-        paper.needsDisplay = true
+        redraw()
         updateShade()
         cursor(at: mouse).set()
     }
@@ -356,26 +359,37 @@ final class CaptureView: NSView, NSTextViewDelegate {
 
     // MARK: Drawing
 
-    /// With marks or a window alone the paper shows the picture again, otherwise the one below is enough.
-    private func paint(_ dirty: CGRect, _ context: CGContext) {
-        guard let area, model.phase != .choosing else { return }
-        let marks = model.drawing.marks.map { mark in draft?.id == mark.id ? draft! : mark }.filter { $0.id != typed?.id }
-        let all = marks + (draft.map { new in marks.contains { $0.id == new.id } ? [] : [new] } ?? [])
-        let part = dirty.intersection(area)
-        guard !part.isEmpty, !all.isEmpty || isWindow else { return }
-        context.clip(to: part)
-        if isWindow {
-            // The place of the window without what was in front of it, dark like everything around.
-            MarkPainter.picture(screen.image, in: CGRect(origin: .zero, size: screen.frame.size), of: context)
-            context.setFillColor(CGColor(gray: 0, alpha: 0.42))
-            context.fill(part)
-        }
-        let whole = Area.snapped(part.insetBy(dx: -1, dy: -1), scale: source.scale).intersection(source.frame)
-        if let piece = source.crop(whole) { MarkPainter.picture(piece, in: whole, of: context) }
-        let pixels = window?.backingScaleFactor ?? 2
-        for mark in all where mark.reach.intersects(part) { MarkPainter.draw(mark, in: context, source: source, pixels: pixels) }
+    /// The marks with the one that changes just now, but without a text that is being typed.
+    private var marks: [Mark] {
+        let known = model.drawing.marks.map { draft?.id == $0.id ? draft! : $0 }.filter { $0.id != typed?.id }
+        return known + (draft.map { new in known.contains { $0.id == new.id } ? [] : [new] } ?? [])
     }
-    private var isWindow = false
+    /// Draws all of the area, or while the mouse moves only the piece that has changed. These are the same pictures that end up in the file,
+    /// so nothing looks different later. Views that draw themselves would keep 40 MB for a big area, also afterwards.
+    private func redraw(_ part: CGRect? = nil) {
+        guard let area, model.phase == .editing, isWindow || !marks.isEmpty else {
+            for layer in [paper, patch] where layer.contents != nil { layer.contents = nil }
+            return
+        }
+        let piece = part.map { Area.snapped($0.intersection(area), scale: source.scale).intersection(area) } ?? area
+        guard !piece.isEmpty else { return }
+        // Another tool or color changes nothing on the paper.
+        if part == nil, paper.contents != nil, paper.frame == area, drawn == marks { patch.contents = nil; return }
+        if part == nil { drawn = marks }
+        let layer = part == nil ? paper : patch
+        layer.contents = MarkPainter.render(piece, marks: marks, source: source)
+        layer.frame = piece
+        if part == nil { patch.contents = nil }
+    }
+    /// Lets go of the pictures at once and not only when macOS finds the time.
+    func clear() {
+        for layer in [picture, paper, patch] { layer.contents = nil }
+        loupe.clear()
+        for part in subviews { part.removeFromSuperview() }
+    }
+    private var isWindow = false { didSet { drawn = [] } }
+    /// What is on the paper now.
+    private var drawn: [Mark] = []
 
     func render() -> CGImage? { area.flatMap { MarkPainter.render($0, marks: model.drawing.marks, source: source) } }
 
@@ -391,7 +405,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         updateShade()
         updateLabel()
         updateTools()
-        paper.needsDisplay = true
+        redraw()
         session?.chosen(on: self, window: window)
     }
     /// The picture of a window alone has arrived. Whoever has changed the area meanwhile wants the screen.
@@ -400,7 +414,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
               abs(CGFloat(image.width) / window.frame.width - source.scale) < 0.1 else { return }
         source = MarkPainter.Source(image: image, frame: area)
         isWindow = true
-        paper.needsDisplay = true
+        redraw()
     }
     private func useScreen() {
         guard isWindow else { return }
@@ -500,7 +514,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         if tool == .number { mark.number = model.drawing.nextNumber }
         draft = mark
         drag = .draw(mark)
-        paper.setNeedsDisplay(mark.reach)
+        redraw(mark.reach)
     }
 
     override func mouseDragged(with event: NSEvent) {
@@ -521,7 +535,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         case .move(let start, let old):
             change(to: Area.moved(old, by: CGSize(width: point.x - start.x, height: point.y - start.y), in: limits))
         case .draw(var mark):
-            let old = mark.reach, first = mark.points[0]
+            let first = mark.points[0]
             switch mark.kind {
             case .number: mark.points = [point]
             case .pen, .marker:
@@ -533,18 +547,24 @@ final class CaptureView: NSView, NSTextViewDelegate {
             }
             draft = mark
             drag = .draw(mark)
-            paper.setNeedsDisplay(old.union(mark.reach))
+            redraw(mark.reach)
         case .shift(let mark, let start):
-            let old = draft?.reach ?? mark.reach, moved = mark.moved(by: CGSize(width: point.x - start.x, height: point.y - start.y))
+            let moved = mark.moved(by: CGSize(width: point.x - start.x, height: point.y - start.y))
             draft = moved
-            paper.setNeedsDisplay(old.union(moved.reach))
+            // The place that it came from has to be drawn as well.
+            redraw(mark.reach.union(moved.reach))
             chosenMark.path = nil
         case nil: break
         }
     }
 
     override func mouseUp(with event: NSEvent) {
-        defer { drag = nil; draft = nil; cursor(at: mouse).set() }
+        defer {
+            drag = nil
+            draft = nil
+            if patch.contents != nil { redraw() }
+            cursor(at: mouse).set()
+        }
         switch drag {
         case .area:
             if let area, area.width >= 3, area.height >= 3 { return choose(area) }
@@ -553,9 +573,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
                 choose(window.frame, window: window)
             } else if !model.reads { choose(bounds) }
         case .grip, .move: updateTools()
-        case .draw(let mark):
-            model.drawing.add(mark)
-            paper.setNeedsDisplay(mark.reach)
+        case .draw(let mark): model.drawing.add(mark)
         case .shift: if let draft { model.drawing.replace(draft) }
         case nil: break
         }
@@ -573,7 +591,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         updateShade()
         updateLabel()
         updateTools()
-        if !model.drawing.marks.isEmpty || old == nil { paper.needsDisplay = true }
+        if area != old { redraw() }
     }
 
     /// Level, upright or exactly in between.
@@ -603,7 +621,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         addSubview(editor, positioned: .above, relativeTo: front)
         restyle(mark.ink, mark.size)
         window?.makeFirstResponder(editor)
-        paper.needsDisplay = true
+        redraw()
     }
     private func restyle(_ ink: Ink, _ size: Mark.Size) {
         guard let editor, var mark = typed else { return }
@@ -636,7 +654,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         editor.removeFromSuperview()
         window?.makeFirstResponder(self)
         if model.drawing.marks.contains(where: { $0.id == mark.id }) { model.drawing.replace(mark) } else { model.drawing.add(mark) }
-        paper.needsDisplay = true
+        redraw()
     }
 
     // MARK: The keyboard
@@ -722,8 +740,8 @@ final class CaptureView: NSView, NSTextViewDelegate {
         let host = LayerView(frame: bounds)
         addSubview(host)
         host.layer?.addSublayer(card)
-        for part in [bar, tools, label, loupe, front, paper] as [NSView?] { part?.isHidden = true }
-        picture.isHidden = true
+        for part in [bar, tools, label, loupe, front] as [NSView?] { part?.isHidden = true }
+        for layer in [picture, paper, patch] { layer.isHidden = true }
         fade(shade, to: 0, 0.26)
         let scale = min(1, 96 / max(area.width, area.height)), end = CGPoint(x: bounds.midX, y: max(8, screen.camera.height * 0.6))
         func animate(_ key: String, _ from: Any, _ to: Any, _ seconds: Double, delay: Double = 0, _ curve: CAMediaTimingFunction) {
@@ -752,21 +770,6 @@ private final class LayerView: NSView {
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
-}
-
-/// Where the marks are drawn. Only what has changed is drawn again.
-private final class PaperView: NSView {
-    var draw: (CGRect, CGContext) -> Void = { _, _ in }
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { false }
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
-    }
-    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-    override func draw(_ dirty: NSRect) { if let context = NSGraphicsContext.current?.cgContext { draw(dirty, context) } }
 }
 
 /// How big the area is, in pixels of the picture.
@@ -857,6 +860,8 @@ private final class LoupeView: NSView {
         label.show((color ?? "") + "  ·  " + tr("C копіює", "C copies"))
         label.setFrameOrigin(CGPoint(x: (frame.width - label.frame.width) / 2, y: 0))
     }
+
+    func clear() { glass.contents = nil }
 
     static func hex(_ image: CGImage, _ x: Int, _ y: Int) -> String? {
         var pixel: [UInt8] = [0, 0, 0, 0]

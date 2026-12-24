@@ -264,7 +264,7 @@ struct ShotSample: View {
 struct ShotSettings: SettingsPart {
     @ObservedObject var hub: Hub
     @ObservedObject var shots: Shots
-    @State private var recording: HotKeys.Name?
+    @StateObject private var listener = KeyListener()
 
     var body: some View {
         ShotLesson()
@@ -313,7 +313,7 @@ struct ShotSettings: SettingsPart {
                 // The same keys can't do two things.
                 for other in [\PanelOptions.Shots.area, \.screen, \.words] where other != path && new.isSet && hub.options.shots[keyPath: other] == new { hub.options.shots[keyPath: other] = .none }
                 hub.options.shots[keyPath: path] = new
-            }), name: name, recording: $recording)
+            }), name: name, listener: listener)
         }
     }
     private func show() {
@@ -330,45 +330,56 @@ struct ShotSettings: SettingsPart {
     }
 }
 
-/// Shows a shortcut and learns a new one. Meanwhile the old ones rest, otherwise they would work instead of being heard.
+/// Hears the next shortcut. Meanwhile the old ones rest, otherwise they would work instead of being heard.
+/// It lets the keys go by itself when its window is closed, or nothing would reach Notchly any more.
+@MainActor
+final class KeyListener: ObservableObject {
+    @Published private(set) var name: HotKeys.Name?
+    private var monitor: Any?
+
+    func start(_ name: HotKeys.Name, _ heard: @escaping (KeyCombo) -> Void) {
+        stop()
+        self.name = name
+        NotificationCenter.default.post(name: .init("NotchlyKeysRest"), object: true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53 { stop() } else if let new = KeyCombo(code: event.keyCode, flags: event.modifierFlags) { heard(new); stop() } else { NSSound.beep() }
+            return nil
+        }
+    }
+    func stop() {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        name = nil
+        NotificationCenter.default.post(name: .init("NotchlyKeysRest"), object: false)
+    }
+    deinit {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        NotificationCenter.default.post(name: .init("NotchlyKeysRest"), object: false)
+    }
+}
+
+/// Shows a shortcut and learns a new one.
 struct KeyRecorder: View {
     @Binding var combo: KeyCombo
     let name: HotKeys.Name
-    @Binding var recording: HotKeys.Name?
-    @State private var monitor: Any?
+    @ObservedObject var listener: KeyListener
 
     var body: some View {
-        let on = recording == name
+        let on = listener.name == name
         HStack(spacing: 6) {
-            Button { on ? stop() : start() } label: {
+            Button { on ? listener.stop() : listener.start(name) { combo = $0 } } label: {
                 Text(on ? tr("Натисни клавіші…", "Press the keys…") : combo.isSet ? combo.label : tr("Не задано", "Not set"))
                     .font(.system(size: 13, weight: .semibold, design: on ? .default : .rounded)).foregroundStyle(on || combo.isSet ? AnyShapeStyle(settingsAccent) : AnyShapeStyle(secondaryText))
                     .padding(.horizontal, 13).frame(minWidth: 86).frame(height: 28)
                     .background(settingsAccent.opacity(on ? 0.2 : 0.1), in: .rect(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(settingsAccent, lineWidth: on ? 1.5 : 0)).contentShape(Rectangle())
             }.buttonStyle(.plain).help(tr("Змінити комбінацію", "Change the shortcut"))
-            Button { combo = .none; stop() } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(secondaryText) }
+            Button { listener.stop(); combo = .none } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(secondaryText) }
                 .buttonStyle(.plain).opacity(combo.isSet ? 1 : 0).disabled(!combo.isSet).help(tr("Прибрати комбінацію", "Remove the shortcut")).accessibilityLabel(tr("Прибрати комбінацію", "Remove the shortcut"))
-        }
-        .onDisappear(perform: stop)
-        .onChange(of: recording) { _, now in if now != name { listen(false) } }
-    }
-    private func start() {
-        recording = name
-        listen(true)
-    }
-    private func stop() {
-        if recording == name { recording = nil }
-        listen(false)
-    }
-    private func listen(_ on: Bool) {
-        if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
-        NotificationCenter.default.post(name: .init("NotchlyKeysRest"), object: on || recording != nil)
-        guard on else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            if event.keyCode == 53 { stop() } else if let new = KeyCombo(code: event.keyCode, flags: event.modifierFlags) { combo = new; stop() } else { NSSound.beep() }
-            return nil
-        }
+        }.onDisappear(perform: listener.stop)
     }
 }
 
