@@ -38,6 +38,36 @@ struct DockInterfaceTests {
         win.close()
         turn(0.015)
     }
+    static func reportChecks(_ hub:Hub) throws {
+        var report = SupportReport.capture(hub)
+        report.monitors = [.init(width:1440,height:900,scale:2,notch:true)]
+        report.version = "2.0.0";report.build = "22";report.preview = true
+        report.accessibility = false;report.screenCapture = false
+        let file = output.appendingPathComponent("Notchly-report.txt")
+        try report.write(to:file,includeAccess:false)
+        let text = try String(contentsOf:file,encoding:.utf8)
+        precondition(text == report.text(includeAccess:false) && text.contains("1440"))
+        precondition(!text.contains("/") && !text.contains("Accessibility") && !text.contains("Screen Recording"))
+        precondition(!text.contains(hub.dock.options.active.name))
+        try render(SupportReportView(report:report,includeAccess:true),"support-local",.init(width:546,height:446))
+        report.version = "/Users/private/Documents"
+        report.build = "https://example.com"
+        let redacted = report.text(includeAccess:true)
+        precondition(!redacted.contains("/") && redacted.contains("Accessibility"))
+        for name in MenuBarFace.marks { precondition(MenuBarFace.mark(name) != nil,"Unknown menu mark \(name)") }
+        var options = hub.options.menuBar
+        let expected = MenuBarFace.image(options:options,load:nil).size
+        options.symbol = "a.name.that.does.not.exist"
+        precondition(MenuBarFace.mark(options.symbol) == nil && MenuBarFace.image(options:options,load:nil).size == expected)
+        options.symbol = "camera.viewfinder"
+        let sample = MenuBarFace.image(options:options,load:nil)
+        precondition(sample.size == expected && sample.tiffRepresentation != nil)
+        try render(VStack(spacing:12) {
+            Image(nsImage:sample)
+            MenuMarkPicker(options:.constant(options))
+        }.padding(14),"support-icons",.init(width:408,height:128))
+        print("Local-only report, consent for status, supported symbols, unknown-symbol fallback and stable status width passed")
+    }
     static func iconChecks(_ hub:Hub,_ store:DockStore) throws {
         let apps = DockStore.apps
         let path = apps[0]
@@ -364,6 +394,7 @@ struct DockInterfaceTests {
         let userStore = DockStore(defaults:preferences)
         userStore.options.enabled = true
         try iconChecks(hub,userStore)
+        try reportChecks(hub)
         try userStore.local.registerInbox("preview-build")
         userStore.local.customize("preview-build",name:"Build",seconds:nil,width:2)
         let feed = userStore.local.find("preview-build")!

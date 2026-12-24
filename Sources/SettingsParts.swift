@@ -272,6 +272,10 @@ struct MenuBarDesign: SettingsPart {
             }
             divider
             toggle(tr("Значок Notchly", "Notchly icon"), $options.icon)
+            if options.icon {
+                divider
+                MenuMarkPicker(options:$options)
+            }
             if options.hidesIcons {
                 divider
                 row(tr("Кнопка прихованих значків", "Drawer button")) {

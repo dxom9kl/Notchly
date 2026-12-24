@@ -405,7 +405,19 @@ final class IslandController: NSObject {
         }
         updateSize()
         fit(hub.size)
-        panel.orderFrontRegardless()
+        updateIdlePanel()
+    }
+
+    /// Explicit commands and a selected HUD can always open the panel. When
+    /// it returns to rest, remove the entire hit-test window as well.
+    private func updateIdlePanel() {
+        let wanted = hub.open || hub.card != nil || hub.options.behavior.showsIdleNotch
+        if wanted {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        } else {
+            hoverTask?.cancel()
+            if panel.isVisible { panel.orderOut(nil) }
+        }
     }
 
     @objc private func rest() {
@@ -441,6 +453,7 @@ final class IslandController: NSObject {
         startSources()
         bottom.refresh()
         updateSize()
+        updateIdlePanel()
         if hub.open || hub.card != nil {
             pendingShrink?.cancel()
             pendingShrink = nil
@@ -520,7 +533,7 @@ final class IslandController: NSObject {
     func hoverBegan() {
         questionExit?.cancel()
         if hub.card?.kind == .question { return }
-        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.hover else { return }
+        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.showsIdleNotch, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
@@ -974,6 +987,7 @@ final class IslandController: NSObject {
             guard let self, !hub.open else { return }
             fit(hub.smallSize)
             resize = nil
+            updateIdlePanel()
             if !containsMouse() { ignoreHover = false }
         }
         resize = work

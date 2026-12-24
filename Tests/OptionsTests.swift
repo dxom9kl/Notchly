@@ -98,6 +98,9 @@ struct OptionsTests {
         // The numbers come and go with the hidden icons. What the user changes stays for each of the two states.
         precondition(options.menuBar == .init() && options.menuBar.icon && !options.menuBar.monitor)
         precondition(!options.menuBar.hideDuringMicrophone)
+        precondition(options.menuBar.symbol == nil && options.behavior.showsIdleNotch)
+        options.menuBar.symbol = "rectangle.dashed"
+        options.behavior.showsIdleNotch = false
         options.menuBar.hideDuringMicrophone = true
         options.menuBar.hidesIcons = true
         precondition(options.menuBar.monitor)

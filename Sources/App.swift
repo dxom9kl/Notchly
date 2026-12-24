@@ -36,7 +36,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         makeMenu()
         setupHotKeys()
         if pendingFiles.isEmpty {
-            controller.expand(nil, for: 8)
+            if controller.hub.options.behavior.showsIdleNotch { controller.expand(nil, for: 8) }
         } else {
             let batch = pendingFiles
             pendingFiles.removeAll()
@@ -86,13 +86,18 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if !rests { hub.dock.utilityConflicts = conflicts }
         }.store(in:&observations)
-        let extras = hub.studio.$options.map(\.bindings).removeDuplicates()
+        let extras = hub.studio.$options.map { $0.shortcutsEnabled ? $0.bindings:nil }.removeDuplicates()
         shots.combineLatest(extras,resting).receive(on: DispatchQueue.main).sink { [weak self] options, keys, rests in
             guard let self else { return }
             var refused = Set<HotKeys.Name>(),extra = Set<StudioCommand>()
             // Release the whole set before installing swaps, even during import.
             StudioCommand.allCases.forEach { self.hotKeys.remove($0.binding) }
             if rests { return }
+            guard let keys else {
+                hub.refusedKeys = [];hub.studio.refused = []
+                refreshMenus()
+                return
+            }
             for command in StudioCommand.allCases {
                 let combo:KeyCombo
                 switch command {
@@ -249,7 +254,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shot = quickMenu.addItem(withTitle: tr("Зняти область екрана", "Capture an area"), action: #selector(captureArea), keyEquivalent: "")
         shot.target = self
         shot.image = NSImage(systemSymbolName: SectionID.shots.glyph, accessibilityDescription: nil)
-        if let (key, flags) = controller.hub.options.shots.area.menuKey { (shot.keyEquivalent, shot.keyEquivalentModifierMask) = (key, flags) }
+        if controller.hub.studio.options.shortcutsEnabled,let (key, flags) = controller.hub.options.shots.area.menuKey { (shot.keyEquivalent, shot.keyEquivalentModifierMask) = (key, flags) }
         let item = quickMenu.addItem(withTitle:tr("Студія","Studio","Студия"),action:nil,keyEquivalent:"")
         item.image = NSImage(systemSymbolName:"rectangle.stack.fill",accessibilityDescription:nil)
         let menu = NSMenu()
@@ -261,7 +266,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 entry.representedObject = command.rawValue
                 entry.target = self
                 entry.image = NSImage(systemSymbolName:command.symbol,accessibilityDescription:nil)
-                if !hub.studio.refused.contains(command),let (key,flags) = hub.combo(command).menuKey {
+                if hub.studio.options.shortcutsEnabled,!hub.studio.refused.contains(command),let (key,flags) = hub.combo(command).menuKey {
                     (entry.keyEquivalent,entry.keyEquivalentModifierMask) = (key,flags)
                 }
             }

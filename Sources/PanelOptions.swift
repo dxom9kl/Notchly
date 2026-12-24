@@ -101,6 +101,7 @@ struct PanelOptions: Equatable {
     struct Behavior: Codable, Equatable {
         static let opening = 0.0 ... 600.0
         static let closing = 150.0 ... 1500.0
+        var showsIdleNotch = true
         var hover = true
         var openMS = 160.0
         var closeMS = 420.0
@@ -184,8 +185,9 @@ struct PanelOptions: Equatable {
         var hidesIcons = false
         /// Opt in to the visible Notchly microphone indicator during audio calls.
         var hideDuringMicrophone = false
-        /// Shows the hamster.
+        /// The default mark is the hamster. An optional system symbol can replace it.
         var icon = true
+        var symbol:String?
         // The numbers take the place of hidden icons. Beside visible ones there is often no room for them.
         private var numbersAlone = true, numbersBeside = false
         /// Shows the load of the processor, memory and the temperature.
@@ -407,6 +409,7 @@ extension PanelOptions.Appearance {
 extension PanelOptions.Behavior {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let saved = try? values.decode(Bool.self,forKey:.showsIdleNotch) { showsIdleNotch = saved }
         hover = try values.decode(Bool.self, forKey: .hover)
         openMS = try values.decode(Double.self, forKey: .openMS)
         closeMS = try values.decode(Double.self, forKey: .closeMS)
@@ -461,6 +464,7 @@ extension PanelOptions.MenuBar {
         hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
         if let saved = try? values.decode(Bool.self, forKey: .hideDuringMicrophone) { hideDuringMicrophone = saved }
         icon = try values.decode(Bool.self, forKey: .icon)
+        if let saved = try? values.decode(String.self,forKey:.symbol),saved.utf8.count <= 96 { symbol = saved }
         if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
         if let saved = try? values.decode(Face.self, forKey: .face) { face = saved }
         if let saved = try? values.decode(Trigger.self, forKey: .trigger) { trigger = saved }

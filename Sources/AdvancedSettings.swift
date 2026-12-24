@@ -578,6 +578,12 @@ struct SettingsView: SettingsPart {
     private var behavior: some View {
         Group {
             group {
+                toggle(tr("Показувати чолку у спокої","Show the idle notch","Показывать чёлку в покое"),
+                       $hub.options.behavior.showsIdleNotch,
+                       tr("Коли панель прихована, викликай її з меню, Dock або клавіатури. Індикатори працюють окремо.",
+                          "Open the hidden panel from the menu, Dock or keyboard. Indicators work independently.",
+                          "Скрытую панель можно открыть из меню, Dock или с клавиатуры. Индикаторы работают отдельно."))
+                divider
                 row(tr("Початкова вкладка", "Start page")) {
                     Picker(tr("Початкова вкладка", "Start page"), selection: $hub.options.behavior.startPage) {
                         Text(tr("Остання відкрита", "Last opened")).tag(SectionID?.none)
@@ -595,11 +601,11 @@ struct SettingsView: SettingsPart {
                           "A light tap of the trackpad when the panel opens on hover, when the bubble comes and when a file is over it."))
             }
             group {
-                toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover,
-                       tr("Чолку завжди можна відкрити кліком.", "You can always click the notch to open it."))
+                toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover)
+                    .disabled(!hub.options.behavior.showsIdleNotch)
                 divider
                 liveSlider(.opening)
-                    .disabled(!hub.options.behavior.hover).opacity(hub.options.behavior.hover ? 1 : 0.45)
+                    .disabled(!hub.options.behavior.showsIdleNotch || !hub.options.behavior.hover).opacity(hub.options.behavior.hover && hub.options.behavior.showsIdleNotch ? 1 : 0.45)
                 divider
                 liveSlider(.closing)
             }
@@ -815,7 +821,9 @@ struct SettingsView: SettingsPart {
                        Binding(get: { updates.automatic }, set: updates.setAutomatic),
                        tr("Щогодини. Ти обираєш, коли встановити оновлення.",
                           "Checks hourly. You choose when to install."))
+                    .disabled(DockStore.preview)
             }
+            SupportReportButton(hub:hub)
             group {
                 row(tr("Відкрити або згорнути панель", "Toggle panel")) {
                     Text(hub.shortcut ? "⌃  ⌥  O" : tr("Рядок меню", "Menu bar")).foregroundStyle(settingsAccent)

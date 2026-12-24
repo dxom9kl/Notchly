@@ -221,9 +221,15 @@ struct StudioSettings:SettingsPart {
     }
     @ViewBuilder private var commands:some View {
         group {
+            toggle(tr("Глобальні клавіші Студії","Global Studio shortcuts","Глобальные сочетания Studio"),flag("shortcuts",true),
+                   tr("При вимкненні всі призначення залишаться. Команди доступні в меню й у Dock.",
+                      "Turn off shortcuts without losing your assignments. Commands remain in the menu and Dock.",
+                      "Сочетания сохранятся. Команды останутся в меню и Dock."))
+        }
+        group {
             ForEach(StudioCommand.allCases) { command in
                 if command != .region { divider }
-                let taken = center.refused.contains(command) || hub.combo(command).belongsToSystem
+                let taken = center.options.shortcutsEnabled && (center.refused.contains(command) || hub.combo(command).belongsToSystem)
                 row(command.title,taken ? tr("Цю комбінацію вже займає macOS або інша програма.","macOS or another app already uses these keys."):nil) {
                     KeyRecorder(combo:.init(get:{ hub.combo(command) },set:{ hub.assign($0,to:command) }),
                                 name:command.binding,listener:listener)

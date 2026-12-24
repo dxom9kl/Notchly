@@ -138,6 +138,7 @@ struct StudioOptions:Codable,Equatable {
     var colors:[UInt32]?
     var styles = [String:StudioStyle]()
     var options = [String:String]()
+    var shortcutsEnabled:Bool { flag("shortcuts",true) }
     var online = false
     var urls = false
     var delay:Int = 0
@@ -205,7 +206,7 @@ struct StudioOptions:Codable,Equatable {
     }
     var undoIndex:Int { StudioSkin.undoLetters.firstIndex(of:options["undo"] ?? "") ?? 0 }
 
-    static let portable:Set<String> = ["upload.hidden","undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
+    static let portable:Set<String> = ["upload.hidden","shortcuts","undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
         "snap","guide","shade","thumb.corner","thumb.size","thumb.seconds","thumb.stack","thumb.fit","thumb.show",
         "scroll.auto","scroll.speed","scroll.maximum","film.fps","film.count","film.cursor","film.click","film.scale",
         "film.keystrokeStyle","film.codec","film.quality","film.start","skin","skin.accent","skin.canvas","skin.panel"]
