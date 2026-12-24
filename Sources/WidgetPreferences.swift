@@ -9,9 +9,9 @@ struct InputSafetySettings: SettingsPart {
     @ObservedObject var input:InputSafety
     private var detail:String {
         if input.gate.settings {
-            return tr("Закрий Системні параметри. Поки вони відкриті, клавішами керує macOS.",
-                      "Quit System Settings to continue. macOS handles keys while it is open.",
-                      "Заверши «Системные настройки». Пока они открыты, клавишами управляет macOS.")
+            return tr("Поки Системні параметри попереду, клавішами керує macOS.",
+                      "macOS handles these keys while System Settings is in front.",
+                      "Пока «Системные настройки» впереди, клавишами управляет macOS.")
         }
         if input.gate.interrupted {
             return tr("Клавіші повернуто macOS. Після перевірки доступу їх можна ввімкнути вручну.",
@@ -24,9 +24,9 @@ struct InputSafetySettings: SettingsPart {
                       "Для замены индикаторов и ⌘Tab нужен универсальный доступ. ⌥Tab работает отдельно.")
         }
         if input.keeps {
-            return tr("Гучність, яскравість і ⌘Tab. Чекає, поки відкриті Системні параметри. ⌥Tab працює окремо.",
-                      "Volume, brightness and ⌘Tab. Pauses while System Settings is open. ⌥Tab works independently.",
-                      "Громкость, яркость и ⌘Tab. Ждёт, пока открыты «Системные настройки». ⌥Tab работает отдельно.")
+            return tr("Гучність, яскравість і ⌘Tab. Чекає, поки Системні параметри попереду. ⌥Tab працює окремо.",
+                      "Volume, brightness and ⌘Tab. Pauses while System Settings is in front. ⌥Tab works independently.",
+                      "Громкость, яркость и ⌘Tab. Ждёт, пока «Системные настройки» впереди. ⌥Tab работает отдельно.")
         }
         return tr("Гучність, яскравість і ⌘Tab. Вимкнеться після виходу з Notchly або відкриття Системних параметрів. ⌥Tab працює окремо.",
                   "Volume, brightness and ⌘Tab. Turns off when you quit Notchly or open System Settings. ⌥Tab works independently.",

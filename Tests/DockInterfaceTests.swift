@@ -33,11 +33,41 @@ struct DockInterfaceTests {
         host.cacheDisplay(in:host.bounds,to:rep)
         guard let bytes = rep.representation(using:.png,properties:[:]),bytes.count > 700 else { fatalError("empty \(key)") }
         try bytes.write(to:output.appendingPathComponent(key+".png"))
+        let unreachable = covered(host)
+        precondition(unreachable.isEmpty,"\(key): something invisible takes the clicks from \(unreachable)")
         count += 1
         print("✓",key,Int(host.bounds.width),Int(host.bounds.height))
         win.contentView = nil
         win.close()
         turn(0.015)
+    }
+    /// Switches, lists and buttons that can be seen but not clicked, because something lies above them.
+    /// SwiftUI cuts only what people see: a picture that is bigger than its card still takes the mouse from everything around it.
+    static func covered(_ host:NSView) -> [String] {
+        var views = [host],next = 0
+        while next < views.count { views += views[next].subviews; next += 1 }
+        return views.compactMap { $0 as? NSControl }.filter { control in
+            guard control.isEnabled,!control.isHiddenOrHasHiddenAncestor,!(control is NSScroller),(control as? NSTextField)?.isEditable != false,
+                  !(control.superview is NSControl),control.bounds.width > 5,control.bounds.height > 5 else { return false }
+            // SwiftUI takes the clicks on a checkbox itself, together with those on its words.
+            if String(describing:type(of:control)).hasPrefix("FocusRing") { return false }
+            let middle = CGPoint(x:control.bounds.midX,y:control.bounds.midY)
+            guard control.visibleRect.contains(middle),let frame = host.superview else { return false }
+            return host.hitTest(frame.convert(middle,from:control)).map { $0 === control || $0.isDescendant(of:control) } != true
+        }.map { "\(type(of:$0)) \($0.accessibilityLabel() ?? "") \(host.convert($0.bounds,from:$0))" }
+    }
+    static func verifyCovers() {
+        func look(_ height:CGFloat) -> Int {
+            let host = NSHostingView(rootView:VStack(spacing:0) {
+                Toggle("",isOn:.constant(true)).toggleStyle(.switch).labelsHidden().frame(height:40)
+                ZStack { Color.blue; Circle().frame(width:height,height:height) }.frame(height:60).clipShape(Rectangle())
+            }.frame(width:200,height:200))
+            let win = NSWindow(contentRect:CGRect(x:0,y:0,width:200,height:200),styleMask:.borderless,backing:.buffered,defer:false)
+            win.isReleasedWhenClosed = false; win.contentView = host; win.display(); turn(0.05); host.layoutSubtreeIfNeeded()
+            defer { win.contentView = nil; win.close() }
+            return covered(host).count
+        }
+        precondition(look(50) == 0 && look(180) == 1,"The check for covered controls has to see a cover")
     }
     /// Feed only our own rendered fixtures to preview cards. This never
     /// turns on screen recording, takes a system screenshot or asks for AX.
@@ -1205,6 +1235,7 @@ struct DockInterfaceTests {
             load.temperature = 58
             return load
         })
+        verifyCovers()
         let store = hub.dock
         store.options = DockOptions(applications:DockStore.apps)
         store.options.enabled = true

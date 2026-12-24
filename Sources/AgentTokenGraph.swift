@@ -105,7 +105,7 @@ struct AgentModelTotals:View {
                     }
                 }.padding(.top,4)
             } label: {
-                Text(tr("За моделями","By model","По моделям")).font(.callout)
+                GroupLabel(text:tr("За моделями","By model","По моделям"),isOpen:$expanded).font(.callout)
             }
         }
     }

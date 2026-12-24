@@ -179,14 +179,15 @@ struct StudioSettings:SettingsPart {
             divider
             row(tr("Затемнення","Dimming","Затемнение")) { percent(number("dim",0.42,0...0.92),0...0.92) }
             divider
-            DisclosureGroup(tr("Курсор, лупа й напрямні","Pointer, magnifier and guides","Курсор, лупа и направляющие"),isExpanded:$more) {
+            DisclosureGroup(isExpanded:$more) {
                 toggle(tr("Покажи курсор на знімку","Include pointer","Показывать курсор на снимке"),flag("cursor"))
                 toggle(tr("Сховати значки стільниці","Hide desktop icons","Скрывать значки рабочего стола"),flag("noDesktop"))
                 toggle(tr("Сховати Dock Notchly","Hide Notchly’s Dock","Скрывать Dock Notchly"),flag("noDock"))
                 toggle(tr("Лупа","Magnifier","Лупа"),flag("loupe",true))
                 toggle(tr("Сітка","Grid","Сетка"),flag("crosshair"))
                 toggle(tr("Панель команд","Command bar","Панель команд"),flag("guide",true))
-            }.padding(.vertical,13)
+            } label: { GroupLabel(text:tr("Курсор, лупа й напрямні","Pointer, magnifier and guides","Курсор, лупа и направляющие"),isOpen:$more) }
+            .padding(.vertical,13)
         }
         heading(tr("Після знімка","Afterwards"))
         group {

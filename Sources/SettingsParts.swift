@@ -29,6 +29,17 @@ extension HomeBlock {
     }
 }
 
+/// The words of a group that opens. macOS opens it only with the small arrow beside them, and nobody aims at that.
+struct GroupLabel: View {
+    let text: String
+    @Binding var isOpen: Bool
+
+    var body: some View {
+        Text(text).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            .onTapGesture { withAnimation { isOpen.toggle() } }
+    }
+}
+
 /// Puts a part on Home or takes it away.
 struct HomeBlockTile: View {
     @Binding var home: PanelOptions.Home

@@ -18,7 +18,7 @@ struct IconGrid:SettingsPart {
                 Text(tr("У Dock","In Dock","В Dock")).tag(0)
                 Text(tr("Усі","All","Все")).tag(1)
                 Text(tr("Змінені","Changed","Изменённые")).tag(2)
-            }.labelsHidden().pickerStyle(.segmented).frame(minWidth:242,maxWidth:302)
+            }.labelsHidden().pickerStyle(.segmented).frame(minWidth:242,maxWidth:302,alignment:.leading)
             HStack(spacing:5) {
                 Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
                 TextField(tr("Пошук","Search","Поиск"),text:$query).textFieldStyle(.plain)
@@ -196,7 +196,7 @@ struct IconEditor:View {
             }
             Picker("",selection:bind(\.tile)) {
                 ForEach(IconStamp.Tile.allCases,id:\.self) { tile in Image(systemName:tile.glyph).tag(tile) }
-            }.pickerStyle(.segmented).labelsHidden().frame(width:129)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize()
             Toggle(tr("Блиск","Gloss","Блик"),isOn:bind(\.shine)).disabled(value.tile == .clear)
             Toggle(tr("Край","Border","Контур"),isOn:bind(\.border))
         }.controlSize(.small)

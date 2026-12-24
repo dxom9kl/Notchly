@@ -18,9 +18,12 @@ struct DockHero: View {
     var body: some View {
         ZStack(alignment:.topLeading) {
             Color(dock:0x11162c)
-            gradient
-            Circle().fill(LinearGradient(colors:[Color.white.opacity(0.15),.clear],startPoint:.topLeading,endPoint:.bottom))
-                .frame(width:320,height:320).offset(x:137,y:18)
+            // The circle is bigger than the card. As a part of the stack it made everything as high as itself:
+            // the title was cut off, and what nobody saw covered the buttons above.
+            gradient.overlay(alignment:.topLeading) {
+                Circle().fill(LinearGradient(colors:[Color.white.opacity(0.15),.clear],startPoint:.topLeading,endPoint:.bottom))
+                    .frame(width:320,height:320).offset(x:137,y:18)
+            }.allowsHitTesting(false)
             VStack(spacing:0) {
                 HStack {
                     Image(systemName:p.symbol)
@@ -34,7 +37,7 @@ struct DockHero: View {
                 Spacer()
             }
         }.frame(height:140)
-            .clipShape(RoundedRectangle(cornerRadius:19,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius:19,style:.continuous)).contentShape(Rectangle())
             .overlay(RoundedRectangle(cornerRadius:19).strokeBorder(.white.opacity(0.12)))
             .onHover { over = $0 }.animation(reduce ? nil:.easeInOut(duration:0.22),value:theme)
     }
@@ -99,7 +102,7 @@ struct DockWorkshop: SettingsPart {
             Picker("",selection:$page) {
                 Text(tr("Набори","Sets","Наборы")).tag(0)
                 Text(tr("Програми","Apps","Приложения")).tag(1)
-            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:242)
+            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:242,alignment:.leading)
             Spacer(minLength:8)
             if editingName,let pack = current {
                 TextField("",text:$rename).focused($focus).frame(maxWidth:200).textFieldStyle(.roundedBorder)
@@ -186,7 +189,7 @@ struct DockWorkshop: SettingsPart {
                 VStack(spacing:6) {
                     Image(systemName:"plus").font(.system(size:19,weight:.medium)).frame(height:52)
                     Text(tr("Новий набір","New icon pack","Новый набор")).font(.system(size:12))
-                }.frame(maxWidth:.infinity).padding(5)
+                }.frame(maxWidth:.infinity).padding(5).contentShape(Rectangle())
                     .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.secondary.opacity(0.38),style:StrokeStyle(lineWidth:1,dash:[4,3])))
             }.buttonStyle(DockPressStyle()).foregroundStyle(.secondary)
         }
