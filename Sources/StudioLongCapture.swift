@@ -102,6 +102,13 @@ final class StudioLongCapture {
     private var lastEvent = Date.distantPast
     private var still = 0,misses = 0
     private var closed = false
+    var accessPaused = false {
+        didSet {
+            guard accessPaused,!closed,status.automatic else { return }
+            timer?.cancel()
+            stopOn(SurfaceError.denied.localizedDescription)
+        }
+    }
     var completion:(CGImage?,Bool)->Void = { _,_ in }
     var failed:(String)->Void = { _ in }
     init?(_ selection:StudioSelection,options:StudioOptions) {
@@ -196,6 +203,7 @@ final class StudioLongCapture {
         timer = nil
     }
     private func automatic(_ active:Bool) {
+        if active && accessPaused { stopOn(SurfaceError.denied.localizedDescription);return }
         if active && !AXIsProcessTrusted() {
             status.message = tr("Дозволь універсальний доступ або гортай вручну.","Allow Accessibility or scroll manually.",
                                 "Разреши универсальный доступ или прокручивай вручную.")
@@ -215,7 +223,7 @@ final class StudioLongCapture {
             defer { timer = nil }
             while !closed,!Task.isCancelled {
                 if status.automatic {
-                    guard target.advance() else { stopOn(SurfaceError.target.localizedDescription);return }
+                    guard !accessPaused,target.advance() else { stopOn(SurfaceError.target.localizedDescription);return }
                     do { try await Task.sleep(for:.milliseconds([740,440,320,235][status.speed])) }
                     catch { return }
                 } else {

@@ -225,10 +225,10 @@ final class CaptureSession {
         if model.command != nil {
             // Keep the frame as it was at shortcut time for transient menus,
             // clipped windows, repeat capture and a visible pointer.
-            if let window,!window.clipped,window.pid != 0,!model.settings.flag("cursor"),
+            if let window,window.canIsolate,!model.settings.flag("cursor"),
                model.command?.recording != true,model.command != .scroll {
                 Task { [weak self,weak view] in
-                    let image = await self?.source.window(window.id)
+                    let image = await self?.source.window(window)
                     guard let self,!over,loading == token,let view,view.area != nil else { return }
                     if let image { view.use(image,of:window) }
                     if ready { act(.done) }
@@ -236,11 +236,13 @@ final class CaptureSession {
             } else if ready { act(.done) }
             return
         }
-        guard let window else { if ready { act(.done) }; return }
+        guard let window,window.canIsolate,!model.settings.flag("cursor") else { if ready { act(.done) }; return }
         // A window alone looks better than a piece of the screen.
         Task { [weak self, weak view] in
-            if let image = await self?.source.window(window.id) { view?.use(image, of: window) }
-            if ready { self?.act(.done) }
+            let image = await self?.source.window(window)
+            guard let self,!over,loading == token,let view,view.area != nil else { return }
+            if let image { view.use(image, of:window) }
+            if ready { act(.done) }
         }
     }
     func picked(color hex: String) { finish { self.color(hex) } }

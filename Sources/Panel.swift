@@ -280,6 +280,7 @@ final class IslandController: NSObject {
         input.recheck = { [weak self] in self?.hub.tray.checkAccess() }
         input.onChange = { [weak self] state in
             self?.hub.volume.inputAllowed = state.open
+            self?.studioOperation.scrolling?.accessPaused = state.pausesAccessibility
             if state.pausesAccessibility { self?.studioOperation.films?.recorder?.stopShortcutLabels() }
         }
         input.start()

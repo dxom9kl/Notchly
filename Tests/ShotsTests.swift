@@ -106,6 +106,20 @@ struct ShotsTests {
         }
         let list = ScreenShooter.windowList([window(1, layer: 101), window(2, layer: 25), window(3), window(4, layer: 20), window(5, pid: 77), window(6, alpha: 0), window(7, CGRect(x: 0, y: 0, width: 20, height: 20)), window(8, layer: 3)], own: 77)
         precondition(list.map(\.id) == [1, 3, 8] && list[1].app == "App 3")
+        precondition(list.map(\.canIsolate) == [false,true,false])
+        var spotlight = window(11,layer:25)
+        spotlight[kCGWindowOwnerName as String] = "Spotlight"
+        let search = ScreenShooter.windowList([spotlight,window(12,layer:25)],own:77)
+        precondition(search.count == 1 && search.first?.transient == true && search.first?.canIsolate == false)
+        for overlay in [list[0],search[0],list[2]] {
+            precondition(!overlay.matches(overlay.pid,size:overlay.frame.size))
+        }
+        var normal = list[1]
+        precondition(normal.matches(normal.pid,size:normal.frame.size))
+        precondition(!normal.matches(normal.pid+1,size:normal.frame.size))
+        precondition(!normal.matches(normal.pid,size:.init(width:199,height:301)))
+        normal.clipped = true
+        precondition(!normal.matches(normal.pid,size:normal.frame.size))
 
         // Files: a name of their own, nothing is written over, and the density of the display.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NotchlyShots-\(UUID().uuidString)/New")

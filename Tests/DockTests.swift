@@ -12,6 +12,16 @@ struct DockTests {
         var o = DockOptions(applications: apps)
         precondition(!o.enabled && o.shows(screen: "1", main: true, builtIn: false))
         o.enabled = true
+        var saved = o
+        saved.setFlag("dock.system",true)
+        saved.setFlag("windows.switcher",true)
+        let previous = saved
+        saved.beginSession(preview:false)
+        precondition(saved == previous)
+        saved.beginSession(preview:true)
+        precondition(!saved.flag("dock.system") && saved.flag("windows.switcher") && saved.profiles == previous.profiles)
+        saved.setFlag("dock.system",true)
+        precondition(saved == previous)
         var markers = o
         markers.marker = .windows
         markers.tint = "ef4325"

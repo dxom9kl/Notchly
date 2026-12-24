@@ -176,6 +176,7 @@ extension IslandController {
             guard let session = StudioLongCapture(selection,options:prefs) else {
                 center.note(SurfaceError.scroll.localizedDescription);return
             }
+            session.accessPaused = hub.inputSafety.gate.pausesAccessibility
             studioOperation.scrolling = session
             session.completion = { [weak self,weak center,scale=selection.scale] image,copy in
                 self?.studioOperation.scrolling = nil

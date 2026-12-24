@@ -11,6 +11,11 @@ struct FrozenScreen {
         let app: String
         var pid:pid_t = 0
         var clipped = false
+        var transient = false
+        var canIsolate:Bool { pid > 0 && !transient && !clipped }
+        func matches(_ process:pid_t?,size:CGSize) -> Bool {
+            canIsolate && pid == process && abs(frame.width-size.width) < 1 && abs(frame.height-size.height) < 1
+        }
     }
     let image: CGImage
     /// Where the display is, in the coordinates of AppKit.
@@ -30,7 +35,7 @@ struct ShotSource {
     var freeze: @MainActor (_ without: Set<CGWindowID>) async throws -> [FrozenScreen] = ScreenShooter.freeze
     var configured: (@MainActor (Set<CGWindowID>,Bool,Bool) async throws -> [FrozenScreen])?
     /// One window alone, with its round corners and without anything that lies above it.
-    var window: (CGWindowID) async -> CGImage? = ScreenShooter.window
+    var window: (FrozenScreen.Window) async -> CGImage? = ScreenShooter.window
     var words: (CGImage) async -> String = TextReader.words
 }
 
@@ -54,7 +59,7 @@ enum ScreenShooter {
                       let display = content.displays.first(where: { $0.displayID == id }) else { continue }
                 let frame = screen.frame, area = CGRect(x: frame.minX, y: top - frame.maxY, width: frame.width, height: frame.height)
                 let near = windows.filter { $0.frame.intersects(area) }
-                    .map { FrozenScreen.Window(id: $0.id, frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY).intersection(CGRect(origin: .zero, size: area.size)), app: $0.app,pid:$0.pid,clipped:!area.contains($0.frame)) }
+                    .map { FrozenScreen.Window(id: $0.id, frame: $0.frame.offsetBy(dx: -area.minX, dy: -area.minY).intersection(CGRect(origin: .zero, size: area.size)), app: $0.app,pid:$0.pid,clipped:!area.contains($0.frame),transient:$0.transient) }
                 var camera = CGSize.zero
                 if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, screen.safeAreaInsets.top > 0 {
                     camera = CGSize(width: right.minX - left.maxX, height: screen.safeAreaInsets.top)
@@ -84,9 +89,11 @@ enum ScreenShooter {
         return setup
     }
 
-    static func window(_ id: CGWindowID) async -> CGImage? {
-        guard let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
-              let window = content.windows.first(where: { $0.windowID == id }) else { return nil }
+    static func window(_ target:FrozenScreen.Window) async -> CGImage? {
+        guard target.canIsolate,
+              let content = try? await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true),
+              let window = content.windows.first(where: { $0.windowID == target.id }),
+              target.matches(window.owningApplication?.processID,size:window.frame.size) else { return nil }
         let filter = SCContentFilter(desktopIndependentWindow: window), setup = setup(filter, window.frame.size)
         setup.ignoreShadowsSingleWindow = true
         setup.shouldBeOpaque = false
@@ -97,13 +104,18 @@ enum ScreenShooter {
     /// Windows that somebody can mean with a click, in points from the upper left corner of the first display.
     static func windowList(_ list: [[String: Any]], own: pid_t = getpid()) -> [FrozenScreen.Window] {
         list.compactMap { window in
+            let app = window[kCGWindowOwnerName as String] as? String ?? ""
+            let spotlight = app == "Spotlight" || app == "Spotlight UI"
             guard let id = window[kCGWindowNumber as String] as? CGWindowID, let layer = window[kCGWindowLayer as String] as? Int,
                   // Ordinary and floating windows, dialogs and open menus. The menu bar and the Dock are layers over the whole display.
-                  (0 ... 19).contains(layer) || layer == 101, window[kCGWindowOwnerPID as String] as? pid_t != own,
+                  (0 ... 19).contains(layer) || layer == 101 || (spotlight && layer >= 0), window[kCGWindowOwnerPID as String] as? pid_t != own,
                   window[kCGWindowAlpha as String] as? Double ?? 1 > 0.1,
                   let frame = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }),
                   frame.width >= 40, frame.height >= 24 else { return nil }
-            return FrozenScreen.Window(id: id, frame: frame, app: window[kCGWindowOwnerName as String] as? String ?? "",pid:window[kCGWindowOwnerPID as String] as? pid_t ?? 0)
+            // A menu can disappear as soon as the picker takes focus.
+            // Keep the frozen pixels for overlays, even if macOS reuses the ID.
+            return FrozenScreen.Window(id:id,frame:frame,app:app,pid:window[kCGWindowOwnerPID as String] as? pid_t ?? 0,
+                                       transient:layer != 0 || spotlight)
         }
     }
 

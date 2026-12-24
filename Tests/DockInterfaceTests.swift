@@ -253,6 +253,37 @@ struct DockInterfaceTests {
         cg.setFillColor(StudioRaster.color(0xb172a5));cg.fill(CGRect(x:40,y:88,width:544,height:344))
         let photo = cg.makeImage()!
         let screen = FrozenScreen(image:photo,frame:frame,windows:[.init(id:1,frame:.init(x:40,y:80,width:544,height:344),app:"Test")],displayID:99)
+        let area = CGRect(x:40,y:80,width:544,height:344)
+        // The window callback above deliberately fails the test. None of
+        // these selections can safely be re-read after AppKit takes focus.
+        for index in 0..<4 {
+            var screen = screen
+            let name = ["Menu","Spotlight","App","App"][index]
+            let picked = FrozenScreen.Window(id:123,frame:area,app:name,pid:101,clipped:index == 2,transient:index < 2)
+            screen.windows = [picked]
+            var options = StudioOptions()
+            options.setFlag("cursor",index == 3)
+            if index == 3 {
+                // A large, distinctive pointer already embedded in the frozen
+                // display must survive a window crop at the very same point.
+                cg.setFillColor(StudioRaster.color(0xff2255))
+                cg.fill(CGRect(x:90,y:320,width:85,height:85))
+                screen = FrozenScreen(image:cg.makeImage()!,frame:frame,windows:[picked],displayID:99)
+            }
+            let chooser = CaptureSession(options:.init(),source:shots.source,still:true)
+            chooser.presentsWindows = false
+            var result = [StudioSelection]()
+            chooser.selected = { result.append($0) }
+            chooser.prepare(.quick,options:options,previous:nil)
+            chooser.begin([screen],start:.area,mouse:CGPoint(x:218,y:139))
+            chooser.views.first!.choose(area,window:picked)
+            precondition(result.count == 1 && result.first?.sourceName == name)
+            let cropped = result[0].image
+            precondition(cropped.studioSize == area.size)
+            let pixel = StudioRaster.sample(cropped,at:CGPoint(x:82,y:64))!
+            precondition(pixel == (index == 3 ? 0xff2255:0xb172a5),"frozen frame changed")
+        }
+        print("PASS — transient menus, Spotlight, clipped window and large cursor stayed in the frozen frame")
         let part = CGRect(x:30,y:90,width:365,height:183)
         let last = StudioLastArea(display:screen.display,area:part)
         let thumbnail = StudioThumbnail(.init(image:photo,scale:1),file:nil)
