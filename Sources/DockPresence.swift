@@ -1,5 +1,4 @@
-import Foundation
-import CoreGraphics
+import AppKit
 
 /// The bar responsible for an interaction keeps that interaction. Nested
 /// menus and a drag that leaves the screen must not release a sibling bar.
@@ -57,14 +56,19 @@ struct DockPresence {
         return { list(connection())?.takeRetainedValue() as? [[String:Any]] ?? [] }
     }()
 
-    static func visibleBounds() -> [CGRect] {
+    /// Only windows that could fill one of the displays, and only from apps that have an icon in the Dock.
+    /// Mission Control, the lock screen and tools that dim the desktop lay windows of the same size over everything.
+    static func visibleBounds(_ displays:[CGRect]) -> [CGRect] {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
         return list.compactMap { record in
             guard (record[kCGWindowLayer as String] as? Int) == 0,
                   (record[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
                   (record[kCGWindowOwnerPID as String] as? pid_t) != getpid(),
-                  let data = record[kCGWindowBounds as String] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation:data)
+                  let data = record[kCGWindowBounds as String] as? NSDictionary,let frame = CGRect(dictionaryRepresentation:data),
+                  displays.contains(where:{ frame.width > $0.width-2 && frame.height > $0.height-2 }),
+                  let owner = record[kCGWindowOwnerPID as String] as? pid_t,
+                  NSRunningApplication(processIdentifier:owner)?.activationPolicy == .regular else { return nil }
+            return frame
         }
     }
 }

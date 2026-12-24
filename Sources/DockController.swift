@@ -490,7 +490,7 @@ final class DockController {
                 let screens = Dictionary(NSScreen.screens.map { ($0.dockKey,WindowSystem.display($0)) },
                                          uniquingKeysWith:{ a,_ in a })
                 let next = await Task.detached(priority:.utility) {
-                    (DockPresence.covered(screens,by:DockPresence.visibleBounds()),DockPresence.alone(DockPresence.spaces(),on:Set(screens.keys)))
+                    (DockPresence.covered(screens,by:DockPresence.visibleBounds(Array(screens.values))),DockPresence.alone(DockPresence.spaces(),on:Set(screens.keys)))
                 }.value
                 guard !Task.isCancelled,let self,self.serving else { return }
                 if next != (covered,alone) {
