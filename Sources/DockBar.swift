@@ -57,7 +57,7 @@ struct DockBarView: View {
                 label(spec.slots[i].name,tiles[i])
             }
             if let message = store.message {
-                label(message,.init(center:g.span/2,scale:1,lift:0)).id(message)
+                label(message,.init(center:g.span/2,scale:1,lift:0),lines:2).id(message)
             }
         }
         .frame(width:spec.frame.width,height:spec.frame.height,alignment:.topLeading)
@@ -70,15 +70,15 @@ struct DockBarView: View {
         .animation(reduce ? .easeOut(duration:0.09):state.shown ? .spring(response:0.32,dampingFraction:0.83):.easeIn(duration:0.2),value:state.shown)
     }
 
-    private func label(_ text:String, _ tile:DockGeometry.Tile) -> some View {
+    private func label(_ text:String, _ tile:DockGeometry.Tile,lines:Int = 1) -> some View {
         let o = spec.origin, v = g.edge.vertical
-        let maxWidth = v ? min(166,max(40,spec.frame.width-g.cross-12)):min(224,spec.frame.width-8)
+        let maxWidth = v ? min(166,max(40,spec.frame.width-g.cross-12)):min(lines > 1 ? 380:224,spec.frame.width-8)
         let pos = min(spec.frame.width-maxWidth*0.5-2,max(maxWidth*0.5+2,o.x+tile.center))
         let x = v ? (g.edge == .left ? spec.frame.width-maxWidth/2-2:maxWidth/2+2):pos
         // Above the icon, whether it has grown, risen or both.
         let y = v ? o.y+tile.center:o.y-tile.lift-(tile.scale-1)*g.unit/2-16
         return Text(text).font(.system(size:12,weight:.medium)).foregroundStyle(.white)
-            .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
+            .lineLimit(lines > 1 && v ? 4:lines).truncationMode(.middle).multilineTextAlignment(.center)
             .padding(.horizontal,8).padding(.vertical,5)
             .fixedSize(horizontal:false,vertical:true)
             .background(Color(dock:0x161621).opacity(0.94),in:RoundedRectangle(cornerRadius:9))
@@ -203,7 +203,7 @@ private struct DockTileButton: View {
 
     @ViewBuilder private var artwork: some View {
         if slot.divider {
-            Capsule().fill(theme.foreground.opacity(0.27))
+            Capsule().fill(theme.plateInk.opacity(0.27))
                 .frame(width:g.edge.vertical ? u*0.72:1.2,height:g.edge.vertical ? 1.2:u*0.72)
         } else if slot.role == .workspace {
             Image(systemName:slot.glyph).font(.system(size:u*0.52,weight:.medium))
@@ -271,7 +271,7 @@ struct DockBaseMenu: View {
             }.pickerStyle(.inline).labelsHidden()
         }
         Menu(tr("Дисплеї","Displays")) {
-            Picker("",selection:$store.options.displays) {
+            Picker("",selection:Binding(get:{ store.options.displays },set:{ store.useDisplays($0) })) {
                 ForEach(DockScreens.allCases,id:\.self) { d in Text(d.title).tag(d) }
             }.pickerStyle(.inline).labelsHidden()
         }
@@ -334,7 +334,7 @@ private struct DockSlotMenu: View {
                 Button(tr("Приватне вікно","Private window")) { store.open(browser,incognito:true) }
                 if slot.pinned {
                     Button(tr("Профілі…","Browser profiles…","Профили браузера…")) {
-                        store.options.selected = profile;store.editing = browser.id;store.settings()
+                        store.options.selected = profile;store.editing = browser.id;store.displaySettings(.dockSpaces)
                     }
                 }
             }
@@ -370,12 +370,12 @@ private struct DockSlotMenu: View {
             Divider()
             if entry.kind != .divider {
                 Button(tr("Редагувати…","Edit…")) {
-                    store.options.selected = profile; store.editing = entry.id; store.settings()
+                    store.options.selected = profile; store.editing = entry.id; store.displaySettings(.dockSpaces)
                 }
             }
             Button(tr("Прибрати з Dock", "Remove from Dock")) { store.changeProfile(profile) { $0.items.removeAll { $0.id == entry.id } } }
         } else if slot.role == .running, let entry = slot.entry {
-            Button(tr("Залишити в Dock","Keep in Dock")) { store.add(entry,profile:profile) }
+            Button(tr("Залишити в Dock","Keep in Dock")) { store.keep(entry,app:slot.app,profile:profile) }
         }
         Divider()
         DockBaseMenu(store:store,profile:profile,screen:state.layout.screen)

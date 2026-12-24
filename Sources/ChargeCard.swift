@@ -36,7 +36,7 @@ struct ChargeCard: View {
 
     private var note: String {
         guard charge.isLow else { return tr("Підключено", "Connected") }
-        return tr(model == .max ? "Час зарядити" : "Поклади в кейс", "Time to charge")
+        return model == .max ? tr("Час зарядити", "Time to charge", "Пора зарядить") : tr("Поклади в кейс", "Time to charge", "Положи в кейс")
     }
 
     private var parts: [(symbol: String, name: String, level: Int?)] {

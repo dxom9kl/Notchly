@@ -134,7 +134,7 @@ enum DockPet: String, CaseIterable, Codable, Sendable {
         case .hamster: tr("Хом’як", "Hamster")
         case .cat: tr("Кіт", "Cat")
         case .dog: tr("Пес", "Dog")
-        case .winter: tr("Зимовий гість", "Snow friend")
+        case .winter: tr("Санта", "Santa")
         case .drone: tr("Дрон", "Drone")
         }
     }
@@ -323,7 +323,8 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
         case .rain:return .violet
         case .pixelNight,.meadow:return .pixel
         case .graphite:return .monochrome
-        default:return icons
+        // A theme without a style of its own shows the icons as they are, not the style from before.
+        default:return synchronizeIcons == true ? .original:icons
         }
     }
     var items: [DockEntry]

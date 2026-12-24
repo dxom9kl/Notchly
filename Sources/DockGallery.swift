@@ -220,9 +220,10 @@ struct DockGallery: SettingsPart {
             search = tile.widget.id
             show(0)
         } else if let saved = tile.pinned {
+            store.taken[profile.id.uuidString+tile.widget.id] = saved
             store.changeProfile(profile.id) { p in p.items.removeAll { $0.id == saved.id } }
             if store.editing == saved.id { store.editing = nil }
-        } else { store.add(.widget(tile.widget)) }
+        } else { store.add(store.taken.removeValue(forKey:profile.id.uuidString+tile.widget.id) ?? .widget(tile.widget)) }
     }
 
     private func card(_ listing:DockGalleryTile) -> some View {

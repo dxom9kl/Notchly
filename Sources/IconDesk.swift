@@ -32,7 +32,14 @@ final class IconDesk {
     private let images = NSCache<NSData,NSImage>()
     private(set) var shelf = IconShelf()
     private(set) var fault:String?
-    var canUndo:Bool { !stack.isEmpty }
+    /// The damaged file could not be put aside, so nothing may be written over it.
+    private var locked = false
+    /// Only what changes something in this workspace. The step may belong to another one.
+    func canUndo(_ profile:DockProfile) -> Bool {
+        guard let last = stack.last,let was = last.assignments[profile.id] else { return false }
+        return was != .init(pack:profile.iconPack,base:profile.icons,sync:profile.synchronizeIcons)
+            || last.shelf.pack(profile.iconPack) != shelf.pack(profile.iconPack) || last.shelf.packs.count != shelf.packs.count
+    }
 
     static var support:URL? {
         guard let bundle = Bundle.main.bundleIdentifier,
@@ -45,7 +52,11 @@ final class IconDesk {
         images.countLimit = 64
         if let disk {
             do { shelf = try IconShelf.load(disk) }
-            catch { fault = IconError.invalid.localizedDescription }
+            catch {
+                fault = IconError.invalid.localizedDescription
+                let kept = disk.deletingPathExtension().appendingPathExtension("damaged-\(Int(Date().timeIntervalSince1970)).plist")
+                locked = (try? FileManager.default.moveItem(at:disk,to:kept)) == nil
+            }
         }
     }
     func key(_ path:String,app:NSRunningApplication? = nil) -> String {
@@ -113,7 +124,7 @@ final class IconDesk {
     }
     private func accept(_ store:DockStore,_ next:IconShelf,_ options:DockOptions,combine:Bool = false) {
         guard next != shelf || store.options != options else { return }
-        if next != shelf,let fault { store.notify(fault);return }
+        if next != shelf,locked,let fault { store.notify(fault);return }
         if !combine {
             stack.append(.init(shelf,store.options))
             if stack.count > 18 { stack.removeFirst() }

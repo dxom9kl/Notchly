@@ -118,6 +118,7 @@ extension IslandController {
         let thumbnails = StudioThumbnails(hub.studio)
         studioOperation.thumbnails = thumbnails
         let transfer = CloudPresenter(hub.studio.cloud)
+        transfer.floor = { [weak hub] in hub?.dock.reservedFrames[$0.dockKey]?.maxY }
         studioOperation.cloud = transfer
         studioOperation.ignore = { [weak thumbnails,weak transfer] in
             var ids = thumbnails?.ids ?? []

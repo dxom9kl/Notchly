@@ -17,7 +17,7 @@ enum WindowPresentation: String, CaseIterable, Sendable {
         switch self {
         case .grid: "square.grid.3x2.fill"
         case .ribbon: "rectangle.3.group"
-        case .stage: "rectangle.inset.filled.bottomthird"
+        case .stage: "rectangle.bottomthird.inset.filled"
         case .dock: "dock.rectangle"
         case .fan: "rectangle.stack"
         case .list: "list.bullet"

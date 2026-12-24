@@ -115,6 +115,7 @@ final class IslandController: NSObject {
     private var cardTask: DispatchWorkItem?
     private var questionExit: DispatchWorkItem?
     private var demonstration: Task<Void, Never>?
+    private var knownFrames = [NSRect]()
     private var lastAgentSound = -Double.infinity
     private var completions: [Agent: Task<Void, Never>] = [:]
     private var inputListener: NSObjectProtocol?
@@ -212,7 +213,8 @@ final class IslandController: NSObject {
         bottom.openAgents = { [weak self] in
             guard let self else { return }
             if hub.options.tabs.hidden.contains(.agents) { hub.showActivity() }
-            else { expand(.agents) }
+            // The mouse is at the other end of the screen and needs a moment to get here.
+            else { expand(.agents, for: 6) }
         }
         hub.relay.$badge.removeDuplicates().sink { [weak self] badge in
             self?.changeActivity { $0.client = badge }
@@ -230,6 +232,8 @@ final class IslandController: NSObject {
             hoverTask?.cancel()
             if hub.card?.kind == .question { hideCard() }
             if bottom.card?.kind == .question { bottom.dismiss(immediate:true) }
+            // The example that was shown until now belongs to no session, so nobody else would take its mark away.
+            refreshActivity(AgentActivityMonitor.shared.snapshot)
             bottom.refresh()
         }
         hub.previewQuestion = { [weak self] in self?.previewQuestion() }
@@ -400,6 +404,8 @@ final class IslandController: NSObject {
         hub.agents.hasLiveBadge = activity.visible
         bottom.refresh()
         updateSize()
+        // A badge shows itself even if the resting notch is hidden.
+        updateIdlePanel()
         if !hub.open, hub.card != nil, hub.size != old { settleCard() }
     }
 
@@ -437,8 +443,9 @@ final class IslandController: NSObject {
     }
 
     @objc func screenChanged() {
-        // The frozen picture doesn't fit any more.
-        session?.act(.cancel)
+        // The frozen picture doesn't fit any more, unless the displays only slept.
+        let frames = NSScreen.screens.map(\.frame)
+        if frames != knownFrames { knownFrames = frames; session?.act(.cancel) }
         pendingShrink?.cancel()
         pendingShrink = nil
         bottom.refresh()
@@ -465,7 +472,7 @@ final class IslandController: NSObject {
     /// Explicit commands and a selected HUD can always open the panel. When
     /// it returns to rest, remove the entire hit-test window as well.
     private func updateIdlePanel() {
-        let wanted = hub.open || hub.card != nil || hub.options.behavior.showsIdleNotch
+        let wanted = hub.open || hub.card != nil || hub.activity.visible || hub.options.behavior.showsIdleNotch
         if wanted {
             if !panel.isVisible { panel.orderFrontRegardless() }
         } else {
@@ -497,8 +504,9 @@ final class IslandController: NSObject {
         }
         guard pauses.isEmpty else { return }
         hub.monitor.suspended = false
-        hub.power.suspended = false
+        // No card appears before this, not even the one for a charger that came in the meantime.
         hub.volume.rests = false
+        hub.power.suspended = false
         hub.inputSafety.check()
         hub.inputSafety.send(.asleep(false))
         hub.player.suspended = false
@@ -609,7 +617,7 @@ final class IslandController: NSObject {
     func hoverBegan() {
         questionExit?.cancel()
         if hub.card?.kind == .question { return }
-        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.showsIdleNotch, hub.options.behavior.hover else { return }
+        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.showsIdleNotch || hub.activity.visible, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
@@ -685,6 +693,8 @@ final class IslandController: NSObject {
         var card = card
         if case .question(let asked) = card {
             guard !freezing,session == nil else { return }
+            // The example of the settings belongs to no session, so its badge has to be there first.
+            if asked.first?.isExample == true, demonstration == nil { previewQuestion() }
             let pending = hub.liveActivity.pending(asked,showText:hub.canPreviewQuestions)
             guard !pending.isEmpty else { return }
             card = .question(pending)
@@ -845,7 +855,9 @@ final class IslandController: NSObject {
         guard session == nil, !freezing else { return }
         guard hub.shots.source.allowed() else { return askForScreen() }
         freezing = true
-        if hub.card?.kind == .question { hideCard() }
+        // The card needs a moment to go, and until then the panel around it stays out of the picture as well.
+        let asked = hub.card?.kind == .question
+        if asked { hideCard() }
         bottom.capturing = true
         dock.capturing = true
         Task {
@@ -861,7 +873,7 @@ final class IslandController: NSObject {
             // What was only opened to start this isn't meant, the Dock below it is.
             if leaving { dock.popup.hide(immediate:true) }
             // Keep the closed notch and question text out of our own captures.
-            let includePanel = !leaving && (hub.open || hub.card != nil) && hub.card?.kind != .question
+            let includePanel = !leaving && !asked && (hub.open || hub.card != nil)
             let hidden = includePanel ? [] : [CGWindowID(max(0, panel.windowNumber))]
             let source = hub.shots.source
             let shots = hub.studio.options

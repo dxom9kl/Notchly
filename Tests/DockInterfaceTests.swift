@@ -202,7 +202,7 @@ struct DockInterfaceTests {
         desk.change(glyph,path:path,store:store)
         let copy = store.options.active.iconPack!
         let clone = desk.shelf.pack(copy)!
-        precondition(clone.base == .original && desk.canUndo)
+        precondition(clone.base == .original && desk.canUndo(store.options.active))
         desk.change(IconStamp(mark:.letter,text:"M",paper:0x338b75),path:apps[1],store:store)
         desk.change(IconStamp(mark:.outline,paper:0x95499e),path:apps[2],store:store)
         let painted = store.slots(store.options.active,catalog:hub.apps)

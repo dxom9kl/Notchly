@@ -588,7 +588,7 @@ struct DockSoundPanel: View {
             if widget == .muteMic || widget == .switches {
                 DockAction(title:audio.muted == true ? tr("Увімкнути мікрофон","Unmute microphone"):tr("Вимкнути мікрофон","Mute microphone"),
                            symbol:audio.muted == true ? "mic.slash.fill":"mic.fill",
-                           color:audio.muted == true ? .red:.white,action:audio.toggleMic)
+                           color:audio.muted == true ? .red:nil,action:audio.toggleMic)
                     .disabled(!audio.canSilence || audio.muted == nil)
                 if !audio.canSilence || audio.muted == nil {
                     Text(tr("Пристрій не має апаратного перемикача мікрофона.","This input doesn’t expose a microphone mute control."))

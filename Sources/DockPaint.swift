@@ -7,10 +7,19 @@ extension Color {
     }
 }
 
+/// White on the dark cards of the Dock and dark on the light ones of Hi-Fi and Train.
+struct CardInk:ShapeStyle {
+    func resolve(in environment:EnvironmentValues) -> Color {
+        environment.colorScheme == .light ? Color(dock:0x1b2235):.white
+    }
+}
+
 extension DockTheme {
     var bright: Bool { self == .stereo || self == .railway }
     var optical: Bool { [.aurora,.clear,.frost,.prism,.spectrum].contains(self) }
     var foreground: Color { bright || self == .meadow ? Color(dock: 0x1b2235) : .white }
+    /// Hi-Fi has light keys on a dark plate, so what stands on the plate itself is white.
+    var plateInk:Color { self == .stereo ? .white:foreground }
     var paper:Bool { self == .coffee || self == .winter }
     var tileInk:Color { paper ? Color(dock:0x4c3326):self == .meadow ? .white:foreground }
     var tileColor:Color {

@@ -34,7 +34,7 @@ extension DockEntry {
         case .link: "globe"
         case .widget: widget?.symbol ?? options["localIcon"] ?? "square.dashed"
         case .group: "square.grid.2x2.fill"
-        case .divider: "line.vertical"
+        case .divider: "rectangle.split.2x1"
         }
     }
 
@@ -87,6 +87,8 @@ final class DockStore: ObservableObject {
     @Published var spaceConflicts = Set<UUID>()
     @Published var viewLocalWidgets = false
     @Published var editing: UUID?
+    /// What a click in the gallery took away. Another click brings it back with its note, city and size.
+    var taken = [String:DockEntry]()
     @Published var previewing: DockTheme?
     @Published private(set) var batterySaver = false
     @Published private(set) var trashFull = false
@@ -420,6 +422,17 @@ final class DockStore: ObservableObject {
         else { options.selected = profile }
     }
 
+    /// Discord runs from a folder that its next update replaces, so the Dock keeps the place where macOS finds the app.
+    func keep(_ entry:DockEntry,app:NSRunningApplication?,profile:UUID) {
+        let home = app?.bundleIdentifier.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0) }?.path
+        add(home.map(DockEntry.app) ?? entry,profile:profile)
+    }
+
+    /// Displays that show the Dock now stay chosen when people begin to choose them one by one.
+    func useDisplays(_ scope:DockScreens) {
+        options.useDisplays(scope,connected:NSScreen.screens.map { ($0.dockKey,$0.internalPanel) })
+    }
+
     func open(_ item: DockEntry, app: NSRunningApplication? = nil, fresh: Bool = false, incognito: Bool = false) {
         guard item.valid, var url = item.url else { return }
         let ws = NSWorkspace.shared
@@ -443,7 +456,7 @@ final class DockStore: ObservableObject {
                           "Profile unavailable. Choose a profile in Dock settings.",
                           "Профиль недоступен. Выбери другой в настройках Dock."))
                 if let space = options.profiles.first(where:{ $0.items.contains(where:{ $0.id == item.id }) }) {
-                    options.selected = space.id;editing = item.id;settings()
+                    options.selected = space.id;editing = item.id;displaySettings(.dockSpaces)
                 }
                 return
             }

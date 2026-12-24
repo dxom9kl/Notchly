@@ -89,6 +89,7 @@ struct AgentsPage: View {
                     Text(tr("Ліміти","Limits","Лимиты")).tag(false)
                     Text(tr("Сесії","Sessions","Сессии")).tag(true)
                 }.labelsHidden().pickerStyle(.segmented).frame(width:252)
+                    .keySpot("agents.view",first:true,round:7) { showSessions.toggle() }
                 if showSessions {
                     ScrollView {
                         ActiveSessionList(relay:hub.relay,claudeFirst:hub.options.agents.claudeFirst) {

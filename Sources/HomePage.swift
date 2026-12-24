@@ -39,7 +39,8 @@ private struct HomeHamster: View {
     @State private var hovering = false
 
     var body: some View {
-        let mood = HamsterMood.current(hub.activity, playing: playing)
+        // Also when the badges of the agents are at the bottom.
+        let mood = HamsterMood.current(hub.liveActivity, playing: playing)
         Button { greetings += 1 } label: {
             if hub.options.compact.liveHamster {
                 LiveHamster(side: 82, mood: waving ? .happy : hovering && mood == .idle ? .curious : mood,
@@ -162,11 +163,7 @@ private struct HomeFiles: View {
         }.buttonStyle(SoftAction()).help(tr("Відкрити файли", "Open files")).keySpot("home.files", round: 12, act: open)
     }
 
-    static func count(_ number: Int) -> String {
-        let last = number % 10, tens = number % 100
-        let uk = last == 1 && tens != 11 ? "файл" : (2...4).contains(last) && !(12...14).contains(tens) ? "файли" : "файлів"
-        return tr("\(number) \(uk)", number == 1 ? "1 file" : "\(number) files")
-    }
+    static func count(_ number: Int) -> String { BubbleWords.count(number) }
 }
 
 /// The last thing that was copied. A click copies it again.

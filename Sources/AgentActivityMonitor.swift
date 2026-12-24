@@ -68,6 +68,13 @@ private struct ActivityLine: Decodable {
         var sawStart = false
     }
 
+    /// The turn that the new lines of a Codex file belong to. Answers and tools don't name it.
+    static func turn(in file: URL, new bytes: Int) -> String? {
+        LogTail.last(of: file, with: "\"turn_id\"", reach: min(max(0, bytes) + 1, 8 << 20), piece: 16 << 10) {
+            try? JSONDecoder().decode(ActivityLine.self, from: $0).payload?.turn_id
+        }
+    }
+
     /// Esc leaves nothing but this note of Claude Code behind. It is compared as it is, and no message is decoded for it.
     private static let interruption = Data(#""[Request interrupted by user"#.utf8)
 
@@ -343,13 +350,15 @@ struct AgentActivityScan {
             if helper && (!wantsDetails || parentByFile[file] == nil) { continue }
             // Claude also keeps nested transcripts for tools and subagents of the same conversation.
             if agent == .claude && file.pathComponents.count != root.pathComponents.count + 2 { continue }
-            let old = running[file]
+            let old = running[file], grown = (info.fileSize ?? 0) - (stamps[file]?.bytes ?? 0)
             stamps[file] = Stamp(modified: modified, bytes: info.fileSize)
             let since = files == nil ? nil : old?.time ?? max(began, finishedAt[file] ?? cutoff)
             guard let event = ActivityLine.latest(in: file, agent: agent, since: since),
                   event.time > cutoff, event.time <= now + 5 else { continue }
-            let (state, time, id) = (event.state, event.time, event.id)
+            let (state, time) = (event.state, event.time)
             if let old, time < old.time { continue }
+            // A queued message begins in the same write as the end of the turn before it.
+            let id = event.id ?? (state == .busy && agent == .codex && old != nil ? ActivityLine.turn(in: file, new: grown) : nil)
             if state == .busy {
                 let key = SessionKey(agent,Self.session(file))
                 if suppressed[key]?.file == file { suppressed[key] = nil; lastCompletion[key] = nil }

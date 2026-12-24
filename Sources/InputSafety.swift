@@ -38,6 +38,26 @@ struct InputGate:Equatable {
     }
 }
 
+/// Lets the keys come back with the next start, but only for people who want that.
+/// After a crash or a forced restart they stay with macOS, because nobody knows whether they were the reason.
+struct InputMemory {
+    private static let wish = "input.systemKeys.keep",held = "input.systemKeys.held"
+    let defaults:UserDefaults
+    var keeps:Bool {
+        get { defaults.bool(forKey:Self.wish) }
+        nonmutating set { defaults.set(newValue,forKey:Self.wish) }
+    }
+    /// Says whether this start may take the keys.
+    func begin() -> Bool {
+        if defaults.bool(forKey:Self.held) {
+            keeps = false
+            note(false)
+        }
+        return keeps
+    }
+    func note(_ open:Bool) { defaults.set(open,forKey:Self.held) }
+}
+
 /// Owns a single event tap. All input is handled off the UI thread. An OS
 /// disable signal is terminal for this instance. Never check AX, talk to the
 /// window server or synchronously dispatch from inside a tap callback.
@@ -122,6 +142,10 @@ final class InputSafety:ObservableObject {
     @Published private(set) var gate = InputGate()
     private var observers = Set<AnyCancellable>()
     private var returnTask:Task<Void,Never>?
+    private var memory:InputMemory?
+    @Published var keeps = false {
+        didSet { if keeps != oldValue { memory?.keeps = keeps } }
+    }
     var recheck:()->Void = {}
     var onChange:(InputGate)->Void = { _ in }
 
@@ -129,7 +153,7 @@ final class InputSafety:ObservableObject {
         NSRunningApplication.runningApplications(withBundleIdentifier:settingsIdentifier).contains { !$0.isTerminated }
     }
 
-    func start() {
+    func start(_ defaults:UserDefaults = .standard) {
         guard observers.isEmpty else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         let center = NotificationCenter.default
@@ -149,6 +173,10 @@ final class InputSafety:ObservableObject {
         }
         send(.settings(Self.settingsRunning))
         send(.trusted(AXIsProcessTrusted()))
+        let memory = InputMemory(defaults:defaults)
+        self.memory = memory
+        keeps = memory.begin()
+        if keeps { send(.request(true)) }
     }
     private func pauseForSettings() {
         send(.settings(true))
@@ -177,6 +205,7 @@ final class InputSafety:ObservableObject {
         var next = gate
         next.receive(event)
         guard next != gate else { return }
+        if next.open != gate.open { memory?.note(next.open) }
         gate = next
         onChange(next)
     }

@@ -129,8 +129,8 @@ struct StudioOptions:Codable,Equatable {
     var limit = 10
     var newestEdit = true
     var commands = StudioCommand.capture
+    /// The quick capture has no keys at first: ⌥⌘S is Save All in Xcode and other editors, and it would stop working there.
     var bindings:[String:KeyCombo] = [StudioCommand.history.rawValue:KeyCombo(4,2816),
-                                      StudioCommand.quick.rawValue:KeyCombo(1,2304),
                                       StudioCommand.recordArea.rawValue:KeyCombo(15,2816)]
     var tools = StudioTool.allCases
     var actions = StudioAction.allCases

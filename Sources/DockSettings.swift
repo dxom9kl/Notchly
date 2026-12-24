@@ -7,7 +7,7 @@ struct WorkspacePicker: View {
     var body: some View {
         Picker(tr("Простір","Workspace"),selection:$store.options.selected) {
             ForEach(store.options.profiles) { p in Label(p.name,systemImage:p.symbol).tag(p.id) }
-        }.labelsHidden().fixedSize().onChange(of:store.options.selected) { _,_ in
+        }.labelsHidden().layoutPriority(1).onChange(of:store.options.selected) { _,_ in
             if !store.options.active.items.contains(where:{ $0.id == store.editing }) { store.editing = nil }
         }
     }
@@ -91,6 +91,7 @@ struct DockSettings: SettingsPart {
 
     @ViewBuilder private var workspaces:some View {
         DockHero(hub:hub,store:store)
+        if let message = store.message { Text(message).font(.callout).foregroundStyle(.orange) }
         heading(tr("Робочий простір","Workspace"))
         group {
             workspaceControls
@@ -484,7 +485,7 @@ struct DockEntryEditor: SettingsPart {
             }
             if let widget = entry.widget {
                 divider
-                row(tr("Ширина віджета","Widget width")) { DockSlider(value:field(\.width),range:0.75...2.25) }
+                row(tr("Ширина віджета","Widget width")) { DockSlider(value:field(\.width),range:0.75...max(1,min(2,4/widget.span))) }
                 DockWidgetConfiguration(store:store,entry:entry,profile:profile,widget:widget)
             }
         }
@@ -520,11 +521,11 @@ struct DockTour: View {
              tr("Перетягуй значки, щоб змінити їх порядок. Клік правою кнопкою відкриває швидкі дії.",
                 "Drag icons to reorder them. Right-click any item for quick actions.")),
             ("rectangle.on.rectangle",tr("Вікна під рукою","Open windows"),
-             tr("Увімкни ⌥Tab у розділі «Вікна». Утримуй ⌥ та натискай Tab. Відпусти ⌥ для переходу.",
-                "Enable ⌥Tab in Windows, then hold Option and tap Tab to browse. Release Option to switch.")),
+             tr("Увімкни ⌥Tab у розділі «Перемикач вікон». Утримуй ⌥ та натискай Tab. Відпусти ⌥ для переходу.",
+                "Enable ⌥Tab in Window switcher, then hold Option and tap Tab to browse. Release Option to switch.")),
             ("bell.badge",tr("Вгорі або внизу","Top or bottom"),
-             tr("У розділі «Сповіщення» окремо вибери край екрана для звуку, яскравості та агентів.",
-                "In Popups, choose where volume, brightness and agent activity appear independently.")),
+             tr("У розділі «Індикатори» окремо вибери край екрана для звуку, яскравості та агентів.",
+                "In Live Activities, choose where volume, brightness and agent activity appear independently.")),
             ("viewfinder",tr("Знімки та відео","Capture and edit","Снимки и видео"),
              tr("Вибери захоплення в меню Notchly або Dock. Для знімка вікна клацни його, для області потягни мишкою.",
                 "Choose capture in the Notchly menu or Dock. Click a window or drag an area. Choose Studio to edit later.",
@@ -552,7 +553,7 @@ struct DockTour: View {
                         DockFriend(kind:.hamster,time:0,side:50,curious:true,step:false)
                     } else {
                         Image(systemName:cards[page].0).font(.system(size:35,weight:.medium))
-                            .foregroundStyle(store.options.active.theme.foreground)
+                            .foregroundStyle(store.options.active.theme.plateInk)
                     }
                 }
             }.frame(height:151).clipShape(.rect(cornerRadius:20)).environment(\.colorScheme,.dark)

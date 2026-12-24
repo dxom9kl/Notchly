@@ -162,10 +162,10 @@ struct DockWidgetTile:View {
                 let shape = RoundedRectangle(cornerRadius:unit*0.22)
                 Image(systemName:widget.symbol).font(.system(size:unit*0.46,weight:.medium))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(widget == .terminal ? Color.mint:theme.foreground)
+                    .foregroundStyle(widget == .terminal ? Color.mint:theme.tileInk)
                     .frame(width:unit*0.87,height:unit*0.87)
-                    .background(widget == .terminal ? Color(dock:0x141423):theme.foreground.opacity(0.12),in:shape)
-                    .overlay(shape.strokeBorder(theme.foreground.opacity(0.15)))
+                    .background(widget == .terminal ? Color(dock:0x141423):theme.tileInk.opacity(0.12),in:shape)
+                    .overlay(shape.strokeBorder(theme.tileInk.opacity(0.15)))
             }
         }.frame(width:size.width,height:size.height)
             .foregroundStyle(theme.tileInk)

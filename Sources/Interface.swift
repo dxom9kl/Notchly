@@ -788,8 +788,8 @@ private struct PrefsPage: View {
             }.padding(.vertical, 8).frame(width: 143)
             VStack(spacing: 0) {
                 HStack(spacing: 6) {
-                    Image(systemName: "globe").frame(width: 18).foregroundStyle(obLilac)
-                    Text(tr("Мова", "Language"))
+                    // Three names leave no room for a word beside them.
+                    Image(systemName: "globe").frame(width: 18).foregroundStyle(obLilac).accessibilityLabel(tr("Мова", "Language"))
                     Spacer(minLength: 2)
                     HStack(spacing: 0) {
                         ForEach(AppLanguage.allCases, id: \.self) { lang in

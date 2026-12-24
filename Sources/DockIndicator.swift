@@ -171,23 +171,25 @@ struct IndicatorSample:View {
     private func row(_ rail:CGRect) -> some View {
         let profile = store.options.active
         let list = store.slots(profile,catalog:hub.apps).filter { !$0.divider && $0.role != .add }
-        let count = min(list.count,max(0,Int((rail.width-10)/37)))
+        // Wide widgets keep their width, so there is room for fewer of them.
+        var room = rail.width-10
+        let shown = list.prefix { room -= max(37,33*$0.width+4); return room >= 0 }
         return HStack(spacing:0) {
-            ForEach(list.prefix(count),id:\.id) { slot in
+            ForEach(shown,id:\.id) { slot in
                 Group {
                     if let entry = slot.entry,let widget = entry.widget {
-                        DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:CGSize(width:33,height:33),live:false,sample:true)
-                            .frame(width:33,height:33)
+                        DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:CGSize(width:33*max(1,slot.width),height:33),live:false,sample:true)
+                            .frame(width:33*max(1,slot.width),height:33)
                     } else {
                         DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:theme),side:34,foreground:theme.foreground,stamp:slot.stamp)
                     }
-                }.frame(maxWidth:46)
+                }.frame(maxWidth:max(46,33*slot.width+8))
             }
         }
         .padding(.horizontal,7)
         .frame(width:rail.width,height:rail.height)
-        .foregroundStyle(theme.foreground)
-        .background { DockSurface(theme:theme,animate:false,backdrop:false,glass:.swatch) }
+        .foregroundStyle(theme.plateInk)
+        .background { DockSurface(theme:theme,animate:false,backdrop:false) }
         .shadow(color:.black.opacity(0.22),radius:7,y:3)
     }
 }

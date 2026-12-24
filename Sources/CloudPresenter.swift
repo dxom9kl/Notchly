@@ -5,6 +5,8 @@ import SwiftUI
 final class CloudPresenter {
     private var panel:StudioFloatingPanel?
     private let desk:CloudDesk
+    /// The upper edge of the Dock on a display, if one stands there.
+    var floor:(NSScreen)->CGFloat? = { _ in nil }
     var id:CGWindowID? { panel.map { CGWindowID(clamping:$0.windowNumber) } }
     init(_ desk:CloudDesk) {
         self.desk = desk
@@ -27,7 +29,7 @@ final class CloudPresenter {
             window.makeKeyAndOrderFront(nil)
         } else {
             let size = CloudStatus.size
-            let y = desk.options.bottom ? bounds.minY+14:bounds.maxY-size.height-12
+            let y = desk.options.bottom ? (floor(screen) ?? bounds.minY)+14:bounds.maxY-size.height-12
             let rect = CGRect(x:bounds.midX-size.width/2,y:y,width:size.width,height:size.height)
             window = StudioFloatingPanel(frame:rect,content:CloudStatus(desk:desk))
             window.orderFrontRegardless()

@@ -23,6 +23,11 @@ struct InputSafetySettings: SettingsPart {
                       "Replacing system indicators and ⌘Tab needs Accessibility. ⌥Tab works independently.",
                       "Для замены индикаторов и ⌘Tab нужен универсальный доступ. ⌥Tab работает отдельно.")
         }
+        if input.keeps {
+            return tr("Гучність, яскравість і ⌘Tab. Вимкнеться після відкриття Системних параметрів. ⌥Tab працює окремо.",
+                      "Volume, brightness and ⌘Tab. Turns off when you open System Settings. ⌥Tab works independently.",
+                      "Громкость, яркость и ⌘Tab. Отключится при открытии «Системных настроек». ⌥Tab работает отдельно.")
+        }
         return tr("Гучність, яскравість і ⌘Tab. Вимкнеться після виходу з Notchly або відкриття Системних параметрів. ⌥Tab працює окремо.",
                   "Volume, brightness and ⌘Tab. Turns off when you quit Notchly or open System Settings. ⌥Tab works independently.",
                   "Громкость, яркость и ⌘Tab. Отключится при выходе из Notchly или открытии «Системных настроек». ⌥Tab работает отдельно.")
@@ -36,6 +41,13 @@ struct InputSafetySettings: SettingsPart {
             Toggle(label,isOn:Binding(get:{ input.gate.open },set:input.setEnabled))
                 .labelsHidden().toggleStyle(.switch).controlSize(.small)
                 .disabled(input.gate.settings || !input.gate.trusted || input.gate.asleep)
+        }
+        if input.gate.open || input.keeps {
+            divider
+            toggle(tr("Вмикати під час запуску","Turn on at launch","Включать при запуске"),$input.keeps,
+                   tr("Після аварійного завершення клавіші лишаться в macOS.",
+                      "After an unexpected quit, the keys stay with macOS.",
+                      "После аварийного завершения клавиши останутся у macOS."))
         }
     }
 }

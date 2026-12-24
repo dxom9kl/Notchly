@@ -230,7 +230,7 @@ enum DockWidget: String, CaseIterable, Codable, Identifiable, Sendable {
         case .wind: (.weather, "Вітер", "Wind", "wind", 1.75)
         case .degrees: (.weather, "Температура", "Temperature", "thermometer.medium", 1)
         case .hours: (.weather, "Наступні години", "Next hours", "clock.badge", 2.65)
-        case .days: (.weather, "Сьогодні й далі", "Coming days", "cloud.sun.rain.fill", 2.7)
+        case .days: (.weather, "Найближчі дні", "Coming days", "cloud.sun.rain.fill", 2.7)
         case .sun: (.weather, "Схід і захід сонця", "Sunrise and sunset", "sunrise.fill", 2.05)
         case .dateWeather: (.weather, "Дата і погода", "Date and weather", "sun.max.fill", 2.15)
         case .cpu: (.system, "Процесор", "CPU history", "cpu", 1.8)

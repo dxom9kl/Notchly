@@ -69,7 +69,7 @@ extension DockStore {
             values.enabled = options.enabled
             values.customIcons = options.customIcons
             values.preferences = options.preferences
-            values.preferences["trash.status"] = nil
+            for name in ["trash.status","dock.reserve","accessories","groupRunning","workspaceButton","folderPopup"] { values.preferences[name] = nil }
             values.pet = options.pet
             values.marker = options.marker
             values.tint = options.tint
@@ -82,11 +82,12 @@ extension DockStore {
             options.active.marker = nil
             options.active.markerTint = nil
             options.active.theme = base.active.theme
-            options.preferences["liveScenes"] = nil
+            options.preferences = options.preferences.filter { !$0.key.hasPrefix("decor.") && $0.key != "liveScenes" }
         case .dockDisplays:
             options.displays = .main; options.agentDisplay = nil; options.locations.removeAll();options.preferences["newDisplay"] = nil
         case .dockPets:
             options.pet = .automatic
+            options.preferences = options.preferences.filter { !$0.key.hasPrefix("pet.") && $0.key != "workspaceButton" }
         case .dockWorkshop:
             icons.edit(self) { _,space in space.icons = .original;space.synchronizeIcons = nil;space.iconPack = nil }
         case .dockMotion:
@@ -114,7 +115,7 @@ extension DockController {
         }
         switch slot.role {
         case .workspace,.separator:
-            present(from:bar,at:i,size:CGSize(width:320,height:min(480,224+CGFloat(store.options.profiles.count*46)))) {
+            present(from:bar,at:i,size:DockWorkspaceMenu.size(store)) {
                 DockWorkspaceMenu(store:store,profile:profile,screen:spec.screen,close:close)
             }
         case .more:
@@ -135,7 +136,10 @@ extension DockController {
         case .finder,.running,.item:
             guard let entry = slot.entry else { return }
             switch entry.kind {
-            case .divider: configure()
+            case .divider:
+                present(from:bar,at:i,size:DockWorkspaceMenu.size(store)) {
+                    DockWorkspaceMenu(store:store,profile:profile,screen:spec.screen,close:close)
+                }
             case .application,.link,.file:
                 if NSEvent.modifierFlags.contains(.control), let app = slot.app {
                     applicationWindows(bar,i,app,false)
@@ -176,6 +180,7 @@ extension DockController {
 }
 
 struct DockWorkspaceMenu: View {
+    static func size(_ store:DockStore) -> CGSize { CGSize(width:320,height:min(480,224+CGFloat(store.options.profiles.count*46))) }
     @ObservedObject var store: DockStore
     let profile: DockProfile
     let screen: String
@@ -196,8 +201,9 @@ struct DockWorkspaceMenu: View {
                                 if p.id == profile.id { Image(systemName:"checkmark.circle.fill") }
                                 else { Text("\(p.items.count)").font(.caption).opacity(0.76) }
                             }.padding(.horizontal,12).frame(height:40)
-                                .foregroundStyle(p.theme.foreground)
-                                .background { DockSurface(theme:p.theme,backdrop:false) }
+                                .foregroundStyle(p.theme.plateInk)
+                                // The towers of Neon Rain rise above their Dock, and here they would cover the name before it.
+                                .background { DockSurface(theme:p.theme,backdrop:false).clipShape(RoundedRectangle(cornerRadius:12,style:.continuous)) }
                         }.buttonStyle(DockPressStyle())
                     }
                 }
@@ -212,7 +218,7 @@ struct DockWorkspaceMenu: View {
                 HStack { Label(tr("Перемикач вікон","Switch windows"),systemImage:"macwindow.on.rectangle")
                     Spacer(); Text("⌥ ⇥").foregroundStyle(.secondary) }
                     .padding(.horizontal,12).frame(height:36)
-                    .background(.white.opacity(0.09),in:RoundedRectangle(cornerRadius:11))
+                    .background(CardInk().opacity(0.09),in:RoundedRectangle(cornerRadius:11))
             }.buttonStyle(.plain)
         }.padding(17)
     }
@@ -225,7 +231,7 @@ struct DockAddMenu: View {
     var body: some View {
         VStack(spacing:6) {
             DockPopoverTitle(title:tr("Додати до Dock","Add to Dock"),symbol:"plus",subtitle:profile.name,close:close).padding(.bottom,8)
-            DockAction(title:tr("Вибрати програми…","Pick apps…"),symbol:"app.badge.plus") {
+            DockAction(title:tr("Вибрати програми…","Pick apps…"),symbol:"plus.app") {
                 close(); store.selectFiles(profile:profile.id,onlyApps:true)
             }
             DockAction(title:tr("Файли та папки…","Files and folders…"),symbol:"folder.fill") {
@@ -259,7 +265,7 @@ struct DockOverflowMenu: View {
                             VStack(spacing:3) {
                                 DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:profile.theme),side:45,stamp:slot.stamp)
                                 Text(slot.name).font(.caption).lineLimit(1).frame(maxWidth:.infinity)
-                            }.padding(.vertical,5).background(.white.opacity(0.05),in:RoundedRectangle(cornerRadius:11))
+                            }.padding(.vertical,5).background(CardInk().opacity(0.05),in:RoundedRectangle(cornerRadius:11))
                         }.buttonStyle(DockPressStyle()).help(slot.name)
                     }
                 }
@@ -407,7 +413,7 @@ struct DockFileCell: View {
                 if directory ?? url.hasDirectoryPath { Image(systemName:"chevron.right").foregroundStyle(.tertiary) }
             }
         }.padding(.horizontal,6).frame(maxWidth:.infinity).frame(height:grid ? 68:31)
-            .contentShape(Rectangle()).background(.white.opacity(over ? 0.13:0.036),in:RoundedRectangle(cornerRadius:9))
+            .contentShape(Rectangle()).background(CardInk().opacity(over ? 0.13:0.036),in:RoundedRectangle(cornerRadius:9))
             .onHover { over = $0 }.help(url.lastPathComponent)
             .task(id:url) {
                 icon = nil
