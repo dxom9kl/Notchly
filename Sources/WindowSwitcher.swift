@@ -256,7 +256,7 @@ final class WindowSwitcher {
         let (anchor,edge) = source(for:state.nav.selection,screen:screen)
         let tray = dock?.bars[screen.dockKey]?.layout.geometry.box
         let join = tray != nil && store.options.popover == .liquid
-        let frame = DockGeometry.popover(size:size,from:anchor,edge:edge,area:screen.visibleFrame,
+        let frame = DockGeometry.popover(size:size,from:anchor,edge:edge,area:store.area(screen),
                                          gap:join ? -1:7,tray:join ? tray:nil)
         let opening = DockOpening(style:join ? .liquid:.spring,edge:edge,source:anchor,frame:frame,tray:tray)
         state.tipEdge = edge
@@ -350,7 +350,7 @@ final class WindowSwitcher {
             let index = spec.slots.firstIndex { $0.app?.processIdentifier == item?.pid && $0.app != nil }
             return (index.map(spec.geometry.anchor) ?? spec.geometry.box,spec.geometry.edge)
         }
-        return (CGRect(x:screen.visibleFrame.midX-20,y:screen.visibleFrame.minY,width:40,height:44),.bottom)
+        return (CGRect(x:screen.visibleFrame.midX-20,y:store.area(screen).minY,width:40,height:44),.bottom)
     }
     private func activate(_ w:DesktopWindow,image:NSImage?) {
         let started = ProcessInfo.processInfo.systemUptime, token = flightEpoch

@@ -17,6 +17,12 @@ struct DockGeometry: Equatable {
     let hover: DockHover
 
     /// The room that growing icons need beside the row.
+    /// Where a Dock may stand. macOS goes on keeping a strip for its own Dock although Notchly has hidden it,
+    /// and exactly there belongs the one that takes its place.
+    static func area(display:CGRect,free:CGRect,replacing:Bool) -> CGRect {
+        guard replacing else { return free }
+        return CGRect(x:display.minX,y:display.minY,width:display.width,height:max(1,free.maxY-display.minY))
+    }
     static func reserve(_ limit: CGFloat, size: CGFloat, zoom: CGFloat, hover: DockHover) -> CGFloat {
         min(limit * 0.18, size * zoom * hover.stretch)
     }

@@ -536,7 +536,7 @@ final class DockController {
             var profile = options.profile(on:key)
             if let preview = store.previewing,profile.id == options.selected { profile.theme = preview }
             let edge = options.locations[key]?.edge ?? options.edge
-            var layout = DockLayout(screen:key,area:screen.visibleFrame,edge:edge,profile:profile,
+            var layout = DockLayout(screen:key,area:store.area(screen),edge:edge,profile:profile,
                                     slots:store.slots(profile,catalog:hub.apps),options:options)
             if profile.theme.optical { layout.wallpaper = DockBackdrop.desktop(screen,layout.geometry.box) }
             let bar: DockBarState
@@ -563,7 +563,7 @@ final class DockController {
             else if (!options.autoHide && !full) || bar.shown || holdingIndicator(on:key) { bar.show() }
             if !options.autoHide && options.flag("dock.reserve") {
                 let amount = layout.geometry.cross+10
-                reserved[key] = WindowClearance(bounds:DockClearance.coords(screen.visibleFrame),edge:edge,amount:amount)
+                reserved[key] = WindowClearance(bounds:DockClearance.coords(layout.area),edge:edge,amount:amount)
             }
         }
         clearance.update(reserved)
@@ -677,9 +677,9 @@ final class DockController {
         }
         let p = store.options.profile(on:screen.dockKey)
         let entry = p.items.first(where:{ $0.widget == widget }) ?? .widget(widget)
-        let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:screen.visibleFrame.minY,width:50,height:5)
+        let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:store.area(screen).minY,width:50,height:5)
         let size = widget.popupSize(for:hub)
-        let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:screen.visibleFrame,size:size,source:source,
+        let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:store.area(screen),size:size,source:source,
                              edge:bar?.layout.geometry.edge ?? .bottom,theme:p.theme,style:store.options.popover,
                              tray:bar?.shown == true ? bar?.layout.geometry.box:nil,animate:hub.options.behavior.animations) {
             DockWidgetPanel(hub:hub,store:store,entry:entry,widget:widget,profile:p.id,configure:{ [weak self] in

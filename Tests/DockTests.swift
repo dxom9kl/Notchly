@@ -256,6 +256,12 @@ struct DockTests {
         }
         precondition(sizes == goal && (12...45).contains(frames))
         precondition(swell.follow([1,2],touched:true,at:9,softly:true) == [1,2] && swell.follow([5,0],touched:true,at:10,softly:false) == [5,0])
+        // The place of the hidden Dock of macOS belongs to the one that replaces it, also while macOS still keeps it free.
+        let display = CGRect(x:0,y:0,width:1470,height:956)
+        for free in [CGRect(x:0,y:76,width:1470,height:847),CGRect(x:0,y:0,width:1470,height:923),CGRect(x:80,y:0,width:1390,height:923)] {
+            precondition(DockGeometry.area(display:display,free:free,replacing:true) == CGRect(x:0,y:0,width:1470,height:923))
+            precondition(DockGeometry.area(display:display,free:free,replacing:false) == free)
+        }
         print("PASS — 80 widget IDs, themes, profile editing, resilient migration, overflow, magnification and screen placement")
     }
 }

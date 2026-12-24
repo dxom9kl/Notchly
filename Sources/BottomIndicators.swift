@@ -115,7 +115,7 @@ final class BottomIndicators {
         hold(requests)
         func layout(_ display:NSScreen,_ size:CGSize) -> DockIndicatorLayout {
             let key = display.dockKey
-            return DockIndicatorLayout(size:size,area:display.visibleFrame,tray:hub.dock.reservedFrames[key],
+            return DockIndicatorLayout(size:size,area:hub.dock.area(display),tray:hub.dock.reservedFrames[key],
                        scale:hub.options.appearance.scale,style:hub.dock.options.popover,
                        theme:hub.dock.reservedThemes[key] ?? .midnight,alignment:options.bottomAlignment)
         }

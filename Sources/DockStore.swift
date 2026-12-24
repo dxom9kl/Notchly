@@ -429,6 +429,10 @@ final class DockStore: ObservableObject {
         add(home.map(DockEntry.app) ?? entry,profile:profile)
     }
 
+    func area(_ screen:NSScreen) -> CGRect {
+        DockGeometry.area(display:screen.frame,free:screen.visibleFrame,replacing:options.enabled && options.flag("dock.system"))
+    }
+
     /// Displays that show the Dock now stay chosen when people begin to choose them one by one.
     func useDisplays(_ scope:DockScreens) {
         options.useDisplays(scope,connected:NSScreen.screens.map { ($0.dockKey,$0.internalPanel) })
