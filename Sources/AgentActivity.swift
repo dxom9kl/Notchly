@@ -74,6 +74,23 @@ struct AgentActivity: Equatable {
         return visible ? 36 : 0
     }
 
+    /// Two badges, a client or a completion already use both sides. Leave room
+    /// beyond the right badge for a download, keeping the camera centered.
+    var fillsStrip: Bool { both || completed || separateClient != nil }
+    static let downloadSlot: CGFloat = 26
+
+    func compactSide(downloading: Bool) -> CGFloat {
+        side + (downloading && fillsStrip ? Self.downloadSlot : 0)
+    }
+
+    /// Called only for a compact strip with an active download.
+    func downloadHit(_ offset: CGFloat, camera: CGFloat, playing: Bool) -> Bool {
+        let edge = camera / 2
+        if fillsStrip { return offset > edge + side }
+        if offset < -edge { return !codex.visible && (!playing || claude.visible) }
+        return offset > edge && !claude.visible
+    }
+
     /// A finish uses both sides for the quota and checkmark. During work the free side stays interactive.
     func hit(_ offset: CGFloat, camera: CGFloat) -> Bool {
         guard abs(offset) >= camera / 2 else { return false }

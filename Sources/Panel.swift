@@ -60,16 +60,24 @@ final class DropSurface: NSView {
     private var tracker: NSTrackingArea?
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let tracker { removeTrackingArea(tracker) }
         // The empty room around an open panel doesn't count.
         let room = owner?.room ?? 0
         let shape = NSRect(x: room, y: room, width: max(0, bounds.width - 2 * room), height: max(0, bounds.height - room))
+        guard tracker?.rect != shape else { return }
         let area = NSTrackingArea(rect: shape, options: [.activeAlways, .mouseEnteredAndExited], owner: self, userInfo: nil)
+        let previous = tracker
         tracker = area
+        if let previous { removeTrackingArea(previous) }
         addTrackingArea(area)
     }
     override func mouseEntered(with event: NSEvent) { owner?.hoverBegan() }
-    override func mouseExited(with event: NSEvent) { owner?.hoverEnded() }
+    override func mouseExited(with event: NSEvent) {
+        // A download can widen the notch under a stationary pointer. An exit
+        // from the replaced area must not restart that pointer's tap or delay.
+        if let tracker, event.trackingArea !== tracker, let window,
+           tracker.rect.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { return }
+        owner?.hoverEnded()
+    }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard sender.draggingSource == nil || sender.draggingSource is FileGripView, sender.draggingPasteboard.canReadObject(forClasses:[NSURL.self],
@@ -111,7 +119,7 @@ final class IslandController: NSObject {
     private var resize: DispatchWorkItem?
     private var pendingShrink: DispatchWorkItem?
     private var settling: DispatchWorkItem?
-    private var hoverTask: DispatchWorkItem?
+    private let hover = NotchHover { Haptics.tap() }
     private var cardTask: DispatchWorkItem?
     private var questionExit: DispatchWorkItem?
     private var demonstration: Task<Void, Never>?
@@ -204,11 +212,14 @@ final class IslandController: NSObject {
         // Elapsed playback time, file sizes and download progress never change the window's width.
         let playback = hub.player.$isPlaying.combineLatest(hub.player.$pauseVisible)
             .map { $0 || $1 }.removeDuplicates()
-        Publishers.CombineLatest3(playback,
-                                  hub.airpods.$pair.map { $0 != nil }.removeDuplicates(),
-                                  hub.downloads.$items.map(\.isEmpty).removeDuplicates())
+        playback.combineLatest(hub.airpods.$pair.map { $0 != nil }.removeDuplicates())
             .dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateSize() }.store(in: &observations)
+        hub.downloads.$items.map(\.isEmpty).removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                self?.updateSize()
+                self?.updateIdlePanel()
+            }.store(in: &observations)
         let activity = AgentActivityMonitor.shared
         bottom.openAgents = { [weak self] in
             guard let self else { return }
@@ -229,7 +240,7 @@ final class IslandController: NSObject {
             demonstration?.cancel()
             demonstration = nil
             questionExit?.cancel()
-            hoverTask?.cancel()
+            hover.cancel()
             if hub.card?.kind == .question { hideCard() }
             if bottom.card?.kind == .question { bottom.dismiss(immediate:true) }
             // The example that was shown until now belongs to no session, so nobody else would take its mark away.
@@ -398,7 +409,7 @@ final class IslandController: NSObject {
         // The window makes room before the badges appear. The volume may have to go below them, or back beside the camera.
         let old = hub.size
         if hub.options.popups.agentEdge == .top {
-            makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
+            makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity), beside: activity))
         }
         hub.liveActivity = activity
         hub.agents.hasLiveBadge = activity.visible
@@ -409,9 +420,10 @@ final class IslandController: NSObject {
         if !hub.open, hub.card != nil, hub.size != old { settleCard() }
     }
 
-    private func compactWidth(_ agentSide: CGFloat) -> CGFloat {
+    private func compactWidth(_ activity: AgentActivity) -> CGFloat {
         hub.options.compact.width(camera: hub.cameraWidth, playing: hub.player.showsPlayback,
-                                  listening: hub.airpods.pair != nil, downloading: !hub.downloads.items.isEmpty, agentSide: agentSide)
+                                  listening: hub.airpods.pair != nil, downloading: hub.showsDownloads,
+                                  agentSide: activity.compactSide(downloading: hub.showsDownloads))
     }
     /// A closed notch or its card is going to be this big. The window never gets smaller here, because the shape is still moving.
     private func makeRoom(_ size: CGSize) {
@@ -472,12 +484,12 @@ final class IslandController: NSObject {
     /// Explicit commands and a selected HUD can always open the panel. When
     /// it returns to rest, remove the entire hit-test window as well.
     private func updateIdlePanel() {
-        let wanted = hub.open || hub.card != nil || hub.activity.visible || hub.options.behavior.showsIdleNotch
+        let wanted = hub.open || hub.card != nil || hub.activity.visible || hub.showsDownloads || hub.options.behavior.showsIdleNotch
         if wanted {
             if !panel.isVisible { panel.orderFrontRegardless() }
             panel.joinDesktops()
         } else {
-            hoverTask?.cancel()
+            hover.cancel()
             if panel.isVisible { panel.orderOut(nil) }
         }
     }
@@ -486,6 +498,7 @@ final class IslandController: NSObject {
         let initial = pauses.isEmpty
         pauses.insert(note.name)
         guard initial else { return }
+        hover.cancel()
         hub.monitor.suspended = true
         hub.power.suspended = true
         hub.inputSafety.send(.asleep(true))
@@ -518,7 +531,7 @@ final class IslandController: NSObject {
         hub.relay.wake()
         AgentActivityMonitor.shared.rescan()
     }
-    @objc private func menuBegan() { hoverTask?.cancel(); holds += 1 }
+    @objc private func menuBegan() { hover.cancel(); holds += 1 }
     @objc private func menuEnded() { holds = max(0,holds-1); didInteract() }
     @objc private func holdChanged(_ note: Notification) {
         if note.object as? Bool == true { menuBegan() } else { menuEnded() }
@@ -533,7 +546,7 @@ final class IslandController: NSObject {
     }
 
     private func applyPreferences() {
-        if !hub.options.behavior.hover { hoverTask?.cancel() }
+        if !hub.options.behavior.hover { hover.cancel() }
         if let card = hub.card, card.kind.edge(in: hub.options.popups) != .top { hideCard() }
         startSources()
         bottom.refresh()
@@ -547,7 +560,7 @@ final class IslandController: NSObject {
     }
 
     private func updateSize() {
-        let newWidth = compactWidth(hub.activity.side)
+        let newWidth = compactWidth(hub.activity)
         guard newWidth != hub.collapsedWidth else { return }
         if !hub.open, hub.card != nil {
             // A completion can be wider than the indicator below the camera.
@@ -615,30 +628,34 @@ final class IslandController: NSObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + SectionID.transitionDuration + 0.03, execute: work)
     }
 
+    private var canHover: Bool {
+        !hub.open && !ignoreHover && holds == 0 && resize == nil && pauses.isEmpty &&
+        hub.card?.kind != .question && hub.options.behavior.hover &&
+        (hub.options.behavior.showsIdleNotch || hub.activity.visible || hub.showsDownloads)
+    }
+
     func hoverBegan() {
         questionExit?.cancel()
-        if hub.card?.kind == .question { return }
-        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.showsIdleNotch || hub.activity.visible, hub.options.behavior.hover else { return }
-        hoverTask?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
-            // The volume or the brightness is there for a moment only, and the mouse may want the window below it.
-            if hub.card?.isIndicator == true, mouse.y < screenTop.y - hub.cameraHeight { return }
-            Haptics.tap()
+        guard canHover else { return }
+        hover.begin(delay: hub.options.behavior.openMS / 1000, eligible: { [weak self] in
+            guard let self, canHover, panel.isVisible, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return false }
+            // A temporary volume or brightness card can cover a window the pointer wants.
+            return hub.card?.isIndicator != true || mouse.y >= screenTop.y - hub.cameraHeight
+        }, open: { [weak self] in
+            guard let self else { return }
             let offset = mouse.x - screenTop.x
+            if pointsToDownload(offset) { expand(.shelf, for: 0.36); return }
             if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
                 show(.question(orderedQuestions(agent)), untilExit: true)
                 return
             }
             let overAgent = hub.card == nil && pointsToAgent(offset)
             expand(overAgent ? .agents : hub.cardPage, for:0.36)
-        }
-        hoverTask = work
-        DispatchQueue.main.asyncAfter(deadline:.now() + hub.options.behavior.openMS / 1000, execute:work)
+        })
     }
 
     func hoverEnded() {
-        hoverTask?.cancel()
+        hover.cancel()
         ignoreHover = false
         guard !hub.open, hub.card?.kind == .question else { return }
         questionExit?.cancel()
@@ -650,6 +667,11 @@ final class IslandController: NSObject {
         }
         questionExit = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
+    }
+
+    private func pointsToDownload(_ offset: CGFloat) -> Bool {
+        hub.card == nil && hub.showsDownloads &&
+        hub.activity.downloadHit(offset, camera: hub.cameraWidth, playing: hub.showsMusic)
     }
 
     private func pointsToAgent(_ offset: CGFloat) -> Bool {
@@ -664,10 +686,11 @@ final class IslandController: NSObject {
 
     func compactClick(_ offset: CGFloat) {
         // Whoever clicks here wants to use Notchly, with the keys too.
+        hover.confirm()
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
+        if pointsToDownload(offset) { expand(.shelf); return }
         if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
-            hoverTask?.cancel()
             show(.question(orderedQuestions(agent)), untilExit: true)
             return
         }
@@ -675,7 +698,6 @@ final class IslandController: NSObject {
            (hub.card == nil && pointsToAgent(offset)) || hub.cardPage == .agents { hub.showActivity() }
         else if hub.card != nil { expand(hub.cardPage) }
         else if pointsToAgent(offset) { expand(.agents) }
-        else if hub.showsDownloads && (offset > side || offset < -side && !hub.showsMusic) { expand(.shelf) }
         else if abs(offset) > side && hub.showsMusic { expand(.music) }
         // The charge takes the place of the number of files.
         else if offset > side && hub.shelf.count > 0 && hub.airpods.pair?.charge == nil { expand(.shelf) }
@@ -970,7 +992,7 @@ final class IslandController: NSObject {
     }
 
     func expand(_ target: SectionID?, for seconds: TimeInterval = 0.8) {
-        hoverTask?.cancel()
+        hover.cancel()
         if !hub.open { cardTask?.cancel() }
         resize?.cancel()
         resize = nil
@@ -1088,7 +1110,10 @@ final class IslandController: NSObject {
             fit(hub.smallSize)
             resize = nil
             updateIdlePanel()
+            // A return during the closing animation can land inside the old
+            // tracking area without a second mouseEntered when it shrinks.
             if !containsMouse() { ignoreHover = false }
+            else if !ignoreHover && panel.isVisible { hoverBegan() }
         }
         resize = work
         DispatchQueue.main.asyncAfter(deadline:.now() + (reduceMotion ? 0 : Motion.settled), execute:work)

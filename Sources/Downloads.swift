@@ -87,6 +87,8 @@ final class Downloads: ObservableObject {
     private let pace: Double
     private let inspect: @Sendable (URL) -> DownloadOrigin
     private let metadata = DispatchQueue(label: "Notchly.DownloadMetadata", qos: .utility)
+    // A slow File Provider lookup must not queue a fresh browser transfer behind it.
+    private let browserMetadata = DispatchQueue(label: "Notchly.BrowserMetadata", qos: .userInitiated)
     private var generation = 0
     private var sources: [Int: Source] = [:]
     private var subscribers: [Any] = []
@@ -153,7 +155,11 @@ final class Downloads: ObservableObject {
     @discardableResult
     func follow(_ progress: Progress) -> Int {
         lastID += 1
-        sources[lastID] = Source(progress: progress)
+        let id = lastID
+        sources[id] = Source(progress: progress)
+        // Let the Progress subscriber return before asking the publisher for
+        // userInfo. The timer only has to sample subsequent byte counts.
+        DispatchQueue.main.async { [weak self] in self?.refresh(id) }
         if timer == nil {
             let timer = Timer(timeInterval: 0.25 * pace, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.look() }
@@ -162,17 +168,28 @@ final class Downloads: ObservableObject {
             RunLoop.main.add(timer, forMode: .common)
             self.timer = timer
         }
-        return lastID
+        return id
+    }
+
+    private func refresh(_ id: Int) {
+        guard let source = sources[id] else { return }
+        let next = refreshed(source, id: id)
+        sources[id] = next
+        if next.item != source.item { publish() }
     }
 
     private func look() {
         for (id, source) in sources { sources[id] = refreshed(source, id: id) }
-        let next = sources.sorted { $0.key < $1.key }.compactMap(\.value.item)
-        if next != items { items = next }
+        publish()
         if sources.isEmpty {
             timer?.invalidate()
             timer = nil
         }
+    }
+
+    private func publish() {
+        let next = sources.sorted { $0.key < $1.key }.compactMap(\.value.item)
+        if next != items { items = next }
     }
 
     private func refreshed(_ old: Source, id: Int) -> Source {
@@ -192,16 +209,20 @@ final class Downloads: ObservableObject {
             source.retryAt = .infinity
             source.origin = nil
             source.item = nil
-            metadata.async { [weak self, inspect] in
+            let queue = target != url ? browserMetadata : metadata
+            queue.async { [weak self, inspect] in
                 let origin = inspect(url)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, var current = self.sources[id], current.checked == url else { return }
                     current.origin = origin
-                    if origin == .missing, current.browserTarget != target, current.retries < 3 {
-                        current.retries += 1
+                    if origin == .missing, current.browserTarget != target {
+                        // The advertised final name can be absent until well into a
+                        // transfer. Back off but keep checking while it is published.
+                        current.retries = min(5, current.retries + 1)
                         current.retryAt = self.now + Double(current.retries) * self.pace
                     }
                     self.sources[id] = current
+                    self.refresh(id)
                 }
             }
         }

@@ -59,6 +59,7 @@ run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
 run MonitorTests Sources/SystemMonitor.swift
 run PowerTests Sources/Power.swift
 run DownloadsTests Sources/Downloads.swift
+run NotchHoverTests Sources/NotchHover.swift
 run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
 run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift Sources/MenuVisibility.swift Sources/MenuStatusOwners.swift Sources/MenuMicrophone.swift Sources/Language.swift

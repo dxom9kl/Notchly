@@ -506,11 +506,6 @@ struct IslandRoot: View {
                                liveHamster: hub.options.compact.liveHamster)
                         .frame(height: hub.cameraHeight).transition(.opacity)
                 }
-            } else if hub.activity.completed || hub.activity.separateClient != nil {
-                AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion,
-                           liveHamster: hub.options.compact.liveHamster)
-                    .frame(width: hub.smallSize.width, height: hub.smallSize.height)
-                    .transition(.opacity)
             } else {
                 CompactStrip(hub: hub, player: hub.player, shelf: hub.shelf, airpods: hub.airpods, downloads: hub.downloads)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)
@@ -551,10 +546,21 @@ struct CompactStrip: View {
         let codexInline = hub.activity.both || downloading || playing || charge?.lowest != nil || shelf.count > 0
         let claudeInline = hub.activity.both || downloading || playing || airpods.pair != nil
         HStack(spacing: 0) {
-            if width >= 24 {
+            if hub.activity.fillsStrip {
+                AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: moves,
+                           liveHamster: live)
+                    .frame(width: hub.cameraWidth + 2 * hub.activity.compactSide(downloading: downloading))
+                    .overlay(alignment: .trailing) {
+                        if downloading {
+                            DownloadRing(share: downloads.share, side: 18).frame(width: AgentActivity.downloadSlot)
+                        }
+                    }
+            } else if width >= 24 {
                 Group {
                     if hub.activity.codex.visible {
                         AgentBadge(agent: .codex, status: hub.activity.codex, showsQuota: codexInline, moves: hub.options.behavior.animations && !reduced)
+                    } else if downloading && hub.activity.claude.visible {
+                        DownloadRing(share: downloads.share, side: 20)
                     } else if playing, let art = player.picture {
                         Image(nsImage: art).filling().frame(width: 22,height: 22).clipShape(.rect(cornerRadius: 6))
                             .id(ObjectIdentifier(art)).transition(.blurReplace)

@@ -716,7 +716,7 @@
   "A card appears when they connect or run low. The charge stays beside the camera while no music is playing.": "При подключении и низком заряде появляется карточка. Пока музыка не играет, заряд виден рядом с камерой.",
   "A card appears when you connect a charger.": "При подключении зарядного устройства появляется карточка.",
   "A card drops out of the notch when a limit is almost used up, gone or back.": "У чёлки появляется карточка, когда лимит близок к нулю, исчерпан или восстановлен.",
-  "A light tap of the trackpad when the panel opens on hover, when the bubble comes and when a file is over it.": "Трекпад слегка откликается, когда вы наводите курсор на панель, появляется пузырёк или вы перетаскиваете на него файл.",
+  "Feel a tap when you hover over or click the notch, summon the bubble or drag a file over it.": "Трекпад откликается на наведение или клик по чёлке, появление пузырька и перетаскивание файла на него.",
   "AI limits": "Лимиты ИИ",
   "API balances": "Баланс API",
   "API key": "Ключ API",
