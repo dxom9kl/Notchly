@@ -1,6 +1,18 @@
 import AppKit
 import SwiftUI
 
+/// Borderless windows have no standard close button. Keep the editor’s
+/// responder chain and route close requests through its usual save checks.
+@MainActor
+final class StudioCaptureWindow:NSWindow {
+    override var canBecomeKey:Bool { true }
+    override var canBecomeMain:Bool { true }
+    override func performClose(_ sender:Any?) {
+        guard attachedSheet == nil, delegate?.windowShouldClose?(self) != false else { return }
+        close()
+    }
+}
+
 @MainActor
 final class StudioEditorWindow:NSObject,NSWindowDelegate {
     weak var owner:StudioCenter?
@@ -11,17 +23,20 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
     /// A new capture: copying it saves the file too if the settings say so, like Done did before.
     var saves = false
     var saved:URL?
-    init(owner:StudioCenter,doc:StudioDocument,record:UUID?) {
+    init(owner:StudioCenter,doc:StudioDocument,record:UUID?,capture:Bool = false) {
         self.owner = owner; self.doc = doc; self.record = record
         let image = doc.page.map.size
-        let size = CGSize(width:min(1530,max(940,image.width/doc.page.scale+128)),
-                          height:min(1080,max(640,image.height/doc.page.scale+182)))
-        let view = StudioEditor(doc:doc).ignoresSafeArea(.container,edges:.top)
-        window = StudioCenter.window(title:doc.name,preferred:size,minimum:.init(width:698,height:514),content:view)
+        let size = CGSize(width:min(1530,max(capture ? 870:940,image.width/doc.page.scale+(capture ? 56:128))),
+                          height:min(1080,max(capture ? 354:640,image.height/doc.page.scale+182)))
+        let view = StudioEditor(doc:doc,floating:capture).ignoresSafeArea(.container,edges:.top)
+        window = StudioCenter.window(title:doc.name,preferred:size,minimum:.init(width:698,height:capture ? 302:514),
+                                     capture:capture,content:view)
         super.init()
-        window.styleMask.insert(.fullSizeContentView)
-        window.titlebarAppearsTransparent = true
-        window.titleVisibility = .hidden
+        if !capture {
+            window.styleMask.insert(.fullSizeContentView)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+        }
         window.appearance = NSAppearance(named:.darkAqua)
         window.delegate = self
     }
@@ -74,12 +89,12 @@ extension StudioCenter {
         while let task = fileJobs.values.first { await task.value }
         return !documents.values.contains { $0.doc.dirty }
     }
-    func edit(_ image:CGImage,name:String,scale:CGFloat = 1,window:Bool = false) {
+    func edit(_ image:CGImage,name:String,scale:CGFloat = 1,window:Bool = false,capture:Bool = false) {
         guard image.studioSize.studioAllowed else { note(StudioFailure.render.localizedDescription);return }
-        edit(.init(page:.init(image.studioSize,scale:scale),source:.init(image:image),name:name,wasWindow:window))
+        edit(.init(page:.init(image.studioSize,scale:scale),source:.init(image:image),name:name,wasWindow:window),capture:capture)
     }
     @discardableResult
-    func edit(_ scene:StudioSnapshot,url:URL? = nil,record:UUID? = nil,show:Bool = true) -> StudioEditorWindow {
+    func edit(_ scene:StudioSnapshot,url:URL? = nil,record:UUID? = nil,show:Bool = true,capture:Bool = false) -> StudioEditorWindow {
         if let record,let other = documents.values.first(where:{ $0.record == record }) {
             if show { bring(other.window) }
             return other
@@ -91,7 +106,7 @@ extension StudioCenter {
         configure(doc)
         if let colors = options.colors { doc.palette = colors }
         for (key,value) in options.styles { if let tool = StudioTool(rawValue:key) { doc.styles[tool] = value } }
-        let window = StudioEditorWindow(owner:self,doc:doc,record:record)
+        let window = StudioEditorWindow(owner:self,doc:doc,record:record,capture:capture)
         doc.command = { [weak self,weak window] kind in
             guard let window else { return }
             self?.act(kind,on:window)

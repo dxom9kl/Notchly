@@ -148,7 +148,7 @@ final class StudioThumbnail:ObservableObject,Identifiable {
     func dismiss() { owner?.dismiss(self) }
     func hover(_ on:Bool) { hovered = on;schedule() }
     func edit() {
-        center?.edit(output.image,name:file?.deletingPathExtension().lastPathComponent ?? tr("Знімок","Screenshot"),scale:output.scale)
+        center?.edit(output.image,name:file?.deletingPathExtension().lastPathComponent ?? tr("Знімок","Screenshot"),scale:output.scale,capture:true)
         dismiss()
     }
     func pin() { center?.pin(output.image);dismiss() }

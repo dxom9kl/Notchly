@@ -25,13 +25,77 @@ extension EnvironmentValues {
     }
 }
 
+private struct StudioFloatingKey:EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    fileprivate var floatingStudio:Bool {
+        get { self[StudioFloatingKey.self] }
+        set { self[StudioFloatingKey.self] = newValue }
+    }
+}
+
+/// Keep material bounded by the controls so the space around the capture
+/// remains clear, including when Reduce Transparency is enabled.
+private struct StudioGlass:ViewModifier {
+    @Environment(\.studioSkin) private var skin
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    func body(content:Content) -> some View {
+        let tint = StudioInk.rgb(skin.panel)
+        let shape = Capsule()
+        Group {
+            if opaque {
+                content.background(tint,in:shape)
+            } else if #available(macOS 26, *) {
+                // The system can switch the foreground of individual symbols
+                // inside glass. Put it behind the controls to keep the skin's ink.
+                content.background {
+                    shape.fill(.clear)
+                        .glassEffect(.regular,in:shape)
+                        .overlay(shape.fill(tint.opacity(0.54)))
+                        .allowsHitTesting(false)
+                }
+            } else {
+                content.background(.thinMaterial,in:shape)
+                    .background(tint.opacity(0.48),in:shape)
+            }
+        }
+        .overlay {
+            shape.strokeBorder(LinearGradient(colors:[.white.opacity(0.23),.white.opacity(0.025),.white.opacity(0.12)],
+                                              startPoint:.top,endPoint:.bottom),lineWidth:0.8)
+                .allowsHitTesting(false)
+        }
+        .shadow(color:.black.opacity(0.19),radius:4,y:2)
+    }
+}
+
+/// Only the grip moves the window. A drag on the image still annotates it.
+private struct StudioMoveHandle:NSViewRepresentable {
+    final class Grip:NSView {
+        override func acceptsFirstMouse(for event:NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds,cursor:.openHand) }
+        override func mouseDown(with event:NSEvent) { window?.performDrag(with:event) }
+    }
+    func makeNSView(context:Context) -> Grip { Grip() }
+    func updateNSView(_ view:Grip,context:Context) {}
+}
+
 struct StudioPlate:ViewModifier {
     @Environment(\.studioSkin) private var skin
     @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.floatingStudio) private var floating
     var margin:CGFloat = 4
     func body(content:Content) -> some View {
+        if floating {
+            content.padding(margin).modifier(StudioGlass())
+        } else {
+            panel(content)
+        }
+    }
+    private func panel(_ content:Content) -> some View {
         let shape = RoundedRectangle(cornerRadius:10,style:.continuous)
-        content.padding(margin)
+        return content.padding(margin)
             .background {
                 let tint = StudioInk.rgb(skin.panel)
                 if opaque {
@@ -57,12 +121,39 @@ struct StudioButton:View {
     @State private var hot = false
     @Environment(\.studioSkin) private var skin
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.floatingStudio) private var floating
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+
+    @ViewBuilder private var surface:some View {
+        let accent = StudioInk.rgb(skin.accent)
+        let ink = StudioInk.on(skin.panel)
+        let active = hot && enabled
+        if floating {
+            let fill = chosen ? accent:ink.opacity(active ? 0.18:0.038)
+            Circle().fill(fill)
+                .overlay {
+                    if !opaque {
+                        Circle().fill(LinearGradient(colors:[.white.opacity(chosen ? 0.19:0.047),.clear],
+                                                     startPoint:.top,endPoint:.center))
+                    }
+                }
+                .overlay(Circle().strokeBorder(.white.opacity(chosen ? 0.36:active ? 0.22:0.045),lineWidth:0.7))
+                .shadow(color:chosen ? accent.opacity(0.34):.clear,radius:3,y:1)
+                .scaleEffect(active ? 1:0.92)
+                .animation(reduce ? nil:.easeOut(duration:0.12),value:active)
+                .allowsHitTesting(false)
+        } else {
+            RoundedRectangle(cornerRadius:6).fill(chosen ? accent:ink.opacity(active ? 0.12:0))
+        }
+    }
+
     var body:some View {
         Button(action:action) {
             Image(systemName:symbol).font(.system(size:size,weight:.medium))
                 .foregroundStyle(chosen ? StudioInk.on(skin.accent):tint)
                 .frame(width:edge,height:edge)
-                .background(chosen ? StudioInk.rgb(skin.accent):StudioInk.on(skin.panel).opacity(hot && enabled ? 0.12:0),in:.rect(cornerRadius:6))
+                .background { surface }
                 .contentShape(Rectangle())
         }.buttonStyle(.plain).help(title).accessibilityLabel(title).opacity(enabled ? 1:0.32)
             .onHover { hot = $0 }.accessibilityAddTraits(chosen ? .isSelected:[])
@@ -71,6 +162,7 @@ struct StudioButton:View {
 
 struct StudioEditor:View {
     @ObservedObject var doc:StudioDocument
+    var floating = false
     @State private var frameOpen = false
     @State private var adjustmentOpen = false
     @State private var layersOpen = false
@@ -78,6 +170,18 @@ struct StudioEditor:View {
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body:some View {
+        Group {
+            if floating { capture } else { workspace }
+        }
+        .environment(\.floatingStudio,floating)
+        .preferredColorScheme(StudioInk.scheme(doc.skin.panel))
+        .environment(\.colorScheme,StudioInk.scheme(doc.skin.panel))
+        .environment(\.studioSkin,doc.skin)
+        .tint(StudioInk.rgb(doc.skin.tint))
+        .animation(reduce ? nil:.easeOut(duration:0.13),value:doc.current)
+    }
+
+    private var workspace:some View {
         VStack(spacing:0) {
             top
             GeometryReader { geo in
@@ -85,18 +189,7 @@ struct StudioEditor:View {
                 let edge:CGFloat = wide ? 31:geo.size.width > 792 ? 28:25
                 VStack(spacing:5) {
                     HStack(alignment:.top,spacing:4) {
-                        StudioBoard(document:doc)
-                            .overlay(alignment:.top) {
-                                if let message = doc.message { hint(message) }
-                                else if doc.processing || doc.busy {
-                                    HStack(spacing:8) {
-                                        ProgressView().controlSize(.small)
-                                        if let cancel = doc.cancel {
-                                            Button(tr("Скасувати","Cancel"),action:cancel).controlSize(.small)
-                                        }
-                                    }.padding(9).background(.ultraThinMaterial,in:Capsule()).padding(8)
-                                }
-                            }
+                        board
                         let keySize:CGFloat = geo.size.height >= 532 ? 32:26
                         ViewThatFits(in:.vertical) {
                             actions(edge:keySize).fixedSize()
@@ -113,11 +206,99 @@ struct StudioEditor:View {
             }
         }
         .background(StudioInk.rgb(doc.skin.canvas))
-        .preferredColorScheme(StudioInk.scheme(doc.skin.panel))
-        .environment(\.colorScheme,StudioInk.scheme(doc.skin.panel))
-        .environment(\.studioSkin,doc.skin)
-        .tint(StudioInk.rgb(doc.skin.tint))
-        .animation(reduce ? nil:.easeOut(duration:0.13),value:doc.current)
+    }
+
+    private var board:some View {
+        StudioBoard(document:doc,floating:floating)
+            .overlay(alignment:.top) {
+                if let message = doc.message { hint(message) }
+                else if doc.processing || doc.busy {
+                    HStack(spacing:8) {
+                        ProgressView().controlSize(.small)
+                        if let cancel = doc.cancel {
+                            Button(tr("Скасувати","Cancel"),action:cancel).controlSize(.small)
+                        }
+                    }.padding(9).background(.ultraThinMaterial,in:Capsule()).padding(8)
+                }
+            }
+    }
+
+    /// Fit the board to the image and keep both tool rows next to it. When
+    /// zoomed, the board uses all available space for panning instead.
+    private var capture:some View {
+        GeometryReader { geo in
+            let width = max(1,geo.size.width-20)
+            let edge:CGFloat = width >= 820 ? 32:width >= 745 ? 28:25
+            let header:CGFloat = 40
+            let footer = edge + 8 + 8 + 38
+            let height = max(1,geo.size.height-header-footer-20)
+            let bounds = CGRect(x:0,y:0,width:width,height:height)
+            let fit = StudioViewport(bounds:bounds,page:doc.page).image
+            VStack(spacing:0) {
+                captureActions(width:width)
+                    .frame(height:header)
+                board
+                    .frame(width:doc.fit ? min(width,fit.width+40):width,
+                           height:doc.fit ? min(height,fit.height+40):height)
+                VStack(spacing:8) {
+                    fitting { drawing(edge:edge) }
+                        .frame(height:edge+8)
+                    fitting {
+                        StudioProperties(doc:doc).padding(.horizontal,7).modifier(StudioPlate())
+                    }.frame(height:38)
+                }.frame(height:footer)
+            }
+            .frame(width:width)
+            .position(x:geo.size.width/2,y:geo.size.height/2)
+        }
+    }
+
+    private func captureActions(width:CGFloat) -> some View {
+        let edge:CGFloat = width < 700 ? 27:31
+        let compact = width < 600
+        let size = doc.page.map.size
+        return HStack(spacing:8) {
+            HStack(spacing:1) {
+                VStack(spacing:2.5) {
+                    ForEach(0..<3,id:\.self) { _ in
+                        HStack(spacing:2.5) {
+                            Circle().frame(width:2.5,height:2.5)
+                            Circle().frame(width:2.5,height:2.5)
+                        }
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .frame(width:24,height:30)
+                .overlay { StudioMoveHandle() }
+                .help(tr("Перетягни, щоб пересунути знімок","Drag to move the screenshot","Перетащи, чтобы переместить снимок"))
+                zoomControls
+            }.padding(.horizontal,4).frame(height:40).modifier(StudioGlass())
+                .help("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
+            if !compact {
+                HStack(spacing:1) {
+                    ForEach(visibleActions.filter { $0 != .close }) { action in
+                        actionButton(action,edge:edge)
+                    }
+                }.modifier(StudioPlate())
+            }
+            HStack(spacing:3) {
+                if compact {
+                    ForEach(visibleActions.filter { $0 == .save || $0 == .copy }) { action in
+                        actionButton(action,edge:edge)
+                    }
+                }
+                layerControls
+                thinLine
+                StudioButton(symbol:"xmark",title:StudioAction.close.title,edge:edge,size:13) { execute(.close) }
+                    .overlay(alignment:.topTrailing) {
+                        if doc.dirty {
+                            Circle().fill(StudioInk.rgb(doc.skin.accent)).frame(width:6,height:6)
+                                .accessibilityLabel(tr("Не збережено","Unsaved","Не сохранено"))
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }.padding(.horizontal,5).frame(height:40).modifier(StudioGlass())
+        }
     }
 
     private func fitting<C:View>(@ViewBuilder content:()->C) -> some View {
@@ -142,46 +323,55 @@ struct StudioEditor:View {
             Text("\(Int(size.width.rounded())) × \(Int(size.height.rounded()))")
                 .font(.system(size:11,weight:.medium)).monospacedDigit().foregroundStyle(.secondary)
             thinLine
-            StudioButton(symbol:"minus",title:tr("Зменшити","Zoom out","Уменьшить"),edge:25,size:11) { zoom(0.8) }
-            Button { doc.resetView() } label:{
-                Text(doc.fit ? tr("Вписати","Fit","Вписать"):"\(Int((doc.zoom*doc.page.scale*100).rounded()))%")
-                    .monospacedDigit().font(.system(size:11.5,weight:.medium)).frame(minWidth:48)
-            }.buttonStyle(.plain).help("⌘0")
-            StudioButton(symbol:"plus",title:tr("Збільшити","Zoom in","Увеличить"),edge:25,size:11) { zoom(1.25) }
+            zoomControls
             thinLine
-            StudioButton(symbol:"square.3.layers.3d",title:tr("Шари","Layers","Слои"),
-                         chosen:layersOpen,edge:25,size:13) { layersOpen.toggle() }
-                .popover(isPresented:$layersOpen) { StudioLayers(doc:doc) }
-            Menu {
-                ForEach(doc.actions) { item in
-                    if item != .close {
-                        Button { execute(item) } label:{ Label(item.title,systemImage:item.symbol) }
-                    }
-                }
-            } label:{ Image(systemName:"ellipsis.circle").font(.system(size:15)) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(tr("Дії","Actions","Действия"))
+            layerControls
         }.padding(.leading,86).padding(.trailing,12).frame(height:36)
             .background(StudioInk.rgb(doc.skin.panel))
+    }
+    @ViewBuilder private var zoomControls:some View {
+        StudioButton(symbol:"minus",title:tr("Зменшити","Zoom out","Уменьшить"),edge:25,size:11) { zoom(0.8) }
+        Button { doc.resetView() } label:{
+            Text(doc.fit ? tr("Вписати","Fit","Вписать"):"\(Int((doc.zoom*doc.page.scale*100).rounded()))%")
+                .monospacedDigit().font(.system(size:11.5,weight:.medium)).frame(minWidth:48)
+        }.buttonStyle(.plain).help("⌘0")
+        StudioButton(symbol:"plus",title:tr("Збільшити","Zoom in","Увеличить"),edge:25,size:11) { zoom(1.25) }
+    }
+    @ViewBuilder private var layerControls:some View {
+        StudioButton(symbol:"square.3.layers.3d",title:tr("Шари","Layers","Слои"),
+                     chosen:layersOpen,edge:25,size:13) { layersOpen.toggle() }
+            .popover(isPresented:$layersOpen) { StudioLayers(doc:doc) }
+        Menu {
+            ForEach(doc.actions) { item in
+                if item != .close {
+                    Button { execute(item) } label:{ Label(item.title,systemImage:item.symbol) }
+                }
+            }
+        } label:{ Image(systemName:"ellipsis.circle").font(.system(size:15)) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(tr("Дії","Actions","Действия"))
     }
     private func zoom(_ factor:CGFloat) {
         doc.zoomBy?(factor)
     }
     private var thinLine:some View { Color.primary.opacity(0.15).frame(width:1,height:16).padding(.horizontal,3) }
     private func execute(_ action:StudioAction) { doc.finishText();doc.command(action) }
-    private func actions(edge:CGFloat) -> some View {
-        let enabled = doc.actions.filter { ![.backdrop,.addImage,.paste].contains($0) }
-        return VStack(spacing:1) {
-            ForEach(enabled) { action in
-                StudioButton(symbol:action.symbol,title:action.title,edge:edge,size:14) { execute(action) }
-                    .disabled(doc.busy && action != .close)
-                    .contextMenu {
-                        if action == .save || action == .copy {
-                            Button(StudioAction.project.title) { execute(.project) }
-                            Button(StudioAction.paste.title) { execute(.paste) }
-                        }
-                    }
+    private var visibleActions:[StudioAction] {
+        doc.actions.filter { ![.backdrop,.addImage,.paste].contains($0) }
+    }
+    private func actionButton(_ action:StudioAction,edge:CGFloat) -> some View {
+        StudioButton(symbol:action.symbol,title:action.title,edge:edge,size:14) { execute(action) }
+            .disabled(doc.busy && action != .close)
+            .contextMenu {
+                if action == .save || action == .copy {
+                    Button(StudioAction.project.title) { execute(.project) }
+                    Button(StudioAction.paste.title) { execute(.paste) }
+                }
             }
+    }
+    private func actions(edge:CGFloat) -> some View {
+        VStack(spacing:1) {
+            ForEach(visibleActions) { action in actionButton(action,edge:edge) }
         }.modifier(StudioPlate())
     }
     @ViewBuilder private func drawing(edge:CGFloat) -> some View {
@@ -193,8 +383,8 @@ struct StudioEditor:View {
                 }
             }
             Button { colorOpen.toggle() } label:{
-                RoundedRectangle(cornerRadius:5).fill(StudioInk.rgb(doc.style.color))
-                    .overlay(RoundedRectangle(cornerRadius:5).strokeBorder(.white.opacity(0.3)))
+                RoundedRectangle(cornerRadius:floating ? edge/2:5).fill(StudioInk.rgb(doc.style.color))
+                    .overlay(RoundedRectangle(cornerRadius:floating ? edge/2:5).strokeBorder(.white.opacity(0.3)))
                     .frame(width:edge-10,height:edge-10).frame(width:edge,height:edge).contentShape(Rectangle())
             }.buttonStyle(.plain).help(tr("Колір","Color"))
                 .popover(isPresented:$colorOpen) { StudioColorPanel(doc:doc) }

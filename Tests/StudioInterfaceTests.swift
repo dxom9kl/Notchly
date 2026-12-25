@@ -57,6 +57,7 @@ struct StudioInterfaceTests {
         host.sizingOptions = []
         let win = NSWindow(contentRect:frame,styleMask:.borderless,backing:.buffered,defer:false)
         win.isReleasedWhenClosed = false
+        if key.hasPrefix("capture-") { win.isOpaque = false; win.backgroundColor = .clear; win.hasShadow = false }
         win.appearance = NSAppearance(named:light ? .aqua:.darkAqua)
         host.frame = frame;win.contentView = host;win.display()
         let until = Date(timeIntervalSinceNow:0.18)
@@ -74,6 +75,15 @@ struct StudioInterfaceTests {
             } }.filter { $0 > 0.95 }
             precondition(visible.count > 73,"Incomplete editor surface: "+key)
         }
+        if key.hasPrefix("capture-") {
+            let w = rep.pixelsWide,h = rep.pixelsHigh
+            for y in [4,h/2,h-5] {
+                for x in [3,w-4] {
+                    precondition(rep.colorAt(x:x,y:y)!.alphaComponent < 0.05,"Opaque capture margin: "+key)
+                }
+            }
+            precondition(rep.colorAt(x:w/2,y:h/2)!.alphaComponent > 0.99,"Missing screenshot")
+        }
         try data.write(to:dest.appendingPathComponent(key+".png"))
         count += 1
         win.contentView = nil;win.close()
@@ -90,7 +100,41 @@ struct StudioInterfaceTests {
         }
         let vault = StudioVault(.init(root:root))
         let center = StudioCenter(defaults:prefs,pasteboard:board,vault:vault)
+        let capture = center.edit(scene,show:false,capture:true)
+        let window = capture.window
+        precondition(window.canBecomeKey && window.canBecomeMain && !window.isOpaque)
+        precondition(!window.styleMask.contains(.titled) && window.backgroundColor.alphaComponent == 0)
+        precondition(!window.hasShadow && !window.isVisible)
+        window.display()
+        let host = window.contentView!
+        host.layoutSubtreeIfNeeded()
+        var views = [host]
+        while let view = views.popLast() {
+            if let canvas = view as? StudioBoardView {
+                precondition(canvas.floating && window.makeFirstResponder(canvas))
+                break
+            }
+            views.append(contentsOf:view.subviews)
+        }
+        guard let canvas = window.firstResponder as? StudioBoardView else { fatalError("Missing capture canvas") }
+        func command(_ key:UInt16) {
+            let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:1,
+                                         windowNumber:window.windowNumber,context:nil,characters:"",
+                                         charactersIgnoringModifiers:"",isARepeat:false,keyCode:key)!
+            precondition(canvas.performKeyEquivalent(with:event))
+        }
+        command(24)
+        precondition(!capture.doc.fit && capture.doc.zoom > 0)
+        command(29)
+        precondition(capture.doc.fit && capture.doc.page == scene.page)
+        capture.doc.busy = true
+        window.performClose(nil)
+        precondition(center.documents[capture.doc.id] != nil)
+        capture.doc.busy = false
+        command(13) // Command-W goes through the delegate even without a title bar.
+        precondition(center.documents.isEmpty)
         let left = center.edit(scene,show:false)
+        precondition(left.window.styleMask.contains(.titled))
         let right = center.edit(scene,show:false)
         precondition(center.documents.count == 2 && left.doc !== right.doc)
         left.doc.rotate(1);precondition(right.doc.page == scene.page)
@@ -156,6 +200,9 @@ struct StudioInterfaceTests {
         renderer.scale = 2
         let source = renderer.cgImage!
         let doc = StudioDocument(image:source,name:"Night Drive",scale:2)
+        doc.choose(.arrow)
+        try render(StudioEditor(doc:doc,floating:true),key:"capture-glass",width:870,height:532)
+        try render(StudioEditor(doc:doc,floating:true),key:"capture-narrow",width:698,height:360)
         doc.mutate { value in
             value.frame.kind = .window
             value.frame.padding = 0.145
@@ -186,6 +233,7 @@ struct StudioInterfaceTests {
         let large = StudioEditor(doc:doc).environment(\.dynamicTypeSize,.accessibility3)
         try render(large,key:"light",width:812,height:561,light:true)
         try render(large,key:"light-small",width:710,height:476,light:true)
+        try render(StudioEditor(doc:doc,floating:true),key:"capture-light",width:812,height:561,light:true)
         doc.name = title;doc.skin = prior
         precondition(doc.page == page)
         let panels = HStack(alignment:.top,spacing:16) {
