@@ -5,21 +5,23 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>1.9.4</title>
-            <pubDate>Thu, 24 Dec 2026 05:56:45 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v1.9.4</link>
-            <sparkle:version>21</sparkle:version>
-            <sparkle:shortVersionString>1.9.4</sparkle:shortVersionString>
+            <title>2.0.1</title>
+            <pubDate>Fri, 25 Dec 2026 02:49:57 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.1</link>
+            <sparkle:version>27</sparkle:version>
+            <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Agents Pro.</strong> A pixel question mark appears when Codex or Claude Code asks for input in a local coding session. Hover over it or click to read the question, then answer in the original app or terminal. Try it in Advanced Settings → Agents → Try a question.</p>
-<p>With agent activity enabled, previews show text by default. Choose Badge only before sharing your screen, or switch questions off. Previews stay in memory on your Mac.</p>
-<p><strong>A live hamster.</strong> Add Hamster to Home and click to say hello. It reacts to music, pending questions and finished tasks. Control its motion under Compact notch → Live hamster.</p>
-<p><strong>Quieter downloads.</strong> Notchly filters out background iCloud Drive transfers so opening a cloud file no longer adds another copy to your shelf when macOS identifies it as a sync.</p>
+            <description><![CDATA[<p><strong>Notchly 2.0 brings a Dock.</strong> Put your apps, files and widgets at the bottom or at a side, with 21 themes and a layout for every display. It can also take the place of the Dock of macOS. Turn it on in Advanced Settings under Dock.</p>
+<p><strong>And a lot around it.</strong> A window switcher on ⌥Tab, Studio for pictures and screen recordings, volume, brightness and coding agents at the top or at the bottom, and Russian as the third language.</p>
+<p><strong>Icons like in macOS.</strong> They grow as softly as there, make room when you pull one to another place, and leave the Dock when you pull them far away. Apps that let you choose their icon show it here too.</p>
+<p><strong>In its place.</strong> The Dock stays on every desktop, leaves for full screen video, and takes clicks down to the edge of the display.</p>
+<p><strong>More than a hundred fixes since 2.0.0.</strong> Exporting a GIF no longer fills the memory, trimming a recording moves the handle that you grab, ⌘C copies the picture in the editor, timers end with a sound, and ⌥Tab goes back to the last window.</p>
+<p>Notchly takes the volume and brightness keys only after you turn on System keys in Advanced Settings under Permissions. Quit Notchly before you change its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v1.9.4/Notchly-1.9.4-macOS-universal.zip" length="11144098" type="application/octet-stream" sparkle:edSignature="69YxUZhgSSZxSJRGk7c2bh1TF3wBdwGpFI7WUZ88phnao5lb2YEp7MeNiDeQYzznfcBGNMFNxXgl82rrJyo/AA=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.1/Notchly-2.0.1-macOS-universal.zip" length="27331138" type="application/octet-stream" sparkle:edSignature="xttqDjSoIyjRXKfL574U670HsfKkElCKlJMTAPWVR+yJcY6+RAAQmztEStzYN0pKA9E7EFkYxggNYAH5xzpnCg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: eEXL5JpF4xvGqRM46nOfwzLa88hEYibzVskaftrP8TMJ7hEqUV6+pJfqryO/SVw7Jdzoty07r6fnZkw5bSpgDQ==
-length: 2119
+edSignature: Le/b0qD7w8Q+ap2HZPl65u4xFo/O6U1Wwc2cdj4s9By5N5CsY+FSffKGfyXVr73VTRolpNo5nMTWZu0fwAzdDw==
+length: 2560
 -->
