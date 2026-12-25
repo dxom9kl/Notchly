@@ -8,7 +8,15 @@ struct PopupContent {
     var tint: Color
     var percent: Int?
 
-    static func make(_ card: NotchCard) -> Self {
+    static func make(_ card: NotchCard, theme:DockTheme? = nil) -> Self {
+        var content = base(card)
+        guard let theme,card.isIndicator else { return content }
+        if theme.bright { content.tint = Color(dock:0x34336d) }
+        else if theme.accentRGB != 0xffffff { content.tint = theme.accent }
+        return content
+    }
+
+    private static func base(_ card: NotchCard) -> Self {
         switch card {
         case .question:
             return .init(title: tr("Запитання", "Question"), symbol: "questionmark", tint: obLilac)
@@ -70,13 +78,29 @@ struct PopupContent {
     }
 }
 
+/// The notch always has a black background, even in light system appearance.
+struct PopupInk: ShapeStyle {
+    let normal: Color
+    let light: UInt32
+
+    init(_ normal: Color = .white, light: UInt32 = 0x1b2235) {
+        self.normal = normal
+        self.light = light
+    }
+
+    func resolve(in environment: EnvironmentValues) -> Color {
+        environment.dockPopupTheme?.bright == true ? Color(dock: light) : normal
+    }
+}
+
 struct PopupCard: View {
     let card: NotchCard
     let style: PanelOptions.Popups.Style
     let still: Bool
+    @Environment(\.dockPopupTheme) private var theme
 
     var body: some View {
-        let info = PopupContent.make(card)
+        let info = PopupContent.make(card,theme:theme)
         let fraction = CGFloat(info.percent ?? 0) / 100
         HStack(spacing: 12) {
             ZStack {
@@ -98,7 +122,7 @@ struct PopupCard: View {
                     ShotSample(news: news, width: 34, height: 34)
                 } else {
                     Image(systemName: info.symbol)
-                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(info.tint)
+                        .font(.system(size: 15, weight: .semibold)).foregroundStyle(PopupInk(info.tint, light: 0x34336d))
                         .contentTransition(still ? .identity : .symbolEffect(.replace))
                 }
             }
@@ -112,7 +136,7 @@ struct PopupCard: View {
                         if let detail = info.detail {
                             Text(verbatim: detail)
                                 .font(.system(size: 11.5, weight: .medium, design: .rounded))
-                                .foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.82)
+                                .foregroundStyle(PopupInk().opacity(0.7)).lineLimit(1).minimumScaleFactor(0.82)
                         }
                     }
                     if info.percent != nil || info.detail != nil { Spacer(minLength: 1) }
@@ -122,7 +146,7 @@ struct PopupCard: View {
                         Text(verbatim: "\(percent)%")
                             .font(.system(size: style == .ring ? 20 : 15, weight: .semibold, design: .rounded))
                             .monospacedDigit().contentTransition(.numericText(value: Double(percent)))
-                            .foregroundStyle(info.tint).fixedSize()
+                            .foregroundStyle(PopupInk(info.tint, light: 0x34336d)).fixedSize()
                     }
                 }
                 if info.percent != nil && style != .ring {
@@ -131,7 +155,7 @@ struct PopupCard: View {
                 }
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(PopupInk())
         .padding(.top, 4).padding(.bottom, 13).padding(.horizontal, 32)
         .animation(still ? nil : .smooth(duration: 0.16), value: info.percent)
         .accessibilityElement(children: .combine)
@@ -144,12 +168,13 @@ struct PopupMeter: View {
     let style: PanelOptions.Popups.Style
     let tint: Color
     let fraction: CGFloat
+    @Environment(\.dockPopupTheme) private var theme
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Color.white.opacity(0.18)
-                LinearGradient(colors: [tint.opacity(0.72), tint, .white.opacity(0.92)], startPoint: .leading, endPoint: .trailing)
+                Rectangle().fill(PopupInk().opacity(0.18))
+                LinearGradient(colors: [tint.opacity(0.72), tint, theme?.bright == true ? Color(dock: 0x34336d) : .white.opacity(0.92)], startPoint: .leading, endPoint: .trailing)
                     .frame(width: geo.size.width * min(1, max(0, fraction)))
             }
             .mask {

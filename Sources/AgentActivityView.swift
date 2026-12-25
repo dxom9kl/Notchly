@@ -27,12 +27,12 @@ struct AgentQuota: View {
                     Text(verbatim: SystemLoad.percent(fraction))
                         .font(.system(size: 11.5, weight: .semibold, design: .rounded)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.8).contentTransition(.numericText(value: fraction))
-                        .foregroundStyle(fraction <= 0.10 ? obCoral : .white)
+                        .foregroundStyle(fraction <= 0.10 ? PopupInk(obCoral, light: 0xa12731) : PopupInk())
                 }
                 .accessibilityElement(children: .ignore).accessibilityLabel(hint).help(hint)
             } else if ring {
                 Image(systemName: "sparkles").font(.system(size: 14, weight: .semibold))
-                    .symbolRenderingMode(.palette).foregroundStyle(.white, AgentPixels.color(agent))
+                    .symbolRenderingMode(.palette).foregroundStyle(PopupInk(), AgentPixels.color(agent))
                     .accessibilityLabel(agent.name).help(agent.name)
             }
         }
@@ -71,7 +71,7 @@ struct AgentBadge: View {
             }
         }
         .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.78)
-        .foregroundStyle(.white).accessibilityElement(children: .combine)
+        .foregroundStyle(PopupInk()).accessibilityElement(children: .combine)
         .animation(moves ? Motion.status : nil, value: status.asking)
     }
 }
@@ -133,6 +133,6 @@ struct AgentStrip: View {
             }
         }
         .font(.system(size: 11.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.76)
-        .foregroundStyle(.white).accessibilityElement(children: .combine)
+        .foregroundStyle(PopupInk()).accessibilityElement(children: .combine)
     }
 }

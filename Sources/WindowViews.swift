@@ -1,11 +1,16 @@
 import SwiftUI
 import AppKit
 
+private extension DockTheme {
+    var windowAccent:Color { bright ? foreground:accent }
+}
+
 struct WindowSwitcherView: View {
     @ObservedObject var state: WindowSelection
     let origin: UnitPoint
     @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.accessibilityReduceTransparency) private var solid
     private var prefs: WindowPreferences { state.preferences }
     private var mode: WindowPresentation { prefs.presentation }
     private var list: [DesktopWindow] { state.nav.matches }
@@ -22,7 +27,7 @@ struct WindowSwitcherView: View {
                 separate
             }
         }
-        .environment(\.colorScheme,state.theme.bright ? .light:.dark).tint(state.theme.accent)
+        .environment(\.colorScheme,state.theme.bright ? .light:.dark).tint(state.theme.windowAccent)
         .onAppear {
             let entrance:Animation = state.opening == nil ? .spring(response:0.31,dampingFraction:0.83):.linear(duration:DockRise.duration)
             withAnimation(animated ? entrance:nil) { shown = true }
@@ -54,8 +59,11 @@ struct WindowSwitcherView: View {
         .overlay {
             if mode == .dock,let tip = state.tip {
                 let arrow = DockCallout(fraction:tip,edge:state.tipEdge)
-                arrow.fill(state.theme.bright ? Color(dock:0xd8dfeb):Color(dock:0x35353c))
-                    .overlay(arrow.stroke(Color.white.opacity(0.24),lineWidth:0.65))
+                let theme = state.theme
+                arrow.fill(LinearGradient(colors:theme.colors,startPoint:.topLeading,endPoint:.bottomTrailing))
+                    .opacity(theme.translucent && !solid ? 0.68:1)
+                    .overlay(arrow.stroke(theme.frameColor.opacity(0.68),lineWidth:theme.line))
+                    .allowsHitTesting(false)
             }
         }
         .padding(mode == .dock ? 10:3)
@@ -66,7 +74,7 @@ struct WindowSwitcherView: View {
     private var header: some View {
         HStack(spacing:10) {
             Image(systemName:mode == .list ? "magnifyingglass":mode.glyph)
-                .foregroundStyle(state.theme.bright ? Color(dock:0x365287):Color(dock:0xbcd3ff)).font(.system(size:15))
+                .foregroundStyle(state.theme.windowAccent).font(.system(size:15))
             if mode == .list {
                 Text(state.nav.search.isEmpty ? tr("Введи назву програми чи вікна","Type an app or window name"):state.nav.search)
                     .foregroundStyle(state.nav.search.isEmpty ? Color.secondary:Color.primary)
@@ -80,7 +88,7 @@ struct WindowSwitcherView: View {
 
     private var footer: some View {
         HStack(spacing:12) {
-            if let hint = state.hint { Text(hint).foregroundStyle(Color(dock:0xffcb86)).lineLimit(1) }
+            if let hint = state.hint { Text(hint).foregroundStyle(Color(dock:state.theme.bright ? 0x653508:0xffcb86)).lineLimit(1) }
             else {
                 Text("← ↑ ↓ →").fontWeight(.semibold)
                 Text("↩ " + tr("Відкрити","Open"))
@@ -160,7 +168,8 @@ struct WindowSwitcherView: View {
                                 if i == index { state.choose(item) } else { state.nav.select(i) }
                             } label: {
                                 WindowIcon(state:state,item:item,side:44).padding(5)
-                                    .background(.white.opacity(index == i ? 0.16:0.035),in:RoundedRectangle(cornerRadius:14))
+                                    .background(index == i ? state.theme.windowAccent.opacity(0.20):Color.primary.opacity(0.035),
+                                                in:RoundedRectangle(cornerRadius:state.theme.pixel ? 6:14))
                             }.buttonStyle(DockPressStyle()).help(item.name).id(item.id)
                         }
                     }
@@ -182,9 +191,10 @@ struct WindowSwitcherView: View {
                                     Text(item.detail).font(.caption).foregroundStyle(.secondary)
                                 }.lineLimit(1)
                                 Spacer()
-                                if i < 9 { Text("\(i+1)").padding(6).background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:7)) }
+                                if i < 9 { Text("\(i+1)").padding(6).background(Color.primary.opacity(0.10),in:RoundedRectangle(cornerRadius:7)) }
                             }.padding(.horizontal,11).frame(height:52).contentShape(Rectangle())
-                                .background(i == index ? Color(dock:state.theme.bright ? 0xc5daff:0x425b9c):Color.primary.opacity(0.05),in:RoundedRectangle(cornerRadius:13))
+                                .background(i == index ? state.theme.windowAccent.opacity(0.20):Color.primary.opacity(0.05),
+                                            in:RoundedRectangle(cornerRadius:state.theme.pixel ? 6:13))
                         }.buttonStyle(.plain).id(item.id)
                     }
                 }
@@ -213,11 +223,13 @@ struct WindowCard: View {
     @ObservedObject var images: WindowImages
     @State private var over = false
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.dockPopupTheme) private var popupTheme
     var body: some View {
         let focus = state.preferences.emphasis
-        let shape = RoundedRectangle(cornerRadius:state.theme.pixel ? 9:16,style:.continuous)
-        let bright = state.theme.bright
-        let color = Color(dock:bright ? 0x2c58ad:0xa5c5ff)
+        let theme = popupTheme ?? state.theme
+        let shape = RoundedRectangle(cornerRadius:theme.pixel ? 9:16,style:.continuous)
+        let color = theme.windowAccent
         let stack = state.preferences.presentation == .fan || state.preferences.presentation == .ribbon
         Button { state.choose(item) } label: {
             VStack(alignment:.leading,spacing:7) {
@@ -242,17 +254,21 @@ struct WindowCard: View {
             .padding(11).frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
             .background {
                 if stack {
-                    shape.fill(Color(dock:bright ? 0xe2e7ee:0x262732))
+                    // Keep overlapping titles legible without a blur view per window.
+                    shape.fill(LinearGradient(colors:theme.colors,startPoint:.topLeading,endPoint:.bottomTrailing))
+                        .overlay { if theme.scenic && !theme.bright { shape.fill(.black.opacity(0.46)) } }
+                        .opacity(theme.translucent && !solid ? 0.86:1)
                         .shadow(color:.black.opacity(selected ? 0.31:0.19),radius:selected ? 13:7,y:5)
                 }
                 shape.fill(LinearGradient(colors:[Color.primary.opacity(0.058),Color.primary.opacity(0.016)],
                                           startPoint:.top,endPoint:.bottom))
                 shape.fill(selected ? color.opacity(0.14):Color.primary.opacity(over ? 0.085:0.018))
             }
-            .overlay(shape.strokeBorder(selected ? color.opacity(focus == .border ? 1:0.5):.white.opacity(0.08),lineWidth:selected ? 2:1))
+            .overlay(shape.strokeBorder(selected ? color.opacity(focus == .border ? 1:0.5):Color.primary.opacity(0.08),lineWidth:selected ? 2:1))
             .overlay(alignment:.topLeading) {
                 if selected {
-                    Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(.white,Color(dock:0x4166c6))
+                    Image(systemName:"checkmark.circle.fill").symbolRenderingMode(.palette)
+                        .foregroundStyle(theme.bright ? Color.white:Color.black,color)
                         .font(.system(size:15,weight:.semibold)).padding(7).accessibilityHidden(true)
                 }
             }
@@ -262,7 +278,11 @@ struct WindowCard: View {
         }.buttonStyle(DockPressStyle())
             .accessibilityAddTraits(selected ? .isSelected:[])
             .overlay(alignment:.topTrailing) {
-                if over { WindowControls(state:state,item:item).padding(6).background(.black.opacity(0.82),in:Capsule()).padding(7) }
+                if over {
+                    WindowControls(state:state,item:item).padding(6)
+                        .background { DockCardFinish(theme:theme,corner:theme.pixel ? 5:14) }
+                        .padding(7)
+                }
             }
             .onHover { over = $0 }
             .onAppear { images.load(item) }
@@ -275,20 +295,22 @@ struct WindowControls: View {
     let state: WindowSelection
     let item: DesktopWindow
     var keyboard = false
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
         HStack(spacing:keyboard ? 10:7) {
             if item.number != nil {
-                control("W","xmark.circle.fill",tr("Закрити","Close"),.red,.close)
+                control("W","xmark.circle.fill",tr("Закрити","Close"),scheme == .light ? Color(dock:0x9b2323):.red,.close)
                 control("M",item.minimized ? "plus.circle.fill":"minus.circle.fill",
-                        item.minimized ? tr("Відновити","Restore"):tr("Згорнути","Minimize"),.yellow,.minimize)
+                        item.minimized ? tr("Відновити","Restore"):tr("Згорнути","Minimize"),
+                        scheme == .light ? Color(dock:0x7d4700):.yellow,.minimize)
             }
-            control("Q","power.circle.fill",tr("Вийти","Quit"),.white,.quit)
+            control("Q","power.circle.fill",tr("Вийти","Quit"),.primary,.quit)
         }.buttonStyle(.plain)
     }
     private func control(_ key:String,_ symbol:String,_ label:String,_ tint:Color,_ op:WindowSystem.Operation) -> some View {
         Button { state.perform(op,item) } label: {
             HStack(spacing:4) {
-                Image(systemName:symbol).foregroundStyle(key == "Q" && keyboard ? Color.primary:tint).font(.system(size:14))
+                Image(systemName:symbol).foregroundStyle(tint).font(.system(size:14))
                 if keyboard { Text((state.preferences.presentation == .list ? "⇧":"")+key) }
             }.padding(1)
         }.help(label).accessibilityLabel(label+" "+item.name)
@@ -328,7 +350,7 @@ struct WindowPeek: View {
                                 }.buttonStyle(.plain)
                                 WindowControls(state:state,item:item)
                             }.padding(.horizontal,8).frame(height:44)
-                                .background(.white.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+                                .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
                         }
                     }
                 }

@@ -65,7 +65,6 @@ struct DockExtrusion:AnimatableModifier {
     let reduced:Bool
     let closing:Bool
     var progress:CGFloat
-    @Environment(\.accessibilityReduceTransparency) private var solid
     var animatableData:CGFloat { get { progress } set { progress = newValue } }
 
     func body(content:Content) -> some View {
@@ -77,19 +76,9 @@ struct DockExtrusion:AnimatableModifier {
         let dy = vertical ? 0:(1-sample.along)*h
         let m = DockOpening.padding
         ZStack(alignment:.topLeading) {
-            ZStack {
-                if theme.translucent && !solid { DockBlur() }
-                LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
-                    .opacity(theme.translucent && !solid ? max(0.26,theme.density):1)
-                if theme.scenic && !theme.bright { Color.black.opacity(0.40) }
-                if opening.shaded { Color.black.opacity(0.64) }
-            }
+            DockCardMaterial(theme:theme,corner:0)
             .clipShape(shape)
-            .overlay {
-                shape.stroke(LinearGradient(colors:[.white.opacity(theme.optical ? 0.35:0.11),.clear],
-                                           startPoint:opening.edge == .left ? .trailing:vertical ? .leading:.top,
-                                           endPoint:opening.edge == .left ? .leading:vertical ? .trailing:.bottom),lineWidth:0.85)
-            }
+            .overlay { shape.stroke(theme.popupRim,lineWidth:theme.line) }
             .shadow(color:.black.opacity(0.21),radius:9,y:0)
             .opacity(sample.face)
             content.frame(width:w,height:h)

@@ -225,7 +225,7 @@ struct ShotCard: View {
                             Text(verbatim: news.detail.components(separatedBy: "  ·  ")[0])
                         }
                     } else { Text(verbatim: news.detail) }
-                }.font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.66)).lineLimit(news.kind == .words ? 2 : 1)
+                }.font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.66)).lineLimit(news.kind == .words ? 2 : 1)
             }
             Spacer(minLength: 4)
             if news.kind == .picture {
@@ -233,7 +233,7 @@ struct ShotCard: View {
                     Text(SectionID.shots.title)
                     Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .bold))
                 }
-                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(obLilac).fixedSize()
+                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PopupInk(obLilac, light: 0x493184)).fixedSize()
                 .padding(.horizontal, 11).frame(height: 27).background(obLilac.opacity(0.16), in: Capsule())
             }
         }

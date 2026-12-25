@@ -492,7 +492,7 @@
   "Idle": "Ожидание",
   "Images": "Изображения",
   "Import from macOS Dock": "Импортировать из Dock macOS",
-  "In Live Activities, choose where volume, brightness and agent activity appear independently.": "В разделе «Активность» выбери расположение отдельно для громкости, яркости и агентов.",
+  "In Live Activities, choose where to show volume, brightness, playback, input sources, agents and cards.": "В разделе «Активность» выбери, где показывать звук, яркость, медиаклавиши, раскладку, агентов и карточки.",
   "Keep": "Оставить",
   "Keep in Dock": "Оставить в Dock",
   "Keep session when hidden": "Сохранять сеанс при скрытии",

@@ -54,7 +54,6 @@ struct DockOpening {
     let lift: CGFloat
     let frame: CGRect
     let tray: CGRect?
-    var shaded = false
 
     init(style: DockPopupStyle, edge: DockEdge, source: CGRect, frame: CGRect, tray: CGRect? = nil) {
         self.tray = tray
@@ -77,7 +76,8 @@ struct DockFlyout<Content:View>: View {
     let content: Content
     @ObservedObject var reveal:DockReveal
     var body: some View {
-        let corner:CGFloat = theme.pixel ? 10:21
+        let theme = reveal.theme ?? self.theme
+        let corner = theme.popupCorner
         Group {
             if opening.style == .liquid {
                 content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
@@ -85,19 +85,16 @@ struct DockFlyout<Content:View>: View {
                                             progress:reveal.open ? 1:0))
             } else {
                 content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
-                    .background {
-                        DockCardFinish(theme:theme,corner:corner)
-                        if opening.shaded {
-                            RoundedRectangle(cornerRadius:corner,style:.continuous).fill(.black.opacity(0.64))
-                        }
-                    }
+                    .background { DockCardFinish(theme:theme,corner:corner) }
                     .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
                     .padding(14)
             }
         }
+        .environment(\.dockPopupTheme,theme)
         .environment(\.colorScheme,theme.bright ? .light:.dark)
         .environment(\.locale,AppLanguage.current.locale)
         .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
+        .animation(reveal.reduced ? nil:.smooth(duration:0.2),value:theme)
         .onAppear { reveal.set(true) }
     }
 }
@@ -118,6 +115,11 @@ final class DockPopupHost {
     private(set) var box = CGRect.zero
     var pinned = false
     var takesFiles:()->Bool = { false }
+
+    func updateTheme(_ theme:DockTheme,on display:String) {
+        guard self.display == display,let reveal,reveal.theme != theme else { return }
+        reveal.theme = theme
+    }
 
     /// A press beside the card closes it, unless it is the beginning of a drag into the card.
     private func pressedOutside() {

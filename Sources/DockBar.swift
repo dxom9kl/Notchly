@@ -102,12 +102,12 @@ struct DockBarView: View {
         let x = v ? (g.edge == .left ? spec.frame.width-maxWidth/2-2:maxWidth/2+2):pos
         // Above the icon, whether it has grown, risen or both.
         let y = v ? o.y+tile.center:o.y-tile.lift-(tile.scale-1)*g.unit/2-16
-        return Text(text).font(.system(size:12,weight:.medium)).foregroundStyle(.white)
+        return Text(text).font(.system(size:12,weight:.medium)).foregroundStyle(CardInk())
             .lineLimit(lines > 1 && v ? 4:lines).truncationMode(.middle).multilineTextAlignment(.center)
             .padding(.horizontal,8).padding(.vertical,5)
             .fixedSize(horizontal:false,vertical:true)
-            .background(Color(dock:0x161621).opacity(0.94),in:RoundedRectangle(cornerRadius:9))
-            .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(.white.opacity(0.17)))
+            .background { DockCardFinish(theme:theme,corner:theme.pixel ? 5:9) }
+            .environment(\.colorScheme,theme.bright ? .light:.dark)
             .frame(width:maxWidth,alignment:v ? (g.edge == .left ? .leading:.trailing):.center)
             .position(x:x,y:max(14,y)).allowsHitTesting(false).zIndex(4)
     }

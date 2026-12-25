@@ -21,7 +21,7 @@ struct ChargeCard: View {
                     .font(.system(size: 15.5, weight: .semibold))
                 HStack(spacing: 5) {
                     Circle().fill(charge.isLow ? obCoral : mint).frame(width: 6, height: 6)
-                    Text(note).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.66))
+                    Text(note).font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.66))
                 }
             }.lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
@@ -53,17 +53,19 @@ private struct ChargeGauge: View {
     private var isLow: Bool { level <= AirPodsCharge.low }
 
     var body: some View {
+        let labelInk = isLow ? PopupInk(obCoral, light: 0xa12731) : PopupInk()
         VStack(spacing: 5) {
             ZStack {
-                Circle().stroke(.white.opacity(0.15), lineWidth: 3.4)
+                Circle().stroke(PopupInk().opacity(0.15), lineWidth: 3.4)
                 Circle().trim(from: 0, to: Double(level) / 100)
                     .stroke(isLow ? obCoral : obLilac, style: StrokeStyle(lineWidth: 3.4, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                 Image(systemName: symbol).font(.system(size: symbol.contains("case") ? 14.5 : 20, weight: .medium))
-                    .foregroundStyle(isLow ? obCoral : .white)
+                    .foregroundStyle(labelInk)
             }.frame(width: 38, height: 38).accessibilityHidden(true)
             Text(verbatim: "\(level)%").font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit()
-                .foregroundStyle(isLow ? obCoral : .white.opacity(0.88))
+                .foregroundStyle(labelInk)
+                .opacity(isLow ? 1 : 0.88)
                 .accessibilityLabel("\(name): \(level)%")
         }
     }

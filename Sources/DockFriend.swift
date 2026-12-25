@@ -229,9 +229,12 @@ struct DockWalk: View {
                 .contentShape(Rectangle())
                 .overlay(alignment:.top) {
                     if let hint {
+                        let theme = state.layout.profile.theme
                         Image(systemName:hint.symbol).font(.system(size:9,weight:.semibold))
-                            .foregroundStyle(.black).frame(width:19,height:16)
-                            .background(.white,in:Capsule()).offset(y:-16).help(hint.title)
+                            .foregroundStyle(CardInk()).frame(width:19,height:16)
+                            .background { DockCardFinish(theme:theme,corner:theme.pixel ? 3:8) }
+                            .environment(\.colorScheme,theme.bright ? .light:.dark)
+                            .offset(y:-16).help(hint.title)
                             .allowsHitTesting(false)
                     } else if kind == .drone && state.cityLights {
                         Circle().fill(Color.cyan).frame(width:3,height:3).shadow(color:.cyan,radius:3)

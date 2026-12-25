@@ -118,6 +118,13 @@ final class DockStore: ObservableObject {
     var openPage: (SectionID) -> Void = { _ in }
     var reservedFrames: [String:CGRect] = [:]
     var reservedThemes: [String:DockTheme] = [:]
+
+    /// A hidden or side-mounted Dock has no reserved bottom frame.
+    func popupTheme(on screen:String) -> DockTheme {
+        let profile = options.profile(on:screen)
+        if profile.id == options.selected,let previewing { return previewing }
+        return profile.theme
+    }
     var toggleWindows: () -> Void = {}
     var showStudio: () -> Void = {}
     var refreshWindows: () -> Void = {}

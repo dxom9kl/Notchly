@@ -114,7 +114,7 @@ private struct DownloadCard: View {
         HStack(spacing: 14) {
             ZStack {
                 Circle().fill(obBlue.opacity(0.10))
-                Circle().stroke(.white.opacity(0.13), lineWidth: 3.5)
+                Circle().stroke(PopupInk().opacity(0.13), lineWidth: 3.5)
                 Circle().trim(from: 0, to: done ? 1 : 0.7)
                     .stroke(obBlue, style: StrokeStyle(lineWidth: 3.5, lineCap: .round)).rotationEffect(.degrees(-90))
                 Image(nsImage: FileIcon.image(file.url)).resizable().interpolation(.high).frame(width: 38, height: 38)
@@ -128,14 +128,14 @@ private struct DownloadCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(file.url.lastPathComponent).font(.system(size: 14.5, weight: .semibold)).lineLimit(2).truncationMode(.middle)
                 Text(([tr("Завантажено", "Downloaded")] + (file.size.map { [FileIcon.size($0)] } ?? [])).joined(separator: " · "))
-                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.66))
+                    .font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.66))
             }
             Spacer(minLength: 4)
             HStack(spacing: 4) {
                 Text(SectionID.shelf.title)
                 Image(systemName: "chevron.right").font(.system(size: 9.5, weight: .bold))
             }
-            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(obLilac).fixedSize()
+            .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(PopupInk(obLilac, light: 0x493184)).fixedSize()
             .padding(.horizontal, 11).frame(height: 27).background(obLilac.opacity(0.16), in: Capsule())
         }
         .padding(.horizontal, 28).padding(.bottom, 12)

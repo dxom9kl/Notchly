@@ -88,10 +88,8 @@ struct LocalWidgetTile:View {
                 }.lineLimit(1).minimumScaleFactor(0.74).padding(.horizontal,5)
             }
         }
-        .foregroundStyle(theme.tileInk)
         .frame(maxWidth:.infinity,maxHeight:.infinity)
-        .background(theme.tileColor,in:RoundedRectangle(cornerRadius:12))
-        .clipShape(RoundedRectangle(cornerRadius:12))
+        .modifier(DockWidgetFinish(theme:theme,radius:12))
         .accessibilityElement(children:.ignore)
         .accessibilityLabel(manager.find(id)?.title ?? id)
         .accessibilityValue(value?.issue?.title ?? packet?.title ?? "")
@@ -99,6 +97,7 @@ struct LocalWidgetTile:View {
 }
 
 struct LocalWidgetPanel:View {
+    @Environment(\.dockPopupTheme) private var popupTheme
     @ObservedObject var manager:LocalWidgets
     let id:String
     let theme:DockTheme
@@ -121,7 +120,7 @@ struct LocalWidgetPanel:View {
             }.buttonStyle(.plain).padding(.horizontal,5)
             if let ref = item,let reading,let files = reading.files,files.digest == ref.approval,
                ref.recipe.panel != nil || reading.packet == nil {
-                LocalWidgetWebSurface(manager:manager,ref:ref,reading:reading,files:files,theme:theme,panel:true,vertical:false)
+                LocalWidgetWebSurface(manager:manager,ref:ref,reading:reading,files:files,theme:popupTheme ?? theme,panel:true,vertical:false)
             } else if let data = reading?.packet {
                 ScrollView {
                     VStack(alignment:.leading,spacing:7) {

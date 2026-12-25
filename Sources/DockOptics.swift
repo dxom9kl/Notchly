@@ -83,6 +83,9 @@ struct DockBackdrop:Equatable {
     }
     static let swatch = Self(file:nil,desktop:CGRect(x:0,y:0,width:194,height:74),
                              region:CGRect(x:48.5,y:8,width:97,height:39),scale:2,sample:true)
+    // Keep the bevel round when a full Dock is shown under a sample card.
+    static let stripSample = Self(file:nil,desktop:swatch.desktop,
+                                  region:CGRect(x:48.5,y:8,width:485,height:50),scale:2,sample:true)
 }
 
 /// Only computes when the background, tile span, theme or screen changes. The
@@ -121,6 +124,7 @@ actor DockRefraction {
                                 space:rgb,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue),let data = c.data else { return nil }
         c.scaleBy(x:scale,y:scale)
         if underlay.sample {
+            c.scaleBy(x:region.width/DockBackdrop.swatch.region.width,y:region.height/DockBackdrop.swatch.region.height)
             c.translateBy(x:-region.minX,y:-region.minY)
             let gradient = CGGradient(colorsSpace:rgb,colors:[
                 CGColor(red:0.32,green:0.36,blue:0.56,alpha:1),

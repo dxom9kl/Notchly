@@ -22,6 +22,7 @@ final class BottomIndicators {
     private var badgeDisplay:String?
     private(set) var card: NotchCard?
     var openAgents: () -> Void = {}
+    var openPage: (SectionID) -> Void = { _ in }
     var hold:(Set<String>)->Void = { _ in }
     var occupied:([CGRect])->Void = { _ in }
     private var refreshing = false
@@ -117,7 +118,7 @@ final class BottomIndicators {
             let key = display.dockKey
             return DockIndicatorLayout(size:size,area:hub.dock.area(display),tray:hub.dock.reservedFrames[key],
                        scale:hub.options.appearance.scale,style:hub.dock.options.popover,
-                       theme:hub.dock.reservedThemes[key] ?? .midnight,alignment:options.bottomAlignment)
+                       theme:hub.dock.reservedThemes[key] ?? hub.dock.popupTheme(on:key),alignment:options.bottomAlignment)
         }
         let still = still, hamster = hub.options.compact.liveHamster
         // One connected surface at a time on each screen. A short HUD can
@@ -137,7 +138,10 @@ final class BottomIndicators {
         let body = indicator.id(card.kind)
             .onHover { [weak self] inside in self?.overCard(inside) }
             .onTapGesture { [weak self] in
-                if card.kind == .agent { self?.dismiss(); self?.openAgents() }
+                guard card.kind != .question,let page = card.cardPage else { return }
+                self?.dismiss()
+                if page == .agents { self?.openAgents() }
+                else { self?.openPage(page) }
             }
         notice.present(body,layout:layout(destination,indicator.size),interactive:!card.isIndicator,still:still)
     }
