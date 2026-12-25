@@ -10,9 +10,11 @@ struct DockLayout {
     let slots: [DockSlot]
     let overflow: [DockSlot]
     var wallpaper:DockBackdrop?
+    /// Empty space at both ends, so that the window doesn't change while an icon is on its way out of the row.
+    var room: CGFloat = 0
     var frame: CGRect {
         let g = geometry
-        let extra = g.overhang
+        let extra = g.overhang+room
         let cross = (g.amplification*g.unit*1.16).rounded(.up)+(g.edge.vertical ? 174:45)
         let x = g.edge == .bottom ? extra : g.edge == .right ? cross:6
         let y = g.edge.vertical ? extra:6
@@ -50,6 +52,15 @@ struct DockLayout {
         }
     }
     func axis(_ point: CGPoint) -> CGFloat { geometry.edge.vertical ? geometry.box.maxY-point.y:point.x-geometry.box.minX }
+    /// The way back: where something in the row is on the display, `lift` points away from its place toward the middle of the screen.
+    func point(_ along: CGFloat,lift: CGFloat) -> CGPoint {
+        let box = geometry.box
+        switch geometry.edge {
+        case .bottom: return CGPoint(x:box.minX+along,y:box.midY+lift)
+        case .left: return CGPoint(x:box.midX+lift,y:box.maxY-along)
+        case .right: return CGPoint(x:box.midX-lift,y:box.maxY-along)
+        }
+    }
 }
 
 @MainActor
@@ -67,18 +78,41 @@ final class DockBarState: ObservableObject {
     /// Icons are on their way to another size. Only then the row is drawn all the time.
     @Published var gliding = false
     private var moved: TimeInterval = 0
+    private var woken: TimeInterval = 0
     private func glide() {
-        swell.wake(at:Date.timeIntervalSinceReferenceDate)
+        woken = Date.timeIntervalSinceReferenceDate
+        swell.wake(at:woken)
         if !gliding { gliding = true }
+    }
+    /// The time of a picture. The first one after a pause may still have the date from before it.
+    func time(_ picture:Date) -> TimeInterval { max(woken,picture.timeIntervalSinceReferenceDate) }
+    /// An icon on its way to another place. Its own place in the row stays empty meanwhile.
+    @Published var carry: DockCarry? { didSet { if carry != oldValue { glide() } } }
+    /// How long the row was when the icon was lifted. The window keeps that size.
+    private(set) var carriedSpan: CGFloat = 0
+    func beginCarry(_ new:DockCarry,span:CGFloat) {
+        hover?.cancel(); hoverIndex = nil
+        owner?.popup.hide(immediate:true)
+        carriedSpan = span
+        carry = new
+        beginDrag()
+        pointer = nil
+    }
+    func endCarry() {
+        carry = nil
+        carriedSpan = 0
+        endDrag()
+        owner?.track()
     }
     /// Once in every frame while something moves. The mouse reports itself unevenly, and the row would follow in little jumps.
     func frame() {
         if pointer != nil { owner?.track() }
-        if swell.resting,ProcessInfo.processInfo.systemUptime-moved > 0.25 { gliding = false }
+        if swell.resting,shuffle.resting,ProcessInfo.processInfo.systemUptime-moved > 0.25 { gliding = false }
     }
     /// Counts closed menus, so that the next one is up to date.
     @Published private var menus = 0
     let swell = DockSwell()
+    let shuffle = DockShuffle()
     var keyboardPoint: CGFloat? {
         guard let keyboardApp,let i = layout.slots.firstIndex(where:{ $0.app?.processIdentifier == keyboardApp }) else { return nil }
         return layout.geometry.center(i)
@@ -144,6 +178,7 @@ final class DockBarState: ObservableObject {
         hover?.cancel()
         dragEnd?.cancel(); dragEnd = nil
         presence = DockPresence()
+        owner?.carrier.forget(self)
         insideBar = false
         pointer = nil; hoverIndex = nil
         shown = false
@@ -216,6 +251,14 @@ final class DockBarState: ObservableObject {
     }
     func track(_ point: CGPoint) {
         guard let owner else { return }
+        if carry != nil {
+            // The mouse has an icon in its hand, so the row lies still below it and stays where it is.
+            if pointer != nil { pointer = nil }
+            if panel.ignoresMouseEvents { panel.ignoresMouseEvents = false }
+            insideBar = true
+            conceal?.cancel(); conceal = nil
+            return
+        }
         let options = owner.store.options
         let edge = layout.atEdge(point)
         if !shown && (options.autoHide || fullScreen) {
@@ -294,6 +337,9 @@ final class DockController {
     private let systemDock = SystemDock()
     private let clearance = DockClearance()
     lazy var switcher = WindowSwitcher(store)
+    private(set) lazy var carrier = DockCarrier(self)
+    /// Nothing moves by itself.
+    var still:Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !hub.options.behavior.animations }
     private(set) var bars = [String:DockBarState]()
     private var updates = Set<AnyCancellable>()
     private var monitors = [Any]()
@@ -520,7 +566,7 @@ final class DockController {
             }
         }
     }
-    private func update() {
+    func update() {
         let screens = NSScreen.screens
         let options = store.options
         let keys = options.targetDisplays(screens.map { ($0.dockKey,$0.internalPanel) })
@@ -555,8 +601,10 @@ final class DockController {
             var profile = options.profile(on:key)
             if let preview = store.previewing,profile.id == options.selected { profile.theme = preview }
             let edge = options.locations[key]?.edge ?? options.edge
+            let carry = bars[key]?.carry
             var layout = DockLayout(screen:key,area:store.area(screen),edge:edge,profile:profile,
-                                    slots:store.slots(profile,catalog:hub.apps),options:options)
+                                    slots:store.slots(carry?.applied(to:profile) ?? profile,catalog:hub.apps),options:options)
+            if carry != nil,let span = bars[key]?.carriedSpan { layout.room = max(0,(span-layout.geometry.span)/2) }
             if profile.theme.optical { layout.wallpaper = DockBackdrop.desktop(screen,layout.geometry.box) }
             let bar: DockBarState
             if let old = bars[key] {
@@ -646,9 +694,31 @@ final class DockController {
         }
     }
     private func listen() {
-        let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDragged,.rightMouseDragged,.leftMouseUp]
+        let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDown,.leftMouseDragged,.rightMouseDragged,.leftMouseUp]
         if let m = NSEvent.addGlobalMonitorForEvents(matching:moves,handler:{ [weak self] event in self?.track(event) }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in self?.track(e); return e }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in
+            guard let self else { return e }
+            let taken = carrier.takes(e)
+            track(e)
+            return taken ? nil:e
+        }) { monitors.append(m) }
+    }
+    /// Every place that a carried icon can take, with its middle on the display.
+    func stops(for carry:DockCarry,in bar:DockBarState) -> [DockCarry.Stop] {
+        let now = bar.layout,vertical = now.geometry.edge.vertical
+        func middle(_ layout:DockLayout,_ id:String) -> CGFloat? {
+            layout.slots.firstIndex { $0.id == id }.map { let p = layout.point(layout.geometry.center($0),lift:0); return vertical ? p.y:p.x }
+        }
+        let places = 0...now.profile.items.filter { $0.id != carry.entry.id }.count
+        var stops = places.compactMap { i -> DockCarry.Stop? in
+            var there = carry
+            there.place = .at(i)
+            let layout = DockLayout(screen:now.screen,area:now.area,edge:now.geometry.edge,profile:now.profile,
+                                    slots:store.slots(there.applied(to:now.profile),catalog:hub.apps),options:store.options)
+            return middle(layout,there.slot).map { .init(place:.at(i),middle:$0) }
+        }
+        if !carry.pinned,let home = middle(now,carry.slot) { stops.append(.init(place:.home,middle:home)) }
+        return stops
     }
     func track(_ event:NSEvent? = nil) {
         guard serving,!capturing else { return }

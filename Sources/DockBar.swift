@@ -18,16 +18,21 @@ struct DockBarView: View {
 
     var body: some View {
         TimelineView(.animation(paused:!state.gliding)) { time in
-            let pulls = state.swell.look(at:g,pointer:reduce ? nil:state.pointer,keyboard:reduce ? nil:state.keyboardPoint,
-                                         now:time.date.timeIntervalSinceReferenceDate,softly:soft)
-            row(pulls,state.swell.place).onChange(of:time.date) { state.frame() }
+            let now = state.time(time.date)
+            let pulls = state.swell.look(at:g,pointer:reduce ? nil:state.pointer,keyboard:reduce ? nil:state.keyboardPoint,now:now,softly:soft)
+            row(pulls,state.swell.place,now).onChange(of:time.date) { state.frame() }
         }
     }
 
-    private func row(_ pulls:[CGFloat],_ place:CGFloat?) -> some View {
-        let tiles = g.tiles(pulls,around:place)
-        let box = g.box, o = spec.origin, v = g.edge.vertical
-        let ground = g.extent(tiles), scenic = theme.scenic
+    private func row(_ pulls:[CGFloat],_ place:CGFloat?,_ now:TimeInterval) -> some View {
+        let drawn = g.tiles(pulls,around:place)
+        let box = g.box, o = spec.origin, v = g.edge.vertical, scenic = theme.scenic
+        // After a change the icons and both ends of the ground slide to their new places. Those count on the display, where the row stays in the middle.
+        let base = v ? -box.maxY:box.minX, ids = spec.slots.map(\.id)
+        let slides = state.shuffle.look(drawn.indices.map { (ids.indices.contains($0) ? ids[$0]:"\($0)",base+g.center($0)) }+[("<",base),(">",base+g.span)],
+                                        size:g.unit,at:now,softly:soft)
+        let tiles = drawn.indices.map { drawn[$0].moved(by:slides[$0]) }, reach = g.extent(drawn)
+        let ground = (start:reach.start+slides[drawn.count],length:max(1,reach.length+slides[drawn.count+1]-slides[drawn.count]))
         let focused = hovered ?? spec.slots.firstIndex { $0.app?.processIdentifier == store.activePID }
         let position = focused.flatMap { tiles.indices.contains($0) ? (tiles[$0].center-ground.start)/ground.length:nil } ?? 0.5
         let tail = spec.slots.count > 1 ? (g.widths.last ?? 0)*(tiles.last?.scale ?? 1) + g.gap : 0
@@ -47,8 +52,10 @@ struct DockBarView: View {
                 .offset(x:o.x+(v ? 0:ground.start),y:o.y+(v ? ground.start:0))
             ForEach(Array(spec.slots.enumerated()),id:\.element.id) { index,slot in
                 if tiles.indices.contains(index) {
-                    tile(slot,index,tiles[index])
-                    if let app = slot.app { mark(app,tiles[index]) }
+                    // The icon in the air leaves its place empty.
+                    let away = state.carry?.slot == slot.id
+                    tile(slot,index,tiles[index]).opacity(away ? 0:1).allowsHitTesting(!away)
+                    if let app = slot.app { mark(app,tiles[index]).opacity(away ? 0:1) }
                 }
             }
             // Everything below an icon, down to the edge of the display, clicks it. The icons grow away from there.
@@ -144,19 +151,9 @@ private struct DockTileButton: View {
     private var g: DockGeometry { spec.geometry }
     private var theme: DockTheme { spec.profile.theme }
     private var u: CGFloat { g.unit }
-    private var selected: Bool { slot.app?.processIdentifier == store.activePID }
-    /// Only an icon that leaves the ground throws a longer shadow. A growing one stands on it.
-    private var lifted: Bool { hot && (g.hover == .wave || g.amplification == 0) }
 
     var body: some View {
-        Group {
-            if slot.pinned,let item = slot.entry {
-                button.onDrag { state.beginDrag(); return DockTransfer.provider(item,profile:spec.profile.id) }
-            } else if slot.role == .running,let url = slot.entry?.url {
-                button.onDrag { state.beginDrag(); return DockTransfer.running(url.path,app:slot.app,profile:spec.profile.id) }
-            } else { button }
-        }
-        .overlay(alignment:.trailing) {
+        button.overlay(alignment:.trailing) {
             if let entry = slot.entry, max(size.width,size.height) >= u*1.77 {
                 if entry.widget == .track || entry.widget == .player || entry.widget == .miniPlayer {
                     DockMediaControls(player:hub.player,size:size,playerKeys:entry.widget != .track)
@@ -196,12 +193,7 @@ private struct DockTileButton: View {
         Button {
             state.owner?.activate(slot,at:index,in:state)
         } label: {
-            artwork.frame(width:size.width,height:size.height)
-                .background {
-                    if !slot.divider {
-                        DockCellSurface(theme:theme,active:selected,hot:hot,side:u,animated:live)
-                    }
-                }
+            DockTileFace(spec:spec,hub:hub,store:store,slot:slot,size:size,hot:hot,live:live)
                 .overlay { if target { RoundedRectangle(cornerRadius:u*0.24).strokeBorder(theme.accent,lineWidth:2) } }
                 .overlay(alignment:.bottomTrailing) {
                     if let name = slot.entry?.browserBadge {
@@ -221,6 +213,28 @@ private struct DockTileButton: View {
                 // The button itself reaches the middle of the gaps, so no click gets lost between two icons.
                 .padding(g.gap/2).contentShape(Rectangle())
         }.buttonStyle(DockPressStyle()).accessibilityLabel(slot.name).padding(-g.gap/2)
+    }
+}
+
+/// How a tile looks, without anything that reacts to the mouse. The icon in the air looks the same.
+struct DockTileFace: View {
+    let spec: DockLayout
+    let hub: Hub
+    let store: DockStore
+    let slot: DockSlot
+    let size: CGSize
+    var hot = false, live = false
+    private var g: DockGeometry { spec.geometry }
+    var theme: DockTheme { spec.profile.theme }
+    private var u: CGFloat { g.unit }
+    private var selected: Bool { slot.app?.processIdentifier == store.activePID }
+    /// Only an icon that leaves the ground throws a longer shadow. A growing one stands on it.
+    private var lifted: Bool { hot && (g.hover == .wave || g.amplification == 0) }
+
+    var body: some View {
+        artwork.frame(width:size.width,height:size.height).background {
+            if !slot.divider { DockCellSurface(theme:theme,active:selected,hot:hot,side:u,animated:live) }
+        }
     }
 
     @ViewBuilder private var artwork: some View {

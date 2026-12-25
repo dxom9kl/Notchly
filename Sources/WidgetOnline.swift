@@ -204,7 +204,8 @@ struct DockContributionSummary:View {
                 .minimumScaleFactor(0.6).lineLimit(1)
             }
             Canvas { c,s in
-                let step = max(4.5,side*0.147)
+                // Four rows always fit below the numbers, so neither of them touches an edge.
+                let step = max(4.5,min(side*0.147,(s.height+0.7)/4))
                 let rows = max(1,Int((s.height+0.7)/step)),cols = max(1,Int((s.width+0.7)/step))
                 let colors:[Color] = [Color.primary.opacity(0.12),Color(dock:0x78b37d),Color(dock:0x61c17b),
                                       Color(dock:0x4ed677),Color(dock:0x27ef69)]
@@ -217,7 +218,7 @@ struct DockContributionSummary:View {
                     c.fill(Path(ellipseIn:r.insetBy(dx:step*0.105,dy:step*0.105)),with:.color(colors[max(0,min(4,day.level))]))
                 }
             }
-        }.padding(.horizontal,side*0.135).padding(.vertical,side*0.035)
+        }.padding(.horizontal,side*0.135).padding(.vertical,side*0.08)
             .frame(width:size.width,height:size.height)
             .background(Color.white.opacity(0.065),in:RoundedRectangle(cornerRadius:side*0.37))
     }

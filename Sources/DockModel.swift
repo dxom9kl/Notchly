@@ -378,6 +378,12 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
         add(entry, before: target)
     }
 
+    /// Puts the items into another order. One that isn't mentioned comes last.
+    mutating func arrange(_ order: [UUID]) {
+        let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        items = order.compactMap { known[$0] } + items.filter { !order.contains($0.id) }
+    }
+
     mutating func step(_ id: UUID, _ by: Int) {
         guard let i = items.firstIndex(where: { $0.id == id }), items.indices.contains(i + by) else { return }
         items.swapAt(i, i + by)

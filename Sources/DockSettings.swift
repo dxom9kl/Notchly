@@ -25,7 +25,6 @@ struct DockSettings: SettingsPart {
     @State private var replaceDock = false
     @State private var renaming = false
     @State private var choosingApps = false
-    @State private var removing = false
     @StateObject private var listener = KeyListener()
     @State private var name = ""
     @State private var screens = NSScreen.screens
@@ -166,13 +165,7 @@ struct DockSettings: SettingsPart {
             if profile.items.isEmpty {
                 Text(tr("Перетягни сюди файли або додай віджет.","Drop files here or add a widget."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity).frame(height:66)
-            } else {
-                LazyVGrid(columns:[.init(.adaptive(minimum:66,maximum:85),spacing:5)],alignment:.leading,spacing:6) {
-                    ForEach(profile.items) { item in
-                        DockSettingsTile(store:store,item:item,profile:selected)
-                    }
-                }
-            }
+            } else { DockItemsGrid(store:store,profile:profile) }
             HStack(spacing:8) {
                 Button { choosingApps = true } label: { Label(tr("Програми","Apps"),systemImage:"plus") }
                     .sheet(isPresented:$choosingApps) { DockAppsPicker(store:store,apps:hub.apps,profile:selected) }
@@ -199,18 +192,6 @@ struct DockSettings: SettingsPart {
                 }
                 Spacer()
                 Button(tr("Теми","Themes")) { hub.settingsPage = .dockThemes }
-            }
-            HStack {
-                Text(tr("Перетягни, щоб змінити порядок. Натисни для налаштування.",
-                        "Drag to reorder. Click an item to edit it.")).foregroundStyle(.secondary).font(.caption)
-                Spacer()
-                Label(tr("Прибрати з Dock","Remove from Dock"),systemImage:"minus.circle")
-                    .font(.caption.weight(.medium)).foregroundStyle(removing ? .red:.secondary)
-                    .padding(.horizontal,10).frame(height:27)
-                    .background((removing ? Color.red:Color.primary).opacity(removing ? 0.18:0.04),in:Capsule())
-                    .onDrop(of:[DockTransfer.local],isTargeted:$removing) { providers in
-                        DockTransfer.remove(providers,store:store,profile:selected)
-                    }
             }
         }.padding(.vertical,11)
             .background(.tint.opacity(overDrop ? 0.1:0),in:RoundedRectangle(cornerRadius:12))
@@ -388,47 +369,6 @@ private struct DockDisplayOptions: View {
                 }
             }.labelsHidden()
         }.padding(.vertical,10)
-    }
-}
-
-private struct DockSettingsTile: View {
-    @ObservedObject var store: DockStore
-    let item: DockEntry
-    let profile: UUID
-    @State private var targeted = false
-    @State private var image: NSImage?
-    var body: some View {
-        Button { store.editing = store.editing == item.id ? nil:item.id } label: {
-            VStack(spacing:3) {
-                Group {
-                    if item.kind == .application {
-                        let p = store.options.profiles.first { $0.id == profile } ?? store.options.active
-                        let stamp = store.icons.stamp(item.value,profile:p)
-                        DockAppArt(name:item.label,image:store.icons.photo(stamp) ?? image,glyph:item.glyph,
-                                   style:p.style(for:p.theme),side:33,stamp:stamp)
-                    } else if let image { Image(nsImage:image).resizable().scaledToFit() }
-                    else { Image(systemName:item.glyph).font(.system(size:20,weight:.medium)).symbolRenderingMode(.hierarchical) }
-                }.frame(width:33,height:33)
-                Text(item.label).font(.system(size:10,weight:.medium)).lineLimit(1).truncationMode(.middle)
-            }
-            .frame(maxWidth:.infinity).frame(height:61)
-            .background((targeted || store.editing == item.id ? Color.accentColor:Color.primary).opacity(targeted ? 0.25:store.editing == item.id ? 0.15:0.043),in:RoundedRectangle(cornerRadius:11))
-            .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(.tint.opacity(targeted || store.editing == item.id ? 0.7:0)))
-        }.buttonStyle(DockPressStyle())
-            .onDrag { DockTransfer.provider(item,profile:profile) }
-            .onDrop(of:DockTransfer.accepted,isTargeted:$targeted) { DockTransfer.receive($0,store:store,profile:profile,before:item.id) }
-            .contextMenu {
-                Button(tr("Прибрати з Dock","Remove from Dock")) { store.changeProfile(profile) { $0.items.removeAll { $0.id == item.id } } }
-            }.help(item.label)
-            .task(id:store.options.customIcons[item.value] ?? item.value) {
-                guard let url = item.url, url.isFileURL else { return }
-                let path = store.options.customIcons[item.value]
-                let art = await Task.detached(priority:.utility) {
-                    if let path,let custom = NSImage(contentsOfFile:path) { return AppCatalog.drawn(custom) }
-                    return AppCatalog.picture(url.path)
-                }.value
-                if !Task.isCancelled { image = art }
-            }
     }
 }
 

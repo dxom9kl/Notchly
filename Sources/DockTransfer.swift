@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 enum DockTransfer {
     nonisolated static let local = UTType(exportedAs:"ua.obriy.notch.dock-item")
     nonisolated static var accepted: [UTType] { [local,.fileURL,.url] }
-    private struct Mark: Codable { var id: UUID; var profile: UUID; var template:DockWidget?; var app:String? }
+    private struct Mark: Codable { var id: UUID; var profile: UUID; var template:DockWidget? }
     static func template(_ widget:DockWidget,profile:UUID) -> NSItemProvider {
         provider(.widget(widget),profile:profile,template:widget)
     }
@@ -17,13 +17,6 @@ enum DockTransfer {
         let src = item.kind == .application ? NSItemProvider():item.url.map { NSItemProvider(object:$0 as NSURL) } ?? NSItemProvider()
         mark(src,.init(id:item.id,profile:profile,template:template))
         src.suggestedName = item.label
-        return src
-    }
-    /// An app that only runs. Dropped in the Dock it stays there, dropped anywhere else nothing happens to it.
-    static func running(_ path:String,app:NSRunningApplication?,profile:UUID) -> NSItemProvider {
-        let home = app?.bundleIdentifier.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0) }?.path
-        let src = NSItemProvider()
-        mark(src,.init(id:UUID(),profile:profile,app:home ?? path))
         return src
     }
     private static func mark(_ src:NSItemProvider,_ mark:Mark) {
@@ -42,8 +35,6 @@ enum DockTransfer {
                 Task { @MainActor in
                     if let widget = local.template {
                         store.changeProfile(profile) { _ = $0.add(.widget(widget),before:before) }
-                    } else if let app = local.app {
-                        store.changeProfile(profile) { _ = $0.add(.app(app),before:before) }
                     } else if profile == local.profile { store.changeProfile(profile) { $0.move(local.id,before:before) } }
                     else if var item = store.options.profiles.first(where:{ $0.id == local.profile })?.items.first(where:{ $0.id == local.id }) {
                         item.id = UUID()
@@ -63,7 +54,7 @@ enum DockTransfer {
     static func remove(_ providers:[NSItemProvider],store:DockStore,profile:UUID) -> Bool {
         guard let provider = providers.first(where:{ $0.hasItemConformingToTypeIdentifier(local.identifier) }) else { return false }
         provider.loadDataRepresentation(forTypeIdentifier:local.identifier) { data,_ in
-            guard let data,let item = try? JSONDecoder().decode(Mark.self,from:data),item.profile == profile,item.template == nil,item.app == nil else { return }
+            guard let data,let item = try? JSONDecoder().decode(Mark.self,from:data),item.profile == profile,item.template == nil else { return }
             Task { @MainActor in
                 store.changeProfile(profile) { $0.items.removeAll(where:{ $0.id == item.id }) }
                 if store.editing == item.id { store.editing = nil }

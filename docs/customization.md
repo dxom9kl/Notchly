@@ -14,6 +14,8 @@ The videos use Notchly’s views with sample data. Some show selected controls n
 4. In **Live Activities → Placement**, choose a location separately for volume, brightness and agents. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
 5. In **Screenshots**, open Studio and choose an existing image or movie. Try annotating a copy or trimming a short clip. Check the exported file before sharing. Editable projects can preserve content hidden by a mask. Capturing a new screen or recording requires Screen Recording permission.
 
+Press an icon and pull it to another place, right in the Dock or in **Workspaces**. The others make room. Pulled far away from the Dock and let go, it leaves the Dock. An app that only runs stays in the Dock once you put it among the others. Apps that draw their own icon for the Dock, like ChatGPT, show it here too.
+
 **System keys** and **Hide the macOS Dock** are off at first. Only enable **Permissions → System keys** if you want Notchly to handle supported media keys or replace ⌘Tab. Opening System Settings, losing Accessibility or a system interruption turns interception off. It can be turned back on as soon as System Settings is no longer in front. With **Always on** the keys come back by themselves then and after a restart, and **Hide it again after a restart** does the same for the macOS Dock. Neither happens after an unexpected quit.
 
 **Dock → When you point at an icon** decides what happens under the pointer. **Magnify** lets the neighbors grow too, **One icon** leaves them alone, **Wave** lifts the row, and **Off** keeps everything still. The slider below sets how far it goes.

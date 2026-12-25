@@ -93,6 +93,7 @@ struct DockGeometry: Equatable {
         let center, scale, lift: CGFloat
         /// The length that belongs to it along the bar, together with half of the gap on both sides.
         var room: CGFloat = 0
+        func moved(by way: CGFloat) -> Tile { Tile(center:center+way,scale:scale,lift:lift,room:room) }
     }
     /// Icons grow the way they do in the Dock of macOS, which Apple describes in the patent US 7434177. Both edges of an icon
     /// move away from the pointer by S · sin(π/2 · d/W), where d is their distance, and beyond W by all of S.
