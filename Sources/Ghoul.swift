@@ -27,20 +27,25 @@ enum GhoulArt {
     }()
 
     // Prefer the bundle's filename so localized titles and user aliases still match.
+    static func appKey(name:String,path:String?,glyph:String) -> String? {
+        guard glyph == "app" || glyph == "app.fill" || glyph == "face.smiling" else { return nil }
+        let title = path.map { ($0 as NSString).lastPathComponent } ?? name
+        let key = title.lowercased()
+        return key.hasSuffix(".app") ? String(key.dropLast(4)):key
+    }
+
     static func index(name:String,path:String?,glyph:String) -> Int? {
         if glyph == "trash" || glyph == "trash.fill" { return 19 }
         if glyph == "folder.fill" { return 18 }
-        guard ["app","app.fill","face.smiling"].contains(glyph) else { return nil }
-        let title = path.map { ($0 as NSString).lastPathComponent } ?? name
-        let key = title.lowercased()
-        switch key.hasSuffix(".app") ? String(key.dropLast(4)):key {
+        guard let key = appKey(name:name,path:path,glyph:glyph) else { return nil }
+        switch key {
         case "finder": return 0
         case "system settings","system preferences": return 1
         case "find my","findmy": return 2
         case "safari","safari technology preview": return 3
         case "telegram","telegram desktop","ayugram": return 4
         case "visual studio code","code","visual studio code - insiders": return 5
-        case "google chrome","chrome": return 6
+        case "google chrome","chrome","google chrome beta","google chrome dev","google chrome canary": return 6
         case "calculator": return 7
         case "shortcuts": return 8
         case "music","apple music": return 9
@@ -75,20 +80,42 @@ struct GhoulIcon: View {
                         }
                     }
             } else {
-                // Keep the original silhouette and shading even on low-contrast artwork.
-                let tile = RoundedRectangle(cornerRadius:side*0.21,style:.continuous)
-                ZStack {
-                    tile.fill(LinearGradient(colors:[Color(white:0.24),Color(white:0.07),Color(white:0.035)],startPoint:.topLeading,endPoint:.bottomTrailing))
-                    tile.strokeBorder(LinearGradient(colors:[.white.opacity(0.44),.clear,.red.opacity(0.55)],startPoint:.top,endPoint:.bottom),lineWidth:0.85)
-                    if let image {
-                        Image(nsImage:image).resizable().scaledToFit().saturation(0).contrast(1.17)
-                            .shadow(color:.black,radius:1,y:1).padding(side*0.075)
-                    } else {
-                        Image(systemName:glyph).resizable().scaledToFit().foregroundStyle(.white).padding(side*0.21)
-                    }
-                }
+                let key = GhoulArt.appKey(name:name,path:path,glyph:glyph) ?? ""
+                GhoulTileView(tile:GhoulTileCache.shared.tile(key,source:image),glyph:glyph,key:key,side:side)
             }
         }.frame(width:side*0.9,height:side*0.9)
+    }
+}
+
+private struct GhoulTileView: View {
+    @ObservedObject var tile:GhoulTileCache.Tile
+    let glyph:String
+    let key:String
+    let side:CGFloat
+
+    var body:some View {
+        if let image = tile.image {
+            Image(decorative:image,scale:1).resizable().interpolation(.high)
+        } else {
+            ZStack {
+                if let base = GhoulMetal.graphite {
+                    Image(decorative:base,scale:1).resizable()
+                }
+                if let initial = key.first {
+                    Text(String(initial).uppercased())
+                        .font(.system(size:side*0.53,weight:.bold,design:.rounded))
+                        .lineLimit(1).minimumScaleFactor(0.5)
+                        .foregroundStyle(LinearGradient(stops:[
+                            .init(color:.white,location:0),.init(color:Color(white:0.65),location:0.67),
+                            .init(color:DockTheme.ghoul.accent,location:0.68),.init(color:Color(red:0.7,green:0,blue:0.1),location:1)
+                        ],startPoint:.topLeading,endPoint:.bottomTrailing))
+                } else {
+                    Image(systemName:glyph).resizable().scaledToFit()
+                        .foregroundStyle(LinearGradient(colors:[.white,Color(white:0.6)],startPoint:.topLeading,endPoint:.bottomTrailing))
+                        .padding(side*0.19)
+                }
+            }
+        }
     }
 }
 
