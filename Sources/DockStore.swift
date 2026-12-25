@@ -103,6 +103,9 @@ final class DockStore: ObservableObject {
     private var write: DispatchWorkItem?
     private var updates = Set<AnyCancellable>()
     private var images = [String:NSImage]()
+    /// Icons that apps draw themselves, like the one that people choose in ChatGPT.
+    let tiles = DockTiles()
+    private var versions = [String:Date]()
     private var identifiers = [String:String]()
     private var pending = Set<String>()
     private var fineness = 0
@@ -186,8 +189,35 @@ final class DockStore: ObservableObject {
         }
         NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.updateEnergy() }.store(in:&updates)
+        followIcons()
         updateApps()
         updateEnergy()
+    }
+    /// Another icon can come from the app itself, with an update, from the Finder, or with light and dark icons.
+    private func followIcons() {
+        tiles.changed = { [weak self] in self?.revision &+= 1 }
+        let workspace = NSWorkspace.shared.notificationCenter
+        func app(_ note:Notification) -> NSRunningApplication? { note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
+        workspace.publisher(for:NSWorkspace.didActivateApplicationNotification).receive(on:DispatchQueue.main)
+            .sink { [weak self] in self?.tiles.follow(app($0)?.bundleURL?.path) }.store(in:&updates)
+        for event in [NSWorkspace.didLaunchApplicationNotification,NSWorkspace.didTerminateApplicationNotification,
+                      NSWorkspace.didDeactivateApplicationNotification] {
+            workspace.publisher(for:event).receive(on:DispatchQueue.main).sink { [weak self] note in
+                guard let self,let app = app(note) else { return }
+                if event != NSWorkspace.didDeactivateApplicationNotification { app.bundleURL.map { self.renew([$0.path]) } }
+                else if app.bundleIdentifier == "com.apple.finder" { renew(Array(versions.keys)) }
+            }.store(in:&updates)
+        }
+        workspace.publisher(for:.init("NSWorkspaceIconAppearanceConfigurationDidChangeNotification"))
+            .merge(with:DistributedNotificationCenter.default().publisher(for:.init("AppleInterfaceThemeChangedNotification")),
+                   NotificationCenter.default.publisher(for:.NSCalendarDayChanged))
+            .debounce(for:.seconds(0.7),scheduler:DispatchQueue.main).sink { [weak self] _ in self?.tiles.look() }.store(in:&updates)
+    }
+    private func renew(_ paths:[String]) {
+        let old = paths.filter { path in versions[path].map { $0 != DockTile.version(of:path) } == true }
+        guard !old.isEmpty else { return }
+        for path in old { versions[path] = nil;images[path] = nil;tiles.forget(path) }
+        revision &+= 1
     }
 
     var batteryPowered = false
@@ -203,6 +233,8 @@ final class DockStore: ObservableObject {
         message = nil
         images.removeAll()
         pending.removeAll()
+        versions.removeAll()
+        tiles.stop()
     }
 
     func notify(_ text: String,seconds:Double = 4) {
@@ -340,17 +372,20 @@ final class DockStore: ObservableObject {
     private func icon(_ path: String, load: Bool, custom: Bool = false) -> NSImage? {
         let side = detail
         if side != fineness { fineness = side;images.removeAll();pending.removeAll() }
+        if !custom,load,let own = tiles.picture(path,side:side) { return own }
         let key = custom ? "custom:"+path : path
         if let cached = images[key] { return cached }
         guard load, pending.insert(key).inserted else { return nil }
         Task { [weak self] in
-            let image = await Task.detached(priority:.utility) {
-                if custom, let image = NSImage(contentsOfFile:path) { return AppCatalog.drawn(image,side:side) }
-                return AppCatalog.picture(path,side:side)
+            let (image,version) = await Task.detached(priority:.utility) {
+                if custom, let image = NSImage(contentsOfFile:path) { return (AppCatalog.drawn(image,side:side),Date?.none) }
+                let version = custom ? nil:DockTile.version(of:path)
+                return (AppCatalog.picture(path,side:side),version)
             }.value
             guard let self,side == fineness,pending.remove(key) != nil else { return }
             if images.count >= 512 { images.removeAll(keepingCapacity:true) }
             images[key] = image
+            if let version { versions[path] = version }
             revision &+= 1
         }
         return nil
