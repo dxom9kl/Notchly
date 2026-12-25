@@ -99,7 +99,7 @@ final class StudioCenter:NSObject,ObservableObject {
     }
     /// Where Notchly's own Dock lies. It floats above ordinary windows, so nothing behind it can be clicked.
     static var dock:(NSScreen)->CGRect? = { _ in nil }
-    static func window<V:View>(title:String,preferred:CGSize,minimum:CGSize,content:V) -> NSWindow {
+    static func window<V:View>(title:String,preferred:CGSize,minimum:CGSize,capture:Bool = false,content:V) -> NSWindow {
         let display = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
         var bounds = display?.visibleFrame ?? .init(x:0,y:0,width:1440,height:900)
         if let box = display.flatMap(dock),box.midY < bounds.midY {
@@ -109,7 +109,17 @@ final class StudioCenter:NSObject,ObservableObject {
         let w = min(preferred.width,max(520,bounds.width-32))
         let h = min(preferred.height,max(420,bounds.height-26))
         let box = CGRect(x:bounds.midX-w/2,y:bounds.midY-h/2,width:w,height:h)
-        let window = NSWindow(contentRect:box,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        let window:NSWindow
+        if capture {
+            window = StudioCaptureWindow(contentRect:box,styleMask:[.borderless,.closable,.resizable,.miniaturizable],
+                                         backing:.buffered,defer:false)
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            window.hasShadow = false
+            window.animationBehavior = .none
+        } else {
+            window = NSWindow(contentRect:box,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        }
         window.title = title;window.isReleasedWhenClosed = false;window.tabbingMode = .disallowed
         window.contentMinSize = .init(width:min(minimum.width,w),height:min(minimum.height,h))
         window.isRestorable = false

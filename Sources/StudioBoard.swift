@@ -3,7 +3,8 @@ import SwiftUI
 
 struct StudioBoard: NSViewRepresentable {
     @ObservedObject var document:StudioDocument
-    func makeNSView(context:Context) -> StudioBoardView { StudioBoardView(document) }
+    var floating = false
+    func makeNSView(context:Context) -> StudioBoardView { StudioBoardView(document,floating:floating) }
     func updateNSView(_ view:StudioBoardView,context:Context) { view.refresh() }
     static func dismantleNSView(_ view:StudioBoardView,coordinator:()) { view.discard() }
 }
@@ -11,6 +12,7 @@ struct StudioBoard: NSViewRepresentable {
 @MainActor
 final class StudioBoardView:NSView {
     let doc:StudioDocument
+    let floating:Bool
     var working:StudioPage?
     var gesture:StudioGesture?
     var range:StudioLayer?
@@ -28,8 +30,9 @@ final class StudioBoardView:NSView {
     var viewport:StudioViewport {
         StudioViewport(bounds:bounds,page:doc.page,zoom:doc.fit ? nil:doc.zoom,pan:doc.pan)
     }
-    init(_ document:StudioDocument) {
+    init(_ document:StudioDocument,floating:Bool = false) {
         doc = document
+        self.floating = floating
         super.init(frame:.zero)
         document.zoomBy = { [weak self] factor in
             guard let self else { return }
@@ -88,7 +91,11 @@ final class StudioBoardView:NSView {
         if let range { page.layers.append(range) }
         c.saveGState()
         c.clip(to:bounds)
-        c.setFillColor(StudioRaster.color(doc.skin.canvas));c.fill(bounds)
+        // A non-opaque view inherits the pixels under its margins. Clearing
+        // the context here would punch a hole in the enclosing surface.
+        if !floating {
+            c.setFillColor(StudioRaster.color(doc.skin.canvas));c.fill(bounds)
+        }
         let box = area.image
         c.saveGState()
         c.setShadow(offset:.init(width:0,height:-3),blur:11,color:CGColor(gray:0,alpha:0.36))

@@ -193,7 +193,7 @@ extension IslandController {
                 let scene = StudioSnapshot(page:.init(image.studioSize,scale:scale),source:.init(image:image),
                                            name:StudioCommand.scroll.title)
                 if copy { center.finish(scene,save:false,copy:true) }
-                else if shots.draws { center.edit(scene).saves = shots.saves }
+                else if shots.draws { center.edit(scene,capture:true).saves = shots.saves }
                 else { center.finish(scene,save:shots.saves,copy:shots.copies) }
             }
             session.failed = { [weak self] message in
@@ -217,8 +217,8 @@ extension IslandController {
             case "none":break
             default:center.finish(scene,save:true,copy:true)
             }
-            if prefs.flag("quick.edit") || prefs.options["quick.action"] == "none" { center.edit(scene) }
-        } else if shots.draws && prefs.captureEditor && command != .display { center.edit(scene).saves = shots.saves }
+            if prefs.flag("quick.edit") || prefs.options["quick.action"] == "none" { center.edit(scene,capture:true) }
+        } else if shots.draws && prefs.captureEditor && command != .display { center.edit(scene,capture:true).saves = shots.saves }
         else { center.finish(scene,save:shots.saves,copy:shots.copies) }
     }
 
