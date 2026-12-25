@@ -93,7 +93,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots.avif" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn in the editor, and the picture is copied">
+      <img src="docs/screenshots.avif" alt="An area is chosen and floats over the desktop with its tools. Two private lines are hidden, an arrow and a highlighter are drawn, and the picture is copied">
       <p><b>Screenshots</b><br>Press ⇧⌘S and drag an area or click a window. Add arrows, text and numbered steps, hide private details, and the finished picture is on your clipboard.</p>
       <a href="docs/customization.md#screenshots">Take a screenshot</a>
     </td>

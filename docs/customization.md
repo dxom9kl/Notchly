@@ -63,7 +63,7 @@ These are silent recordings and exports with sample data. Select a video to repl
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots.avif" width="640" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn in the editor, and the picture is copied">
+  <img src="screenshots.avif" width="640" alt="An area is chosen and floats over the desktop with its tools. Two private lines are hidden, an arrow and a highlighter are drawn, and the picture is copied">
 </p>
 
 | Keys | What happens |
@@ -79,19 +79,23 @@ The first time macOS asks for **Screen Recording**. Allow Notchly in **System Se
 
 ### Choose an area
 
-The magnifier shows single pixels and their color. Press **C** to copy the color, **T** to switch to text and **Space** for the whole screen. **Esc** or a right click cancels. You can still move the area and drag its edges afterwards, or use the arrow keys.
+The magnifier shows single pixels and their color. Press **C** to copy the color, **T** to switch to text and **Space** for the whole screen. **Esc** or a right click cancels. To adjust the edges before the picture is taken, turn on **Confirm selection** under **Advanced Settings → Screenshots**.
 
 ### Draw on it
+
+The screenshot floats over your desktop, with the tools below it and the actions above. Drag the six dots to move it.
 
 | Key | Tool | Key | Tool |
 | --- | --- | --- | --- |
 | **A** | Arrow | **H** | Highlighter |
 | **L** | Line | **T** | Text |
 | **R** | Rectangle | **N** | Steps 1, 2, 3 |
-| **E** | Oval | **B** | Hide details |
-| **P** | Pencil | **V** | Move what you have drawn |
+| **O** | Oval | **B** | Hide details |
+| **P** | Pen | **V** | Move what you have drawn |
 
-**Tab** changes the color and **[** and **]** the size. **⌘Z** takes a step back. Press **Return** or click **Done** to copy and save the picture. **⌘S** asks where to save it, and the pin keeps it above all windows.
+Press **Return** to copy and save the picture. **⌘S** asks where to save it, **⌘P** keeps it above all windows, **⌘Z** takes a step back, and **⌘0** shows the whole picture again. The other tools are in the [Studio guide (RU)](studio.ru.md).
+
+To draw right on the frozen screen instead, choose **Afterwards → Editor → Full screen** in the settings of the screenshots. There the oval is **E**, **Tab** changes the color, and **[** and **]** the size.
 
 ### Find it again
 
