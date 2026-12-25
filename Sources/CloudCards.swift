@@ -123,7 +123,7 @@ struct CloudStatus:View {
                 }
                 button("gearshape",tr("Налаштування","Settings")) { desk.cancel();desk.settings() }
             }
-            button("xmark",tr("Закрити","Close","Закрыть"),desk.cancel)
+            button("xmark",desk.phase == .sending || desk.phase == .preparing ? tr("Скасувати надсилання","Cancel upload","Отменить отправку"):tr("Закрити","Close","Закрыть"),desk.cancel)
         }
         .font(.system(size:11,weight:.medium)).padding(.horizontal,15)
         .frame(maxWidth:.infinity,maxHeight:.infinity)

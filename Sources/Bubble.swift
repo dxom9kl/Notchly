@@ -296,6 +296,7 @@ final class BubbleController: NSObject {
         }
         place(around(middle))
         panel.orderFrontRegardless()
+        panel.joinDesktops()
         animate(.spring(response: 0.42, dampingFraction: 0.62)) { bubble.shown = true }
     }
 

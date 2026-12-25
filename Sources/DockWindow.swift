@@ -38,6 +38,7 @@ final class DockPanel: NSPanel {
             contentView = host
         }
         if !isVisible { orderFrontRegardless() }
+        joinDesktops()
     }
     func clear() {
         orderOut(nil)
@@ -95,6 +96,7 @@ struct DockFlyout<Content:View>: View {
             }
         }
         .environment(\.colorScheme,theme.bright ? .light:.dark)
+        .environment(\.locale,AppLanguage.current.locale)
         .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
         .onAppear { reveal.set(true) }
     }
@@ -115,6 +117,18 @@ final class DockPopupHost {
     var showing: Bool { key != nil }
     private(set) var box = CGRect.zero
     var pinned = false
+    var takesFiles:()->Bool = { false }
+
+    /// A press beside the card closes it, unless it is the beginning of a drag into the card.
+    private func pressedOutside() {
+        guard takesFiles() else { return hide() }
+        let drag = NSPasteboard(name:.drag).changeCount,open = key
+        Task { [weak self] in
+            while NSEvent.pressedMouseButtons & 1 != 0 { try? await Task.sleep(for:.milliseconds(70)) }
+            guard let self,key == open,NSPasteboard(name:.drag).changeCount == drag else { return }
+            hide()
+        }
+    }
 
     @discardableResult
     func show<V:View>(_ key: String, display: String, screen: CGRect,
@@ -151,7 +165,7 @@ final class DockPopupHost {
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]
         if let token = NSEvent.addGlobalMonitorForEvents(matching:clicks,handler:{ [weak self] _ in
             guard let self, !pinned, NSApp.modalWindow == nil, !box.contains(NSEvent.mouseLocation) else { return }
-            hide()
+            pressedOutside()
         }) { handlers.append(token) }
         if let token = NSEvent.addLocalMonitorForEvents(matching:clicks.union(.keyDown),handler:{ [weak self] event in
             guard let self, NSApp.modalWindow == nil else { return event }
@@ -161,7 +175,10 @@ final class DockPopupHost {
                     hide()
                     return nil
                 }
-            } else if !pinned, event.window !== panel, !(event.window is DockPanel),event.window?.parent !== panel {
+            } else if !pinned,event.window === panel {
+                // The window is larger than the card. Beside the card a click closes it like everywhere else.
+                if !box.insetBy(dx:-4,dy:-4).contains(NSEvent.mouseLocation) { hide() }
+            } else if !pinned,!(event.window is DockPanel),event.window?.parent !== panel {
                 hide()
             }
             return event
@@ -204,7 +221,7 @@ struct DockPopoverTitle: View {
     var body: some View {
         HStack(spacing:10) {
             Image(systemName:symbol).font(.system(size:15,weight:.medium))
-                .frame(width:33,height:33).background(.white.opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+                .frame(width:33,height:33).background(CardInk().opacity(0.10),in:RoundedRectangle(cornerRadius:10))
             VStack(alignment:.leading,spacing:1) {
                 Text(title).font(.system(size:16,weight:.semibold,design:.rounded)).lineLimit(1)
                 if let subtitle { Text(subtitle).foregroundStyle(.secondary).font(.system(size:11)).lineLimit(1) }
@@ -215,8 +232,8 @@ struct DockPopoverTitle: View {
                     .help(tr("Налаштувати", "Configure"))
             }
             Button(action:close) { Image(systemName:"xmark").font(.system(size:10,weight:.bold))
-                .frame(width:24,height:24).background(.white.opacity(0.10),in:Circle()) }.help(tr("Закрити", "Close"))
-        }.buttonStyle(.plain).foregroundStyle(.white)
+                .frame(width:24,height:24).background(CardInk().opacity(0.10),in:Circle()) }.help(tr("Закрити", "Close"))
+        }.buttonStyle(.plain).foregroundStyle(CardInk())
     }
 }
 
@@ -225,19 +242,19 @@ struct DockAction: View {
     let symbol: String
     var detail: String?
     var selected = false
-    var color: Color = .white
+    var color: Color?
     let action: () -> Void
     @State private var over = false
     var body: some View {
         Button(action:action) {
             HStack(spacing:10) {
-                Image(systemName:symbol).symbolRenderingMode(.hierarchical).foregroundStyle(color).frame(width:24)
+                Image(systemName:symbol).symbolRenderingMode(.hierarchical).foregroundStyle(color.map { AnyShapeStyle($0) } ?? AnyShapeStyle(CardInk())).frame(width:24)
                 Text(title).lineLimit(1)
                 Spacer(minLength:4)
                 if let detail { Text(detail).foregroundStyle(.secondary).lineLimit(1) }
                 if selected { Image(systemName:"checkmark").fontWeight(.bold) }
             }.padding(.horizontal,9).frame(height:33).contentShape(Rectangle())
-                .background(.white.opacity(over ? 0.17:selected ? 0.10:0.026),in:RoundedRectangle(cornerRadius:9))
+                .background(CardInk().opacity(over ? 0.17:selected ? 0.10:0.026),in:RoundedRectangle(cornerRadius:9))
         }.buttonStyle(.plain).onHover { over = $0 }
     }
 }

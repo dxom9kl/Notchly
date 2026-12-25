@@ -60,7 +60,7 @@ struct ClipboardTests {
         precondition(history.clips.count == 3)
         simulate("New")
         history.clear()
-        precondition(history.clips.count == 1 && history.latest?.text == "Wireframe")
+        precondition(history.clips.count == 1 && history.latest == nil,"What was pinned long ago isn’t the last copy")
         history.deleteGroup(group)
         precondition(history.clips.count == 1 && history.clips[0].category == nil && history.clips[0].pinned)
         let path = "/Applications/NoHistory.app"

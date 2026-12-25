@@ -8,13 +8,19 @@ The videos use Notchly’s views with sample data. Some show selected controls n
 
 ## Dock and Studio
 
-1. In **Advanced Settings → Dock**, turn on the bar and choose an edge. Leave **Hide the macOS Dock** off to keep both bars. If you explicitly enable it, Notchly temporarily changes the system Dock’s auto-hide settings. Quitting Notchly or turning off the bar restores them.
+1. In **Advanced Settings → Dock**, turn on the bar and choose an edge. Leave **Hide the macOS Dock** off to keep both bars. If you explicitly enable it, Notchly temporarily changes the system Dock’s auto-hide settings and makes its icons tiny, because Mission Control shows even a hidden Dock. Quitting Notchly or turning off the bar restores them.
 2. In **Workspaces**, create a layout for a project. Drag in an app or folder, add a timer in **Widgets** and choose a look under **Themes**. **Displays** lets you assign a different layout to a second screen. **Pets** places a companion on the bar.
 3. In **Window switcher**, enable ⌥Tab. Hold Option, press Tab to move forward or Shift-Tab to move back, then release Option. Escape cancels. Try the six layouts with an ordinary app open.
 4. In **Live Activities → Placement**, choose a location separately for volume, brightness and agents. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
 5. In **Screenshots**, open Studio and choose an existing image or movie. Try annotating a copy or trimming a short clip. Check the exported file before sharing. Editable projects can preserve content hidden by a mask. Capturing a new screen or recording requires Screen Recording permission.
 
-**System keys** and **Hide the macOS Dock** are off at every launch. Only enable **Permissions → System keys** if you want Notchly to handle supported media keys or replace ⌘Tab. Opening System Settings, losing Accessibility or a system interruption turns interception off. Quit System Settings before turning it back on.
+Press an icon and pull it to another place, right in the Dock or in **Workspaces**. The others make room. Pulled far away from the Dock and let go, it leaves the Dock. An app that only runs stays in the Dock once you put it among the others. In apps that let you choose their icon, the choice shows here too: when the app draws it with a Dock plug-in, like ChatGPT, or brings several icons and notes the chosen one in its settings. Only what those settings say about an icon is read. For any other app, pick a picture in **Workshop → Apps**.
+
+**System keys** and **Hide the macOS Dock** are off at first. Only enable **Permissions → System keys** if you want Notchly to handle supported media keys or replace ⌘Tab. Opening System Settings, losing Accessibility or a system interruption turns interception off. It can be turned back on as soon as System Settings is no longer in front. With **Always on** the keys come back by themselves then and after a restart, and **Hide it again after a restart** does the same for the macOS Dock. Neither happens after an unexpected quit.
+
+**Dock → When you point at an icon** decides what happens under the pointer. **Magnify** lets the neighbors grow too, **One icon** leaves them alone, **Wave** lifts the row, and **Off** keeps everything still. The slider below sets how far it goes.
+
+Notchly’s Dock leaves the display while an app is in full screen. Move the pointer to the edge to bring it back. It stays in screenshots and recordings like everything else on the screen. To leave it out, turn on **Studio → Hide Notchly’s Dock**.
 
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.

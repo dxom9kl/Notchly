@@ -14,13 +14,26 @@ struct DockGeometry: Equatable {
     let gap: CGFloat
     let pad: CGFloat
     let amplification: CGFloat
+    let hover: DockHover
 
-    init(area: CGRect, edge: DockEdge, size: CGFloat, length: CGFloat, zoom: CGFloat, spans: [CGFloat]) {
+    /// Where a Dock may stand. macOS goes on keeping a strip for its own Dock although Notchly has hidden it,
+    /// and exactly there belongs the one that takes its place.
+    static func area(display:CGRect,free:CGRect,replacing:Bool) -> CGRect {
+        guard replacing else { return free }
+        return CGRect(x:display.minX,y:display.minY,width:display.width,height:max(1,free.maxY-display.minY))
+    }
+    /// The room that growing icons need beside the row.
+    static func reserve(_ limit: CGFloat, size: CGFloat, zoom: CGFloat, hover: DockHover) -> CGFloat {
+        min(limit * (hover == .magnify ? 0.26:0.18), size * zoom * hover.stretch)
+    }
+
+    init(area: CGRect, edge: DockEdge, size: CGFloat, length: CGFloat, zoom: CGFloat, hover: DockHover = .magnify, spans: [CGFloat]) {
         self.edge = edge
+        self.hover = hover
         let limit = max(1, (edge.vertical ? area.height : area.width) * length - 12)
         let pad: CGFloat = 8, gap: CGFloat = 4
         let gain = max(0, min(1,zoom))
-        let reserve = min(limit * 0.18, size * gain * 2.8)
+        let reserve = Self.reserve(limit, size: size, zoom: gain, hover: hover)
         let available = max(1, limit - 2 * pad - reserve)
         let units = spans.map { max(0.12, min($0, 4)) }
         var fit = min(size, (available - CGFloat(max(0, units.count - 1)) * gap) / max(1,units.reduce(0,+)))
@@ -78,22 +91,86 @@ struct DockGeometry: Equatable {
     }
     struct Tile: Equatable {
         let center, scale, lift: CGFloat
+        /// The length that belongs to it along the bar, together with half of the gap on both sides.
+        var room: CGFloat = 0
+        func moved(by way: CGFloat) -> Tile { Tile(center:center+way,scale:scale,lift:lift,room:room) }
     }
-    /// Redistribute the growth of all neighbours, keeping the row centred.
-    /// A wide widget uses a smaller scale to stay inside the same envelope.
-    func tiles(pointer: CGFloat?) -> [Tile] {
-        let increases = widths.indices.map { i -> CGFloat in
-            guard let pointer, amplification > 0, widths[i] >= unit * 0.55 else { return 0 }
-            let r = min(1, abs(pointer - center(i)) / (unit*2.3))
-            return (1 + cos(.pi*r)) * 0.5 * amplification * unit
-        }
-        var advance = -increases.reduce(0,+) / 2
+    /// Icons grow the way they do in the Dock of macOS, which Apple describes in the patent US 7434177. Both edges of an icon
+    /// move away from the pointer by S · sin(π/2 · d/W), where d is their distance, and beyond W by all of S.
+    /// So the icon below the pointer gets its full size, and three neighbors on both sides follow in a bow. The gaps stay as they are.
+    private var cell: CGFloat { unit + gap }
+    private var reach: CGFloat { 3 * cell }
+    private var push: CGFloat { amplification * unit / 2 / sin(.pi/2 * cell/2 / reach) }
+    /// How far the row can leave its place at each end.
+    var overhang: CGFloat { (hover == .magnify ? push:amplification * unit * 1.9).rounded(.up) + 8 }
+    private func magnified(_ i: Int, _ pointer: CGFloat) -> CGFloat {
+        func moved(_ distance: CGFloat) -> CGFloat { push * sin(.pi/2 * min(1, max(-1, distance/reach))) }
+        let left = starts[i] - gap/2 - pointer, width = widths[i] + gap
+        // Widgets are wider than any icon and would become huge. They grow by as much as an icon.
+        return (moved(left + width) - moved(left)) * min(1, cell/width)
+    }
+
+    /// Several icons follow the pointer together.
+    var waves: Bool { amplification > 0 && hover != .single }
+
+    /// How far every icon is drawn out by a pointer, in points.
+    func pulls(pointer: CGFloat?) -> [CGFloat] {
+        if hover == .magnify && amplification > 0 { return widths.indices.map { i in pointer.map { magnified(i, $0) } ?? 0 } }
+        let target = pointer.flatMap(hit), most = amplification * unit
         return widths.indices.map { i in
-            let growth = increases[i]
-            defer { advance += growth }
-            let nudge:CGFloat = amplification == 0 && pointer.flatMap(hit) == i && widths[i] >= unit * 0.55 ? min(4,unit*0.065):0
-            return Tile(center: center(i) + advance + growth/2, scale: 1 + growth/widths[i], lift: growth * 0.62+nudge)
+            guard let pointer, widths[i] >= unit * 0.55 else { return 0 }
+            if amplification == 0 { return i == target ? min(4,unit*0.065):0 }
+            if hover == .single { return i == target ? most:0 }
+            // A wave passes along the whole width of a widget, growing begins in its middle.
+            let wide = hover == .wave ? max(0, widths[i] - unit) / 2:0
+            let r = min(1, max(0, abs(pointer - center(i)) - wide) / (unit*2.3))
+            return (1 + cos(.pi*r)) * 0.5 * most
         }
+    }
+    func tiles(pointer: CGFloat?) -> [Tile] { tiles(pulls(pointer:pointer),around:pointer) }
+
+    /// The row while icons are drawn out. What lies below the pointer stays there and everything else moves aside,
+    /// so people always hit what they see, also at both ends and on the way.
+    func tiles(_ pulls: [CGFloat], around pointer: CGFloat?) -> [Tile] {
+        guard pulls.count == widths.count else { return widths.indices.map { Tile(center:center($0),scale:1,lift:0,room:widths[$0] + gap) } }
+        if amplification == 0 || hover == .wave {
+            // The words of a wide widget are made for the ground of the Dock and stay on it.
+            return widths.indices.map { Tile(center: center($0), scale: 1, lift: widths[$0] > unit*1.3 ? min(pulls[$0], pad*0.6):pulls[$0], room: widths[$0] + gap) }
+        }
+        if hover == .magnify {
+            var edges = [starts.first.map { $0 - gap/2 } ?? 0]
+            for i in widths.indices { edges.append(edges[i] + widths[i] + gap + pulls[i]) }
+            var back: CGFloat = 0
+            if let pointer, let i = widths.indices.last(where: { pointer >= starts[$0] - gap/2 }) ?? widths.indices.first {
+                let from = starts[i] - gap/2, inside = min(1, max(0, (pointer - from) / (widths[i] + gap)))
+                back = from + inside * (widths[i] + gap) - edges[i] - inside * (widths[i] + gap + pulls[i])
+            }
+            return widths.indices.map { i in
+                // A divider gets more room, but stays a thin line.
+                let scale = widths[i] < unit * 0.55 ? 1:1 + pulls[i]/widths[i]
+                return Tile(center: (edges[i] + edges[i+1])/2 + back, scale: scale, lift: (scale - 1) * unit/2, room: edges[i+1] - edges[i])
+            }
+        }
+        var moved: [CGFloat] = [], advance: CGFloat = 0
+        for i in widths.indices { moved.append(starts[i] + advance); advance += pulls[i] }
+        // Where the place below the pointer went, and the way back.
+        var back: CGFloat = 0
+        if let pointer, let i = widths.indices.last(where: { pointer >= starts[$0] }) {
+            let inside = min(1, (pointer - starts[i]) / widths[i])
+            back = starts[i] - moved[i] - inside * pulls[i]
+        }
+        return widths.indices.map { i in
+            let scale = 1 + pulls[i]/widths[i]
+            // The lower edge stays on its line, as an icon grows from there.
+            return Tile(center: moved[i] + back + (widths[i] + pulls[i])/2, scale: scale, lift: (scale - 1) * unit/2, room: widths[i] + pulls[i] + gap)
+        }
+    }
+    /// What the ground has to cover, along the bar.
+    func extent(_ tiles: [Tile]) -> (start: CGFloat, length: CGFloat) {
+        guard let first = tiles.first, let last = tiles.last, tiles.count == widths.count else { return (0, span) }
+        let start = first.center - first.room/2 - (starts[0] - gap/2)
+        let end = last.center + last.room/2 + (span - starts[starts.count-1] - widths[widths.count-1] - gap/2)
+        return (start, max(1, end - start))
     }
     static func popover(size: CGSize, from anchor: CGRect, edge: DockEdge, area: CGRect, gap: CGFloat = 10, tray: CGRect? = nil) -> CGRect {
         var p = CGPoint(x: anchor.midX-size.width/2, y: anchor.midY-size.height/2)
@@ -125,5 +202,56 @@ private extension CGRect {
         let x = min(area.maxX-w, max(area.minX,minX.rounded()))
         let y = min(area.maxY-h, max(area.minY,minY.rounded()))
         return CGRect(x:x,y:y,width:w,height:h)
+    }
+}
+
+/// Draws the icons out the way the Dock of macOS does. Measured there on macOS 26: from the first moment the wave stands exactly
+/// at the pointer, and only its height changes, within an eighth of a second and along half a cosine. It goes the same way,
+/// at the place where the pointer has left the row.
+final class DockSwell {
+    static let duration = 0.125
+    /// How far every icon is on its way up, and how far out it is at the end of it.
+    private var ways: [Double] = [], full: [CGFloat] = []
+    /// The way of the wave along the row, which only the keyboard sends it.
+    private var from: CGFloat = 0, sent: CGFloat?, run = 1.0
+    private var last: TimeInterval = 0
+    private(set) var resting = true
+    /// The middle of the wave. It stays after the pointer has gone.
+    private(set) var place: CGFloat?
+
+    private static func ease(_ way: Double) -> CGFloat { (1 - cos(.pi * way)) / 2 }
+
+    /// Something begins to move. The time counts from now on, so the first picture already belongs to the way.
+    func wake(at now: TimeInterval) {
+        if resting { resting = false; last = now }
+    }
+
+    /// How far every icon is drawn out now.
+    func look(at row: DockGeometry, pointer: CGFloat?, keyboard: CGFloat?, now: TimeInterval, softly: Bool) -> [CGFloat] {
+        // After a hiccup the icons go on from where they are instead of jumping.
+        let step = !softly ? 1:resting ? 0:min(1.0/30, max(0, now - last)) / Self.duration
+        last = max(last, now)
+        resting = true
+        if let target = keyboard ?? pointer {
+            // The pointer has the wave right below itself. The keyboard sends it from one icon to the next, and in the end back.
+            if keyboard != sent { from = place ?? target; run = ways.contains { $0 > 0 } ? 0:1; sent = keyboard }
+            run = min(1, run + step)
+            place = run < 1 ? from + (target - from) * Self.ease(run):target
+            if run < 1 { resting = false }
+        }
+        let wanted = row.pulls(pointer:place), touched = pointer != nil || keyboard != nil
+        // A wave rises as a whole. Otherwise every icon goes its own way, because the pointer lifts one after the other.
+        let goals = wanted.map { touched && (row.waves || $0 > 0) ? 1.0:0 }
+        if ways.count != goals.count {
+            // An app that opens below the pointer changes the row. The wave stays as high as it was.
+            ways = row.waves ? goals.map { _ in ways.first ?? 0 }:goals
+            full = wanted
+        }
+        for i in ways.indices {
+            ways[i] = ways[i] < goals[i] ? min(goals[i], ways[i] + step):max(goals[i], ways[i] - step)
+            if row.waves || wanted[i] > 0 { full[i] = wanted[i] }
+            if ways[i] != goals[i] { resting = false }
+        }
+        return zip(full, ways).map { $0 * Self.ease($1) }
     }
 }

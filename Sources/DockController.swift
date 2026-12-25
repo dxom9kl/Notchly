@@ -10,9 +10,11 @@ struct DockLayout {
     let slots: [DockSlot]
     let overflow: [DockSlot]
     var wallpaper:DockBackdrop?
+    /// Empty space at both ends, so that the window doesn't change while an icon is on its way out of the row.
+    var room: CGFloat = 0
     var frame: CGRect {
         let g = geometry
-        let extra = (g.amplification*g.unit*1.9).rounded(.up)+8
+        let extra = g.overhang+room
         let cross = (g.amplification*g.unit*1.16).rounded(.up)+(g.edge.vertical ? 174:45)
         let x = g.edge == .bottom ? extra : g.edge == .right ? cross:6
         let y = g.edge.vertical ? extra:6
@@ -26,7 +28,7 @@ struct DockLayout {
         self.screen = screen
         self.area = area
         self.profile = profile
-        let g = DockGeometry(area:area,edge:edge,size:options.size,length:options.length,zoom:options.magnification,spans:slots.map(\.width))
+        let g = DockGeometry(area:area,edge:edge,size:options.size,length:options.length,zoom:options.magnification,hover:options.hover,spans:slots.map(\.width))
         geometry = g
         overflow = Array(slots.dropFirst(g.count))
         self.slots = Array(slots.prefix(g.count)) + (slots.isEmpty || g.missing > 0 ? [.overflow] : [])
@@ -39,15 +41,78 @@ struct DockLayout {
         case .right: return point.y >= box.minY-18 && point.y <= box.maxY+18 && abs(point.x-area.maxX) <= 6
         }
     }
+    /// Like in macOS, the strip between the Dock and the edge of the display belongs to its icons. Whoever throws the pointer there has aimed at one.
+    func contains(_ point: CGPoint) -> Bool {
+        let box = geometry.box
+        guard area.contains(point) else { return geometry.contains(point) }
+        switch geometry.edge {
+        case .bottom: return geometry.contains(CGPoint(x:point.x,y:max(point.y,box.minY)))
+        case .left: return geometry.contains(CGPoint(x:max(point.x,box.minX),y:point.y))
+        case .right: return geometry.contains(CGPoint(x:min(point.x,box.maxX.nextDown),y:point.y))
+        }
+    }
     func axis(_ point: CGPoint) -> CGFloat { geometry.edge.vertical ? geometry.box.maxY-point.y:point.x-geometry.box.minX }
+    /// The way back: where something in the row is on the display, `lift` points away from its place toward the middle of the screen.
+    func point(_ along: CGFloat,lift: CGFloat) -> CGPoint {
+        let box = geometry.box
+        switch geometry.edge {
+        case .bottom: return CGPoint(x:box.minX+along,y:box.midY+lift)
+        case .left: return CGPoint(x:box.midX+lift,y:box.maxY-along)
+        case .right: return CGPoint(x:box.midX-lift,y:box.maxY-along)
+        }
+    }
 }
 
 @MainActor
 final class DockBarState: ObservableObject {
     let panel = DockPanel()
-    @Published var layout: DockLayout
-    @Published var pointer: CGFloat?
-    @Published var keyboardApp:pid_t?
+    @Published var layout: DockLayout { didSet { glide() } }
+    @Published var pointer: CGFloat? {
+        didSet {
+            guard pointer != oldValue else { return }
+            moved = ProcessInfo.processInfo.systemUptime
+            glide()
+        }
+    }
+    @Published var keyboardApp:pid_t? { didSet { glide() } }
+    /// Icons are on their way to another size. Only then the row is drawn all the time.
+    @Published var gliding = false
+    private var moved: TimeInterval = 0
+    private var woken: TimeInterval = 0
+    private func glide() {
+        woken = Date.timeIntervalSinceReferenceDate
+        swell.wake(at:woken)
+        if !gliding { gliding = true }
+    }
+    /// The time of a picture. The first one after a pause may still have the date from before it.
+    func time(_ picture:Date) -> TimeInterval { max(woken,picture.timeIntervalSinceReferenceDate) }
+    /// An icon on its way to another place. Its own place in the row stays empty meanwhile.
+    @Published var carry: DockCarry? { didSet { if carry != oldValue { glide() } } }
+    /// How long the row was when the icon was lifted. The window keeps that size.
+    private(set) var carriedSpan: CGFloat = 0
+    func beginCarry(_ new:DockCarry,span:CGFloat) {
+        hover?.cancel(); hoverIndex = nil
+        owner?.popup.hide(immediate:true)
+        carriedSpan = span
+        carry = new
+        beginDrag()
+        pointer = nil
+    }
+    func endCarry() {
+        carry = nil
+        carriedSpan = 0
+        endDrag()
+        owner?.track()
+    }
+    /// Once in every frame while something moves. The mouse reports itself unevenly, and the row would follow in little jumps.
+    func frame() {
+        if pointer != nil { owner?.track() }
+        if swell.resting,shuffle.resting,ProcessInfo.processInfo.systemUptime-moved > 0.25 { gliding = false }
+    }
+    /// Counts closed menus, so that the next one is up to date.
+    @Published private var menus = 0
+    let swell = DockSwell()
+    let shuffle = DockShuffle()
     var keyboardPoint: CGFloat? {
         guard let keyboardApp,let i = layout.slots.firstIndex(where:{ $0.app?.processIdentifier == keyboardApp }) else { return nil }
         return layout.geometry.center(i)
@@ -83,7 +148,7 @@ final class DockBarState: ObservableObject {
     private var mayConceal:Bool {
         guard let owner,shown else { return false }
         return presence.canConceal(automatic:owner.store.options.autoHide || fullScreen,inside:insideBar,
-                                   edge:isAtEdge,popup:owner.popup.display == layout.screen || owner.holdingIndicator(on:layout.screen),keyboard:keyboardApp != nil)
+                                   edge:isAtEdge,popup:owner.popup.display == layout.screen || owner.holdingIndicator(on:layout.screen) || owner.store.message != nil,keyboard:keyboardApp != nil)
     }
     weak var owner: DockController?
     private var conceal: Task<Void,Never>?
@@ -113,6 +178,7 @@ final class DockBarState: ObservableObject {
         hover?.cancel()
         dragEnd?.cancel(); dragEnd = nil
         presence = DockPresence()
+        owner?.carrier.forget(self)
         insideBar = false
         pointer = nil; hoverIndex = nil
         shown = false
@@ -146,12 +212,22 @@ final class DockBarState: ObservableObject {
             self?.reaction = 0
         }
     }
+    /// Nothing may appear or go below a frozen screen, as it would jump when the screen moves on.
+    func rest() {
+        conceal?.cancel(); conceal = nil
+        reveal?.cancel(); reveal = nil
+        hover?.cancel()
+        hoverIndex = nil
+    }
     func menu(_ id:ObjectIdentifier,began:Bool,at point:CGPoint) {
         let associated = layout.geometry.box.insetBy(dx:-4,dy:-4).contains(point) || insideBar ||
             (owner?.popup.display == layout.screen && owner?.popup.box.contains(point) == true)
         presence.tracking(id,began:began,originatesHere:associated)
         if presence.busy { hover?.cancel() }
+        if !began { menus &+= 1 }
     }
+    /// Whoever clicks has decided, and no list of windows has to open over the app any more.
+    func clicked() { hover?.cancel() }
     func beginDrag() {
         guard !presence.dragging else { return }
         presence.drag(true)
@@ -175,14 +251,24 @@ final class DockBarState: ObservableObject {
     }
     func track(_ point: CGPoint) {
         guard let owner else { return }
+        if carry != nil {
+            // The mouse has an icon in its hand, so the row lies still below it and stays where it is.
+            if pointer != nil { pointer = nil }
+            if panel.ignoresMouseEvents { panel.ignoresMouseEvents = false }
+            insideBar = true
+            conceal?.cancel(); conceal = nil
+            return
+        }
         let options = owner.store.options
         let edge = layout.atEdge(point)
         if !shown && (options.autoHide || fullScreen) {
             if edge && !isAtEdge {
-                if options.immediate { show() }
+                // Videos have their time line at the lower edge. There the Dock waits for somebody who really wants it.
+                if options.immediate && !fullScreen { show() }
                 else {
+                    let wait = fullScreen ? 450:150
                     reveal = Task { [weak self] in
-                        do { try await Task.sleep(for:.milliseconds(150)) } catch { return }
+                        do { try await Task.sleep(for:.milliseconds(wait)) } catch { return }
                         guard let self, isAtEdge else { return }
                         show()
                         track(NSEvent.mouseLocation)
@@ -196,11 +282,11 @@ final class DockBarState: ObservableObject {
         let g = layout.geometry
         let overPet = touchesFriend(point)
         if overPet != friendHover { friendHover = overPet }
-        let near = g.contains(point)
+        let near = layout.contains(point)
         var inside = near || overPet
         if !inside && pointer != nil && !friendBox.contains(point) {
-            // Holding the pointer over a raised icon keeps the row open.
-            let reach = 7+g.amplification*g.unit
+            // Holding the pointer over a raised icon keeps the row open. As in macOS, it goes five points above it.
+            let reach = max(5,5+g.amplification*g.unit-g.pad)
             let expanded = g.box.insetBy(dx:g.edge.vertical ? -reach:-5,dy:g.edge.vertical ? -5:-reach)
             inside = expanded.contains(point) && layout.frame.contains(point)
         }
@@ -224,15 +310,20 @@ final class DockBarState: ObservableObject {
             hover?.cancel()
             hoverIndex = index
             if let index,layout.slots.indices.contains(index),layout.slots[index].role == .trash { owner.store.trash.check() }
-            if !interacting,let index, layout.slots.indices.contains(index),let app = layout.slots[index].app, options.flag("windows.hover",true) {
-                let delay = options.hoverDelay
-                hover = Task { [weak self] in
-                    do { try await Task.sleep(for:.seconds(delay)) } catch { return }
-                    guard let self, let owner = self.owner, !interacting, owner.store.options.flag("windows.hover",true),
-                          !owner.popup.showing || owner.popup.hover,
-                          layout.slots.indices.contains(index),layout.slots[index].app == app else { return }
+            guard !interacting,let index,layout.slots.indices.contains(index) else { return }
+            let id = layout.slots[index].id,app = options.flag("windows.hover",true) ? layout.slots[index].app:nil
+            // The windows of one app must not stay above the icon of another.
+            let strange = owner.popup.hover && owner.popup.display == layout.screen && owner.popup.key != id
+            guard app != nil || strange else { return }
+            let delay = strange ? min(0.16,options.hoverDelay):options.hoverDelay
+            hover = Task { [weak self] in
+                do { try await Task.sleep(for:.seconds(delay)) } catch { return }
+                guard let self, let owner = self.owner, !interacting, !owner.popup.showing || owner.popup.hover,
+                      layout.slots.indices.contains(index),layout.slots[index].id == id else { return }
+                if let app,layout.slots[index].app == app,owner.store.options.flag("windows.hover",true) {
                     owner.applicationWindows(self, index, app, true)
                 }
+                if owner.popup.hover,owner.popup.display == layout.screen,owner.popup.key != id { owner.popup.hide() }
             }
         }
     }
@@ -246,6 +337,9 @@ final class DockController {
     private let systemDock = SystemDock()
     private let clearance = DockClearance()
     lazy var switcher = WindowSwitcher(store)
+    private(set) lazy var carrier = DockCarrier(self)
+    /// Nothing moves by itself.
+    var still:Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || !hub.options.behavior.animations }
     private(set) var bars = [String:DockBarState]()
     private var updates = Set<AnyCancellable>()
     private var monitors = [Any]()
@@ -253,10 +347,24 @@ final class DockController {
     private var leave: Task<Void,Never>?
     private var screenCheck:Task<Void,Never>?
     private var covered = Set<String>()
+    /// Displays where an app has the whole Space, seen at the last look.
+    private var alone = Set<String>()
     private var checksFullScreen = false
     private var serving = false
     var resting = false { didSet { if oldValue != resting { update() } } }
-    var capturing = false { didSet { if oldValue != capturing { update() } } }
+    /// While somebody takes a picture of the screen, the bars stay like everything else on it. They only stop to follow the mouse.
+    var capturing = false {
+        didSet {
+            guard oldValue != capturing else { return }
+            leave?.cancel(); leave = nil
+            for bar in bars.values { bar.rest() }
+            track()
+        }
+    }
+    /// The bars, but not what opens from them: notes, copies and questions are nobody else's business.
+    var windowNumbers:Set<CGWindowID> {
+        Set(bars.values.map(\.panel).filter(\.isVisible).map { CGWindowID(max(0,$0.windowNumber)) })
+    }
     var onLayout: () -> Void = {}
     private var indicatorAreas = [CGRect]()
     func indicatorsMoved(_ rectangles:[CGRect]) {
@@ -324,12 +432,19 @@ final class DockController {
             .receive(on:DispatchQueue.main).sink { [weak self] _ in
                 self?.popup.hide(immediate:true)
                 self?.switcher.end(immediate:true)
+                self?.joinDesktops()
                 self?.update()
                 self?.checkDisplays()
             }.store(in:&updates)
         hub.$language.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         store.$running.map { _ in () }.merge(with:store.$revision.map { _ in () },store.$trashFull.map { _ in () })
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
+        // A hidden Dock comes out to say something, and goes when it has said it.
+        store.$message.removeDuplicates().dropFirst().receive(on:DispatchQueue.main).sink { [weak self] text in
+            guard let self,serving else { return }
+            if text != nil { for bar in bars.values where !bar.shown { bar.show() } }
+            track()
+        }.store(in:&updates)
         store.$previewing.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         hub.power.$battery.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] power in
             guard let self,serving else { return }
@@ -348,6 +463,7 @@ final class DockController {
             return hub.widgets.terminal.handleEscape(responder)
         }
         popup.didOpen = { [weak self] in self?.updateObstacles(); self?.track() }
+        popup.takesFiles = { [weak self] in [.shelf,.airdrop].contains(self?.expandedWidget?.widget) }
         popup.didClose = { [weak self] in
             guard let self else { return }
             updateObstacles()
@@ -381,7 +497,9 @@ final class DockController {
     }
     func shutdown() {
         updates.removeAll()
+        clearance.release()
         systemDock.exit()
+        store.options.endSession()
         store.flush()
         store.icons.finish()
         stop()
@@ -390,10 +508,11 @@ final class DockController {
     private func stop() {
         serving = false
         switcher.visible(false)
-        clearance.release()
+        // While the display sleeps the windows keep their size. Growing and shrinking again would be seen.
+        if !resting { clearance.release() }
         switcher.stop()
         pendingLayout?.cancel()
-        screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); checksFullScreen = false
+        screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); alone.removeAll(); checksFullScreen = false
         leave?.cancel(); leave = nil
         popup.hide(immediate:true)
         for bar in bars.values { bar.hide(immediate:true) }
@@ -411,24 +530,43 @@ final class DockController {
             self?.update()
         }
     }
+    /// The Dock belongs on every desktop. If macOS keeps it on another one, a new window takes its place.
+    private func joinDesktops() {
+        for (key,bar) in bars where bar.panel.isVisible {
+            bar.panel.joinDesktops()
+            guard !bar.panel.isOnActiveSpace else { continue }
+            bar.hide(immediate:true)
+            bars[key] = nil
+        }
+    }
     private func checkDisplays() {
         screenCheck?.cancel()
         guard serving,checksFullScreen else { covered.removeAll();return }
         // Wait for the Space transition. Ordinary icon updates, pointer
         // movement and animation frames never query the window server.
+        // Some players and browsers fill the display without a Space of
+        // their own and tell nobody, so a look follows every two seconds.
+        // One costs a tenth of a millisecond.
         screenCheck = Task { [weak self] in
-            do { try await Task.sleep(for:.milliseconds(240)) } catch { return }
-            let screens = Dictionary(NSScreen.screens.map { ($0.dockKey,WindowSystem.display($0)) },
-                                     uniquingKeysWith:{ a,_ in a })
-            let next = await Task.detached(priority:.utility) {
-                DockPresence.covered(screens,by:DockPresence.visibleBounds())
-            }.value
-            guard !Task.isCancelled,let self,self.serving,next != self.covered else { return }
-            covered = next
-            update()
+            var pause = 240
+            while true {
+                do { try await Task.sleep(for:.milliseconds(pause),tolerance:.milliseconds(pause/4)) } catch { return }
+                pause = pause < 1000 ? pause+360:2000
+                let screens = Dictionary(NSScreen.screens.map { ($0.dockKey,WindowSystem.display($0)) },
+                                         uniquingKeysWith:{ a,_ in a })
+                let next = await Task.detached(priority:.utility) {
+                    (DockPresence.covered(screens,by:DockPresence.visibleBounds(Array(screens.values))),DockPresence.alone(DockPresence.spaces(),on:Set(screens.keys)))
+                }.value
+                guard !Task.isCancelled,let self,self.serving else { return }
+                if next != (covered,alone) {
+                    covered = next.0
+                    update()
+                }
+                for bar in bars.values { bar.panel.joinDesktops() }
+            }
         }
     }
-    private func update() {
+    func update() {
         let screens = NSScreen.screens
         let options = store.options
         let keys = options.targetDisplays(screens.map { ($0.dockKey,$0.internalPanel) })
@@ -439,11 +577,12 @@ final class DockController {
             systemDock.refresh(store,hasPanel:!targets.isEmpty)
         }
         hub.widgets.sync(hub)
-        if resting || !options.enabled || targets.isEmpty ||
+        // Not when the display sleeps: the music goes on, and it would suddenly be loud.
+        if !options.enabled || targets.isEmpty ||
               !options.profiles.contains(where:{ profile in profile.items.contains(where:{ $0.widget == .volume || $0.widget == .output }) }) {
             hub.widgets.audio.mix.finish()
         }
-        guard options.enabled, !resting, !capturing, !targets.isEmpty else { stop(); return }
+        guard options.enabled, !resting, !targets.isEmpty else { stop(); return }
         if !serving { serving = true; store.start(); listen() }
         if checksFullScreen != options.hideInFullScreen {
             checksFullScreen = options.hideInFullScreen
@@ -451,18 +590,21 @@ final class DockController {
         }
         store.updateEnergy()
         switcher.refreshBadges()
+        alone = options.hideInFullScreen ? DockPresence.alone(DockPresence.spaces(),on:Set(screens.map(\.dockKey))):[]
         var rendered = Set<String>()
         var reserved:[String:WindowClearance] = [:]
         for screen in targets {
             let key = screen.dockKey
-            let full = options.hideInFullScreen && (covered.contains(key) ||
+            let full = options.hideInFullScreen && (covered.contains(key) || alone.contains(key) ||
                 (screens.count == 1 && NSApp.currentSystemPresentationOptions.contains(.fullScreen)))
             rendered.insert(key)
             var profile = options.profile(on:key)
             if let preview = store.previewing,profile.id == options.selected { profile.theme = preview }
             let edge = options.locations[key]?.edge ?? options.edge
-            var layout = DockLayout(screen:key,area:screen.visibleFrame,edge:edge,profile:profile,
-                                    slots:store.slots(profile,catalog:hub.apps),options:options)
+            let carry = bars[key]?.carry
+            var layout = DockLayout(screen:key,area:store.area(screen),edge:edge,profile:profile,
+                                    slots:store.slots(carry?.applied(to:profile) ?? profile,catalog:hub.apps),options:options)
+            if carry != nil,let span = bars[key]?.carriedSpan { layout.room = max(0,(span-layout.geometry.span)/2) }
             if profile.theme.optical { layout.wallpaper = DockBackdrop.desktop(screen,layout.geometry.box) }
             let bar: DockBarState
             if let old = bars[key] {
@@ -475,16 +617,20 @@ final class DockController {
                 bar = DockBarState(layout,owner:self)
                 bars[key] = bar
             }
+            // Mission Control brings the Dock of macOS on a level of its own, and there ours covers what is left of it.
+            // While macOS keeps its Dock, ours stays below, otherwise nobody could reach it.
+            let level = options.flag("dock.system") ? NSWindow.Level(rawValue:Int(CGWindowLevelForKey(.dockWindow))+1):.floating
+            if bar.panel.level != level { bar.panel.level = level }
             let entered = full && !bar.fullScreen
             bar.fullScreen = full
             if entered {
                 if popup.display == key { popup.hide(immediate:true) }
-                bar.hide(immediate:true)
+                bar.hide(immediate:false)
             }
             else if (!options.autoHide && !full) || bar.shown || holdingIndicator(on:key) { bar.show() }
-            if !options.autoHide && !full && options.flag("dock.reserve") {
+            if !options.autoHide && options.flag("dock.reserve") {
                 let amount = layout.geometry.cross+10
-                reserved[key] = WindowClearance(bounds:DockClearance.coords(screen.visibleFrame),edge:edge,amount:amount)
+                reserved[key] = WindowClearance(bounds:DockClearance.coords(layout.area),edge:edge,amount:amount)
             }
         }
         clearance.update(reserved)
@@ -501,7 +647,10 @@ final class DockController {
             for bar in bars.values where bar.shown {
                 entries.append(contentsOf:bar.layout.slots.compactMap(\.entry).filter { $0.kind == .widget })
             }
-            if let entry = expandedWidget, !entries.contains(where:{ $0.id == entry.id }) { entries.append(entry) }
+            // What was changed in the open card counts, and not how the tile was when it opened.
+            if let open = expandedWidget, !entries.contains(where:{ $0.id == open.id }) {
+                entries.append(store.options.profiles.flatMap(\.items).first { $0.id == open.id } ?? open)
+            }
         }
         store.trash.use(serving && store.options.showTrash && store.options.flag("trash.status") &&
             bars.values.contains { bar in bar.shown && bar.layout.slots.contains { $0.role == .trash } })
@@ -545,12 +694,36 @@ final class DockController {
         }
     }
     private func listen() {
-        let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDragged,.rightMouseDragged,.leftMouseUp]
+        let moves: NSEvent.EventTypeMask = [.mouseMoved,.leftMouseDown,.leftMouseDragged,.rightMouseDragged,.leftMouseUp]
         if let m = NSEvent.addGlobalMonitorForEvents(matching:moves,handler:{ [weak self] event in self?.track(event) }) { monitors.append(m) }
-        if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in self?.track(e); return e }) { monitors.append(m) }
+        if let m = NSEvent.addLocalMonitorForEvents(matching:moves,handler:{ [weak self] e in
+            guard let self else { return e }
+            let taken = carrier.takes(e)
+            track(e)
+            return taken ? nil:e
+        }) { monitors.append(m) }
+    }
+    /// Every place that a carried icon can take, with its middle on the display.
+    func stops(for carry:DockCarry,in bar:DockBarState) -> [DockCarry.Stop] {
+        let now = bar.layout,vertical = now.geometry.edge.vertical
+        func middle(_ layout:DockLayout,_ id:String) -> CGFloat? {
+            layout.slots.firstIndex { $0.id == id }.map { let p = layout.point(layout.geometry.center($0),lift:0); return vertical ? p.y:p.x }
+        }
+        let places = 0...now.profile.items.filter { $0.id != carry.entry.id }.count
+        var stops = places.compactMap { i -> DockCarry.Stop? in
+            var there = carry
+            there.place = .at(i)
+            let layout = DockLayout(screen:now.screen,area:now.area,edge:now.geometry.edge,profile:now.profile,
+                                    slots:store.slots(there.applied(to:now.profile),catalog:hub.apps),options:store.options)
+            return middle(layout,there.slot).map { .init(place:.at(i),middle:$0) }
+        }
+        if !carry.pinned,let home = middle(now,carry.slot) { stops.append(.init(place:.home,middle:home)) }
+        return stops
     }
     func track(_ event:NSEvent? = nil) {
-        guard serving else { return }
+        guard serving,!capturing else { return }
+        // The click may have been the one that fills the display.
+        if event?.type == .leftMouseUp { checkDisplays() }
         let point = NSEvent.mouseLocation
         for bar in bars.values {
             if event?.type == .leftMouseUp { bar.endDrag() }
@@ -593,9 +766,9 @@ final class DockController {
         }
         let p = store.options.profile(on:screen.dockKey)
         let entry = p.items.first(where:{ $0.widget == widget }) ?? .widget(widget)
-        let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:screen.visibleFrame.minY,width:50,height:5)
+        let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:store.area(screen).minY,width:50,height:5)
         let size = widget.popupSize(for:hub)
-        let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:screen.visibleFrame,size:size,source:source,
+        let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:store.area(screen),size:size,source:source,
                              edge:bar?.layout.geometry.edge ?? .bottom,theme:p.theme,style:store.options.popover,
                              tray:bar?.shown == true ? bar?.layout.geometry.box:nil,animate:hub.options.behavior.animations) {
             DockWidgetPanel(hub:hub,store:store,entry:entry,widget:widget,profile:p.id,configure:{ [weak self] in

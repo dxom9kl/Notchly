@@ -33,11 +33,41 @@ struct DockInterfaceTests {
         host.cacheDisplay(in:host.bounds,to:rep)
         guard let bytes = rep.representation(using:.png,properties:[:]),bytes.count > 700 else { fatalError("empty \(key)") }
         try bytes.write(to:output.appendingPathComponent(key+".png"))
+        let unreachable = covered(host)
+        precondition(unreachable.isEmpty,"\(key): something invisible takes the clicks from \(unreachable)")
         count += 1
         print("✓",key,Int(host.bounds.width),Int(host.bounds.height))
         win.contentView = nil
         win.close()
         turn(0.015)
+    }
+    /// Switches, lists and buttons that can be seen but not clicked, because something lies above them.
+    /// SwiftUI cuts only what people see: a picture that is bigger than its card still takes the mouse from everything around it.
+    static func covered(_ host:NSView) -> [String] {
+        var views = [host],next = 0
+        while next < views.count { views += views[next].subviews; next += 1 }
+        return views.compactMap { $0 as? NSControl }.filter { control in
+            guard control.isEnabled,!control.isHiddenOrHasHiddenAncestor,!(control is NSScroller),(control as? NSTextField)?.isEditable != false,
+                  !(control.superview is NSControl),control.bounds.width > 5,control.bounds.height > 5 else { return false }
+            // SwiftUI takes the clicks on a checkbox itself, together with those on its words.
+            if String(describing:type(of:control)).hasPrefix("FocusRing") { return false }
+            let middle = CGPoint(x:control.bounds.midX,y:control.bounds.midY)
+            guard control.visibleRect.contains(middle),let frame = host.superview else { return false }
+            return host.hitTest(frame.convert(middle,from:control)).map { $0 === control || $0.isDescendant(of:control) } != true
+        }.map { "\(type(of:$0)) \($0.accessibilityLabel() ?? "") \(host.convert($0.bounds,from:$0))" }
+    }
+    static func verifyCovers() {
+        func look(_ height:CGFloat) -> Int {
+            let host = NSHostingView(rootView:VStack(spacing:0) {
+                Toggle("",isOn:.constant(true)).toggleStyle(.switch).labelsHidden().frame(height:40)
+                ZStack { Color.blue; Circle().frame(width:height,height:height) }.frame(height:60).clipShape(Rectangle())
+            }.frame(width:200,height:200))
+            let win = NSWindow(contentRect:CGRect(x:0,y:0,width:200,height:200),styleMask:.borderless,backing:.buffered,defer:false)
+            win.isReleasedWhenClosed = false; win.contentView = host; win.display(); turn(0.05); host.layoutSubtreeIfNeeded()
+            defer { win.contentView = nil; win.close() }
+            return covered(host).count
+        }
+        precondition(look(50) == 0 && look(180) == 1,"The check for covered controls has to see a cover")
     }
     /// Feed only our own rendered fixtures to preview cards. This never
     /// turns on screen recording, takes a system screenshot or asks for AX.
@@ -202,7 +232,7 @@ struct DockInterfaceTests {
         desk.change(glyph,path:path,store:store)
         let copy = store.options.active.iconPack!
         let clone = desk.shelf.pack(copy)!
-        precondition(clone.base == .original && desk.canUndo)
+        precondition(clone.base == .original && desk.canUndo(store.options.active))
         desk.change(IconStamp(mark:.letter,text:"M",paper:0x338b75),path:apps[1],store:store)
         desk.change(IconStamp(mark:.outline,paper:0x95499e),path:apps[2],store:store)
         let painted = store.slots(store.options.active,catalog:hub.apps)
@@ -414,6 +444,25 @@ struct DockInterfaceTests {
         let next = WidgetDay(defaults:defaults)
         precondition(next.note(note.id).wrappedValue == "Test note" && next.hideNote(note.id).wrappedValue)
         precondition(next.quiet.enabled)
+        // A note comes back with the next tile, and what was hidden stays hidden.
+        var space = DockProfile(.empty)
+        space.add(note);next.tidy([space])
+        space.items.removeAll();next.tidy([space])
+        let fresh = DockEntry.widget(.note)
+        space.add(fresh);next.tidy([space])
+        precondition(next.note(fresh.id).wrappedValue == "Test note" && next.hideNote(fresh.id).wrappedValue)
+        // A timer rings also while the display sleeps, and the Dock says it afterwards.
+        let clock = WidgetDay(defaults:defaults),timer = DockEntry.widget(.timer)
+        var rings = 0
+        clock.ring = { rings += 1 }
+        clock.start(store)
+        clock.adjust(timer) { $0.toggle(now) }
+        clock.suspended = true
+        clock.advance(at:now+301)
+        precondition(rings == 1 && store.message == nil)
+        clock.suspended = false
+        precondition(rings == 1 && store.message != nil)
+        clock.stop();store.message = nil
         try render(WidgetTimerPanel(data:data,entry:water).padding(12),"daily-water",.init(width:318,height:353))
         try render(WidgetDailyFace(day:next,entry:note,unit:56,horizontal:true).padding(8),"daily-private",.init(width:194,height:69))
         var permission = true
@@ -1186,6 +1235,7 @@ struct DockInterfaceTests {
             load.temperature = 58
             return load
         })
+        verifyCovers()
         let store = hub.dock
         store.options = DockOptions(applications:DockStore.apps)
         store.options.enabled = true
@@ -1223,6 +1273,34 @@ struct DockInterfaceTests {
             try render(view,"hover-"+edge.rawValue,layout.frame.size)
             bar.track(.init(x:-300,y:-300))
             precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            // Thrown against the edge of the display, the pointer still means the icon beside it. Another display doesn't count.
+            let box = layout.geometry.box,middle = layout.geometry.center(2)
+            let (brink,beyond) = switch edge {
+            case .bottom: (CGPoint(x:box.minX+middle,y:screen.minY),CGPoint(x:box.minX+middle,y:screen.minY-1))
+            case .left: (CGPoint(x:screen.minX,y:box.maxY-middle),CGPoint(x:screen.minX-1,y:box.maxY-middle))
+            case .right: (CGPoint(x:screen.maxX.nextDown,y:box.maxY-middle),CGPoint(x:screen.maxX+1,y:box.maxY-middle))
+            }
+            bar.track(beyond)
+            precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            bar.track(brink)
+            precondition(bar.pointer.flatMap(layout.geometry.hit) == 2 && !bar.panel.ignoresMouseEvents)
+            bar.track(beyond)
+            precondition(bar.pointer == nil && bar.panel.ignoresMouseEvents)
+            // The wave holds up to five points above the raised icon.
+            let top = layout.geometry.amplification*layout.geometry.unit-layout.geometry.pad
+            func above(_ distance:CGFloat) -> CGPoint {
+                switch edge {
+                case .bottom: CGPoint(x:box.minX+middle,y:box.maxY+top+distance)
+                case .left: CGPoint(x:box.maxX+top+distance,y:box.maxY-middle)
+                case .right: CGPoint(x:box.minX-top-distance,y:box.maxY-middle)
+                }
+            }
+            for (distance,held) in [(CGFloat(4.5),true),(5.5,false)] {
+                bar.track(brink)
+                bar.track(above(max(distance,distance-top)))
+                precondition((bar.pointer != nil) == held,"\(edge) \(distance)")
+                bar.track(.init(x:-300,y:-300))
+            }
             if edge == .bottom {
                 store.options.autoHide = true
                 let menu = NSMenu()

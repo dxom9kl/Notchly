@@ -81,7 +81,8 @@ enum AgendaRules {
             $0.end > now && (calendar.isEmpty || $0.calendar == calendar) && (!meetings || !$0.allDay)
         }
         // An all-day or multi-day item must not displace the next call.
-        return result.filter { !$0.allDay } + result.filter(\.allDay)
+        func long(_ event:AgendaEvent) -> Bool { event.allDay || event.end.timeIntervalSince(event.start) >= 86400 }
+        return result.filter { !long($0) } + result.filter(long)
     }
     static func day(_ events:[AgendaEvent],on day:Date,calendar:Calendar = .current) -> [AgendaEvent] {
         guard let range = calendar.dateInterval(of:.day,for:day) else { return [] }
@@ -100,11 +101,19 @@ enum AgendaRules {
         }
         return result
     }
-    static func meetingURL(_ url:URL?,_ location:String?) -> URL? {
-        let candidates = [url,location.flatMap(URL.init(string:))]
-        return candidates.compactMap { $0 }.first {
+    /// Invitations of Google Meet and Teams often have the link in the notes only. Other addresses there are no calls.
+    static func meetingURL(_ url:URL?,_ location:String?,_ notes:String? = nil) -> URL? {
+        let rooms = ["meet.google.com","zoom.us","teams.microsoft.com","teams.live.com","webex.com"]
+        let calls = links(notes).filter { link in rooms.contains { link.host == $0 || link.host?.hasSuffix("."+$0) == true } }
+        return ([url].compactMap { $0 }+links(location)+calls).first {
             ["https","http"].contains($0.scheme?.lowercased() ?? "") && $0.user == nil && $0.password == nil && $0.host?.isEmpty == false
         }
+    }
+    private static func links(_ text:String?) -> [URL] {
+        guard let text,let finder = try? NSDataDetector(types:NSTextCheckingResult.CheckingType.link.rawValue) else { return [] }
+        return finder.matches(in:text,range:NSRange(text.startIndex...,in:text)).filter {
+            Range($0.range,in:text).map { text[$0].lowercased().hasPrefix("http") } == true
+        }.compactMap(\.url)
     }
     static func initialTime(on date:Date,now:Date = Date(),calendar:Calendar = .current) -> Date {
         let morning = calendar.date(bySettingHour:9,minute:0,second:0,of:date) ?? date

@@ -7,10 +7,19 @@ extension Color {
     }
 }
 
+/// White on the dark cards of the Dock and dark on the light ones of Hi-Fi and Train.
+struct CardInk:ShapeStyle {
+    func resolve(in environment:EnvironmentValues) -> Color {
+        environment.colorScheme == .light ? Color(dock:0x1b2235):.white
+    }
+}
+
 extension DockTheme {
     var bright: Bool { self == .stereo || self == .railway }
     var optical: Bool { [.aurora,.clear,.frost,.prism,.spectrum].contains(self) }
     var foreground: Color { bright || self == .meadow ? Color(dock: 0x1b2235) : .white }
+    /// Hi-Fi has light keys on a dark plate, so what stands on the plate itself is white.
+    var plateInk:Color { self == .stereo ? .white:foreground }
     var paper:Bool { self == .coffee || self == .winter }
     var tileInk:Color { paper ? Color(dock:0x4c3326):self == .meadow ? .white:foreground }
     var tileColor:Color {
@@ -212,6 +221,14 @@ struct DockSurface: View {
             let w = vertical ? size.height : size.width, h = vertical ? size.width : size.height
             DockLandscape.draw(theme, &context, w, h, frame, x:point*w, decor:decor)
         }
+    }
+}
+
+/// The row changes in every frame while the pointer moves along it. A drawn scene doesn't, and is only drawn anew when something in it is different.
+extension DockSurface: Equatable {
+    nonisolated static func == (a:DockSurface,b:DockSurface) -> Bool {
+        a.theme.scenic && a.theme == b.theme && a.animate == b.animate && a.vertical == b.vertical && a.backdrop == b.backdrop &&
+            a.reaction == b.reaction && a.point == b.point && a.focus == b.focus && a.orientation == b.orientation && a.detached == b.detached && a.decor == b.decor
     }
 }
 

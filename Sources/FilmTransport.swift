@@ -143,7 +143,10 @@ final class FilmTransport:ObservableObject {
             do { try await Task.sleep(for:.milliseconds(100)) } catch { return }
             if let self,self.generation == token { self.loading = true }
         }
-        refresh = Task { @MainActor [weak self,frames,edit,time,original] in
+        // The end already belongs to what was cut off. The last picture of the film is just before it.
+        let ends = !original && offset > 0 && offset >= timeline.duration && timeline.piece(offset)?.hold == false
+        let shown = ends ? max(edit.start,time-min(frameTime,timeline.duration)/2):time
+        refresh = Task { @MainActor [weak self,frames,edit,original] in
             defer {
                 if let self,self.generation == token {
                     self.indicator?.cancel()
@@ -152,7 +155,7 @@ final class FilmTransport:ObservableObject {
             }
             do {
                 try Task.checkCancellation()
-                let frame = try await frames.image(edit:edit,at:time,side:1550,original:original)
+                let frame = try await frames.image(edit:edit,at:shown,side:1550,original:original)
                 guard let self,!Task.isCancelled,token == generation else { return }
                 self.frame = frame
             } catch where !Task.isCancelled { self?.report(error.localizedDescription) }

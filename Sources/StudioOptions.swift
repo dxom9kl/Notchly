@@ -129,8 +129,8 @@ struct StudioOptions:Codable,Equatable {
     var limit = 10
     var newestEdit = true
     var commands = StudioCommand.capture
+    /// The quick capture has no keys at first: ⌥⌘S is Save All in Xcode and other editors, and it would stop working there.
     var bindings:[String:KeyCombo] = [StudioCommand.history.rawValue:KeyCombo(4,2816),
-                                      StudioCommand.quick.rawValue:KeyCombo(1,2304),
                                       StudioCommand.recordArea.rawValue:KeyCombo(15,2816)]
     var tools = StudioTool.allCases
     var actions = StudioAction.allCases
@@ -184,8 +184,7 @@ struct StudioOptions:Codable,Equatable {
         let requested = next.bindings
         next.bindings.removeAll()
         for slot in StudioCommand.extra {
-            guard let binding = requested[slot.rawValue],binding.code <= 127,binding.modifiers <= 7936,
-                  binding.modifiers & 256 != 0 || binding.modifiers & 6144 != 0 || binding.label.hasPrefix("F") && binding.code >= 90 else { continue }
+            guard let binding = requested[slot.rawValue],binding.recordable else { continue }
             next.assign(binding,to:slot)
         }
         let requestedKeys = next.keys
@@ -206,7 +205,7 @@ struct StudioOptions:Codable,Equatable {
     }
     var undoIndex:Int { StudioSkin.undoLetters.firstIndex(of:options["undo"] ?? "") ?? 0 }
 
-    static let portable:Set<String> = ["upload.hidden","shortcuts","undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","loupe",
+    static let portable:Set<String> = ["upload.hidden","shortcuts","undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","noDock","loupe",
         "snap","guide","shade","thumb.corner","thumb.size","thumb.seconds","thumb.stack","thumb.fit","thumb.show",
         "scroll.auto","scroll.speed","scroll.maximum","film.fps","film.count","film.cursor","film.click","film.scale",
         "film.keystrokeStyle","film.codec","film.quality","film.start","skin","skin.accent","skin.canvas","skin.panel"]

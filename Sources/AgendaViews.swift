@@ -100,7 +100,7 @@ struct AgendaEventRow:View {
                     Link(destination:link) { Label(host,systemImage:"arrow.up.right") }.font(.caption)
                 }
             }
-        }.padding(.horizontal,7).padding(.vertical,6).foregroundStyle(event.color)
+        }.padding(.horizontal,7).padding(.vertical,6).foregroundStyle(.primary)
             .background(event.color.opacity(0.16),in:RoundedRectangle(cornerRadius:8))
             .help(event.place ?? event.title)
     }

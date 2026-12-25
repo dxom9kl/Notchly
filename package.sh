@@ -16,6 +16,7 @@ codesign --verify -R="identifier \"ua.obriy.notch\" and certificate leaf = H\"$c
 # Some Command Line Tools versions parse the second architecture as another file.
 for arch in arm64 x86_64; do
     lipo "$app/Contents/MacOS/Notchly" -verify_arch "$arch"
+    lipo "$app/Contents/Helpers/NotchlyDockTile" -verify_arch "$arch"
 done
 out="$BUILD/release-$version"
 mkdir "$out"

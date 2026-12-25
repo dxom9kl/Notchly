@@ -34,7 +34,7 @@ extension DockEntry {
         case .link: "globe"
         case .widget: widget?.symbol ?? options["localIcon"] ?? "square.dashed"
         case .group: "square.grid.2x2.fill"
-        case .divider: "line.vertical"
+        case .divider: "rectangle.split.2x1"
         }
     }
 
@@ -87,6 +87,8 @@ final class DockStore: ObservableObject {
     @Published var spaceConflicts = Set<UUID>()
     @Published var viewLocalWidgets = false
     @Published var editing: UUID?
+    /// What a click in the gallery took away. Another click brings it back with its note, city and size.
+    var taken = [String:DockEntry]()
     @Published var previewing: DockTheme?
     @Published private(set) var batterySaver = false
     @Published private(set) var trashFull = false
@@ -101,7 +103,12 @@ final class DockStore: ObservableObject {
     private var write: DispatchWorkItem?
     private var updates = Set<AnyCancellable>()
     private var images = [String:NSImage]()
+    /// Icons that apps draw themselves, like the one that people choose in ChatGPT.
+    let tiles = DockTiles()
+    private var versions = [String:Date]()
+    private var identifiers = [String:String]()
     private var pending = Set<String>()
+    private var fineness = 0
     private var stack: [pid_t] = []
     private var accessoryWindows = Set<pid_t>()
     private let defaults: UserDefaults
@@ -147,8 +154,11 @@ final class DockStore: ObservableObject {
                 initial.enabled = false
             }
         }
+        let noted = initial.flag("dock.system.resume")
         initial.beginSession()
         options = initial
+        // After a crash there must be no note any more.
+        if noted { flush() }
     }
 
     func flush() {
@@ -179,8 +189,35 @@ final class DockStore: ObservableObject {
         }
         NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.updateEnergy() }.store(in:&updates)
+        followIcons()
         updateApps()
         updateEnergy()
+    }
+    /// Another icon can come from the app itself, with an update, from the Finder, or with light and dark icons.
+    private func followIcons() {
+        tiles.changed = { [weak self] in self?.revision &+= 1 }
+        let workspace = NSWorkspace.shared.notificationCenter
+        func app(_ note:Notification) -> NSRunningApplication? { note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication }
+        workspace.publisher(for:NSWorkspace.didActivateApplicationNotification).receive(on:DispatchQueue.main)
+            .sink { [weak self] in self?.tiles.follow(app($0)?.bundleURL?.path) }.store(in:&updates)
+        for event in [NSWorkspace.didLaunchApplicationNotification,NSWorkspace.didTerminateApplicationNotification,
+                      NSWorkspace.didDeactivateApplicationNotification] {
+            workspace.publisher(for:event).receive(on:DispatchQueue.main).sink { [weak self] note in
+                guard let self,let app = app(note) else { return }
+                if event != NSWorkspace.didDeactivateApplicationNotification { app.bundleURL.map { self.renew([$0.path]) } }
+                else if app.bundleIdentifier == "com.apple.finder" { renew(Array(versions.keys)) }
+            }.store(in:&updates)
+        }
+        workspace.publisher(for:.init("NSWorkspaceIconAppearanceConfigurationDidChangeNotification"))
+            .merge(with:DistributedNotificationCenter.default().publisher(for:.init("AppleInterfaceThemeChangedNotification")),
+                   NotificationCenter.default.publisher(for:.NSCalendarDayChanged))
+            .debounce(for:.seconds(0.7),scheduler:DispatchQueue.main).sink { [weak self] _ in self?.tiles.look() }.store(in:&updates)
+    }
+    private func renew(_ paths:[String]) {
+        let old = paths.filter { path in versions[path].map { $0 != DockTile.version(of:path) } == true }
+        guard !old.isEmpty else { return }
+        for path in old { versions[path] = nil;images[path] = nil;tiles.forget(path) }
+        revision &+= 1
     }
 
     var batteryPowered = false
@@ -193,15 +230,18 @@ final class DockStore: ObservableObject {
         updates.removeAll()
         trash.use(false)
         dismissed?.cancel()
+        message = nil
         images.removeAll()
         pending.removeAll()
+        versions.removeAll()
+        tiles.stop()
     }
 
-    func notify(_ text: String) {
+    func notify(_ text: String,seconds:Double = 4) {
         message = text
         dismissed?.cancel()
         dismissed = Task { [weak self] in
-            do { try await Task.sleep(for:.seconds(4)) } catch { return }
+            do { try await Task.sleep(for:.seconds(seconds)) } catch { return }
             self?.message = nil
         }
     }
@@ -240,6 +280,16 @@ final class DockStore: ObservableObject {
 
     func slots(_ profile: DockProfile, catalog: AppCatalog, allowLoading: Bool = true, originals:Bool = false) -> [DockSlot] {
         let byPath = Dictionary(running.compactMap { app in app.bundleURL.map { ($0.path,app) } },uniquingKeysWith:{ a,_ in a })
+        let paths = Set(profile.items.filter { $0.kind == .application }.map(\.value))
+        let strangers = Dictionary(running.compactMap { app in
+            app.bundleURL.map { paths.contains($0.path) } == true ? nil:app.bundleIdentifier.map { ($0,app) }
+        },uniquingKeysWith:{ a,_ in a })
+        var matched = Set<pid_t>()
+        func instance(_ path:String) -> NSRunningApplication? {
+            let app = byPath[path] ?? identifier(path).flatMap { strangers[$0] }
+            if let app { matched.insert(app.processIdentifier) }
+            return app
+        }
         var slots: [DockSlot] = []
         if options.flag("workspaceButton",true) {
             slots.append(.init(id:"space",role:.workspace,name:profile.name,glyph:profile.symbol))
@@ -249,15 +299,15 @@ final class DockStore: ObservableObject {
             let path = Self.finderPath
             pinned.insert(path)
             slots.append(.init(id:"finder",role:.finder,name:"Finder",glyph:"face.smiling",entry:.app(path),
-                               app:byPath[path],image:catalog.icons[path] ?? byPath[path]?.icon ?? icon(path,load:allowLoading)))
+                               app:byPath[path],image:icon(path,load:allowLoading) ?? catalog.icons[path] ?? byPath[path]?.icon))
         }
         for item in profile.items {
-            let app = item.kind == .application ? byPath[item.value] : nil
+            let app = item.kind == .application ? instance(item.value) : nil
             var image: NSImage?
             if !originals,let custom = options.customIcons[item.value] { image = icon(custom,load:allowLoading,custom:true) }
             if image == nil {
                 switch item.kind {
-                case .application: image = catalog.icons[item.value] ?? app?.icon ?? icon(item.value,load:allowLoading)
+                case .application: image = icon(item.value,load:allowLoading) ?? catalog.icons[item.value] ?? app?.icon
                 case .file,.folder: image = icon(item.value,load:allowLoading)
                 default: break
                 }
@@ -275,13 +325,13 @@ final class DockStore: ObservableObject {
         if options.showRunning {
             var divider = !options.flag("groupRunning") && !slots.isEmpty
             for app in running {
-                guard let path = app.bundleURL?.path, pinned.insert(path).inserted else { continue }
+                guard let path = app.bundleURL?.path, !matched.contains(app.processIdentifier), pinned.insert(path).inserted else { continue }
                 if divider {
                     slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical")); divider=false
                 }
                 let custom = originals ? nil : options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
                 slots.append(.init(id:"run."+path,role:.running,name:app.localizedName ?? URL(fileURLWithPath:path).lastPathComponent,
-                                   glyph:"app",entry:.app(path),app:app,image:custom ?? catalog.icons[path] ?? app.icon))
+                                   glyph:"app",entry:.app(path),app:app,image:custom ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? app.icon))
             }
         }
         if !tools.isEmpty {
@@ -301,24 +351,41 @@ final class DockStore: ObservableObject {
                 let slot = slots[i]
                 guard let path = slot.appPath,let stamp = icons.stamp(path,profile:profile,app:slot.app) else { continue }
                 slots[i].stamp = stamp
-                slots[i].image = icons.photo(stamp) ?? catalog.icons[path] ?? slot.app?.icon ?? icon(path,load:allowLoading)
+                slots[i].image = icons.photo(stamp) ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? slot.app?.icon
             }
         }
         return slots
     }
 
+    /// A path alone isn't enough: Safari runs from a volume of the system and Discord from the folder of its updater, although both are in Applications.
+    private func identifier(_ path:String) -> String? {
+        if let known = identifiers[path] { return known.isEmpty ? nil:known }
+        let id = Bundle(path:path)?.bundleIdentifier
+        identifiers[path] = id ?? ""
+        return id
+    }
+    /// Pictures here are as fine as the largest icon that the Dock shows. The ones of the other pages would be blurred.
+    private var detail:Int {
+        let largest = options.size*(1+(options.hover == .wave ? 0:options.magnification))
+        return min(384,max(96,Int((largest*2/32).rounded(.up))*32))
+    }
     private func icon(_ path: String, load: Bool, custom: Bool = false) -> NSImage? {
+        let side = detail
+        if side != fineness { fineness = side;images.removeAll();pending.removeAll() }
+        if !custom,load,let own = tiles.picture(path,side:side) { return own }
         let key = custom ? "custom:"+path : path
         if let cached = images[key] { return cached }
         guard load, pending.insert(key).inserted else { return nil }
         Task { [weak self] in
-            let image = await Task.detached(priority:.utility) {
-                if custom, let image = NSImage(contentsOfFile:path) { return AppCatalog.drawn(image) }
-                return AppCatalog.picture(path)
+            let (image,version) = await Task.detached(priority:.utility) {
+                if custom, let image = NSImage(contentsOfFile:path) { return (AppCatalog.drawn(image,side:side),Date?.none) }
+                let version = custom ? nil:DockTile.version(of:path)
+                return (AppCatalog.picture(path,side:side),version)
             }.value
-            guard let self, pending.remove(key) != nil else { return }
+            guard let self,side == fineness,pending.remove(key) != nil else { return }
             if images.count >= 512 { images.removeAll(keepingCapacity:true) }
             images[key] = image
+            if let version { versions[path] = version }
             revision &+= 1
         }
         return nil
@@ -399,8 +466,23 @@ final class DockStore: ObservableObject {
         else { options.selected = profile }
     }
 
+    /// Discord runs from a folder that its next update replaces, so the Dock keeps the place where macOS finds the app.
+    func keep(_ entry:DockEntry,app:NSRunningApplication?,profile:UUID) {
+        let home = app?.bundleIdentifier.flatMap { NSWorkspace.shared.urlForApplication(withBundleIdentifier:$0) }?.path
+        add(home.map(DockEntry.app) ?? entry,profile:profile)
+    }
+
+    func area(_ screen:NSScreen) -> CGRect {
+        DockGeometry.area(display:screen.frame,free:screen.visibleFrame,replacing:options.enabled && options.flag("dock.system"))
+    }
+
+    /// Displays that show the Dock now stay chosen when people begin to choose them one by one.
+    func useDisplays(_ scope:DockScreens) {
+        options.useDisplays(scope,connected:NSScreen.screens.map { ($0.dockKey,$0.internalPanel) })
+    }
+
     func open(_ item: DockEntry, app: NSRunningApplication? = nil, fresh: Bool = false, incognito: Bool = false) {
-        guard item.valid, let url = item.url else { return }
+        guard item.valid, var url = item.url else { return }
         let ws = NSWorkspace.shared
         if item.kind != .application {
             if !ws.open(url) { notify(tr("Не вдалося відкрити елемент.", "Unable to open this item.")) }
@@ -411,7 +493,9 @@ final class DockStore: ObservableObject {
         if !fresh && !incognito && !specific, let app, !app.isTerminated {
             if app.isActive && options.hideActive { app.hide(); return }
             if app.isHidden { app.unhide() }
-            if app.activate(options: []) { return }
+            app.activate(options: [])
+            // Activating shows nothing if the last window was closed or lies in the Dock. Opening it again asks the app for one, like the Dock of macOS does.
+            if let bundle = app.bundleURL { url = bundle }
         }
         let config = NSWorkspace.OpenConfiguration()
         if browser != nil || specific {
@@ -420,7 +504,7 @@ final class DockStore: ObservableObject {
                           "Profile unavailable. Choose a profile in Dock settings.",
                           "Профиль недоступен. Выбери другой в настройках Dock."))
                 if let space = options.profiles.first(where:{ $0.items.contains(where:{ $0.id == item.id }) }) {
-                    options.selected = space.id;editing = item.id;settings()
+                    options.selected = space.id;editing = item.id;displaySettings(.dockSpaces)
                 }
                 return
             }

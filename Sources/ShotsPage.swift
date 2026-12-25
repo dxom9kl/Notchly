@@ -77,9 +77,11 @@ private struct ShotCell: View {
     @State private var image: CGImage?
     private static let ready = NSCache<NSString, CGImage>()
     private static let width: CGFloat = 172
+    /// An edited picture may be saved under the same name.
+    private var key: String { "\(shot.id) \(shot.date.timeIntervalSinceReferenceDate)" }
 
     var body: some View {
-        let done = copied == shot.id, picture = Self.ready.object(forKey: shot.id as NSString) ?? image
+        let done = copied == shot.id, picture = Self.ready.object(forKey: key as NSString) ?? image
         VStack(alignment: .leading, spacing: 0) {
             Color.black.opacity(0.25)
                 .overlay { if let picture { Image(decorative: picture, scale: 2).interpolation(.high).filling() } }
@@ -115,8 +117,8 @@ private struct ShotCell: View {
             }
         }
         .onHover { hovered = $0 }
-        .task(id: shot.id) {
-            guard Self.ready.object(forKey: shot.id as NSString) == nil else { return }
+        .task(id: key) {
+            guard Self.ready.object(forKey: key as NSString) == nil else { return }
             let url = shot.url
             let small = await Task.detached(priority: .userInitiated) { () -> CGImage? in
                 guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -124,7 +126,7 @@ private struct ShotCell: View {
                                                                        kCGImageSourceThumbnailMaxPixelSize: 520] as CFDictionary)
             }.value
             guard let small, !Task.isCancelled else { return }
-            Self.ready.setObject(small, forKey: shot.id as NSString)
+            Self.ready.setObject(small, forKey: key as NSString)
             image = small
         }
         .help(shot.url.lastPathComponent)

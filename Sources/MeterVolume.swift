@@ -24,7 +24,9 @@ struct MeterVolume:Equatable,Sendable,Identifiable {
                   known.insert(key).inserted,all || selected.contains(key) else { continue }
             guard let size = try? root.resourceValues(forKeys:[.volumeTotalCapacityKey,.volumeAvailableCapacityForImportantUsageKey,.volumeAvailableCapacityKey]),
                   let total = size.volumeTotalCapacity,total > 0,
-                  let free = size.volumeAvailableCapacityForImportantUsage ?? size.volumeAvailableCapacity.map(Int64.init) else { continue }
+                  let plain = size.volumeAvailableCapacity else { continue }
+            // macOS answers 0 to the first question for every disk except the one it runs from.
+            let free = max(Int64(plain),size.volumeAvailableCapacityForImportantUsage ?? 0)
             result.append(.init(id:key,title:identity.volumeName ?? root.lastPathComponent,root:root,total:Int64(total),
                                 free:min(Int64(total),max(0,free))))
         }

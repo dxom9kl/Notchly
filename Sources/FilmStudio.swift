@@ -20,6 +20,7 @@ final class FilmStudio {
         movies = FilmWindows(delivery)
         center.openMovie = { [weak self] in self?.open($0) }
         center.showRecordings = { [weak delivery] in delivery?.openFolder() }
+        center.discardMovie = { [weak self] in self?.discard($0) }
         Task(priority:.background) { [store=delivery.store] in await store.trimTemporary() }
     }
     func interrupt(_ command:StudioCommand) -> Bool {
@@ -33,14 +34,26 @@ final class FilmStudio {
     func start(_ selection:StudioSelection) {
         guard !stopping,recorder == nil,rendering == nil,selection.command.recording else { return }
         let recorder = FilmRecorder(selection,options:center.options,store:store)
+        recorder.visible = center.dockWindows
         self.recorder = recorder
         recorder.completion = { [weak self] raw,settings,error in
             guard let self else { return }
             self.recorder = nil
+            // The settings have no place for these two, so the choice stays for the next recording.
+            self.center.options.options["film.micID"] = settings.plan.micID
+            self.center.options.options["film.cameraID"] = settings.plan.cameraID
             if let raw { self.process(raw,settings,error) }
             else if let error { self.center.note(error.localizedDescription) }
         }
         recorder.prepare()
+    }
+    /// A recording goes into the Trash together with its camera and its edits, but never away from an open editor.
+    func discard(_ file:URL) {
+        guard !movies.items.values.contains(where:{ $0.doc.source.url.standardizedFileURL == file.standardizedFileURL }) else { return }
+        for part in [file,file.deletingPathExtension().appendingPathExtension("camera.mov")] {
+            try? FileManager.default.trashItem(at:part,resultingItemURL:nil)
+        }
+        Task { await store.forget(file) }
     }
     func open(_ file:URL) {
         let url = file.standardizedFileURL
@@ -82,7 +95,9 @@ final class FilmStudio {
                 } else {
                     do {
                         try await direct(video,options:options)
-                        await store.finalized(raw)
+                        // A copy is gone with the next ⌘C, so its original stays in the history.
+                        if options.after.saves { await store.finalized(raw) }
+                        else { try? await delivery.register(video.source.url,job:video.job) }
                     } catch {
                         let reason = error is CancellationError ? tr("Експорт скасовано. Оригінал збережено.",
                             "Export canceled. Original saved.","Экспорт отменён. Исходник сохранён."):error.localizedDescription

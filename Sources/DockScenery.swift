@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-struct DockDecor {
-    struct Cargo: Identifiable {
+struct DockDecor: Equatable {
+    struct Cargo: Identifiable, Equatable {
         var id:String
         var icon:NSImage
         var badge:String

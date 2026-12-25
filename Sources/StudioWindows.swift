@@ -8,6 +8,9 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
     let window:NSWindow
     var record:UUID?
     var releasing = false
+    /// A new capture: copying it saves the file too if the settings say so, like Done did before.
+    var saves = false
+    var saved:URL?
     init(owner:StudioCenter,doc:StudioDocument,record:UUID?) {
         self.owner = owner; self.doc = doc; self.record = record
         let image = doc.page.map.size
@@ -41,7 +44,9 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
         alert.addButton(withTitle:tr("Без збереження","Discard","Не сохранять"))
         alert.beginSheetModal(for:window) { [weak self] answer in
             guard let self,let owner else { reply(true);return }
-            if answer == .alertFirstButtonReturn { owner.save(self,thenClose:true,completion:reply) }
+            if answer == .alertFirstButtonReturn {
+                if doc.isProject { owner.saveProject(self);reply(false) } else { owner.save(self,thenClose:true,completion:reply) }
+            }
             else if answer == .alertThirdButtonReturn { close();reply(true) }
             else { reply(false) }
         }

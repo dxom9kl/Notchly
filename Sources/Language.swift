@@ -4,7 +4,12 @@ enum AppLanguage: String, CaseIterable {
     case uk, en, ru
 
     var name: String { self == .uk ? "Українська" : self == .ru ? "Русский" : "English" }
-    var locale: Locale { Locale(identifier: self == .uk ? "uk_UA" : self == .ru ? "ru_RU" : "en_US") }
+    /// The language of Notchly with the 12 or 24 hours of macOS.
+    var locale: Locale {
+        var parts = Locale.Components(identifier: self == .uk ? "uk_UA" : self == .ru ? "ru_RU" : "en_US")
+        parts.hourCycle = Locale.current.hourCycle
+        return Locale(components: parts)
+    }
 
     static var current: Self {
         get {

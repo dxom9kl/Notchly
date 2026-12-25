@@ -38,7 +38,8 @@ enum IconPhoto {
         if url.pathExtension.lowercased() == "svg" {
             let svg = IconVector()
             guard svg.accepts(data),let source = NSImage(data:data) else { throw IconError.unsafe }
-            var proposed = CGRect(x:0,y:0,width:side,height:side)
+            let factor = CGFloat(side)/max(1,source.size.width,source.size.height)
+            var proposed = CGRect(x:0,y:0,width:source.size.width*factor,height:source.size.height*factor)
             guard let image = source.cgImage(forProposedRect:&proposed,context:nil,hints:nil) else { throw IconError.unsafe }
             return try png(image)
         }
@@ -104,7 +105,8 @@ private final class IconVector: NSObject, XMLParserDelegate {
     func accepts(_ data: Data) -> Bool {
         guard data.count <= 512*1024,let raw = String(data:data,encoding:.utf8),
               !raw.contains("\0"), !raw.contains("&"),
-              !raw.contains("<!"), !raw.contains("\\"), !raw.contains("/*") else { return false }
+              // Drawing apps leave comments. Everything else that begins like them may change the document.
+              raw.range(of:"<!(?!--)",options:.regularExpression) == nil, !raw.contains("\\"), !raw.contains("/*") else { return false }
         let parser = XMLParser(data:data)
         parser.shouldResolveExternalEntities = false
         parser.externalEntityResolvingPolicy = .never
@@ -117,6 +119,8 @@ private final class IconVector: NSObject, XMLParserDelegate {
         depth += 1;nodes += 1
         guard depth <= 40,nodes <= 4096,Self.shapes.contains(name),(depth == 1) == (name == "svg") else { return reject(parser) }
         for (key,value) in fields {
+            // A name for a style sheet, and there is none.
+            if key == "class" { continue }
             guard Self.attributes.contains(key),!value.contains("%3A") else { return reject(parser) }
             if key == "xmlns" {
                 guard value == "http://www.w3.org/2000/svg" else { return reject(parser) }

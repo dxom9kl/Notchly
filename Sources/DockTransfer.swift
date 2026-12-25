@@ -13,14 +13,18 @@ enum DockTransfer {
         provider(.widget(widget),profile:profile,template:widget)
     }
     static func provider(_ item: DockEntry, profile: UUID,template:DockWidget? = nil) -> NSItemProvider {
-        let src = item.url.map { NSItemProvider(object:$0 as NSURL) } ?? NSItemProvider()
-        let data = try? JSONEncoder().encode(Mark(id:item.id,profile:profile,template:template))
+        // The Finder would copy the whole app to the place where its icon is dropped.
+        let src = item.kind == .application ? NSItemProvider():item.url.map { NSItemProvider(object:$0 as NSURL) } ?? NSItemProvider()
+        mark(src,.init(id:item.id,profile:profile,template:template))
+        src.suggestedName = item.label
+        return src
+    }
+    private static func mark(_ src:NSItemProvider,_ mark:Mark) {
+        let data = try? JSONEncoder().encode(mark)
         src.registerDataRepresentation(forTypeIdentifier:local.identifier, visibility:.ownProcess) { copy in
             copy(data,nil)
             return nil
         }
-        src.suggestedName = item.label
-        return src
     }
 
     static func receive(_ providers: [NSItemProvider], store: DockStore, profile: UUID,
@@ -82,6 +86,13 @@ enum DockTransfer {
         let files = urls.filter(\.isFileURL)
         let store = hub.dock
         if slot.entry?.widget == .shelf { hub.shelf.add(files); return }
+        if slot.entry?.widget == .airdrop,!files.isEmpty {
+            hub.shelf.add(files)
+            let paths = Set(files.map(\.path))
+            hub.shelf.offerAirDrop(Set(hub.shelf.items.filter { paths.contains($0.path) }))
+            return
+        }
+        if slot.entry?.widget == .links,files.isEmpty { for url in urls { hub.widgets.day.addLink(url) };return }
         if slot.role == .trash {
             guard !files.isEmpty else { return }
             let sheet = NSAlert()

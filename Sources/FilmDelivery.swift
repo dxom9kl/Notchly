@@ -35,7 +35,7 @@ final class FilmDelivery {
     }
     func destination(_ movie:FilmOpened,after:FilmAfter) async throws -> URL {
         let ext = movie.project.export.format.rawValue
-        guard after.saves else { return try await store.scratch(ext) }
+        guard after.saves else { return try await store.scratch(ext,stem:stem(movie.job.size)) }
         return FilmStore.unused(folder,stem:stem(movie.job.size),ext:ext)
     }
     func copy(_ url:URL) throws {

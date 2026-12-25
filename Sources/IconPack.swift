@@ -38,7 +38,9 @@ struct IconStamp: Codable, Equatable, Sendable {
     var border = false
     var picture:Data?
     var valid:Bool {
-        guard text.count <= 2,text.utf8.count <= 48,text.rangeOfCharacter(from:.controlCharacters) == nil,
+        // Emoji of several parts are held together by a joiner, which counts as a control character.
+        guard text.count <= 2,text.utf8.count <= 64,
+              text.unicodeScalars.allSatisfy({ $0 == "\u{200D}" || !CharacterSet.controlCharacters.contains($0) }),
               Self.symbols.contains(symbol),max(paper,ink) <= 0xffffff else { return false }
         if let picture { return picture.count <= IconPhoto.maxBytes }
         return mark != .picture

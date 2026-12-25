@@ -82,6 +82,34 @@ struct InputSafetyTests {
         for event:InputGate.Signal in [.trusted(true),.request(true),.settings(true),.settings(true),.trusted(false),.trusted(true),
                                        .settings(false),.request(true),.disabled,.disabled,.trusted(true)] { control.send(event) }
         precondition(starts == 2 && stops == 2 && !open)
+        // Who wants the keys all the time gets them back after System Settings, but never after macOS has closed the port.
+        let always = InputSafety()
+        always.keeps = true
+        always.resume()
+        precondition(!always.gate.open,"Nothing without the permission")
+        for event:InputGate.Signal in [.trusted(true),.request(true),.settings(true)] { always.send(event) }
+        always.resume()
+        precondition(!always.gate.open,"Nor while System Settings is open")
+        always.send(.settings(false))
+        precondition(!always.gate.open && always.gate.interrupted)
+        always.resume()
+        precondition(always.gate.open)
+        always.send(.disabled);always.resume()
+        precondition(!always.gate.open,"Only a person opens it after that")
+        // The next start may take the keys only if somebody wants that and the last one gave them back.
+        let name = "NotchlyTests.InputSafety", store = UserDefaults(suiteName:name)!
+        store.removePersistentDomain(forName:name)
+        defer { store.removePersistentDomain(forName:name) }
+        let memory = InputMemory(defaults:store)
+        precondition(!memory.begin(),"A first start leaves the keys with macOS")
+        memory.note(true); memory.note(false)
+        precondition(!memory.begin(),"Using them once is no wish for the next time")
+        memory.keeps = true
+        memory.note(true); memory.note(false)
+        precondition(memory.begin() && memory.keeps)
+        memory.note(true)
+        precondition(!memory.begin() && !memory.keeps,"After a crash they stay with macOS")
+        precondition(!memory.begin(),"And until somebody wants them again")
         print("PASS — 500 unobserved revoke/grant cycles, \(cases) gate transitions plus 10,000 notifications after timeout and user disable. No system input or privacy changes.")
     }
 }

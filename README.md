@@ -18,18 +18,18 @@
   <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.0
+## Notchly 2.0.1
 
-[Download 2.0.0](https://github.com/dxom9kl/Notchly/releases/download/v2.0.0/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.0) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.1](https://github.com/dxom9kl/Notchly/releases/download/v2.0.1/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.1) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
-- **Dock** can sit at the bottom or on either side. Pick a layout per display, choose from 21 themes and 80 widget variants, and add a pet. Enable **Window switcher** to use ⌥Tab in one of six layouts.
+- **Dock** can sit at the bottom or on either side, also in the place of the one from macOS. Icons grow the same way, you pull them to another place, and apps that let you choose their icon show it here too. Pick a layout per display, choose from 21 themes and 80 widget variants, and add a pet. Enable **Window switcher** to use ⌥Tab in one of six layouts.
 - **Live Activities → Placement** gives volume, brightness and coding agents one location each. Keep questions at the camera and send volume to the bottom, or choose the reverse.
 - **Studio** opens local images and movies. Annotate a screenshot, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF.
 
 > [!IMPORTANT]
-> System key handling and hiding the macOS Dock start **off** each time. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
+> System key handling and hiding the macOS Dock start **off** each time, unless you turn on **Always on** or **Hide it again after a restart**. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
 >
 > An earlier Preview lost clicks and keystrokes after Accessibility was revoked on macOS 27.2.1. The cause is still unconfirmed. Quit Notchly before changing its Accessibility permission. Avoid testing revocation on a Mac you rely on.
 

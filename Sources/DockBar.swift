@@ -9,71 +9,118 @@ struct DockBarView: View {
     private var spec: DockLayout { state.layout }
     private var g: DockGeometry { spec.geometry }
     private var theme: DockTheme { spec.profile.theme }
-    private var motion: Bool { !reduce && !store.batterySaver && hub.options.behavior.animations }
+    /// Icons, workspaces and themes change softly on battery power too. Only the scenes and the pet rest there.
+    private var soft: Bool { !reduce && hub.options.behavior.animations }
+    private var motion: Bool { soft && !store.batterySaver }
     private var focusPoint:CGFloat? { state.keyboardPoint ?? state.pointer }
     private var hovered: Int? { focusPoint.flatMap(g.hit) }
     private var animating: Bool { motion && state.shown && (state.pointer != nil || state.reaction > 0 || store.options.flag("liveScenes")) }
 
     var body: some View {
-        let tiles = g.tiles(pointer:reduce ? nil:focusPoint)
-        let box = g.box, o = spec.origin
+        TimelineView(.animation(paused:!state.gliding)) { time in
+            let now = state.time(time.date)
+            let pulls = state.swell.look(at:g,pointer:reduce ? nil:state.pointer,keyboard:reduce ? nil:state.keyboardPoint,now:now,softly:soft)
+            row(pulls,state.swell.place,now).onChange(of:time.date) { state.frame() }
+        }
+    }
+
+    private func row(_ pulls:[CGFloat],_ place:CGFloat?,_ now:TimeInterval) -> some View {
+        let drawn = g.tiles(pulls,around:place)
+        let box = g.box, o = spec.origin, v = g.edge.vertical, scenic = theme.scenic
+        // After a change the icons and both ends of the ground slide to their new places. Those count on the display, where the row stays in the middle.
+        let base = v ? -box.maxY:box.minX, ids = spec.slots.map(\.id)
+        let slides = state.shuffle.look(drawn.indices.map { (ids.indices.contains($0) ? ids[$0]:"\($0)",base+g.center($0)) }+[("<",base),(">",base+g.span)],
+                                        size:g.unit,at:now,softly:soft)
+        let tiles = drawn.indices.map { drawn[$0].moved(by:slides[$0]) }, reach = g.extent(drawn)
+        let ground = (start:reach.start+slides[drawn.count],length:max(1,reach.length+slides[drawn.count+1]-slides[drawn.count]))
         let focused = hovered ?? spec.slots.firstIndex { $0.app?.processIdentifier == store.activePID }
-        let position = focused.map { g.center($0) / max(1,g.span) } ?? 0.5
-        let tail = spec.slots.count > 1 ? (g.widths.last ?? 0) + g.gap : 0
-        ZStack(alignment:.topLeading) {
-            DockSurface(theme:theme,animate:animating,vertical:g.edge.vertical,reaction:state.reaction,point:state.impact,
-                        glass:spec.wallpaper,focus:position,orientation:g.edge,detached:tail,
-                        decor:theme.scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor())
-                .frame(width:box.width,height:box.height)
+        let position = focused.flatMap { tiles.indices.contains($0) ? (tiles[$0].center-ground.start)/ground.length:nil } ?? 0.5
+        let tail = spec.slots.count > 1 ? (g.widths.last ?? 0)*(tiles.last?.scale ?? 1) + g.gap : 0
+        return ZStack(alignment:.topLeading) {
+            DockSurface(theme:theme,animate:animating,vertical:v,reaction:state.reaction,point:state.impact,
+                        glass:spec.wallpaper,focus:scenic ? 0.5:position,orientation:g.edge,detached:scenic ? 0:tail,
+                        decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor()).equatable()
+                // A drawn scene is stretched, because drawing it for every width would make its trees and houses jump.
+                .frame(width:v || scenic ? box.width:ground.length,height:v && !scenic ? ground.length:box.height)
+                .scaleEffect(x:scenic && !v ? ground.length/box.width:1,y:scenic && v ? ground.length/box.height:1,anchor:.topLeading)
                 .contentShape(Rectangle())
-                .onTapGesture { p in state.react(at:g.edge.vertical ? p.y/box.height:p.x/box.width) }
+                .onTapGesture { p in state.react(at:v ? p.y/box.height:p.x/box.width) }
                 .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
                 .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
                     DockTransfer.receive(providers,store:store,profile:spec.profile.id)
                 }
-                .offset(x:o.x,y:o.y)
+                .offset(x:o.x+(v ? 0:ground.start),y:o.y+(v ? ground.start:0))
             ForEach(Array(spec.slots.enumerated()),id:\.element.id) { index,slot in
                 if tiles.indices.contains(index) {
-                    tile(slot,index,tiles[index])
+                    // The icon in the air leaves its place empty.
+                    let away = state.carry?.slot == slot.id
+                    tile(slot,index,tiles[index]).opacity(away ? 0:1).allowsHitTesting(!away)
+                    if let app = slot.app { mark(app,tiles[index]).opacity(away ? 0:1) }
                 }
             }
-            if state.mascot != .off && state.shown && !g.edge.vertical {
+            // Everything below an icon, down to the edge of the display, clicks it. The icons grow away from there.
+            let deep = g.pad+6
+            Color.clear.contentShape(Rectangle()).frame(width:v ? deep:box.width,height:v ? box.height:deep)
+                .onTapGesture { p in
+                    let along = v ? p.y:p.x
+                    if let i = g.hit(along),spec.slots.indices.contains(i) { state.owner?.activate(spec.slots[i],at:i,in:state) }
+                    else { state.react(at:along/g.span) }
+                }
+                .contextMenu { DockBaseMenu(store:store,profile:spec.profile.id,screen:spec.screen) }
+                .onDrop(of:DockTransfer.accepted,isTargeted:nil) { providers in
+                    DockTransfer.receive(providers,store:store,profile:spec.profile.id)
+                }
+                .offset(x:g.edge == .left ? o.x-6:g.edge == .right ? o.x+box.width-g.pad:o.x,y:v ? o.y:o.y+box.height-g.pad)
+                .accessibilityHidden(true)
+            if state.mascot != .off && state.shown && !v {
                 DockWalk(state:state,care:store.care,kind:state.mascot,store:store,motion:motion)
                     .frame(width:box.width,height:48).offset(x:o.x,y:o.y-48).zIndex(3)
             }
-            if state.keyboardApp == nil,let i = hovered, spec.slots.indices.contains(i), !spec.slots[i].divider,
+            if state.keyboardApp == nil,let i = hovered, spec.slots.indices.contains(i),tiles.indices.contains(i), !spec.slots[i].divider,
                store.options.showLabels, state.owner?.popup.showing != true {
                 label(spec.slots[i].name,tiles[i])
             }
             if let message = store.message {
-                label(message,.init(center:g.span/2,scale:1,lift:0)).id(message)
+                label(message,.init(center:g.span/2,scale:1,lift:0),lines:2).id(message)
             }
         }
         .frame(width:spec.frame.width,height:spec.frame.height,alignment:.topLeading)
         .foregroundStyle(theme.foreground)
-        .animation(motion ? .spring(response:0.19,dampingFraction:0.82):nil,value:focusPoint)
-        .animation(motion ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
-        .animation(motion ? .easeInOut(duration:0.25):nil,value:theme)
+        .animation(soft ? .spring(response:0.39,dampingFraction:0.81):nil,value:spec.profile.id)
+        .animation(soft ? .easeInOut(duration:0.25):nil,value:theme)
         .offset(x:state.shown || reduce || !g.edge.vertical ? 0:g.edge == .left ? -g.cross:g.cross,
                 y:state.shown || reduce || g.edge.vertical ? 0:g.cross)
         .opacity(state.shown ? 1:0)
         .animation(reduce ? .easeOut(duration:0.09):state.shown ? .spring(response:0.32,dampingFraction:0.83):.easeIn(duration:0.2),value:state.shown)
     }
 
-    private func label(_ text:String, _ tile:DockGeometry.Tile) -> some View {
+    private func label(_ text:String, _ tile:DockGeometry.Tile,lines:Int = 1) -> some View {
         let o = spec.origin, v = g.edge.vertical
-        let maxWidth = v ? min(166,max(40,spec.frame.width-g.cross-12)):min(224,spec.frame.width-8)
+        let maxWidth = v ? min(166,max(40,spec.frame.width-g.cross-12)):min(lines > 1 ? 380:224,spec.frame.width-8)
         let pos = min(spec.frame.width-maxWidth*0.5-2,max(maxWidth*0.5+2,o.x+tile.center))
         let x = v ? (g.edge == .left ? spec.frame.width-maxWidth/2-2:maxWidth/2+2):pos
-        let y = v ? o.y+tile.center:o.y-(tile.lift*1.75)-16
+        // Above the icon, whether it has grown, risen or both.
+        let y = v ? o.y+tile.center:o.y-tile.lift-(tile.scale-1)*g.unit/2-16
         return Text(text).font(.system(size:12,weight:.medium)).foregroundStyle(.white)
-            .lineLimit(1).truncationMode(.middle).multilineTextAlignment(.center)
+            .lineLimit(lines > 1 && v ? 4:lines).truncationMode(.middle).multilineTextAlignment(.center)
             .padding(.horizontal,8).padding(.vertical,5)
             .fixedSize(horizontal:false,vertical:true)
             .background(Color(dock:0x161621).opacity(0.94),in:RoundedRectangle(cornerRadius:9))
             .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(.white.opacity(0.17)))
             .frame(width:maxWidth,alignment:v ? (g.edge == .left ? .leading:.trailing):.center)
             .position(x:x,y:max(14,y)).allowsHitTesting(false).zIndex(4)
+    }
+
+    /// The mark of a running app belongs to the ground. It moves along with its icon, but it neither grows nor rises.
+    private func mark(_ app:NSRunningApplication,_ t:DockGeometry.Tile) -> some View {
+        let o = spec.origin,v = g.edge.vertical,away = g.unit*0.5+2.5
+        let color = store.options.tint(in:spec.profile).flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
+        let across = g.cross/2+(g.edge == .left ? -away:away)
+        return DockRunningMark(marker:store.options.marker(in:spec.profile),theme:theme,color:color,
+                               windows:store.windowCounts[app.processIdentifier] ?? 1,
+                               selected:app.processIdentifier == store.activePID,vertical:v)
+            .position(x:o.x+(v ? across:t.center),y:o.y+(v ? t.center:across))
+            .allowsHitTesting(false).zIndex(3).transition(.opacity)
     }
 
     private func tile(_ slot:DockSlot,_ index:Int,_ t:DockGeometry.Tile) -> some View {
@@ -104,17 +151,9 @@ private struct DockTileButton: View {
     private var g: DockGeometry { spec.geometry }
     private var theme: DockTheme { spec.profile.theme }
     private var u: CGFloat { g.unit }
-    private var selected: Bool { slot.app?.processIdentifier == store.activePID }
 
     var body: some View {
-        Group {
-            if slot.pinned,let item = slot.entry {
-                button.onDrag { state.beginDrag(); return DockTransfer.provider(item,profile:spec.profile.id) }
-            } else if slot.role == .running,let url = slot.entry?.url {
-                button.onDrag { state.beginDrag(); return NSItemProvider(object:url as NSURL) }
-            } else { button }
-        }
-        .overlay(alignment:.trailing) {
+        button.overlay(alignment:.trailing) {
             if let entry = slot.entry, max(size.width,size.height) >= u*1.77 {
                 if entry.widget == .track || entry.widget == .player || entry.widget == .miniPlayer {
                     DockMediaControls(player:hub.player,size:size,playerKeys:entry.widget != .track)
@@ -154,12 +193,7 @@ private struct DockTileButton: View {
         Button {
             state.owner?.activate(slot,at:index,in:state)
         } label: {
-            artwork.frame(width:size.width,height:size.height)
-                .background {
-                    if !slot.divider {
-                        DockCellSurface(theme:theme,active:selected,hot:hot,side:u,animated:live)
-                    }
-                }
+            DockTileFace(spec:spec,hub:hub,store:store,slot:slot,size:size,hot:hot,live:live)
                 .overlay { if target { RoundedRectangle(cornerRadius:u*0.24).strokeBorder(theme.accent,lineWidth:2) } }
                 .overlay(alignment:.bottomTrailing) {
                     if let name = slot.entry?.browserBadge {
@@ -176,23 +210,36 @@ private struct DockTileButton: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .overlay {
-                    if let app = slot.app {
-                        let sign: CGFloat = g.edge == .right ? 1:-1
-                        let color = store.options.tint(in:spec.profile).flatMap { UInt32($0,radix:16) }.map(Color.init(dock:)) ?? theme.accent
-                        DockRunningMark(marker:store.options.marker(in:spec.profile),theme:theme,color:color,
-                                        windows:store.windowCounts[app.processIdentifier] ?? 1,
-                                        selected:selected,vertical:g.edge.vertical)
-                            .offset(x:g.edge.vertical ? (u*0.5+2.5)*sign:0,y:g.edge.vertical ? 0:u*0.5+2.5)
-                    }
-                }
-                .contentShape(Rectangle())
-        }.buttonStyle(DockPressStyle()).accessibilityLabel(slot.name)
+                // The button itself reaches the middle of the gaps, so no click gets lost between two icons.
+                .padding(g.gap/2).contentShape(Rectangle())
+        }.buttonStyle(DockPressStyle()).accessibilityLabel(slot.name).padding(-g.gap/2)
+    }
+}
+
+/// How a tile looks, without anything that reacts to the mouse. The icon in the air looks the same.
+struct DockTileFace: View {
+    let spec: DockLayout
+    let hub: Hub
+    let store: DockStore
+    let slot: DockSlot
+    let size: CGSize
+    var hot = false, live = false
+    private var g: DockGeometry { spec.geometry }
+    var theme: DockTheme { spec.profile.theme }
+    private var u: CGFloat { g.unit }
+    private var selected: Bool { slot.app?.processIdentifier == store.activePID }
+    /// Only an icon that leaves the ground throws a longer shadow. A growing one stands on it.
+    private var lifted: Bool { hot && (g.hover == .wave || g.amplification == 0) }
+
+    var body: some View {
+        artwork.frame(width:size.width,height:size.height).background {
+            if !slot.divider { DockCellSurface(theme:theme,active:selected,hot:hot,side:u,animated:live) }
+        }
     }
 
     @ViewBuilder private var artwork: some View {
         if slot.divider {
-            Capsule().fill(theme.foreground.opacity(0.27))
+            Capsule().fill(theme.plateInk.opacity(0.27))
                 .frame(width:g.edge.vertical ? u*0.72:1.2,height:g.edge.vertical ? 1.2:u*0.72)
         } else if slot.role == .workspace {
             Image(systemName:slot.glyph).font(.system(size:u*0.52,weight:.medium))
@@ -211,7 +258,7 @@ private struct DockTileButton: View {
         } else {
             DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground,stamp:slot.stamp)
                 .saturation(theme == .graphite && !selected && !hot ? 0.15:theme == .coffee ? 0.68:1)
-                .shadow(color:.black.opacity(0.23),radius:hot ? 4:1,y:hot ? 3:1)
+                .shadow(color:.black.opacity(0.23),radius:lifted ? 4:1,y:lifted ? 3:1)
         }
     }
 }
@@ -232,10 +279,12 @@ struct DockBaseMenu: View {
     let screen: String
     var body: some View {
         Toggle(tr("Ховати автоматично","Automatically hide"),isOn:$store.options.autoHide)
-        Toggle(tr("Збільшення","Magnification"),isOn:Binding(get:{ store.options.magnification > 0 },set:{ value in
-            if value { store.options.magnification = store.options.preferences["lastZoom"].flatMap(Double.init) ?? 0.12 }
-            else { store.options.preferences["lastZoom"] = String(store.options.magnification); store.options.magnification = 0 }
-        }))
+        Menu(tr("Коли наводиш","On hover","При наведении")) {
+            Picker("",selection:$store.options.hovering) {
+                Text(tr("Вимкнено","Off")).tag(DockHover?.none)
+                ForEach(DockHover.allCases,id:\.self) { Text($0.title).tag(Optional($0)) }
+            }.pickerStyle(.inline).labelsHidden()
+        }
         Menu(tr("Край екрана","Screen edge")) {
             ForEach(DockEdge.allCases,id:\.self) { side in
                 Button {
@@ -258,7 +307,7 @@ struct DockBaseMenu: View {
             }.pickerStyle(.inline).labelsHidden()
         }
         Menu(tr("Дисплеї","Displays")) {
-            Picker("",selection:$store.options.displays) {
+            Picker("",selection:Binding(get:{ store.options.displays },set:{ store.useDisplays($0) })) {
                 ForEach(DockScreens.allCases,id:\.self) { d in Text(d.title).tag(d) }
             }.pickerStyle(.inline).labelsHidden()
         }
@@ -283,7 +332,8 @@ struct DockBaseMenu: View {
 }
 
 private struct DockSlotMenu: View {
-    let state: DockBarState
+    // SwiftUI builds a menu again only for something that it observes.
+    @ObservedObject var state: DockBarState
     let slot: DockSlot
     let index: Int
     let store: DockStore
@@ -321,7 +371,7 @@ private struct DockSlotMenu: View {
                 Button(tr("Приватне вікно","Private window")) { store.open(browser,incognito:true) }
                 if slot.pinned {
                     Button(tr("Профілі…","Browser profiles…","Профили браузера…")) {
-                        store.options.selected = profile;store.editing = browser.id;store.settings()
+                        store.options.selected = profile;store.editing = browser.id;store.displaySettings(.dockSpaces)
                     }
                 }
             }
@@ -357,12 +407,12 @@ private struct DockSlotMenu: View {
             Divider()
             if entry.kind != .divider {
                 Button(tr("Редагувати…","Edit…")) {
-                    store.options.selected = profile; store.editing = entry.id; store.settings()
+                    store.options.selected = profile; store.editing = entry.id; store.displaySettings(.dockSpaces)
                 }
             }
             Button(tr("Прибрати з Dock", "Remove from Dock")) { store.changeProfile(profile) { $0.items.removeAll { $0.id == entry.id } } }
         } else if slot.role == .running, let entry = slot.entry {
-            Button(tr("Залишити в Dock","Keep in Dock")) { store.add(entry,profile:profile) }
+            Button(tr("Залишити в Dock","Keep in Dock")) { store.keep(entry,app:slot.app,profile:profile) }
         }
         Divider()
         DockBaseMenu(store:store,profile:profile,screen:state.layout.screen)

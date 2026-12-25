@@ -747,6 +747,8 @@ final class CaptureView: NSView, NSTextViewDelegate {
                 let (anchor,rect) = shiftFrom ?? (point,area)
                 shiftFrom = (anchor,rect)
                 change(to:Area.moved(rect,by:.init(width:point.x-anchor.x,height:point.y-anchor.y),in:limits))
+                // The corner where the mouse went down has moved too. Otherwise the area jumps back when the key is released.
+                if let now = self.area { drag = .area(CGPoint(x:start.x+now.minX-area.minX,y:start.y+now.minY-area.minY)) }
                 return
             }
             if session?.span(from:self,start:start,end:point) == true { return }
@@ -903,6 +905,8 @@ final class CaptureView: NSView, NSTextViewDelegate {
     // MARK: The keyboard
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        // The dialog for a size has its own keys: Esc closes it, and ⌘A means its text and not the whole screen.
+        if custom != nil { return super.performKeyEquivalent(with:event) }
         guard model.phase != .leaving, event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
         // The menu of Notchly isn't there while another app is active, so the text gets its shortcuts here.
         if let editor {

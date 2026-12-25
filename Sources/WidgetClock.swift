@@ -3,7 +3,7 @@ import SwiftUI
 struct WidgetRing: View {
     let value: Double
     let color: Color
-    var track: Color = .white
+    var track: Color = .primary
     var line: CGFloat = 3
     var body: some View {
         ZStack {
@@ -50,7 +50,7 @@ struct WidgetClockFace: View {
         Group {
             switch widget {
             case .dial,.watch:
-                AnalogClock(clock:clock,vintage:widget == .watch).frame(width:u*0.79,height:u*0.79)
+                AnalogClock(clock:clock,vintage:widget == .watch,ink:theme.tileInk).frame(width:u*0.79,height:u*0.79)
             case .dayTime,.world,.bigTime:
                 VStack(spacing:vertical ? u*0.025:0) {
                     if vertical {
@@ -97,11 +97,11 @@ struct WidgetClockFace: View {
                     ForEach([0,1],id:\.self) { part in
                         let text = part == 0 ? digits.hours:digits.minutes
                         if part == 1 && !vertical { Text(":").font(font(0.33)).opacity(0.62).frame(width:u*0.14) }
-                        Text(text).font(font(0.47,.bold)).foregroundStyle(.white)
+                        Text(text).font(font(0.47,.bold)).foregroundStyle(theme.tileInk)
                             .contentTransition(.numericText()).animation(still ? nil:.snappy(duration:0.32),value:text)
                             .frame(width:u*0.9,height:u*0.79)
-                            .background(Color.white.opacity(0.135),in:RoundedRectangle(cornerRadius:u*0.13))
-                            .overlay { Rectangle().fill(.white.opacity(0.19)).frame(height:0.8) }
+                            .background(theme.tileInk.opacity(0.135),in:RoundedRectangle(cornerRadius:u*0.13))
+                            .overlay { Rectangle().fill(theme.tileInk.opacity(0.19)).frame(height:0.8) }
                     }
                 }
             case .dayNumber:
@@ -113,7 +113,7 @@ struct WidgetClockFace: View {
                 VStack(spacing:0) {
                     Text(day).font(font(0.17,.bold)).foregroundStyle(Color(dock:0xff6258))
                     Text("\(clock.int(.day))").font(font(0.34))
-                }.frame(width:u*0.78,height:u*0.78).background(.white.opacity(0.11),in:RoundedRectangle(cornerRadius:u*0.16))
+                }.frame(width:u*0.78,height:u*0.78).background(theme.tileInk.opacity(0.11),in:RoundedRectangle(cornerRadius:u*0.16))
             case .dateLine:
                 VStack(alignment:.leading,spacing:0) {
                     Text(clock.format(vertical ? .dateTime.weekday(.abbreviated):.dateTime.weekday(.wide))).font(font(0.20))
@@ -145,7 +145,7 @@ struct WidgetClockFace: View {
         let fraction = (Double(values.today)-1+clock.dayShare)/Double(max(1,values.count))
         let vertical = size.height > size.width
         return VStack(spacing:1) {
-            DotGrid(count:values.count,today:values.today,columns:year ? (vertical ? 12:37):vertical ? 4:11,color:Color(dock:0x188ffe))
+            DotGrid(count:values.count,today:values.today,columns:year ? (vertical ? 12:37):vertical ? 4:11,color:Color(dock:0x188ffe),rest:theme.tileInk)
                 .frame(height:vertical ? max(u*0.5,size.height-u*0.54):u*0.54)
                 .accessibilityLabel("\(values.today) / \(values.count)")
             HStack {
@@ -166,16 +166,17 @@ private struct LiveClockDate<Content:View>:View {
 struct AnalogClock: View {
     let clock: WidgetCalendars
     var vintage = false
+    var ink = Color.white
     var body: some View {
         Canvas { c,s in
             let radius = min(s.width,s.height)/2
-            let ink = vintage ? Color.black:Color.white
+            let ink = vintage ? Color.black:ink
             c.translateBy(x:s.width/2,y:s.height/2)
             c.scaleBy(x:radius,y:radius)
             let circle = Path(ellipseIn:CGRect(x:-0.95,y:-0.95,width:1.90,height:1.90))
             if vintage { c.fill(circle,with:.color(.white)) }
             else {
-                c.stroke(circle,with:.color(.white.opacity(0.14)),lineWidth:0.105)
+                c.stroke(circle,with:.color(ink.opacity(0.14)),lineWidth:0.105)
                 var daylight = Path()
                 daylight.addArc(center:.zero,radius:0.95,startAngle:.degrees(180),endAngle:.degrees(360),clockwise:false)
                 c.stroke(daylight,with:.color(Color(dock:0xf3c739)),style:StrokeStyle(lineWidth:0.105,lineCap:.round))
@@ -198,6 +199,7 @@ struct DotGrid: View {
     let today: Int
     let columns: Int
     let color: Color
+    var rest = Color.white
     var body: some View {
         Canvas { c,s in
             let rows = max(1,(count+columns-1)/columns)
@@ -206,7 +208,7 @@ struct DotGrid: View {
             for i in 0..<count {
                 let x = start.x+CGFloat(i%columns)*gap, y = start.y+CGFloat(i/columns)*gap
                 let box = CGRect(x:x,y:y,width:gap,height:gap).insetBy(dx:gap*0.15,dy:gap*0.15)
-                let mark:Color = i < today ? color:.white.opacity(0.17)
+                let mark:Color = i < today ? color:rest.opacity(0.17)
                 c.fill(Path(ellipseIn:box),with:.color(mark))
             }
         }

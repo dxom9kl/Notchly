@@ -131,6 +131,7 @@ struct AgentSessions:View {
                 else { Image(systemName:"arrow.up.right").font(.system(size:12,weight:.medium)).foregroundStyle(.secondary) }
             }.frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
         }.buttonStyle(.plain).disabled(opening != nil)
+            .keySpot("agents.session.\(row.id)",round:13) { open(row) }
             .help(row.threadURL == nil ? tr("Відкрити програму","Open app","Открыть приложение"):tr("Відкрити сеанс","Open session","Открыть сессию"))
     }
     private func open(_ row:AgentLiveSession) {

@@ -3,7 +3,7 @@ import AppKit
 final class StudioTextView:NSTextView {
     var end:(Bool)->Void = { _ in }
     override func keyDown(with event:NSEvent) {
-        if event.keyCode == 53 { end(false);return }
+        if event.keyCode == 53 { end(true);return }
         if [36,76].contains(event.keyCode),event.modifierFlags.contains(.command) { end(true);return }
         super.keyDown(with:event)
     }
@@ -47,7 +47,9 @@ extension StudioBoardView {
         needsDisplay = true
     }
     func align(_ text:StudioTextView,_ item:StudioLayer) {
-        let frame = viewport.frame(item.box)
+        var box = item.box
+        if abs(sin(item.angle)) > 0.7 { box = .init(x:box.midX-box.height/2,y:box.midY-box.width/2,width:box.height,height:box.width) }
+        let frame = viewport.frame(box)
         let top = max(1,min(frame.minY,bounds.height-55))
         let size = min(76,max(13,item.style.fontSize*viewport.scale))
         text.font = NSFont(name:item.style.font,size:size) ?? .systemFont(ofSize:size,weight:item.style.bold ? .bold:.regular)
@@ -59,10 +61,12 @@ extension StudioBoardView {
     }
     func finish(_ commit:Bool) {
         guard let text = input,var layer = writing else { return }
-        let content = text.string
+        let content = text.string,typing = window?.firstResponder === text
         text.end = { _ in }
         input = nil;writing = nil
         text.removeFromSuperview()
+        // Otherwise the window itself has the keyboard, and no key does anything until the next click.
+        if typing { focus() }
         needsDisplay = true
         guard commit else { return }
         if content.isEmpty {
@@ -71,12 +75,7 @@ extension StudioBoardView {
         }
         guard content.utf8.count <= 100000 else { doc.note(tr("Текст задовгий.","Text is too long.","Слишком длинный текст."));return }
         layer.text = content
-        let style = layer.style
-        let font = NSFont(name:style.font,size:style.fontSize) ?? NSFont.systemFont(ofSize:style.fontSize,weight:style.bold ? .bold:.regular)
-        let pad:CGFloat = style.textFill ? 16:0
-        let rect = (content as NSString).boundingRect(with:.init(width:max(1,layer.box.width-pad),height:50000),
-                                                      options:[.usesLineFragmentOrigin,.usesFontLeading],attributes:[.font:font])
-        layer.box.size.height = max(layer.box.height,ceil(rect.height)+pad+4)
+        layer.box.size.height = max(layer.box.height,layer.textHeight)
         let added = insertText
         doc.mutate { page in
             if added { page.layers.append(layer) }
@@ -113,8 +112,9 @@ extension StudioBoardView {
             switch event.keyCode {
             case 1: doc.command(shift ? .project:.save)
             case 8:
+                // The picture always goes to the clipboard. ⌘V in this editor still means the selected layers.
                 if !shift && !doc.selection.isEmpty { doc.copyLayers() }
-                else { doc.command(.copy) }
+                doc.command(.copy)
             case 7: doc.copyLayers();doc.delete()
             case 9:
                 if !shift && doc.canPasteLayers { doc.pasteLayers() }

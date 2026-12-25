@@ -95,6 +95,8 @@ struct WidgetEmojiPanel: View {
                             .buttonStyle(DockPressStyle()).help(c.unicodeScalars.first?.properties.name ?? "")
                     }
                 }
+            }.overlay {
+                if filtered.isEmpty { Text(tr("Нічого не знайдено","Nothing found","Ничего не найдено")).font(.callout).foregroundStyle(.secondary) }
             }
             HStack {
                 Button(tr("Усі символи macOS…","All macOS characters…")) { close(); NSApp.orderFrontCharacterPalette(nil) }
@@ -157,7 +159,7 @@ struct DockPictureTile: View {
     @State private var image:NSImage?
     var body:some View {
         Group {
-            if let image { Image(nsImage:image).resizable().scaledToFill() }
+            if let image { Image(nsImage:image).filling() }
             else { Image(systemName:"photo") }
         }.frame(maxWidth:.infinity).frame(height:72).clipShape(RoundedRectangle(cornerRadius:9))
             .task(id:shot.id) {

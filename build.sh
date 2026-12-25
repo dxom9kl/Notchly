@@ -5,7 +5,7 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
 APP="${1:-$BUILD/Notchly.app}"
 DEST="$APP/Contents"
-mkdir -p "$DEST/MacOS" "$DEST/Resources" "$DEST/Frameworks"
+mkdir -p "$DEST/MacOS" "$DEST/Resources" "$DEST/Frameworks" "$DEST/Helpers"
 # Verify the pinned distribution before extracting the framework and release tools.
 archive="$BUILD/Sparkle-2.11.0.tar.xz"
 if [[ ! -f "$archive" ]]; then
@@ -55,6 +55,7 @@ if [[ "${NOTCHLY_PREVIEW:-0}" == 1 ]]; then
 fi
 ARCHS="${ARCHS:-$(uname -m)}"
 parts=()
+helpers=()
 for arch in $ARCHS; do
     case "$arch" in arm64|x86_64) ;; *) echo "Unsupported CPU: $arch" >&2; exit 1 ;; esac
     bash scripts/terminal.sh "$BUILD" "$arch"
@@ -66,7 +67,7 @@ for arch in $ARCHS; do
     part="$BUILD/Notchly-$arch"
     optimization=(-whole-module-optimization)
     if [[ "${GITHUB_ACTIONS:-}" == true && "$arch" == x86_64 ]]; then
-        # The hosted Intel Mac has four cores and a 20 minute job budget.
+        # The hosted Intel Mac has four cores and a 35 minute job budget.
         # Split the frontend work across them and keep -O for every source.
         # Use the same explicit object paths for the compiler batches and linker.
         # Some Swift drivers otherwise produce -2.o files but try to link -1.o.
@@ -86,9 +87,12 @@ PY
         -F "$DEST/Frameworks" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
         -O "${optimization[@]}" -module-name Notchly Sources/*.swift -o "$part"
     parts+=("$part")
+    swiftc -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" -O Helpers/DockTile.swift -o "$BUILD/DockTile-$arch"
+    helpers+=("$BUILD/DockTile-$arch")
 done
 lipo -create "${parts[@]}" -output "$DEST/MacOS/Notchly"
-chmod +x "$DEST/MacOS/Notchly"
+lipo -create "${helpers[@]}" -output "$DEST/Helpers/NotchlyDockTile"
+chmod +x "$DEST/MacOS/Notchly" "$DEST/Helpers/NotchlyDockTile"
 # Builds with the same certificate are one app to macOS, so an update keeps the permissions that people gave.
 # Only the maintainer has the certificate. Every other build is signed ad hoc.
 identity=""
@@ -98,6 +102,8 @@ fi
 # Clear metadata last. File Provider can tag nested Sparkle apps and XPC services too.
 chflags -R nohidden "$APP"
 xattr -rd com.apple.FinderInfo "$APP" 2>/dev/null || true
+# Plug-ins of other apps run in the helper. With a name of its own it has none of the permissions that people gave Notchly.
+codesign --force --sign "${identity:--}" --identifier ua.obriy.notch.docktile "$DEST/Helpers/NotchlyDockTile"
 codesign --force --sign "${identity:--}" "$APP"
 codesign --verify --all-architectures --deep --strict "$APP"
 echo "$APP"

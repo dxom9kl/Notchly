@@ -139,6 +139,6 @@ struct LocalWidgetPanel:View {
                     Button(tr("Відкрити налаштування","Open settings","Открыть настройки"),action:configure)
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
             }
-        }
+        }.padding(14)
     }
 }

@@ -61,6 +61,8 @@ struct FilmOpened {
     let camera:FilmSource?
     var project:FilmProject
     var fresh = false
+    /// The project that was opened. Its changes belong into it and not to the film.
+    var file:URL?
     var missingCamera:Bool { project.camera != nil && camera == nil }
     var job:FilmJob { FilmJob(source:source,camera:camera,signals:project.signals,edit:project.edit,profile:project.export) }
 }
@@ -87,8 +89,8 @@ actor FilmStore {
         let digest = SHA256.hash(data:Data(file.standardizedFileURL.path.utf8)).map { String(format:"%02x",$0) }.joined()
         return try folder("Projects").appendingPathComponent(digest+"."+FilmProject.ext)
     }
-    func save(_ project:FilmProject,source:URL,revision:Int) throws {
-        let file = try path(source)
+    func save(_ project:FilmProject,source:URL,revision:Int,file opened:URL? = nil) throws {
+        let file = try opened ?? path(source)
         guard revision >= (latest[file] ?? 0) else { return }
         try Task.checkCancellation()
         try project.write(file)
@@ -99,7 +101,7 @@ actor FilmStore {
         latest[file] = nil
         try? files.removeItem(at:file)
     }
-    func recentRevision(_ source:URL) -> Int { (try? path(source)).flatMap { latest[$0] } ?? 0 }
+    func recentRevision(_ source:URL,file:URL? = nil) -> Int { (try? file ?? path(source)).flatMap { latest[$0] } ?? 0 }
 
     func create(_ raw:FilmRaw,format:FilmContainer,fps:Int? = nil,edit:(inout FilmEdit)->Void) async throws -> FilmOpened {
         let source = try await FilmSource.load(raw.url)
@@ -126,7 +128,9 @@ actor FilmStore {
         var fresh = false
         if standalone {
             project = try FilmProject.read(file)
-            guard let url = original ?? local(file,name:project.name),
+            // A recording stays in the folder of Notchly, wherever its project goes.
+            let recordings = root.appendingPathComponent("Recordings/"+file.lastPathComponent)
+            guard let url = original ?? local(file,name:project.name) ?? local(recordings,name:project.name),
                   let movie = try? await FilmSource.load(url),project.accepts(movie) else { throw FilmError.source }
             source = movie
             project.name = movie.url.lastPathComponent
@@ -140,10 +144,14 @@ actor FilmStore {
         if let name = project.camera,let file = local(source.url,name:name) {
             secondary = try? await FilmSource.load(file)
         }
-        return .init(source:source,camera:secondary,project:project,fresh:fresh)
+        return .init(source:source,camera:secondary,project:project,fresh:fresh,file:standalone ? file.standardizedFileURL:nil)
     }
-    func scratch(_ ext:String) throws -> URL {
-        try folder("Exports").appendingPathComponent(UUID().uuidString+"."+ext)
+    /// People see the name when they paste or send the file, so it gets a folder of its own.
+    func scratch(_ ext:String,stem:String? = nil) throws -> URL {
+        trimTemporary()
+        let id = UUID().uuidString
+        guard let stem else { return try folder("Exports").appendingPathComponent(id+"."+ext) }
+        return try folder("Exports/"+id).appendingPathComponent(stem+"."+ext)
     }
     func trimTemporary(before date:Date = .now.addingTimeInterval(-86400)) {
         guard let dir = try? folder("Exports"),
@@ -151,9 +159,8 @@ actor FilmStore {
                                                            options:.skipsHiddenFiles) else { return }
         for file in paths {
             guard UUID(uuidString:file.deletingPathExtension().lastPathComponent) != nil,
-                  ["mp4","gif"].contains(file.pathExtension),
-                  let meta = try? file.resourceValues(forKeys:[.contentModificationDateKey,.isRegularFileKey,.isSymbolicLinkKey]),
-                  meta.isRegularFile == true,meta.isSymbolicLink != true,(meta.contentModificationDate ?? .distantFuture) < date else { continue }
+                  let meta = try? file.resourceValues(forKeys:[.contentModificationDateKey,.isDirectoryKey,.isSymbolicLinkKey]),
+                  meta.isDirectory == true || ["mp4","gif"].contains(file.pathExtension),meta.isSymbolicLink != true,(meta.contentModificationDate ?? .distantFuture) < date else { continue }
             try? files.removeItem(at:file)
         }
     }

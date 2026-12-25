@@ -95,7 +95,7 @@ final class FilmDocument:ObservableObject {
         let s = profile.unscaled(source.size,edit)
         return FilmExport.sides.filter { CGFloat($0) < max(s.width,s.height) }
     }
-    var filename:String { source.url.deletingPathExtension().lastPathComponent }
+    var filename:String { (original.file ?? source.url).deletingPathExtension().lastPathComponent }
     var snap:Double { min(duration,1/max(1,source.fps)) }
     var step:Double { min(duration,max(0.01,snap)) }
     var pending:Bool { dirty || busy }
@@ -176,7 +176,9 @@ final class FilmDocument:ObservableObject {
     func select(_ item:FilmBlock,jump:Bool = true) {
         cropMode(false)
         pane = .clip;selected = item.id
-        if jump && (transport.time <= item.start || transport.time >= item.end) {
+        // What is visible at once needs no jump, so the next block can begin at the same moment.
+        let fades = !item.effect.changesTime && item.fade > 0
+        if jump && (transport.time < item.start || transport.time >= item.end || fades && transport.time == item.start) {
             transport.seek(item.start+min(item.length*0.5,max(item.fade,0.15)))
         }
     }
@@ -247,7 +249,7 @@ final class FilmDocument:ObservableObject {
         guard dirty else { return true }
         let version = revision
         do {
-            try await delivery.store.save(current.project,source:source.url,revision:version)
+            try await delivery.store.save(current.project,source:source.url,revision:version,file:original.file)
             if version == revision { dirty = false }
             return true
         } catch is CancellationError { return false }

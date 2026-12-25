@@ -18,9 +18,12 @@ struct DockHero: View {
     var body: some View {
         ZStack(alignment:.topLeading) {
             Color(dock:0x11162c)
-            gradient
-            Circle().fill(LinearGradient(colors:[Color.white.opacity(0.15),.clear],startPoint:.topLeading,endPoint:.bottom))
-                .frame(width:320,height:320).offset(x:137,y:18)
+            // The circle is bigger than the card. As a part of the stack it made everything as high as itself:
+            // the title was cut off, and what nobody saw covered the buttons above.
+            gradient.overlay(alignment:.topLeading) {
+                Circle().fill(LinearGradient(colors:[Color.white.opacity(0.15),.clear],startPoint:.topLeading,endPoint:.bottom))
+                    .frame(width:320,height:320).offset(x:137,y:18)
+            }.allowsHitTesting(false)
             VStack(spacing:0) {
                 HStack {
                     Image(systemName:p.symbol)
@@ -34,28 +37,32 @@ struct DockHero: View {
                 Spacer()
             }
         }.frame(height:140)
-            .clipShape(RoundedRectangle(cornerRadius:19,style:.continuous))
+            .clipShape(RoundedRectangle(cornerRadius:19,style:.continuous)).contentShape(Rectangle())
             .overlay(RoundedRectangle(cornerRadius:19).strokeBorder(.white.opacity(0.12)))
             .onHover { over = $0 }.animation(reduce ? nil:.easeInOut(duration:0.22),value:theme)
+    }
+    /// Wide widgets keep their width, so there is room for fewer of them.
+    static func fitting(_ slots:[DockSlot],in width:CGFloat) -> [DockSlot] {
+        var room = width
+        return Array(slots.prefix { room -= 44*max(1,$0.width)+6; return room >= 0 })
     }
     private var samples: some View {
         GeometryReader { proxy in
             let s = store.slots(p,catalog:hub.apps,originals:originals).filter { !$0.divider }
-            let count = max(1,Int((proxy.size.width-50)/50))
-            let sample = Array(s.prefix(count))
+            let sample = Self.fitting(s,in:proxy.size.width-50)
             HStack(spacing:6) {
                 ForEach(sample) { slot in
                     if slot.role == .workspace {
                         Image(systemName:p.symbol).font(.system(size:23,weight:.medium)).frame(width:44,height:44)
                     } else if let entry = slot.entry, let w = entry.widget {
-                        DockWidgetTile(hub:hub,entry:entry,widget:w,theme:theme,size:CGSize(width:44,height:44),live:false,sample:true)
-                            .frame(width:44,height:44)
+                        DockWidgetTile(hub:hub,entry:entry,widget:w,theme:theme,size:CGSize(width:44*max(1,slot.width),height:44),live:false,sample:true)
+                            .frame(width:44*max(1,slot.width),height:44)
                     } else {
                         DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,
                                    style:originals ? .original:p.style(for:theme),side:44,foreground:theme.foreground,stamp:slot.stamp)
                     }
                 }
-            }.padding(10).foregroundStyle(theme.foreground)
+            }.padding(10).foregroundStyle(theme.plateInk)
             .background { DockSurface(theme:theme,animate:over && !store.batterySaver,backdrop:false) }
             .shadow(color:.black.opacity(0.32),radius:7,y:5)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -88,14 +95,14 @@ struct DockWorkshop: SettingsPart {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { originals.toggle() }
             Button { store.icons.undo(store) } label: { Image(systemName:"arrow.uturn.backward") }
-                .disabled(!store.icons.canUndo).help(tr("Скасувати зміну","Undo style"))
+                .disabled(!store.icons.canUndo(profile)).help(tr("Скасувати зміну","Undo style"))
         }
         DockHero(hub:hub,store:store,originals:originals)
         HStack(spacing:10) {
             Picker("",selection:$page) {
                 Text(tr("Набори","Sets","Наборы")).tag(0)
                 Text(tr("Програми","Apps","Приложения")).tag(1)
-            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:242)
+            }.labelsHidden().pickerStyle(.segmented).frame(maxWidth:242,alignment:.leading)
             Spacer(minLength:8)
             if editingName,let pack = current {
                 TextField("",text:$rename).focused($focus).frame(maxWidth:200).textFieldStyle(.roundedBorder)
@@ -118,7 +125,7 @@ struct DockWorkshop: SettingsPart {
         } message: { item in
             Text(item.name+" · "+tr("Усі простори повернуться до базового стилю.","Workspaces using this set will return to its base style.","Все разделы с этим набором вернутся к базовому стилю."))
         }
-        if let fault = store.icons.fault { Text(fault).font(.callout).foregroundStyle(.orange) }
+        if let fault = store.message ?? store.icons.fault { Text(fault).font(.callout).foregroundStyle(.orange) }
         if page == 0 { sets }
         else { IconGrid(store:store,apps:hub.apps,selected:$appPath,originals:originals) }
     }
@@ -140,7 +147,8 @@ struct DockWorkshop: SettingsPart {
         Menu {
             Button(tr("Новий набір","New icon pack","Новый набор")) {
                 store.icons.edit(store) { shelf,p in try shelf.duplicate(&p,empty:true) }
-                if let current { start(current) }
+                // Only after the field has closed for the change of the pack.
+                if let current { DispatchQueue.main.async { start(current) } }
             }
             Button(tr("Дублювати","Duplicate","Создать копию")) {
                 store.icons.edit(store) { shelf,p in try shelf.duplicate(&p) }
@@ -181,7 +189,7 @@ struct DockWorkshop: SettingsPart {
                 VStack(spacing:6) {
                     Image(systemName:"plus").font(.system(size:19,weight:.medium)).frame(height:52)
                     Text(tr("Новий набір","New icon pack","Новый набор")).font(.system(size:12))
-                }.frame(maxWidth:.infinity).padding(5)
+                }.frame(maxWidth:.infinity).padding(5).contentShape(Rectangle())
                     .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.secondary.opacity(0.38),style:StrokeStyle(lineWidth:1,dash:[4,3])))
             }.buttonStyle(DockPressStyle()).foregroundStyle(.secondary)
         }

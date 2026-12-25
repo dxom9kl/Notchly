@@ -7,7 +7,7 @@ struct WorkspacePicker: View {
     var body: some View {
         Picker(tr("Простір","Workspace"),selection:$store.options.selected) {
             ForEach(store.options.profiles) { p in Label(p.name,systemImage:p.symbol).tag(p.id) }
-        }.labelsHidden().fixedSize().onChange(of:store.options.selected) { _,_ in
+        }.labelsHidden().layoutPriority(1).onChange(of:store.options.selected) { _,_ in
             if !store.options.active.items.contains(where:{ $0.id == store.editing }) { store.editing = nil }
         }
     }
@@ -25,7 +25,6 @@ struct DockSettings: SettingsPart {
     @State private var replaceDock = false
     @State private var renaming = false
     @State private var choosingApps = false
-    @State private var removing = false
     @StateObject private var listener = KeyListener()
     @State private var name = ""
     @State private var screens = NSScreen.screens
@@ -65,9 +64,16 @@ struct DockSettings: SettingsPart {
                         if hide { replaceDock = true }
                         else { store.options.setFlag("dock.system",false) }
                     }),
-                    tr("До вимкнення панелі або виходу з Notchly. Після перезапуску ввімкни вручну.",
-                       "Until you turn off the bar or quit Notchly. Turn it on manually after relaunch.",
-                       "До отключения панели или выхода из Notchly. После перезапуска включи вручную."))
+                    tr("До вимкнення панелі або виходу з Notchly.",
+                       "Until you turn off the bar or quit Notchly.",
+                       "До отключения панели или выхода из Notchly."))
+                if store.options.flag("dock.system") {
+                    divider
+                    toggle(tr("Ховати й після перезапуску","Hide it again after a restart","Скрывать и после перезапуска"),store.flagBinding("dock.system.keep"),
+                           tr("Якщо Notchly закрилась аварійно, системний Dock лишиться на місці.",
+                              "If Notchly quit unexpectedly, the macOS Dock stays in place.",
+                              "Если Notchly закрылась аварийно, системный Dock останется на месте."))
+                }
             }
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }
@@ -76,14 +82,15 @@ struct DockSettings: SettingsPart {
             Button(tr("Скасувати","Cancel","Отмена"),role:.cancel) {}
             Button(tr("Сховати","Hide","Скрыть")) { store.options.setFlag("dock.system",true) }
         } message: {
-            Text(tr("Notchly тимчасово змінить автоприховування та затримку й перезапустить Dock. Закріплені програми залишаться.",
-                    "Notchly temporarily changes auto-hide and its delay, then restarts the macOS Dock. Pinned apps stay in place.",
-                    "Notchly временно изменит автоскрытие и задержку появления, затем перезапустит системный Dock. Закреплённые приложения останутся на месте."))
+            Text(tr("Notchly тимчасово змінить автоприховування, затримку й розмір значків, а потім перезапустить Dock. Закріплені програми залишаться на місці.",
+                    "Notchly temporarily changes auto-hide, its delay and the icon size, then restarts the macOS Dock. Pinned apps stay in place.",
+                    "Notchly временно изменит автоскрытие, задержку появления и размер значков, затем перезапустит системный Dock. Закреплённые приложения останутся на месте."))
         }
     }
 
     @ViewBuilder private var workspaces:some View {
         DockHero(hub:hub,store:store)
+        if let message = store.message { Text(message).font(.callout).foregroundStyle(.orange) }
         heading(tr("Робочий простір","Workspace"))
         group {
             workspaceControls
@@ -158,13 +165,7 @@ struct DockSettings: SettingsPart {
             if profile.items.isEmpty {
                 Text(tr("Перетягни сюди файли або додай віджет.","Drop files here or add a widget."))
                     .font(.callout).foregroundStyle(.secondary).frame(maxWidth:.infinity).frame(height:66)
-            } else {
-                LazyVGrid(columns:[.init(.adaptive(minimum:66,maximum:85),spacing:5)],alignment:.leading,spacing:6) {
-                    ForEach(profile.items) { item in
-                        DockSettingsTile(store:store,item:item,profile:selected)
-                    }
-                }
-            }
+            } else { DockItemsGrid(store:store,profile:profile) }
             HStack(spacing:8) {
                 Button { choosingApps = true } label: { Label(tr("Програми","Apps"),systemImage:"plus") }
                     .sheet(isPresented:$choosingApps) { DockAppsPicker(store:store,apps:hub.apps,profile:selected) }
@@ -192,18 +193,6 @@ struct DockSettings: SettingsPart {
                 Spacer()
                 Button(tr("Теми","Themes")) { hub.settingsPage = .dockThemes }
             }
-            HStack {
-                Text(tr("Перетягни, щоб змінити порядок. Натисни для налаштування.",
-                        "Drag to reorder. Click an item to edit it.")).foregroundStyle(.secondary).font(.caption)
-                Spacer()
-                Label(tr("Прибрати з Dock","Remove from Dock"),systemImage:"minus.circle")
-                    .font(.caption.weight(.medium)).foregroundStyle(removing ? .red:.secondary)
-                    .padding(.horizontal,10).frame(height:27)
-                    .background((removing ? Color.red:Color.primary).opacity(removing ? 0.18:0.04),in:Capsule())
-                    .onDrop(of:[DockTransfer.local],isTargeted:$removing) { providers in
-                        DockTransfer.remove(providers,store:store,profile:selected)
-                    }
-            }
         }.padding(.vertical,11)
             .background(.tint.opacity(overDrop ? 0.1:0),in:RoundedRectangle(cornerRadius:12))
             .onDrop(of:DockTransfer.accepted,isTargeted:$overDrop) { providers in
@@ -227,7 +216,18 @@ struct DockSettings: SettingsPart {
             divider
             row(tr("Максимальна довжина","Maximum length")) { DockSlider(value:$store.options.length,range:0.35...1) }
             divider
-            row(tr("Збільшення","Magnification")) { DockSlider(value:$store.options.magnification,range:0...1) }
+            row(tr("Коли наводиш на іконку","When you point at an icon","При наведении на значок")) {
+                Picker("",selection:$store.options.hovering) {
+                    Text(tr("Вимкнено","Off")).tag(DockHover?.none)
+                    ForEach(DockHover.allCases,id:\.self) { Text($0.title).tag(Optional($0)) }
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
+            }
+            if store.options.hovering != nil {
+                divider
+                row(store.options.hover == .wave ? tr("Висота хвилі","Height of the wave","Высота волны"):tr("Збільшення","Magnification")) {
+                    DockSlider(value:$store.options.magnification,range:0.05...1)
+                }
+            }
             divider
             toggle(tr("Автоматично ховати","Auto-hide"),$store.options.autoHide)
             if store.options.autoHide {
@@ -372,47 +372,6 @@ private struct DockDisplayOptions: View {
     }
 }
 
-private struct DockSettingsTile: View {
-    @ObservedObject var store: DockStore
-    let item: DockEntry
-    let profile: UUID
-    @State private var targeted = false
-    @State private var image: NSImage?
-    var body: some View {
-        Button { store.editing = store.editing == item.id ? nil:item.id } label: {
-            VStack(spacing:3) {
-                Group {
-                    if item.kind == .application {
-                        let p = store.options.profiles.first { $0.id == profile } ?? store.options.active
-                        let stamp = store.icons.stamp(item.value,profile:p)
-                        DockAppArt(name:item.label,image:store.icons.photo(stamp) ?? image,glyph:item.glyph,
-                                   style:p.style(for:p.theme),side:33,stamp:stamp)
-                    } else if let image { Image(nsImage:image).resizable().scaledToFit() }
-                    else { Image(systemName:item.glyph).font(.system(size:20,weight:.medium)).symbolRenderingMode(.hierarchical) }
-                }.frame(width:33,height:33)
-                Text(item.label).font(.system(size:10,weight:.medium)).lineLimit(1).truncationMode(.middle)
-            }
-            .frame(maxWidth:.infinity).frame(height:61)
-            .background((targeted || store.editing == item.id ? Color.accentColor:Color.primary).opacity(targeted ? 0.25:store.editing == item.id ? 0.15:0.043),in:RoundedRectangle(cornerRadius:11))
-            .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(.tint.opacity(targeted || store.editing == item.id ? 0.7:0)))
-        }.buttonStyle(DockPressStyle())
-            .onDrag { DockTransfer.provider(item,profile:profile) }
-            .onDrop(of:DockTransfer.accepted,isTargeted:$targeted) { DockTransfer.receive($0,store:store,profile:profile,before:item.id) }
-            .contextMenu {
-                Button(tr("Прибрати з Dock","Remove from Dock")) { store.changeProfile(profile) { $0.items.removeAll { $0.id == item.id } } }
-            }.help(item.label)
-            .task(id:store.options.customIcons[item.value] ?? item.value) {
-                guard let url = item.url, url.isFileURL else { return }
-                let path = store.options.customIcons[item.value]
-                let art = await Task.detached(priority:.utility) {
-                    if let path,let custom = NSImage(contentsOfFile:path) { return AppCatalog.drawn(custom) }
-                    return AppCatalog.picture(url.path)
-                }.value
-                if !Task.isCancelled { image = art }
-            }
-    }
-}
-
 struct DockEntryEditor: SettingsPart {
     @ObservedObject var store: DockStore
     let profile: UUID
@@ -466,7 +425,7 @@ struct DockEntryEditor: SettingsPart {
             }
             if let widget = entry.widget {
                 divider
-                row(tr("Ширина віджета","Widget width")) { DockSlider(value:field(\.width),range:0.75...2.25) }
+                row(tr("Ширина віджета","Widget width")) { DockSlider(value:field(\.width),range:0.75...max(1,min(2,4/widget.span))) }
                 DockWidgetConfiguration(store:store,entry:entry,profile:profile,widget:widget)
             }
         }
@@ -502,11 +461,11 @@ struct DockTour: View {
              tr("Перетягуй значки, щоб змінити їх порядок. Клік правою кнопкою відкриває швидкі дії.",
                 "Drag icons to reorder them. Right-click any item for quick actions.")),
             ("rectangle.on.rectangle",tr("Вікна під рукою","Open windows"),
-             tr("Увімкни ⌥Tab у розділі «Вікна». Утримуй ⌥ та натискай Tab. Відпусти ⌥ для переходу.",
-                "Enable ⌥Tab in Windows, then hold Option and tap Tab to browse. Release Option to switch.")),
+             tr("Увімкни ⌥Tab у розділі «Перемикач вікон». Утримуй ⌥ та натискай Tab. Відпусти ⌥ для переходу.",
+                "Enable ⌥Tab in Window switcher, then hold Option and tap Tab to browse. Release Option to switch.")),
             ("bell.badge",tr("Вгорі або внизу","Top or bottom"),
-             tr("У розділі «Сповіщення» окремо вибери край екрана для звуку, яскравості та агентів.",
-                "In Popups, choose where volume, brightness and agent activity appear independently.")),
+             tr("У розділі «Індикатори» окремо вибери край екрана для звуку, яскравості та агентів.",
+                "In Live Activities, choose where volume, brightness and agent activity appear independently.")),
             ("viewfinder",tr("Знімки та відео","Capture and edit","Снимки и видео"),
              tr("Вибери захоплення в меню Notchly або Dock. Для знімка вікна клацни його, для області потягни мишкою.",
                 "Choose capture in the Notchly menu or Dock. Click a window or drag an area. Choose Studio to edit later.",
@@ -534,7 +493,7 @@ struct DockTour: View {
                         DockFriend(kind:.hamster,time:0,side:50,curious:true,step:false)
                     } else {
                         Image(systemName:cards[page].0).font(.system(size:35,weight:.medium))
-                            .foregroundStyle(store.options.active.theme.foreground)
+                            .foregroundStyle(store.options.active.theme.plateInk)
                     }
                 }
             }.frame(height:151).clipShape(.rect(cornerRadius:20)).environment(\.colorScheme,.dark)

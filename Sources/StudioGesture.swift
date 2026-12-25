@@ -102,6 +102,11 @@ struct StudioGesture {
             mode = .create
             var draft = StudioLayer(tool,.init(origin:start,size:.zero),style:style)
             if tool == .stamp { draft.text = stamp }
+            // Letters stand upright for whoever looks at a turned or mirrored picture.
+            if [.text,.number,.stamp].contains(tool) {
+                draft.angle = -CGFloat(page.turns)*CGFloat.pi/2
+                draft.unmirrorX = page.flipX;draft.unmirrorY = page.flipY
+            }
             if tool == .number { draft.number = min(3999,max(1,number ?? page.nextNumber)) }
             if tool.path { draft.points = [start];draft.pressures = [min(1,max(0,pressure))] }
             seed = draft
@@ -202,14 +207,19 @@ struct StudioGesture {
                 let center = layer.tool == .number ? start:p
                 layer.box = .init(x:center.x-d/2,y:center.y-d/2,width:d,height:d)
                 if layer.tool == .number,changed || layer.style.pointer {
-                    layer.focus = changed ? endpoint:CGPoint(x:start.x+d*1.1,y:start.y+d*0.86)
+                    let tail = changed ? endpoint:CGPoint(x:start.x+d*1.1,y:start.y+d*0.86)
+                    layer.focus = layer.angle == 0 ? tail:tail.studioRotated(around:center,radians:-layer.angle)
                     layer.style.pointer = true
                 }
                 if layer.tool == .lens { layer.focus = start }
             case .text:
-                layer.box = changed ? CGRect.studioBox(start,p):CGRect(origin:start,size:.init(width:9*style.fontSize,height:1.55*style.fontSize))
-                layer.box.size.width = max(2*style.fontSize,layer.box.width)
-                layer.box.size.height = max(1.4*style.fontSize,layer.box.height)
+                // Counted the way people see it, because the picture may be turned.
+                let map = page.map,a = map.output(start)
+                var seen = changed ? CGRect.studioBox(a,map.output(p)):CGRect(origin:a,size:.init(width:9*style.fontSize,height:1.55*style.fontSize))
+                seen.size.width = max(2*style.fontSize,seen.width)
+                seen.size.height = max(1.4*style.fontSize,seen.height)
+                let mid = map.source(.init(x:seen.midX,y:seen.midY))
+                layer.box = .init(x:mid.x-seen.width/2,y:mid.y-seen.height/2,width:seen.width,height:seen.height)
             default:
                 layer.box = CGRect.studioBox(start,p,aspect:shift ? 1:nil)
             }

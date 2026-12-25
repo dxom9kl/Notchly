@@ -166,6 +166,8 @@ final class CloudDesk:ObservableObject {
     func approve() {
         guard phase == .review,work == nil,let id = generation,let draft else { return }
         guard options == draft.settings else { failed(CloudError.changed,id);return }
+        // Upload is a clear wish, so the saved credentials may be read now.
+        if !unlocked { unlock() }
         guard unlocked else { failed(CloudError.credentials,id);return }
         let transfer = CloudTransfer(file:draft.file,options:options,auth:auth)
         do { try transfer.validate() }

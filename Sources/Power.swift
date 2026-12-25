@@ -93,7 +93,11 @@ final class Power: ObservableObject {
     private var needed:Bool { !suspended && (enabled || inDock) }
     private var notification:CFRunLoopSource?
 
+    /// The display fell asleep while the Mac ran on its battery. A charger that is there afterwards is news.
+    private var sleptOnBattery = false
+
     private func sync() {
+        if suspended { sleptOnBattery = enabled && battery?.onAC == false }
         unplugging?.cancel()
         unplugging = nil
         if !enabled || suspended { following?.cancel();following = nil }
@@ -106,6 +110,10 @@ final class Power: ObservableObject {
         if battery != value { battery = value }
         // A charger already present when an observer starts is not news.
         let connected = enabled && value?.onAC == true ? value:nil
+        if sleptOnBattery, !suspended {
+            sleptOnBattery = false
+            if connected != nil { return changed() }
+        }
         if state != connected { state = connected }
     }
 

@@ -137,6 +137,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     func removeReference(_ url:URL) { removeReferences([url]) }
     func removeReferences(_ urls:Set<URL>) {
         let paths = Set(urls.map(\.path))
+        trashPasted(items.filter { paths.contains($0.path) })
         items.removeAll { paths.contains($0.path) }
         selected.formIntersection(items)
         if let anchor, !items.contains(anchor) { self.anchor = nil }
@@ -144,10 +145,15 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         save()
     }
 
-    fileprivate func removeSelected() {
-        for url in selected where url.deletingLastPathComponent().path == Self.pastedFolder.path {
+    /// Pictures that were pasted here have no other place, so they go to the Trash with their card.
+    private func trashPasted(_ urls: some Sequence<URL>) {
+        for url in urls where url.deletingLastPathComponent().path == Self.pastedFolder.path {
             try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
         }
+    }
+
+    fileprivate func removeSelected() {
+        trashPasted(selected)
         downloads.removeAll { path in selected.contains { $0.path == path } }
         items.removeAll(where: selected.contains)
         selected = []

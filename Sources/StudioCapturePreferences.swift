@@ -69,7 +69,7 @@ extension StudioSettings {
         group {
             HStack {
                 ForEach([StudioCommand.recordArea,.recordScreen,.gif]) { action in
-                    Button { center.perform(action) } label:{
+                    Button { start(action) } label:{
                         Label(action.title,systemImage:action.symbol).frame(maxWidth:.infinity).lineLimit(1).minimumScaleFactor(0.75)
                     }
                 }

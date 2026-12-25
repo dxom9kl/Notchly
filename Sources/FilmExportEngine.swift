@@ -149,28 +149,68 @@ final class FilmFrameStream {
         let face = try camera?.picture(at:t)
         return (photo,face,t)
     }
+    /// ImageIO keeps every picture until a GIF is complete, for a whole display 900 MB per second of film.
+    /// So it writes a few at a time, and their blocks go into one file.
     func gif(to url:URL,progress:(Double)->Void) throws {
-        guard let dest = CGImageDestinationCreateWithURL(url as CFURL,UTType.gif.identifier as CFString,frames,nil) else { throw FilmError.output }
-        CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+        guard FileManager.default.createFile(atPath:url.path,contents:nil) else { throw FilmError.output }
+        let file = try FileHandle(forWritingTo:url)
+        defer { try? file.close() }
+        let portion = max(1,min(16,Int(24_000_000/(renderer.output.width*renderer.output.height))))
         var elapsed = 0
-        for i in 0..<frames {
+        for first in stride(from:0,to:frames,by:portion) {
+            let last = min(frames,first+portion)
             try autoreleasepool {
-                let (source,face,t) = try frame(i)
-                guard let image = renderer.image(source,camera:face,at:t) else { throw FilmError.format }
-                // GIF stores integer hundredths. Distribute rounding instead
-                // of accumulating e.g. a 5% timing error for 15 fps.
-                let until = min(timeline.duration,Double(i+1)/Double(fps))
-                let end = max(elapsed+2,Int((until*100).rounded()))
-                let delay = Double(end-elapsed)/100
-                elapsed = end
-                let options = [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFDelayTime:delay,
-                                                               kCGImagePropertyGIFUnclampedDelayTime:delay]]
-                CGImageDestinationAddImage(dest,image,options as CFDictionary)
+                let part = NSMutableData()
+                guard let dest = CGImageDestinationCreateWithData(part,UTType.gif.identifier as CFString,last-first,nil) else { throw FilmError.output }
+                CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
+                for i in first..<last {
+                    let (source,face,t) = try frame(i)
+                    guard let image = renderer.image(source,camera:face,at:t) else { throw FilmError.format }
+                    // GIF stores integer hundredths. Distribute rounding instead
+                    // of accumulating e.g. a 5% timing error for 15 fps.
+                    let until = min(timeline.duration,Double(i+1)/Double(fps))
+                    let end = max(elapsed+2,Int((until*100).rounded()))
+                    let delay = Double(end-elapsed)/100
+                    elapsed = end
+                    let options = [kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFDelayTime:delay,
+                                                                   kCGImagePropertyGIFUnclampedDelayTime:delay]]
+                    CGImageDestinationAddImage(dest,image,options as CFDictionary)
+                }
+                guard CGImageDestinationFinalize(dest),let blocks = Self.blocks(part as Data,first:first == 0) else { throw FilmError.output }
+                try file.write(contentsOf:blocks)
             }
-            if i%max(1,fps/10) == 0 { progress(0.94*Double(i+1)/Double(frames)) }
+            progress(0.94*Double(last)/Double(frames))
         }
         try Task.checkCancellation()
-        guard CGImageDestinationFinalize(dest) else { throw FilmError.output }
+        try file.write(contentsOf:Data([0x3b]))
+    }
+    /// The pictures of a short GIF without its end. Only the first one keeps its head, later pictures take the palette of their own file along.
+    private static func blocks(_ data:Data,first:Bool) -> Data? {
+        let b = [UInt8](data)
+        guard b.count > 13,b.starts(with:Array("GIF8".utf8)) else { return nil }
+        let table = b[10]&0x80 == 0 ? 0:3<<(Int(b[10]&7)+1)
+        func end(_ from:Int) -> Int? {
+            var n = from
+            while n < b.count { let length = Int(b[n]);n += 1+length;if length == 0 { return n } }
+            return nil
+        }
+        guard 13+table < b.count else { return nil }
+        var i = 13+table,out = first ? Data(b[..<i]):Data()
+        while i < b.count {
+            if b[i] == 0x3b { return out }
+            guard i+10 < b.count else { return nil }
+            if b[i] == 0x21,let next = end(i+2) {
+                if first || b[i+1] == 0xf9 { out += b[i..<next] }
+                i = next
+            } else if b[i] == 0x2c {
+                let own = b[i+9]&0x80 == 0 ? 0:3<<(Int(b[i+9]&7)+1)
+                guard let next = end(i+11+own) else { return nil }
+                if first || own > 0 { out += b[i..<next] }
+                else { out += b[i..<i+9];out.append(b[i+9]&0x60|0x80|b[10]&7);out += b[13..<13+table];out += b[i+10..<next] }
+                i = next
+            } else { return nil }
+        }
+        return nil
     }
     func mp4(to url:URL,audio:FilmSound?,progress:(Double)->Void) async throws {
         let writer = try AVAssetWriter(outputURL:url,fileType:.mp4)

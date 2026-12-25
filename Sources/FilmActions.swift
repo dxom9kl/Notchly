@@ -18,7 +18,9 @@ extension FilmDocument {
     func projectCopy() {
         guard !busy else { return }
         let value = current.project
-        choose(ext:FilmProject.ext,stem:filename,folder:source.url.deletingLastPathComponent()) { [weak self] url in
+        // Recordings lie in a hidden folder of Notchly. Their projects are found from everywhere.
+        let beside = source.url.deletingLastPathComponent(),hidden = beside.path.hasPrefix(delivery.store.root.path)
+        choose(ext:FilmProject.ext,stem:filename,folder:original.file?.deletingLastPathComponent() ?? (hidden ? delivery.folder:beside)) { [weak self] url in
             guard let self else { return }
             startWork(tr("Збереження проєкту","Saving project","Сохранение проекта")) { doc in
                 try await Task.detached(priority:.utility) { try value.write(url) }.value
@@ -133,7 +135,7 @@ extension FilmDocument {
         startWork(title) { doc in
             let url:URL
             if let destination { url = destination }
-            else { url = try await doc.delivery.store.scratch(render.profile.format.rawValue) }
+            else { url = try await doc.delivery.store.scratch(render.profile.format.rawValue,stem:doc.filename) }
             doc.progress = 0
             let token = doc.workID
             try await render.write(to:url,replace:replace) { [weak doc] portion in

@@ -38,6 +38,26 @@ struct InputGate:Equatable {
     }
 }
 
+/// Lets the keys come back with the next start and after System Settings, but only for people who want that.
+/// After a crash or a forced restart they stay with macOS, because nobody knows whether they were the reason.
+struct InputMemory {
+    private static let wish = "input.systemKeys.keep",held = "input.systemKeys.held"
+    let defaults:UserDefaults
+    var keeps:Bool {
+        get { defaults.bool(forKey:Self.wish) }
+        nonmutating set { defaults.set(newValue,forKey:Self.wish) }
+    }
+    /// Says whether this start may take the keys.
+    func begin() -> Bool {
+        if defaults.bool(forKey:Self.held) {
+            keeps = false
+            note(false)
+        }
+        return keeps
+    }
+    func note(_ open:Bool) { defaults.set(open,forKey:Self.held) }
+}
+
 /// Owns a single event tap. All input is handled off the UI thread. An OS
 /// disable signal is terminal for this instance. Never check AX, talk to the
 /// window server or synchronously dispatch from inside a tap callback.
@@ -122,33 +142,53 @@ final class InputSafety:ObservableObject {
     @Published private(set) var gate = InputGate()
     private var observers = Set<AnyCancellable>()
     private var returnTask:Task<Void,Never>?
+    private var memory:InputMemory?
+    /// The system itself has closed the port. Then only a person opens it again.
+    private var refused = false
+    @Published var keeps = false {
+        didSet { if keeps != oldValue { memory?.keeps = keeps } }
+    }
     var recheck:()->Void = {}
     var onChange:(InputGate)->Void = { _ in }
 
-    private static var settingsRunning:Bool {
-        NSRunningApplication.runningApplications(withBundleIdentifier:settingsIdentifier).contains { !$0.isTerminated }
+    /// Only there can somebody take the permission away, and only while the app is in front. Many people leave it open
+    /// behind everything else for days, and all that time their keys would stay with macOS.
+    private static var settingsInFront:Bool {
+        NSRunningApplication.runningApplications(withBundleIdentifier:settingsIdentifier).contains { !$0.isTerminated && $0.isActive }
     }
 
-    func start() {
+    func start(_ defaults:UserDefaults = .standard) {
         guard observers.isEmpty else { return }
         let workspace = NSWorkspace.shared.notificationCenter
         let center = NotificationCenter.default
         // Deactivate before our guide opens Settings and whenever Settings is
-        // launched independently. Keep both ports closed even if focus moves.
+        // launched or comes to the front. A click on it brings it there before
+        // it can change anything.
         center.publisher(for:Self.willOpenSettings).sink { [weak self] _ in
             self?.pauseForSettings()
         }.store(in:&observers)
+        let leaving = [NSWorkspace.didDeactivateApplicationNotification,NSWorkspace.didHideApplicationNotification,
+                       NSWorkspace.didTerminateApplicationNotification]
         for name in [NSWorkspace.willLaunchApplicationNotification,NSWorkspace.didLaunchApplicationNotification,
-                     NSWorkspace.didActivateApplicationNotification,NSWorkspace.didTerminateApplicationNotification] {
+                     NSWorkspace.didActivateApplicationNotification]+leaving {
             workspace.publisher(for:name).sink { [weak self] note in
                 guard let self,let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                       app.bundleIdentifier == Self.settingsIdentifier else { return }
-                if name == NSWorkspace.didTerminateApplicationNotification { self.resumeLater() }
+                if leaving.contains(name) { self.resumeLater() }
                 else { self.pauseForSettings() }
             }.store(in:&observers)
         }
-        send(.settings(Self.settingsRunning))
+        send(.settings(Self.settingsInFront))
         send(.trusted(AXIsProcessTrusted()))
+        let memory = InputMemory(defaults:defaults)
+        self.memory = memory
+        keeps = memory.begin()
+        resume()
+    }
+    /// Nobody is in System Settings and the permission is there, so a new port is as safe as one that somebody opens by hand.
+    func resume() {
+        guard keeps,!refused,!gate.requested else { return }
+        send(.request(true))
     }
     private func pauseForSettings() {
         send(.settings(true))
@@ -158,25 +198,27 @@ final class InputSafety:ObservableObject {
         returnTask?.cancel()
         returnTask = Task { [weak self] in
             do { try await Task.sleep(for:.milliseconds(875)) } catch { return }
-            guard let self,!Self.settingsRunning else { return }
+            guard let self,!Self.settingsInFront else { return }
             self.check()
         }
     }
     func check() {
-        let running = Self.settingsRunning
-        if running { send(.settings(true)) }
+        let inFront = Self.settingsInFront
+        if inFront { send(.settings(true)) }
         send(.trusted(AXIsProcessTrusted()))
         recheck()
-        if !running { send(.settings(false)) }
+        if !inFront { send(.settings(false));resume() }
     }
     func setEnabled(_ value:Bool) {
-        if value { check() }
+        if value { refused = false;check() } else { keeps = false }
         send(.request(value))
     }
     func send(_ event:InputGate.Signal) {
+        if case .disabled = event { refused = true }
         var next = gate
         next.receive(event)
         guard next != gate else { return }
+        if next.open != gate.open { memory?.note(next.open) }
         gate = next
         onChange(next)
     }

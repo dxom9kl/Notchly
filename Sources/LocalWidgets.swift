@@ -205,7 +205,8 @@ final class LocalWidgets:ObservableObject {
             } catch {
                 guard !Task.isCancelled,self?.epochs[id] == epoch else { return }
                 let issue = (error as? RecipeIssue) ?? .folder
-                if [.invalid,.folder,.large,.description,.version,.changed].contains(issue) {
+                // A folder that is away for a moment, like one on another disk, changes nothing about its contents.
+                if [.invalid,.large,.description,.version,.changed].contains(issue) {
                     self?.change(id) { $0.approval = nil }
                 }
                 self?.readings[id] = .init(issue:issue)

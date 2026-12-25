@@ -73,6 +73,7 @@ struct StudioLibrary:View {
                 VStack(spacing:11) {
                     Image(systemName:"photo.on.rectangle.angled").font(.system(size:38,weight:.regular)).foregroundStyle(.secondary)
                     Text(center.options.limit == 0 ? tr("Історію вимкнено","History off","История выключена"):
+                         !center.records.isEmpty ? tr("Нічого не знайдено","Nothing found","Ничего не найдено"):
                          tr("Перетягни зображення або відео","Drop an image or video here","Перетащи сюда снимок или видео"))
                         .font(.system(size:15,weight:.medium))
                 }.frame(maxWidth:.infinity,maxHeight:.infinity)
@@ -137,7 +138,7 @@ private struct StudioHistoryTile:View {
     let item:StudioRecord
     @State private var preview:CGImage?
     @State private var inside = false
-    private var url:URL? { center.vault.paths.image(item) }
+    private var url:URL? { center.isOriginal(item) ? nil:center.vault.paths.image(item) }
     var body:some View {
         Button { center.openRecord(item) } label:{
             VStack(alignment:.leading,spacing:7) {
@@ -167,8 +168,10 @@ private struct StudioHistoryTile:View {
             }
             .contextMenu {
                 Button(tr("Відкрити","Open")) { center.openRecord(item) }
-                Button(tr("Скопіювати","Copy")) { center.copyRecord(item) }
-                Button(StudioAction.save.title) { center.exportRecord(item) }
+                if !center.isOriginal(item) {
+                    Button(tr("Скопіювати","Copy")) { center.copyRecord(item) }
+                    Button(StudioAction.save.title) { center.exportRecord(item) }
+                }
                 if item.kind == .photo {
                     if center.cloud.active {
                         Button(StudioAction.upload.title) { center.flatRecord(item) { center.cloud.offer(StudioOutput(image:$0,scale:1)) } }

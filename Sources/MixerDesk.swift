@@ -125,7 +125,9 @@ struct MixerPanel:View {
         .onDisappear { desk.display(false) }
     }
     private func control(_ name:String,_ plan:MixerPlan) -> some View {
-        let instance = plan.processes.first.flatMap { NSRunningApplication(processIdentifier:$0.pid) }
+        // The sound of a browser comes from a helper without a name.
+        let instance = NSRunningApplication.runningApplications(withBundleIdentifier:AudioOutputs.normalize(name)).first
+            ?? plan.processes.first.flatMap { NSRunningApplication(processIdentifier:$0.pid) }
         let level = desk.levels[name]
         let title = instance?.localizedName ?? name
         return VStack(alignment:.leading,spacing:8) {

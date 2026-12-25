@@ -79,6 +79,9 @@ struct WidgetTimeTests {
         precondition(UnitFamily.height.convert("-2",from:0,to:1) == nil)
         precondition(UnitFamily.speed.convert("3,6",from:0,to:2) == "1")
         precondition(UnitFamily.length.convert("1,5",from:0,to:2) == "150")
+        // The converter understands what it has written itself.
+        let long = UnitFamily.length.convert("1234.5",from:4,to:0)!
+        precondition(UnitFamily.length.convert(long,from:0,to:4) == 1234.5.formatted(.number.precision(.significantDigits(1...9))),long)
         precondition(UnitFamily.temperature.convert("0",from:0,to:1) == "32")
         precondition(UnitFamily.data.convert("nan",from:0,to:1) == nil)
         precondition(UnitFamily.mass.convert("",from:0,to:1) == nil)

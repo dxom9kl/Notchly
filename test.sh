@@ -6,7 +6,7 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
 only=" $* "
 
-# The hosted Mac job also builds and opens the app within a 20 minute limit.
+# The hosted Mac job also builds and opens the app within a 35 minute limit.
 # Compile up to three binaries at once there. Run every test in the original
 # order so tests using the pasteboard, app services or fixtures stay isolated.
 parallel=1
@@ -52,7 +52,9 @@ run WaveTests Sources/Language.swift Sources/MediaOptions.swift Sources/SoundWav
 run LanguageTests Sources/Language.swift Sources/SectionID.swift
 run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift
 run ClockTests Sources/ClockPhoto.swift
+run DockTileTests Sources/DockTile.swift Sources/SpareIcon.swift
 run DockTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift
+run DockCarryTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift Sources/DockCarry.swift
 run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
 run MonitorTests Sources/SystemMonitor.swift
 run PowerTests Sources/Power.swift
@@ -105,7 +107,7 @@ run IconPackTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockM
 run BrowserPinTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/BrowserPins.swift
 run DirectoryTests Sources/DockDirectory.swift
 run SpaceBindingsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/KeyCombo.swift Sources/SpaceBindings.swift
-run DockPresenceTests Sources/DockPresence.swift
+run DockPresenceTests Sources/DockPresence.swift Sources/Desktops.swift
 run TrashTests Sources/TrashWatch.swift
 run InputSafetyTests Sources/InputSafety.swift
 run InputPortTests Sources/InputSafety.swift

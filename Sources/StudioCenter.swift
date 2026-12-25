@@ -15,6 +15,8 @@ final class StudioCenter:NSObject,ObservableObject {
             guard oldValue != options else { return }
             if let bytes = try? JSONEncoder().encode(options) { defaults.set(bytes,forKey:StudioOptions.key) }
             if oldValue.limit != options.limit || oldValue.newestEdit != options.newestEdit { reload() }
+            // "Never" must not leave the old pictures on the disk. The dialog asks before anything is deleted.
+            if options.limit == 0,oldValue.limit != 0 { DispatchQueue.main.async { [weak self] in self?.clear() } }
             for window in documents.values { configure(window.doc) }
         }
     }
@@ -25,12 +27,17 @@ final class StudioCenter:NSObject,ObservableObject {
     var askForCapture:(StudioCommand)->Void = { _ in }
     var dismissed:()->Void = {}
     var openSettings:()->Void = {}
+    /// The Dock of Notchly, which is part of the screen in a recording as well.
+    var dockWindows:()->Set<CGWindowID> = { [] }
     var folder:()->URL = { FileManager.default.urls(for:.picturesDirectory,in:.userDomainMask)[0].appendingPathComponent("Notchly") }
+    var wordsCopied:(String)->Void = { _ in }
     var copyText:(String)->Void = { text in NSPasteboard.general.clearContents();NSPasteboard.general.setString(text,forType:.string) }
     var onCopy:(Data)->Void = { _ in }
     var onSave:(URL)->Void = { _ in }
     var openMovie:(URL)->Void = { _ in }
     var showRecordings:()->Void = {}
+    /// The original of a recording was removed from the history.
+    var discardMovie:(URL)->Void = { _ in }
     var pin:(CGImage)->Void = { _ in }
     var showPreview:(StudioSnapshot,StudioOutput,URL?)->Void = { _,_,_ in }
     var previewWindow:NSWindow?
@@ -90,9 +97,15 @@ final class StudioCenter:NSObject,ObservableObject {
             records = options.limit < 0 ? recent:Array(recent.prefix(options.limit))
         }
     }
+    /// Where Notchly's own Dock lies. It floats above ordinary windows, so nothing behind it can be clicked.
+    static var dock:(NSScreen)->CGRect? = { _ in nil }
     static func window<V:View>(title:String,preferred:CGSize,minimum:CGSize,content:V) -> NSWindow {
         let display = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main
-        let bounds = display?.visibleFrame ?? .init(x:0,y:0,width:1440,height:900)
+        var bounds = display?.visibleFrame ?? .init(x:0,y:0,width:1440,height:900)
+        if let box = display.flatMap(dock),box.midY < bounds.midY {
+            bounds.size.height -= box.maxY+6-bounds.minY
+            bounds.origin.y = box.maxY+6
+        }
         let w = min(preferred.width,max(520,bounds.width-32))
         let h = min(preferred.height,max(420,bounds.height-26))
         let box = CGRect(x:bounds.midX-w/2,y:bounds.midY-h/2,width:w,height:h)

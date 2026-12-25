@@ -10,6 +10,8 @@ struct DockDirectory:Sendable {
         let modified:Date
         let folder:Bool
         let remote:Bool
+        /// Moved or deleted since somebody put it into the group.
+        var missing = false
         var id:URL { url }
         static let keys:Set<URLResourceKey> = [.isDirectoryKey,.isPackageKey,.contentModificationDateKey,
                                                 .isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey]
@@ -18,7 +20,7 @@ struct DockDirectory:Sendable {
             let directory = (info?.isDirectory ?? url.hasDirectoryPath) && info?.isPackage != true && url.pathExtension.lowercased() != "app"
             let offline = info?.isUbiquitousItem == true && info?.ubiquitousItemDownloadingStatus != .current
             return Self(url:url,name:url.lastPathComponent,modified:info?.contentModificationDate ?? .distantPast,
-                        folder:directory,remote:offline || info == nil)
+                        folder:directory,remote:offline,missing:info == nil)
         }
     }
     struct Batch:Sendable {

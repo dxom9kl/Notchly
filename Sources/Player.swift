@@ -294,27 +294,24 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     var suspended = false {
         didSet {
             guard suspended != oldValue, monitoring else { return }
-            signalEpoch &+= 1
             if suspended {
                 timer?.invalidate()
                 timer = nil
-                signalSource?.stop()
-                signalSource = nil
                 scanAgain = false
                 endProbe()
                 checks.removeAll()
                 displayedSnapshot = nil
             } else {
-                observeOutput()
+                reschedule()
                 refresh()
             }
         }
     }
+    /// Once and for good: Core Audio never lets go of a listener that is a Swift closure, so a new set after every sleep would only add to the old ones.
     private func observeOutput() {
-        let epoch = signalEpoch
         signalSource = PlaybackSignals { [weak self] in
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.signalEpoch == epoch else { return }
+                guard let self, !self.suspended else { return }
                 self.scan()
             }
         }

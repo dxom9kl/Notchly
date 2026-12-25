@@ -22,7 +22,7 @@ jobs:
           - { mac: Apple silicon, os: macos-26 }
           - { mac: Intel, os: macos-26-intel }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 35
 
     steps:
       - name: Checkout

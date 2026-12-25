@@ -33,6 +33,16 @@ struct AgendaTests {
         let link = URL(string:"https://example.org/room")!
         precondition(AgendaRules.meetingURL(nil,link.absoluteString) == link)
         precondition(AgendaRules.meetingURL(link,"Office") == link)
+        // A room behind the address isn't a part of it, and an invitation may have its link only in the notes.
+        let zoom = URL(string:"https://us02web.zoom.us/j/1?pwd=a")!
+        precondition(AgendaRules.meetingURL(nil,"Zoom: "+zoom.absoluteString+", Room 4") == zoom)
+        precondition(AgendaRules.meetingURL(nil,"Office","Agenda: https://example.org/doc\nJoin: https://meet.google.com/abc-defg-hij")?.host == "meet.google.com")
+        precondition(AgendaRules.meetingURL(nil,nil,"Read https://example.org/doc first") == nil)
+        // A fair of a whole week doesn't hide the call of today.
+        let monday = Date(timeIntervalSince1970:1_800_000_000)
+        let fair = AgendaEvent(id:"fair",title:"Fair",start:monday,end:monday+4*86400,calendar:"1")
+        let call = AgendaEvent(id:"call",title:"Call",start:monday+7200,end:monday+9000,calendar:"1")
+        precondition(AgendaRules.upcoming([fair,call],after:monday+60,calendar:"",meetings:true).map(\.id) == ["call","fair"])
         var calendar = Calendar(identifier:.gregorian)
         for zone in ["Europe/Berlin","America/New_York","Asia/Kathmandu","Australia/Lord_Howe","Pacific/Auckland","UTC"] {
             calendar.timeZone = TimeZone(identifier:zone)!

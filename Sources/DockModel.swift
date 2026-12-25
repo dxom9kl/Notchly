@@ -100,6 +100,20 @@ enum DockMarker: String, CaseIterable, Codable, Sendable {
     }
 }
 
+/// What icons do below the pointer. The Dock of macOS knows only the first way and calls it Magnification.
+enum DockHover: String, CaseIterable, Codable, Sendable {
+    case magnify, single, wave
+    var title: String {
+        switch self {
+        case .magnify: tr("Збільшення", "Magnify", "Увеличение")
+        case .single: tr("Одна іконка", "One icon", "Один значок")
+        case .wave: tr("Хвиля", "Wave", "Волна")
+        }
+    }
+    /// How much longer the row gets while icons grow, in icons.
+    var stretch: Double { self == .magnify ? 4.2:self == .single ? 1.1:0 }
+}
+
 enum DockPopupStyle: String, CaseIterable, Codable, Sendable {
     case spring, liquid, floating
     var title: String {
@@ -120,7 +134,7 @@ enum DockPet: String, CaseIterable, Codable, Sendable {
         case .hamster: tr("Хом’як", "Hamster")
         case .cat: tr("Кіт", "Cat")
         case .dog: tr("Пес", "Dog")
-        case .winter: tr("Зимовий гість", "Snow friend")
+        case .winter: tr("Санта", "Santa")
         case .drone: tr("Дрон", "Drone")
         }
     }
@@ -309,7 +323,8 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
         case .rain:return .violet
         case .pixelNight,.meadow:return .pixel
         case .graphite:return .monochrome
-        default:return icons
+        // A theme without a style of its own shows the icons as they are, not the style from before.
+        default:return synchronizeIcons == true ? .original:icons
         }
     }
     var items: [DockEntry]
@@ -363,6 +378,12 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
         add(entry, before: target)
     }
 
+    /// Puts the items into another order. One that isn't mentioned comes last.
+    mutating func arrange(_ order: [UUID]) {
+        let known = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        items = order.compactMap { known[$0] } + items.filter { !order.contains($0.id) }
+    }
+
     mutating func step(_ id: UUID, _ by: Int) {
         guard let i = items.firstIndex(where: { $0.id == id }), items.indices.contains(i + by) else { return }
         items.swapAt(i, i + by)
@@ -377,6 +398,20 @@ struct DockOptions: Codable, Equatable, Sendable {
     var autoHide = false, hideInFullScreen = true, immediate = false
     var energy = true
     var size: Double = 47, magnification: Double = 0.12, length: Double = 0.92
+    var hover = DockHover.magnify
+    /// Nothing means that icons stay as they are.
+    var hovering: DockHover? {
+        get { magnification > 0 ? hover:nil }
+        set {
+            if let newValue {
+                hover = newValue
+                if magnification == 0 { magnification = preferences["lastZoom"].flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0:nil } ?? 0.35 }
+            } else if magnification > 0 {
+                preferences["lastZoom"] = String(magnification)
+                magnification = 0
+            }
+        }
+    }
     var hoverDelay: Double = 0.35
     var edge = DockEdge.bottom
     var displays = DockScreens.main
@@ -404,8 +439,15 @@ struct DockOptions: Codable, Equatable, Sendable {
     }
     /// Old preview builds persisted a Dock takeover across crashes. Startup
     /// must never change the system Dock merely because the layout was saved.
+    /// It does so only for somebody who asked for it, and only after a session
+    /// that ended in order and left a note. The note is good for one start.
     mutating func beginSession() {
-        preferences.removeValue(forKey:"dock.system")
+        let again = flag("dock.system.keep") && flag("dock.system") && flag("dock.system.resume")
+        preferences.removeValue(forKey:"dock.system.resume")
+        if !again { preferences.removeValue(forKey:"dock.system") }
+    }
+    mutating func endSession() {
+        if flag("dock.system.keep") && flag("dock.system") { setFlag("dock.system.resume",true) }
     }
     var profiles: [DockProfile]
     var selected: UUID

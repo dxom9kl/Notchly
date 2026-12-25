@@ -94,7 +94,7 @@ struct StudioSettings:SettingsPart {
     }
     @ViewBuilder private var tiles:some View {
         ForEach(center.options.commands) { item in
-            StudioShortcutCard(command:item,perform:center.perform)
+            StudioShortcutCard(command:item,perform:start)
                 .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(focused == item ? settingsAccent:.clear,lineWidth:2))
                 .draggable("studio.command."+item.rawValue)
                 .dropDestination(for:String.self) { strings,_ in
@@ -113,6 +113,11 @@ struct StudioSettings:SettingsPart {
                     }
                 }
         }
+    }
+    /// The window of the settings would lie in the middle of the picture.
+    func start(_ command:StudioCommand) {
+        NSApp.keyWindow?.close()
+        center.perform(command)
     }
     private func reorder(_ from:Int,_ to:Int) {
         var next = center.options.commands
@@ -174,13 +179,15 @@ struct StudioSettings:SettingsPart {
             divider
             row(tr("Затемнення","Dimming","Затемнение")) { percent(number("dim",0.42,0...0.92),0...0.92) }
             divider
-            DisclosureGroup(tr("Курсор, лупа й напрямні","Pointer, magnifier and guides","Курсор, лупа и направляющие"),isExpanded:$more) {
+            DisclosureGroup(isExpanded:$more) {
                 toggle(tr("Покажи курсор на знімку","Include pointer","Показывать курсор на снимке"),flag("cursor"))
                 toggle(tr("Сховати значки стільниці","Hide desktop icons","Скрывать значки рабочего стола"),flag("noDesktop"))
+                toggle(tr("Сховати Dock Notchly","Hide Notchly’s Dock","Скрывать Dock Notchly"),flag("noDock"))
                 toggle(tr("Лупа","Magnifier","Лупа"),flag("loupe",true))
                 toggle(tr("Сітка","Grid","Сетка"),flag("crosshair"))
                 toggle(tr("Панель команд","Command bar","Панель команд"),flag("guide",true))
-            }.padding(.vertical,13)
+            } label: { GroupLabel(text:tr("Курсор, лупа й напрямні","Pointer, magnifier and guides","Курсор, лупа и направляющие"),isOpen:$more) }
+            .padding(.vertical,13)
         }
         heading(tr("Після знімка","Afterwards"))
         group {

@@ -114,15 +114,16 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 bind(.backWindow,.init(48,2560),prefs.enabled && !prefs.command) { $0.dock.switcher.hotkey(direction:-1,same:false) }
                 if prefs.enabled,prefs.command,!rests {
                     let using = allowed && commandTab.start(available:{ [weak self] in
-                        guard let dock = self?.controller?.dock,!dock.capturing,!dock.resting,NSApp.modalWindow == nil else { return false }
+                        guard let dock = self?.controller?.dock,!dock.capturing,!dock.resting else { return false }
                         return true
                     },disabled:{ [weak self] in self?.controller?.hub.inputSafety.send(.disabled) },advance:{ [weak self] direction in
                         self?.controller?.dock.switcher.hotkey(direction:direction,same:false)
                     })
-                    if !using { conflicts.insert("⌘ Tab") }
+                    // While the system keys are off, nobody else has taken them.
+                    if allowed,!using { conflicts.insert("⌘ Tab") }
                 }
-                bind(.sameWindow,.init(50,2048),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:1,same:true) }
-                bind(.priorWindow,.init(50,2560),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:-1,same:true) }
+                bind(.sameWindow,.init(KeyCombo.aboveTab,2048),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:1,same:true) }
+                bind(.priorWindow,.init(KeyCombo.aboveTab,2560),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:-1,same:true) }
                 bind(.nextSpace,.init(124,6144),prefs.workspaces) { $0.hub.dock.cycle(1) }
                 bind(.priorSpace,.init(123,6144),prefs.workspaces) { $0.hub.dock.cycle(-1) }
                 if !rests { hub.dock.shortcutsFailed = conflicts }

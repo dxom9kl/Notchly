@@ -151,7 +151,7 @@ private struct StudioFilterThumb:View {
     var body:some View {
         GeometryReader { area in
             if let image {
-                Image(decorative:image,scale:1).resizable().scaledToFill().frame(width:area.size.width,height:area.size.height)
+                Image(decorative:image,scale:1).filling().frame(width:area.size.width,height:area.size.height)
             } else { Color.secondary.opacity(0.12) }
         }.task {
             let photo = source,mode = look

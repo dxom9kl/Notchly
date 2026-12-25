@@ -44,7 +44,11 @@ struct StudioScrollSample {
         guard total >= max(8,w*h/1500) else { return .still }
         let floor = max(2,(changes.max() ?? 1)/24)
         let active = changes.indices.filter { changes[$0] >= floor }
-        guard active.count >= max(3,w/11),let left = active.first,let right = active.last else { return .still }
+        guard active.count >= max(3,w/11),let from = active.first,let to = active.last else { return .still }
+        // The end of one long line changes only a few rows and is no fixed sidebar.
+        // At the very edge the scroll bar moves, which says nothing.
+        let left = min(from,changes.firstIndex(where:{ $0 > 0 }) ?? from)
+        let right = max(to,changes.dropLast(max(1,w/48)).lastIndex(where:{ $0 > 0 }) ?? to)
         let minChanged = max(1,active.count/32)
         guard let first = rows.firstIndex(where:{ $0 >= minChanged }),
               let last = rows.lastIndex(where:{ $0 >= minChanged }),last-first > h/6 else { return .still }

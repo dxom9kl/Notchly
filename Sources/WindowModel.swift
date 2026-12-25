@@ -17,7 +17,7 @@ enum WindowPresentation: String, CaseIterable, Sendable {
         switch self {
         case .grid: "square.grid.3x2.fill"
         case .ribbon: "rectangle.3.group"
-        case .stage: "rectangle.inset.filled.bottomthird"
+        case .stage: "rectangle.bottomthird.inset.filled"
         case .dock: "dock.rectangle"
         case .fan: "rectangle.stack"
         case .list: "list.bullet"
@@ -62,10 +62,12 @@ struct DesktopWindow: Identifiable, Equatable, Sendable {
         }
         return tr("Вікно","Window","Окно")
     }
-    struct Candidate { var title: String; var frame: CGRect; var minimized: Bool }
+    struct Candidate { var title: String; var frame: CGRect; var minimized: Bool; var number: UInt32? = nil }
     // Public AX elements lack a window number. Never guess between ambiguous
     // windows for destructive actions, even if they belong to the same app.
     func match(_ candidates:[Candidate], allowSingle:Bool) -> Int? {
+        // The number is certain. Titles are not: browsers add their name to the one for Accessibility, and terminals change it all the time.
+        if let number,!candidates.isEmpty,candidates.allSatisfy({ $0.number != nil }) { return candidates.firstIndex { $0.number == number } }
         let ratings = candidates.enumerated().compactMap { i,c -> (index:Int,score:Int)? in
             let equalTitle = !title.isEmpty && c.title == title
             let close = abs(c.frame.minX-frame.minX) < 3 && abs(c.frame.minY-frame.minY) < 3 &&
@@ -282,7 +284,7 @@ struct WindowPreferences: Equatable {
         func bool(_ key:String, _ fallback:Bool = false) -> Bool { values["windows."+key].map { $0 == "1" } ?? fallback }
         enabled = bool("switcher")
         command = bool("command")
-        same = bool("same",true)
+        same = bool("same")
         workspaces = bool("workspaces")
         thumbnails = bool("thumbnails")
         presentation = WindowPresentation(rawValue:values["windows.style"] ?? "") ?? .grid

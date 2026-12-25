@@ -53,7 +53,7 @@ struct AgentActivitySettings: SettingsPart {
                     Text(tr("Вимкнено", "Off")).tag(PanelOptions.Agents.Questions.off)
                     Text(tr("Лише знак", "Badge only")).tag(PanelOptions.Agents.Questions.badge)
                     Text(tr("З текстом", "Show text")).tag(PanelOptions.Agents.Questions.preview)
-                }.labelsHidden().pickerStyle(.segmented).frame(width: 235)
+                }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }.disabled(!hub.options.agents.watchesActivity)
             divider
             toggle(tr("Коли завдання виконано", "Show when a task finishes"), $hub.options.agents.showCompletion,

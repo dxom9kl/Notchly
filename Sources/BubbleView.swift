@@ -306,7 +306,8 @@ enum BubbleWords {
     static func count(_ number: Int) -> String {
         // 1 файл, 2 файли, 5 файлів
         let word = (11...14).contains(number % 100) ? "файлів" : [1: "файл", 2: "файли", 3: "файли", 4: "файли"][number % 10] ?? "файлів"
-        return tr("\(number) \(word)", number == 1 ? "1 file" : "\(number) files")
+        let ru = word == "файл" ? "файл" : word == "файли" ? "файла" : "файлов"
+        return tr("\(number) \(word)", number == 1 ? "1 file" : "\(number) files", "\(number) \(ru)")
     }
 }
 

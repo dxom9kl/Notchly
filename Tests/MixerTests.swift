@@ -130,6 +130,22 @@ struct MixerTests {
         bus.data = both
         state = await desk.scan()
         precondition(state.error == nil && state.serial > last)
+        // An app that only pauses gets its level back, also one that was changed in the meantime.
+        let me = MixerPlan(device:plan.device,processes:[.init(object:9,pid:getppid(),client:"me")])
+        bus.data = ["me":me]
+        _ = await desk.adjust("me",percent:20,approved:me)
+        bus.data = [:]
+        state = await desk.scan()
+        precondition(state.levels == ["me":20] && bus.opened.last?.stopped == 1)
+        state = await desk.adjust("me",percent:30)
+        precondition(state.levels == ["me":30] && bus.opened.last?.level == 20)
+        bus.data = ["me":me]
+        state = await desk.scan()
+        precondition(state.levels == ["me":30] && bus.opened.last?.level == 30 && bus.opened.last?.stopped == 0)
+        state = await desk.adjust("me",percent:100)
+        precondition(state.levels.isEmpty && bus.opened.last?.stopped == 1)
+        bus.data = both
+        _ = await desk.scan()
         _ = await desk.adjust("test",percent:77,approved:plan)
         _ = await desk.adjust("aux",percent:25,approved:aux)
         await desk.reset()

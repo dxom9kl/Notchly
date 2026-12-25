@@ -5,6 +5,12 @@ import Combine
 extension AgendaEvent {
     var color:Color { Color(dock:tint) }
     var status:String { allDay ? tr("Увесь день","All day"):start.formatted(date:.omitted,time:.shortened) }
+    /// A tile has no heading with the day, so what doesn't begin today says when it does.
+    func when(_ now:Date = .now) -> String {
+        guard start > now,!Calendar.current.isDate(start,inSameDayAs:now) else { return status }
+        let day = WidgetCalendars(start).format(.dateTime.weekday(.abbreviated).day())
+        return allDay ? day:day+", "+status
+    }
 }
 
 @MainActor
@@ -25,6 +31,9 @@ final class DockCalendar:ObservableObject {
     private var next:Task<Void,Never>?
     private var reading:Task<Void,Never>?
     private var changes:AnyCancellable?
+    private var failed = false
+    /// Just ticked. They keep their place for a moment, so a second click can't hit the reminder below.
+    @Published private(set) var finished:[String:AgendaReminder] = [:]
     var access:Bool { state.access }
     var tasks:Bool { state.tasks }
     var calendars:[AgendaBook] { state.calendars }
@@ -152,18 +161,19 @@ final class DockCalendar:ObservableObject {
                 if state != summary { state = summary }
                 if monthEvents != page { monthEvents = page }
                 busy = false
+                if failed { failed = false;issue = nil }
                 if summary.access || summary.tasks { schedule() }
             } catch {
                 guard let self,!Task.isCancelled,job == revision else { return }
-                state = .init()
-                monthEvents = []
-                busy = false
+                // What was read before stays, and another try follows. An empty answer would look like a missing permission.
+                busy = false;failed = true
                 issue = tr("Не вдалося завантажити дані.","Could not load this calendar.","Не удалось загрузить календарь.")
+                schedule()
             }
         }
     }
     private func schedule() {
-        let soon = state.events.map(\.end).min()?.timeIntervalSinceNow ?? 300
+        let soon = failed ? 20:state.events.map(\.end).min()?.timeIntervalSinceNow ?? 300
         next = Task { [weak self] in
             do { try await Task.sleep(for:.seconds(max(1,min(300,soon+0.3))),tolerance:.milliseconds(250)) } catch { return }
             self?.refresh()
@@ -173,7 +183,21 @@ final class DockCalendar:ObservableObject {
         AgendaRules.upcoming(state.events,after:Date(),calendar:entry.options["calendar"] ?? "",meetings:entry.widget == .meeting)
     }
     func reminders(_ id:String) -> [AgendaReminder] {
-        state.reminders.filter { id.isEmpty || $0.calendar == id }
+        guard !finished.isEmpty else { return state.reminders.filter { id.isEmpty || $0.calendar == id } }
+        // The ones that were just ticked stay where they stood.
+        var list = state.reminders
+        for item in finished.values where !list.contains(where:{ $0.id == item.id }) { list.append(item) }
+        return list.filter { id.isEmpty || $0.calendar == id }
+            .sorted { a,b in a.due == b.due ? a.id < b.id:(a.due ?? .distantFuture) < (b.due ?? .distantFuture) }
+    }
+    func finish(_ item:AgendaReminder) {
+        guard !saving,finished[item.id] == nil else { return }
+        finished[item.id] = item
+        commit(.finish(book:item.calendar,item:item.id)) {}
+        Task { [weak self] in
+            try? await Task.sleep(for:.seconds(1.5))
+            self?.finished[item.id] = nil
+        }
     }
     func commit(_ action:AgendaAction,done:@escaping ()->Void) {
         guard !saving,let source else { return }

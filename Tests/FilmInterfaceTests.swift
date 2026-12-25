@@ -154,7 +154,9 @@ struct FilmInterfaceTests {
                 continue
             }
             let file = try await delivery.destination(opened,after:mode)
-            precondition(file.deletingLastPathComponent().lastPathComponent == (mode.saves ? "Rendered":"Exports"))
+            let parent = file.deletingLastPathComponent()
+            precondition(mode.saves ? parent.lastPathComponent == "Rendered":parent.deletingLastPathComponent().lastPathComponent == "Exports")
+            precondition(file.lastPathComponent.hasPrefix("Example"))
             try await opened.job.write(to:file)
             try await delivery.rendered(file,job:opened.job,after:mode,reveal:false)
             precondition(FileManager.default.fileExists(atPath:file.path))

@@ -217,7 +217,10 @@ enum UnitFamily: String, CaseIterable {
     func convert(_ text:String,from:Int,to:Int) -> String? {
         let choices = units
         guard choices.indices.contains(from),choices.indices.contains(to) else { return nil }
-        let parts = text.replacingOccurrences(of:",",with:".").split(whereSeparator:{ " '′\"″".contains($0) })
+        // "1,000" in the American way and "1 000" in the Ukrainian one are a thousand, also when the converter wrote them itself.
+        let group = NSRegularExpression.escapedPattern(for:Locale.current.groupingSeparator ?? ",")
+        let plain = text.replacingOccurrences(of:"(?<=\\d)(?:\(group)|\\h)(?=\\d{3}(?:\\D|$))",with:"",options:.regularExpression)
+        let parts = plain.replacingOccurrences(of:",",with:".").split(whereSeparator:{ " '′\"″".contains($0) })
         guard let part = parts.first,var number = Double(part),number.isFinite,abs(number) < 1e12 else { return nil }
         if self == .height && from == 1 {
             guard number >= 0,parts.count <= 2 else { return nil }
