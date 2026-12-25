@@ -9,9 +9,10 @@ struct DownloadsTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         namesFiles()
+        try firstProgress()
         try followsDownloads()
         try separatesCloudTransfers()
-        print("PASS — browser progress, iCloud hydration, rename, cancellation and one message for a file")
+        print("PASS — immediate browser progress, delayed files, iCloud hydration, rename, cancellation and one message per file")
     }
 
     static func wait(_ seconds: Double = 10, until done: () -> Bool = { false }) -> Bool {
@@ -41,6 +42,52 @@ struct DownloadsTests {
         progress.kind = .file
         progress.totalUnitCount = total
         return progress
+    }
+
+    static func firstProgress() throws {
+        let started = DispatchGroup(), release = DispatchSemaphore(value: 0)
+        started.enter()
+        // Stretch the normal sampling interval to three seconds. The first
+        // update must not wait for a tick or a blocked File Provider.
+        let downloads = Downloads(folders: [], pace: 12) { url in
+            if url.lastPathComponent == "slow.pdf" {
+                started.leave()
+                _ = release.wait(timeout: .now() + 6)
+                return .fetching
+            }
+            return url.lastPathComponent == "cloud.crdownload" ? .fetching : .local
+        }
+        downloads.enabled = true
+        defer { release.signal(); downloads.enabled = false }
+        let slow = downloads.follow(progress("slow.pdf"))
+        precondition(wait(1) { started.wait(timeout: .now()) == .success })
+        let first = progress("Unconfirmed 12345.crdownload")
+        first.completedUnitCount = 32
+        downloads.follow(progress("cloud.crdownload"))
+        let id = downloads.follow(first)
+        precondition(wait(1) { downloads.items.first?.id == id })
+        precondition(downloads.items.count == 1 && downloads.items[0].done == 32)
+        downloads.end(id)
+        downloads.end(slow)
+        release.signal()
+        downloads.follow(progress("cancelled.crdownload"))
+        downloads.enabled = false
+        _ = wait(0.06)
+        precondition(downloads.items.isEmpty)
+
+        // A final filename that is still absent after the original three
+        // retries becomes eligible while the transfer is running.
+        let late = Downloads(folders: [], pace: 0.02)
+        late.enabled = true
+        defer { late.enabled = false }
+        let file = progress("late.txt")
+        let lateID = late.follow(file)
+        _ = wait(0.30)
+        precondition(late.items.isEmpty)
+        try Data(count: 12).write(to: folder.appendingPathComponent("late.txt"))
+        file.completedUnitCount = 12
+        precondition(wait(2) { late.items.first?.done == 12 })
+        late.end(lateID)
     }
 
     static func followsDownloads() throws {

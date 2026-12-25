@@ -102,7 +102,7 @@ struct GlassRim<S: Shape>: View {
 }
 
 /// Light taps of a Force Touch trackpad. Other Macs stay silent.
-/// Only for what happens without a click: a click is felt by itself, and a tap after it feels like a second one.
+/// The notch shares one tap between hover and click. Other controls use the system click.
 @MainActor
 enum Haptics {
     enum Tap { case light, firm }

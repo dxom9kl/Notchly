@@ -597,8 +597,8 @@ struct SettingsView: SettingsPart {
                        tr("Також враховується системне зменшення руху.", "Respects Reduce Motion in macOS."))
                 divider
                 toggle(tr("Вібрація", "Vibration"), $hub.options.behavior.haptics,
-                       tr("Легкий дотик трекпада, коли панель відкривається наведенням, з’являється бульбашка або файл уже над нею.",
-                          "A light tap of the trackpad when the panel opens on hover, when the bubble comes and when a file is over it."))
+                       tr("Трекпад відгукується на наведення або клацання по чолці, появу бульбашки й перетягування файлу на неї.",
+                          "Feel a tap when you hover over or click the notch, summon the bubble or drag a file over it."))
             }
             group {
                 toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover)

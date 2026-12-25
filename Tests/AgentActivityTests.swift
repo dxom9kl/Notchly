@@ -7,7 +7,12 @@ struct AgentActivityTests {
         // Compact targets, including an external display with no physical camera.
         var strip = AgentActivity()
         precondition(strip.side == 0 && !strip.hit(25, camera: 0))
+        precondition(strip.downloadHit(100, camera: 180, playing: true))
+        precondition(!strip.downloadHit(-100, camera: 180, playing: true))
+        precondition(!strip.downloadHit(0, camera: 180, playing: false))
         strip.codex.update(1)
+        precondition(!strip.downloadHit(-100, camera: 180, playing: false))
+        precondition(strip.compactSide(downloading: true) == strip.side)
         precondition(strip.side == 36 && strip.hit(-100, camera: 180) && !strip.hit(100, camera: 180))
         let limit = AgentUsage.Window(minutes: 300, share: 0.17, resets: nil)
         let sample = AgentUsage(windows: [limit], seen: .now)
@@ -18,6 +23,14 @@ struct AgentActivityTests {
         precondition(!strip.hit(-50, camera: 180) && strip.hit(-20, camera: 0))
         strip.claude.update(2)
         precondition(strip.both && strip.side >= 44 && strip.hit(100, camera: 180))
+        precondition(strip.compactSide(downloading: true) == strip.side + AgentActivity.downloadSlot)
+        precondition(strip.compactSide(downloading: false) == strip.side)
+        precondition(!strip.downloadHit(100, camera: 180, playing: false))
+        precondition(strip.downloadHit(90 + strip.side + 12, camera: 180, playing: true))
+        var single = strip
+        single.codex.update(0)
+        precondition(single.downloadHit(-100, camera: 180, playing: true))
+        precondition(!single.downloadHit(100, camera: 180, playing: true))
         strip.claude.update(1)
         strip.claude.finished = true
         precondition(strip.completed && strip.claude.count == 1 && strip.side >= 80)
@@ -27,6 +40,7 @@ struct AgentActivityTests {
         strip.codex.update(0)
         strip.codex.finished = true
         precondition(strip.hit(100, camera: 180) && strip.hit(-100, camera: 180))
+        precondition(strip.downloadHit(strip.side + 12, camera: 0, playing: false))
 
         let manager = FileManager.default, now = Date()
         // FSEvents reports /private/var even if the temporary directory starts with /var.
