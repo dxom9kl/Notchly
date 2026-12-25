@@ -31,7 +31,7 @@ Notchly’s Dock leaves the display while an app is in full screen. Move the poi
 
 [Left edge](zxc-left.png) · [Right edge](zxc-right.png)
 
-On the main branch, choose **Dock → Themes → Immersive themes → ZXC Ghoul**. Kaneki and Shadow Fiend sit at the ends of the bottom Dock or face the icons on a side Dock. The artwork uses spare space around the row. Click targets stay in place.
+In Notchly 2.0.2 or later, choose **Dock → Themes → Immersive themes → ZXC Ghoul**. Kaneki and Shadow Fiend sit at the ends of the bottom Dock or face the icons on a side Dock. The artwork uses spare space around the row. Click targets stay in place.
 
 The theme includes 20 graphite and silver tiles with crimson accents. Other apps keep their artwork in monochrome. Switch themes to see your previous icons again, or turn off **Match theme** in Workshop to use your own set with this background. Finder icons stay unchanged.
 

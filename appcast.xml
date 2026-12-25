@@ -5,23 +5,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.1</title>
-            <pubDate>Fri, 25 Dec 2026 02:49:57 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.1</link>
-            <sparkle:version>27</sparkle:version>
-            <sparkle:shortVersionString>2.0.1</sparkle:shortVersionString>
+            <title>2.0.2</title>
+            <pubDate>Fri, 25 Dec 2026 04:46:28 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.2</link>
+            <sparkle:version>28</sparkle:version>
+            <sparkle:shortVersionString>2.0.2</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Notchly 2.0 brings a Dock.</strong> Put your apps, files and widgets at the bottom or at a side, with 21 themes and a layout for every display. It can also take the place of the Dock of macOS. Turn it on in Advanced Settings under Dock.</p>
-<p><strong>And a lot around it.</strong> A window switcher on ⌥Tab, Studio for pictures and screen recordings, volume, brightness and coding agents at the top or at the bottom, and Russian as the third language.</p>
-<p><strong>Icons like in macOS.</strong> They grow as softly as there, make room when you pull one to another place, and leave the Dock when you pull them far away. Apps that let you choose their icon show it here too.</p>
-<p><strong>In its place.</strong> The Dock stays on every desktop, leaves for full screen video, and takes clicks down to the edge of the display.</p>
-<p><strong>More than a hundred fixes since 2.0.0.</strong> Exporting a GIF no longer fills the memory, trimming a recording moves the handle that you grab, ⌘C copies the picture in the editor, timers end with a sound, and ⌥Tab goes back to the last window.</p>
-<p>Notchly takes the volume and brightness keys only after you turn on System keys in Advanced Settings under Permissions. Quit Notchly before you change its Accessibility permission.</p>
+            <description><![CDATA[<p><strong>New Dock theme — ZXC Ghoul</strong></p>
+<p>Kaneki and Shadow Fiend frame the Dock with crimson ribbons and red running indicators. Their portraits stay upright on the left and right edges as well as at the bottom.</p>
+<p>Press ⌃⌥O, then ⌘, and choose <strong>Dock → Themes → Immersive themes → ZXC Ghoul</strong>. The theme includes 20 custom icons. Other apps keep their familiar shapes in monochrome.</p>
+<p>Your current theme stays selected after the update. To keep your own icons with the new artwork, turn off <strong>Match theme</strong> in Workshop.</p>
+<p>Quit Notchly before changing its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.1/Notchly-2.0.1-macOS-universal.zip" length="27331138" type="application/octet-stream" sparkle:edSignature="xttqDjSoIyjRXKfL574U670HsfKkElCKlJMTAPWVR+yJcY6+RAAQmztEStzYN0pKA9E7EFkYxggNYAH5xzpnCg=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.2/Notchly-2.0.2-macOS-universal.zip" length="31180940" type="application/octet-stream" sparkle:edSignature="fnkv/j7dz3dkI7PKvBcHPhv9GFjRNDNmQ/r9ebwlRDISSnfulUzK05XmfWoNqnBPFf9apwc0T3Meqf322OpFBg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: Le/b0qD7w8Q+ap2HZPl65u4xFo/O6U1Wwc2cdj4s9By5N5CsY+FSffKGfyXVr73VTRolpNo5nMTWZu0fwAzdDw==
-length: 2560
+edSignature: /o5y24IMhTmscSu8JCsqEAN89w4bkFR/yL0REYDNN0O4TC1vc2WplhLvAn3pgbdeeoWgJcnIsCNIuqnM1qmDAQ==
+length: 1916
 -->
