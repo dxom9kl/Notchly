@@ -204,6 +204,45 @@ struct DockSettings: SettingsPart {
         URL(string:link.trimmingCharacters(in:.whitespacesAndNewlines)).flatMap { $0.isFileURL ? nil:DockEntry.from($0) }
     }
 
+    /// The Dock on the display where its icons may become the biggest. The size is the same for all displays.
+    private var measured: DockGeometry? {
+        let shown = store.options.targetDisplays(screens.map { ($0.dockKey,$0.internalPanel) })
+        return screens.filter { shown.contains($0.dockKey) }.map { store.geometry(on:$0,catalog:hub.apps) }.max { $0.largest < $1.largest }
+    }
+    /// The slider ends where icons stop to fit, so that every place on it is a size that people really get.
+    @ViewBuilder private var sizeControls: some View {
+        let now = measured, largest = now.map { Double($0.largest) } ?? DockOptions.sizes.upperBound, most = Int(largest)
+        let size = tr("Розмір значків","Icon size"), length = tr("Максимальна довжина","Maximum length")
+        row(size,largest < DockOptions.sizes.upperBound ? tr("Вміщаються до \(most) pt.","Up to \(most) pt fits.","Помещаются до \(most) pt."):nil) {
+            DockSlider(title:size,value:Binding(get:{ min(store.options.size,largest) },set:{ store.options.size = $0 }),
+                       range:DockOptions.sizes.lowerBound...largest,suffix:" pt")
+        }
+        divider
+        row(length,(store.options.enabled ? now:nil).map { dock -> String in
+            if dock.missing > 0 {
+                return tr("Не вмістилося: \(dock.missing). Воно в меню «…» наприкінці.","\(dock.missing) didn’t fit and moved to the … menu.","Не поместилось: \(dock.missing). Оно в меню «…» в конце.")
+            }
+            let share = Int((dock.share*100).rounded(.up))
+            return tr("Зараз Dock займає \(share)% краю. Якщо місця бракує, значки меншають.","The Dock takes \(share)% of the edge now. Icons shrink if space runs out.","Сейчас Dock занимает \(share)% края. Если места не хватает, значки уменьшаются.")
+        }) { DockSlider(title:length,value:$store.options.length,range:0.35...1) }
+    }
+
+    /// In a narrow window the choices leave no room for the words, so they go below them.
+    private var hoverControl: some View {
+        let title = tr("Коли наводиш на іконку","When you point at an icon","При наведении на значок")
+        let choices = Picker("",selection:$store.options.hovering) {
+            Text(tr("Вимкнено","Off")).tag(DockHover?.none)
+            ForEach(DockHover.allCases,id:\.self) { Text($0.title).tag(Optional($0)) }
+        }.labelsHidden().pickerStyle(.segmented).fixedSize()
+        return ViewThatFits(in:.horizontal) {
+            row(title) { choices }
+            VStack(alignment:.leading,spacing:9) {
+                Text(title).font(.system(size:13.5,weight:.medium))
+                choices
+            }.padding(.vertical,12).frame(maxWidth:.infinity,alignment:.leading)
+        }
+    }
+
     @ViewBuilder private var geometryControls: some View {
         heading(tr("Положення та розмір","Position and size"))
         group {
@@ -213,21 +252,13 @@ struct DockSettings: SettingsPart {
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }
             divider
-            row(tr("Розмір значків","Icon size")) { DockSlider(value:$store.options.size,range:36...92,suffix:" pt") }
+            sizeControls
             divider
-            row(tr("Максимальна довжина","Maximum length")) { DockSlider(value:$store.options.length,range:0.35...1) }
-            divider
-            row(tr("Коли наводиш на іконку","When you point at an icon","При наведении на значок")) {
-                Picker("",selection:$store.options.hovering) {
-                    Text(tr("Вимкнено","Off")).tag(DockHover?.none)
-                    ForEach(DockHover.allCases,id:\.self) { Text($0.title).tag(Optional($0)) }
-                }.labelsHidden().pickerStyle(.segmented).fixedSize()
-            }
+            hoverControl
             if store.options.hovering != nil {
                 divider
-                row(store.options.hover == .wave ? tr("Висота хвилі","Height of the wave","Высота волны"):tr("Збільшення","Magnification")) {
-                    DockSlider(value:$store.options.magnification,range:0.05...1)
-                }
+                let title = store.options.hover == .wave ? tr("Висота хвилі","Height of the wave","Высота волны"):tr("Збільшення","Magnification")
+                row(title) { DockSlider(title:title,value:$store.options.magnification,range:0.05...1) }
             }
             divider
             toggle(tr("Автоматично ховати","Auto-hide"),$store.options.autoHide)
@@ -247,7 +278,7 @@ struct DockSettings: SettingsPart {
                 Button(tr("Налаштувати доступ","Set up access","Настроить доступ")) { store.displaySettings(.access) }
                     .padding(.bottom,9)
             }
-        }
+        }.onReceive(NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification)) { _ in screens = NSScreen.screens }
     }
 
     @ViewBuilder private var displayControls: some View {
@@ -342,15 +373,41 @@ struct DockSettings: SettingsPart {
     }
 }
 
+extension Binding where Value == Double {
+    /// Goes in steps. A slider that knows its steps itself gets a dot below it for every one of them.
+    func steps(of step:Double) -> Binding<Double> {
+        Binding(get:{ wrappedValue },set:{ new in
+            let count = (new/step).rounded()
+            let next = step < 1 ? count/(1/step).rounded():count*step
+            if next != wrappedValue { wrappedValue = next }
+        })
+    }
+}
+
 struct DockSlider: View {
+    let title: String
     @Binding var value: Double
     var range: ClosedRange<Double>
     var suffix = "%"
+    /// Where the knob is while the mouse pulls it. It follows the hand, and only the setting goes in steps.
+    @State private var pulled: Double?
+    private var step: Double { suffix == "%" ? 0.01:1 }
+    private func move(to place:Double) {
+        var place = place
+        if pulled != nil { pulled = place }
+        // An arrow key moves the knob by a sixteenth of the way. That can be less than a step, but it should always do something.
+        else if place != value,abs(place-value) < step/2 { place = value + (place > value ? step:-step) }
+        $value.steps(of:step).wrappedValue = min(range.upperBound,max(range.lowerBound,place))
+    }
     var body: some View {
+        let stuck = range.upperBound <= range.lowerBound
         HStack(spacing:8) {
-            Slider(value:$value,in:range,step:suffix == "%" ? 0.01:1).frame(maxWidth:186)
+            Slider(value:Binding(get:{ pulled ?? value },set:move),in:range.lowerBound...(stuck ? range.lowerBound+1:range.upperBound)) {
+                pulled = $0 && NSEvent.pressedMouseButtons & 1 != 0 ? value:nil
+            }.disabled(stuck).accessibilityLabel(title).frame(maxWidth:186)
             Text("\(Int((value*(suffix == "%" ? 100:1)).rounded()))\(suffix)").monospacedDigit().frame(width:48,alignment:.trailing)
-        }.frame(maxWidth:245)
+        // All sliders of a page are equally long, also beside long words.
+        }.frame(maxWidth:245).layoutPriority(1)
     }
 }
 
@@ -436,7 +493,8 @@ struct DockEntryEditor: SettingsPart {
             }
             if let widget = entry.widget {
                 divider
-                row(tr("Ширина віджета","Widget width")) { DockSlider(value:field(\.width),range:0.75...max(1,min(2,4/widget.span))) }
+                let title = tr("Ширина віджета","Widget width")
+                row(title) { DockSlider(title:title,value:field(\.width),range:0.75...max(1,min(2,4/widget.span))) }
                 DockWidgetConfiguration(store:store,entry:entry,profile:profile,widget:widget)
             }
         }

@@ -211,7 +211,7 @@ struct DockTests {
         json["magnification"] = "corrupt"
         let bad = try JSONSerialization.data(withJSONObject: json)
         let repaired = DockOptions.decode(bad)!
-        precondition(repaired.edge == .bottom && repaired.size == 36 && repaired.length == 1 && repaired.active == o.active)
+        precondition(repaired.edge == .bottom && repaired.size == DockOptions.sizes.lowerBound && repaired.length == 1 && repaired.active == o.active)
         precondition(DockOptions.decode(Data([0xfe,0xff])) == nil)
         var themed = DockProfile(.empty)
         precondition(themed.style(for:.meadow) == .pixel)
@@ -284,6 +284,41 @@ struct DockTests {
                         }
                         let panel = DockGeometry.popover(size:.init(width:420,height:330), from:g.anchor(i),edge:edge,area:screen)
                         precondition(screen.contains(panel))
+                    }
+                }
+            }
+        }
+        // The sliders of the settings. A bigger size never makes icons smaller, sends them into the menu or shortens the Dock,
+        // a longer Dock never has less in it, and every place up to the largest size is a size that people really get.
+        let desk = CGRect(x:0,y:0,width:1470,height:923)
+        let mixed:[CGFloat] = Array(repeating:1,count:11)+[0.24,3.2,3.55,1,1,0.24,1]
+        for edge in DockEdge.allCases {
+            let side = edge.vertical ? desk.height:desk.width
+            for spans in [mixed,mixed+mixed+mixed,Array(repeating:1,count:4),[]] {
+                for (hover,zoom) in [(DockHover.magnify,0.0),(.magnify,0.12),(.magnify,0.76),(.magnify,1),(.single,0.5),(.wave,0.9)] {
+                    var shorter:[DockGeometry] = []
+                    for percent in stride(from:35,through:100,by:5) {
+                        let length = CGFloat(percent)/100
+                        let rows = Array(stride(from:DockOptions.sizes.lowerBound,through:DockOptions.sizes.upperBound,by:1)).map {
+                            DockGeometry(area:desk,edge:edge,size:$0,length:length,zoom:zoom,hover:hover,spans:spans)
+                        }
+                        for (i,row) in rows.enumerated() {
+                            precondition(row.unit == min(CGFloat(i)+DockOptions.sizes.lowerBound,row.largest) && row.largest == rows[0].largest)
+                            precondition(row.span <= side*length-12 && row.count+row.missing == spans.count && desk.contains(row.box))
+                            precondition(row.missing == 0 || row.unit == DockOptions.sizes.lowerBound,"icons shrink before they leave the row")
+                            precondition(row.share <= length+0.001)
+                            if i > 0 { precondition(row.count == rows[i-1].count && row.span >= rows[i-1].span) }
+                            if !shorter.isEmpty { precondition(row.unit >= shorter[i].unit && row.count >= shorter[i].count) }
+                        }
+                        // Icons that grow stay on the display, wherever the pointer is.
+                        for row in [rows[0],rows[20],rows[rows.count-1]] where row.missing == 0 {
+                            let start = edge.vertical ? desk.maxY-row.box.maxY:row.box.minX
+                            for step in 0...24 {
+                                let ground = row.extent(row.tiles(pointer:row.span*CGFloat(step)/24))
+                                precondition(start+ground.start >= -0.5 && start+ground.start+ground.length <= side+0.5,"\(edge) \(hover) \(zoom) \(row.unit)")
+                            }
+                        }
+                        shorter = rows
                     }
                 }
             }

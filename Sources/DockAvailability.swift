@@ -13,15 +13,14 @@ struct DockAvailability:View {
             options.profile(on:$0.dockKey).id == options.selected &&
             options.shows(screen:$0.dockKey,main:$0 == screens.first,builtIn:$0.internalPanel)
         } ?? screens.first
-        let area = preferred?.visibleFrame ?? CGRect(x:0,y:0,width:1440,height:880)
+        let area = preferred.map(store.area) ?? CGRect(x:0,y:0,width:1440,height:880)
         let edge = preferred.flatMap { options.locations[$0.dockKey]?.edge } ?? options.edge
         let items = store.slots(options.active,catalog:hub.apps,allowLoading:false)
         let widths = items.map(\.width)
         let g = DockGeometry(area:area,edge:edge,size:options.size,length:options.length,zoom:options.magnification,hover:options.hover,spans:widths)
-        let room = max(1,(edge.vertical ? area.height:area.width)*options.length-12)
-        let available = max(1,room-DockGeometry.reserve(room,size:options.size,zoom:options.magnification,hover:options.hover))
-        let total = 2*g.pad+widths.reduce(0) { $0+(options.size*$1).rounded()+g.gap }-g.gap
-        return (Int((total/available*100).rounded()),Int(max(0,available-total)/(options.size+g.gap)),g.missing)
+        let room = DockGeometry.room(edge.vertical ? area.height:area.width,length:options.length,size:options.size,zoom:options.magnification,hover:options.hover)
+        let total = DockGeometry.row(widths,size:options.size)
+        return (Int((total/room*100).rounded()),Int(max(0,room-total)/(options.size+g.gap)),g.missing)
     }
     var body:some View {
         let value = usage

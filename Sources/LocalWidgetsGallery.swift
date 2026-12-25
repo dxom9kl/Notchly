@@ -270,7 +270,7 @@ private struct LocalWidgetEdit:View {
             TextField(ref.recipe.name,text:$name)
             HStack {
                 Text(tr("Ширина","Width"))
-                Slider(value:$width,in:1...4,step:0.25)
+                Slider(value:$width.steps(of:0.25),in:1...4)
                 Text(String(format:"%.2f×",width)).monospacedDigit()
             }
             if !ref.receives {

@@ -112,8 +112,8 @@ enum DockHover: String, CaseIterable, Codable, Sendable {
         case .wave: tr("Хвиля", "Wave", "Волна")
         }
     }
-    /// How much longer the row gets while icons grow, in icons.
-    var stretch: Double { self == .magnify ? 4.2:self == .single ? 1.1:0 }
+    /// The room that growing icons need on both sides together, in icons. One icon alone may push the rest of the row to one side.
+    var stretch: Double { self == .magnify ? 3.9:self == .single ? 2:0 }
 }
 
 enum DockPopupStyle: String, CaseIterable, Codable, Sendable {
@@ -426,6 +426,9 @@ struct DockOptions: Codable, Equatable, Sendable {
     var autoHide = false, hideInFullScreen = true, immediate = false
     var energy = true
     var size: Double = 47, magnification: Double = 0.12, length: Double = 0.92
+    /// The sizes that people can choose. Icons get smaller than the chosen size when the row doesn't fit,
+    /// and only when even the smallest ones don't fit, the rest goes into the menu at the end.
+    static let sizes = 24.0...92.0
     var hover = DockHover.magnify
     /// Nothing means that icons stay as they are.
     var hovering: DockHover? {
@@ -593,7 +596,7 @@ struct DockOptions: Codable, Equatable, Sendable {
     }
 
     mutating func sanitize() {
-        size = size.isFinite ? min(92,max(36,size)) : 52
+        size = size.isFinite ? min(Self.sizes.upperBound,max(Self.sizes.lowerBound,size)) : 52
         length = length.isFinite ? min(1,max(0.35,length)) : 0.92
         magnification = magnification.isFinite ? min(1,max(0,magnification)) : 0.38
         hoverDelay = hoverDelay.isFinite ? min(2,max(0.05,hoverDelay)) : 0.35

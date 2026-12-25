@@ -77,7 +77,7 @@ struct WindowSettings: SettingsPart {
             if store.options.flag("windows.hover",true) {
                 divider
                 row(tr("Затримка","Delay")) {
-                    Slider(value:$store.options.hoverDelay,in:0.05...2,step:0.05).frame(width:163)
+                    Slider(value:$store.options.hoverDelay.steps(of:0.05),in:0.05...2).frame(width:163)
                     Text(String(format:"%.2f s",store.options.hoverDelay)).monospacedDigit()
                 }
             }
