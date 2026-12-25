@@ -76,11 +76,12 @@ struct DockExtrusion:AnimatableModifier {
         let dy = vertical ? 0:(1-sample.along)*h
         let m = DockOpening.padding
         ZStack(alignment:.topLeading) {
-            DockCardMaterial(theme:theme,corner:0)
-            .clipShape(shape)
-            .overlay { shape.stroke(theme.popupRim,lineWidth:theme.line) }
-            .shadow(color:.black.opacity(0.21),radius:9,y:0)
-            .opacity(sample.face)
+            if sample.face > 0 {
+                DockCardMaterial(theme:theme,shape:shape)
+                    .overlay { DockCardRim(theme:theme,shape:shape) }
+                    .shadow(color:theme == .rain || theme == .sunset ? theme.frameColor.opacity(0.34):.black.opacity(0.22),radius:9,y:0)
+                    .opacity(sample.face)
+            }
             content.frame(width:w,height:h)
                 .offset(x:(opening.edge == .left ? 0:m)+dx,y:m+dy)
                 .opacity(sample.ink)

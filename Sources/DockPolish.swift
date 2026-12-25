@@ -43,13 +43,31 @@ struct DockCellSurface: View {
 
 /// Native refractive materials are available starting with macOS 26. The fallback
 /// retains real background blur and uses the same contour and edge sheen.
-struct DockMaterial: View {
-    let theme:DockTheme
-    let radius:CGFloat
-    var body:some View {
-        let shape = RoundedRectangle(cornerRadius:radius,style:.continuous)
-        if #available(macOS 26,*),theme == .glass || theme.optical || theme == .dew || theme == .mist {
-            Color.clear.glassEffect(theme == .clear || theme == .spectrum || theme == .aurora || theme == .dew || theme == .mist ? .clear:.regular,in:shape)
+struct DockMaterial<S: Shape>: View {
+    let theme: DockTheme
+    let shape: S
+    init(theme: DockTheme, shape: S) {
+        self.theme = theme
+        self.shape = shape
+    }
+    init(theme: DockTheme, radius: CGFloat) where S == RoundedRectangle {
+        self.theme = theme
+        self.shape = RoundedRectangle(cornerRadius: radius, style: theme.optical ? .circular : .continuous)
+    }
+    var body: some View {
+        if #available(macOS 26, *), theme == .glass || theme.optical || theme == .dew || theme == .mist {
+            let variant: Glass = theme == .clear || theme == .spectrum || theme == .aurora || theme == .dew || theme == .mist ? .clear : .regular
+            #if NOTCHLY_TEST_FIXTURES
+            // Offscreen NSView.cacheDisplay renders CASDFElementLayer's raw RGB101010
+            // SDF normal-map buffer for custom Path shapes instead of WindowServer glass.
+            if let rounded = shape as? RoundedRectangle {
+                rounded.fill(.clear).glassEffect(variant, in: rounded)
+            } else {
+                shape.fill(.clear)
+            }
+            #else
+            shape.fill(.clear).glassEffect(variant, in: shape)
+            #endif
         } else {
             DockBlur().clipShape(shape)
         }
@@ -70,44 +88,104 @@ extension EnvironmentValues {
 extension DockTheme {
     var popupCorner:CGFloat { pixel ? 10:21 }
     var popupRim:LinearGradient {
-        let stops:[Color]
-        switch self {
-        case .spectrum,.aurora,.prism:
-            stops = [.white.opacity(0.77),.cyan.opacity(0.31),.white.opacity(0.09),.pink.opacity(0.32)]
-        case .ghoul:
-            stops = [.white.opacity(0.36),.white.opacity(0.07),accent.opacity(0.55)]
-        default:
-            stops = [frameColor.opacity(0.75),.white.opacity(0.08),frameColor.opacity(0.38)]
+        if optical || self == .dew {
+            let peak = self == .prism ? 0.90:0.82
+            return LinearGradient(stops:[
+                .init(color:.white.opacity(peak),location:0),
+                .init(color:.white.opacity(0.24),location:0.44),
+                .init(color:.white.opacity(0.10),location:0.72),
+                .init(color:.white.opacity(0.26),location:1)
+            ],startPoint:.init(x:0.35,y:0),endPoint:.init(x:0.65,y:1))
         }
-        return LinearGradient(colors:stops,startPoint:.topLeading,endPoint:.bottomTrailing)
+        if self == .ghoul {
+            return LinearGradient(colors:[.white.opacity(0.48),Color(white:0.18),accent.opacity(0.75)],
+                                  startPoint:.top,endPoint:.bottom)
+        }
+        if self == .sunset || self == .rain {
+            return LinearGradient(colors:[frameColor.opacity(0.90),frameColor.opacity(0.34),frameColor.opacity(0.70)],
+                                  startPoint:.topLeading,endPoint:.bottomTrailing)
+        }
+        return LinearGradient(colors:[frameColor.opacity(0.75),.white.opacity(bright ? 0.42:0.08),frameColor.opacity(0.38)],
+                              startPoint:.topLeading,endPoint:.bottomTrailing)
     }
 }
 
-/// A single material, clipped either to the moving shoulder or to a floating card.
-/// Keep the tint independent of animation progress so the join stays translucent.
-struct DockCardMaterial:View {
+struct DockCardRim<S: Shape>: View {
     let theme:DockTheme
-    let corner:CGFloat
+    let shape:S
+    @Environment(\.colorSchemeContrast) private var contrast
+    var body:some View {
+        ZStack {
+            if contrast == .increased {
+                shape.stroke(.black.opacity(0.88),lineWidth:3)
+                shape.stroke(.white.opacity(0.93),lineWidth:1.4)
+            } else {
+                if theme.optical || theme == .dew || theme == .mist {
+                    shape.stroke(.black.opacity(0.22),lineWidth:0.6)
+                }
+                shape.stroke(theme.popupRim,lineWidth:theme.line)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// A single material, shaped either to the moving shoulder or to a floating card.
+/// Keep the tint independent of animation progress so the join stays translucent.
+struct DockCardMaterial<S: Shape>:View {
+    let theme:DockTheme
+    let shape:S
+    var bevel:CGFloat = 1
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    init(theme:DockTheme,shape:S,bevel:CGFloat = 1) {
+        self.theme = theme
+        self.shape = shape
+        self.bevel = bevel
+    }
+    init(theme:DockTheme,corner:CGFloat) where S == RoundedRectangle {
+        self.theme = theme
+        self.shape = RoundedRectangle(cornerRadius:corner,style:theme.optical ? .circular:.continuous)
+        self.bevel = min(1,max(0.35,corner/21))
+    }
+
     var body:some View {
         let glass = theme.translucent && !solid
         ZStack {
-            if glass { DockMaterial(theme:theme,radius:corner) }
-            LinearGradient(colors:theme.colors,startPoint:.topLeading,endPoint:.bottomTrailing)
-                .opacity(glass ? theme.density:1)
-            if glass {
-                if theme == .spectrum || theme == .aurora {
-                    LinearGradient(colors:[.indigo,.pink,.orange,.mint,.cyan,.indigo],
+            if glass { DockMaterial(theme:theme,shape:shape) }
+            ZStack {
+                LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
+                    .opacity(glass ? theme.density:1)
+                if glass {
+                    let clear = theme == .clear || theme == .prism || theme == .spectrum
+                    let amount = contrast == .increased ? 0.56:scheme == .light ? (clear ? 0.31:0.39):(clear ? 0.15:0.21)
+                    Color(dock:0x111124).opacity(amount)
+                    if theme.optical || theme == .dew {
+                        let strength = (theme == .prism ? 1.55:theme == .frost ? 0.45:1.0)*Double(bevel)
+                        let width = (theme == .prism ? 6.4:4.4)*bevel
+                        shape.stroke(LinearGradient(stops:[
+                            .init(color:.white.opacity(0.28*strength),location:0),
+                            .init(color:.white.opacity(0.07*strength),location:0.45),
+                            .init(color:.white.opacity(0.13*strength),location:1)
+                        ],startPoint:.init(x:0.32,y:0),endPoint:.init(x:0.68,y:1)),lineWidth:width)
+                            .blur(radius:width*0.52)
+                    } else {
+                        LinearGradient(stops:[
+                            .init(color:.white.opacity(0.08),location:0),
+                            .init(color:.clear,location:0.4),
+                            .init(color:.white.opacity(0.03),location:1)
+                        ],startPoint:.topLeading,endPoint:.bottomTrailing)
+                    }
+                } else if theme.scenic && !theme.bright && theme != .ghoul {
+                    Color.black.opacity(0.42)
+                } else if !theme.bright {
+                    LinearGradient(colors:[theme.frameColor.opacity(0.09),.clear,.clear],
                                    startPoint:.topLeading,endPoint:.bottomTrailing)
-                        .opacity(theme == .spectrum ? 0.21:0.11)
                 }
-                Color(dock:0x111124).opacity(contrast == .increased ? 0.56:theme.optical ? 0.17:0.21)
-            } else if theme.scenic && !theme.bright {
-                Color.black.opacity(0.42)
             }
-            LinearGradient(colors:[theme.frameColor.opacity(0.10),.clear,.clear],
-                           startPoint:.topLeading,endPoint:.bottomTrailing)
+            .clipShape(shape)
         }
         .allowsHitTesting(false)
     }
@@ -117,10 +195,9 @@ struct DockCardFinish: View {
     let theme:DockTheme
     let corner:CGFloat
     var body:some View {
-        let shape = RoundedRectangle(cornerRadius:corner,style:.continuous)
-        DockCardMaterial(theme:theme,corner:corner)
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(theme.popupRim,lineWidth:theme.line) }
+        let shape = RoundedRectangle(cornerRadius:corner,style:theme.optical ? .circular:.continuous)
+        DockCardMaterial(theme:theme,shape:shape,bevel:min(1,max(0.35,corner/21)))
+            .overlay { DockCardRim(theme:theme,shape:shape) }
             .allowsHitTesting(false)
     }
 }
@@ -183,11 +260,16 @@ struct DockFlyMotion: AnimatableModifier {
     var animatableData:CGFloat { get { progress } set { progress = newValue } }
     func body(content:Content) -> some View {
         let sample = DockMotionSample(progress,opening,reduce:reduced)
-        content
-            .clipShape(RoundedRectangle(cornerRadius:corner+sample.rounding,style:.continuous))
-            .shadow(color:.black.opacity(0.26),radius:10,y:4)
-            .scaleEffect(x:sample.x,y:sample.y,anchor:opening.origin)
-            .offset(x:sample.dx,y:sample.dy).opacity(sample.opacity)
+        Group {
+            if sample.rounding > 0.001 {
+                content.clipShape(RoundedRectangle(cornerRadius:corner+sample.rounding,style:.continuous))
+            } else {
+                content
+            }
+        }
+        .shadow(color:.black.opacity(0.26),radius:10,y:4)
+        .scaleEffect(x:sample.x,y:sample.y,anchor:opening.origin)
+        .offset(x:sample.dx,y:sample.dy).opacity(sample.opacity)
     }
 }
 

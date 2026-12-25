@@ -18,9 +18,9 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.3
+## Notchly 2.0.4
 
-[Download 2.0.3](https://github.com/dxom9kl/Notchly/releases/download/v2.0.3/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.3) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.4](https://github.com/dxom9kl/Notchly/releases/download/v2.0.4/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.4) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
@@ -35,7 +35,7 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-New in 2.0.3 · [Every activity in its own place](#live-activities-in-the-dock) · [Hide or quit running apps](docs/customization.md#apps-running-in-the-background) · [Over 100 more icons for ZXC Ghoul](#custom-dock-themes)
+New in 2.0.4 · [Liquid Glass popovers and bottom cards match the Dock](#live-activities-in-the-dock) · [Hide or quit running apps](docs/customization.md#apps-running-in-the-background) · [Over 100 more icons for ZXC Ghoul](#custom-dock-themes)
 
 ### Watch the four new demos
 

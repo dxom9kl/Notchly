@@ -1084,6 +1084,20 @@ struct DockInterfaceTests {
             (.railway,.liquid,.keyboard),(.stereo,.spring,.download),(.ghoul,.floating,.volume),
             (.pixelNight,.liquid,.agent),(.clear,.liquid,.question)
         ]
+        precondition(DockPanel().looksActive(),"Dock panels must preserve active glass appearance when non-key")
+        for optical in [DockTheme.spectrum,.aurora,.clear,.prism,.frost] {
+            let swatch = ZStack {
+                Color(dock:0x08080b)
+                DockCardFinish(theme:optical,corner:21).frame(width:240,height:130)
+            }.frame(width:260,height:150).environment(\.colorScheme,.dark)
+            if let cg = ImageRenderer(content:swatch).cgImage {
+                let bmp = NSBitmapImageRep(cgImage:cg)
+                for fraction in [0.25,0.5,0.75] {
+                    let c = bmp.colorAt(x:Int(Double(bmp.pixelsWide)*fraction),y:bmp.pixelsHigh/2)!.usingColorSpace(.sRGB)!
+                    precondition(abs(c.redComponent-c.greenComponent) < 0.04,"\(optical) introduced rainbow tint")
+                }
+            }
+        }
         for (theme,style,kind) in scenes {
             store.options.active.theme = theme
             store.options.popover = style
@@ -1095,6 +1109,30 @@ struct DockInterfaceTests {
             }
             try render(stage,"hud-theme-"+theme.id+"-"+style.rawValue,.init(width:660,height:245))
         }
+        let peekSelection = WindowSelection([
+            DesktopWindow(pid:NSRunningApplication.current.processIdentifier,number:42,
+                          title:"Подключение… DeepSeek Harness",application:"Notchly",
+                          frame:.init(x:0,y:0,width:900,height:600))
+        ],preferences:WindowPreferences(["windows.motion":"instant"]),icons:[:])
+        peekSelection.theme = .spectrum
+        let peekTray = CGRect(x:24,y:8,width:612,height:56)
+        let peekFrame = CGRect(x:153,y:63,width:354,height:152)
+        let peekOpening = DockOpening(style:.liquid,edge:.bottom,source:CGRect(x:305,y:8,width:50,height:56),
+                                      frame:peekFrame,tray:peekTray)
+        let peekStage = ZStack(alignment:.topLeading) {
+            Color(dock:0x08080b)
+            DockSurface(theme:.spectrum,animate:false,backdrop:true,glass:.stripSample)
+                .frame(width:peekTray.width,height:peekTray.height)
+                .position(x:peekTray.midX,y:245-peekTray.midY)
+            WindowPeek(state:peekSelection,app:NSRunningApplication.current)
+                .frame(width:peekFrame.width,height:peekFrame.height,alignment:.topLeading)
+                .modifier(DockExtrusion(opening:peekOpening,theme:.spectrum,reduced:false,closing:false,progress:1))
+                .environment(\.dockPopupTheme,.spectrum)
+                .environment(\.colorScheme,.dark)
+                .position(x:peekOpening.outer.midX,y:245-peekOpening.outer.midY)
+        }.frame(width:660,height:245)
+        try render(peekStage,"hud-theme-peek-T13",.init(width:660,height:245))
+        peekSelection.clear()
         print("✓ GitHub transparency, per-display themes and compact media and language cards")
     }
 
