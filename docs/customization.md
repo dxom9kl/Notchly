@@ -11,7 +11,7 @@ The videos use Notchly’s views with sample data. Some show selected controls n
 1. In **Advanced Settings → Dock**, turn on the bar and choose an edge. Leave **Hide the macOS Dock** off to keep both bars. If you explicitly enable it, Notchly temporarily changes the system Dock’s auto-hide settings and makes its icons tiny, because Mission Control shows even a hidden Dock. Quitting Notchly or turning off the bar restores them.
 2. In **Workspaces**, create a layout for a project. Drag in an app or folder, add a timer in **Widgets** and choose a look under **Themes**. **Displays** lets you assign a different layout to a second screen. **Pets** places a companion on the bar.
 3. In **Window switcher**, enable ⌥Tab. Hold Option, press Tab to move forward or Shift-Tab to move back, then release Option. Escape cancels. Try the six layouts with an ordinary app open.
-4. In **Live Activities → Placement**, choose a location separately for volume, brightness and agents. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
+4. In **Live Activities → Placement**, choose which indicators and cards appear at the top and which appear at the bottom. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
 5. In **Screenshots**, open Studio and choose an existing image or movie. Try annotating a copy or trimming a short clip. Check the exported file before sharing. Editable projects can preserve content hidden by a mask. Capturing a new screen or recording requires Screen Recording permission.
 
 Press an icon and pull it to another place, right in the Dock or in **Workspaces**. The others make room. Pulled far away from the Dock and let go, it leaves the Dock. An app that only runs stays in the Dock once you put it among the others. In apps that let you choose their icon, the choice shows here too: when the app draws it with a Dock plug-in, like ChatGPT, or brings several icons and notes the chosen one in its settings. Only what those settings say about an icon is read. For any other app, pick a picture in **Workshop → Apps**.
@@ -188,7 +188,13 @@ A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/9
 
 ## Popups
 
-Open **Advanced Settings → Live Activities**. Placement is independent for volume, brightness and agent activity.
+Open **Advanced Settings → Live Activities**. In the preview build, each row under **Placement** has a **Top** or **Bottom** choice and a button to try it. Volume and mute share a position, as do display and keyboard brightness. Playback keys, input source, agents and Notchly cards each have their own row.
+
+Try moving **Input source** to the bottom. The slim card shows the layout name and a globe. Playback keys show the action, while brightness and volume show a level. The bottom cards follow the Dock theme assigned to that screen, including when the Dock is hidden. To compare themes, choose **Vivid** and then **Train** and try the same example.
+
+[Watch the 12-second demo](demos/v2/themed-indicators.mp4) · [Input source on glass](demos/v2/indicator-language.png) · [Keyboard light on Train](demos/v2/indicator-keyboard.png)
+
+Glass themes let the Dock show through the GitHub graph and other widget tiles. macOS **Reduce transparency** keeps the background solid.
 
 [Watch the popups in three styles](demos/popups.mp4)
 
@@ -198,10 +204,10 @@ Open **Advanced Settings → Live Activities**. Placement is independent for vol
 
 **Detailed cards** are on at first: AirPods, charging, downloads and limits come as big cards with pictures, and the volume stays beside the camera. Choose **Pixels**, **Smooth** or **Ring** to get compact cards below the camera instead.
 
-Pick a duration, select an example and click **Preview in notch**. This uses the card layout without changing a device setting. An open panel shows its cards below the tabs. While an agent badge is beside the camera, the volume moves below it.
+Pick a duration, select an example and click its preview button. This uses the card layout without changing a device setting. An open panel shows its cards below the tabs. While an agent badge is beside the camera, the volume moves below it.
 
-- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. Each has its own switch, and only the volume is on at first.
-- **Notchly cards** cover AirPods, charging, downloads and agent limits.
+- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. New profiles enable all five indicators. Existing choices are preserved. **Enable all** turns on the five switches and leaves system key handling unchanged.
+- **Notchly cards** group AirPods, charging, downloads and screenshots. Agent limits follow the **Agents** position.
 
 Handling supported volume and brightness keys requires Accessibility and the **System keys** switch for the current session. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.
 

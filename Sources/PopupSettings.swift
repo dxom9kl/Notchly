@@ -62,10 +62,19 @@ struct PopupSettings: SettingsPart {
             divider
             placement(tr("Яскравість екрана та клавіатури", "Display and keyboard brightness"), .display, $hub.options.popups.brightnessEdge)
             divider
+            placement(NotchCard.Kind.media.title, .media, $hub.options.popups.mediaEdge)
+            divider
+            placement(NotchCard.Kind.input.title, .input, $hub.options.popups.inputEdge)
+            divider
             placement(tr("Агенти", "Agents"), .question, $hub.options.popups.agentEdge,
                       tr("Активність, запитання, завершення й ліміти.", "Activity, questions, completions and limits."))
+            divider
+            placement(tr("Картки Notchly", "Notchly cards"), .download, $hub.options.popups.cardsEdge,
+                      tr("AirPods, живлення, завантаження та знімки екрана.",
+                         "AirPods, charging, downloads and screenshots.",
+                         "AirPods, зарядка, загрузки и снимки экрана."))
         }
-        if options.volumeEdge == .bottom || options.brightnessEdge == .bottom || options.agentEdge == .bottom {
+        if options.hasBottomContent {
             heading(tr("Нижня панель","Lower edge","Нижняя панель"))
             group {
                 row(tr("Положення","Alignment","Расположение")) {
@@ -79,9 +88,9 @@ struct PopupSettings: SettingsPart {
                         }
                     }.pickerStyle(.segmented).labelsHidden().frame(width:234)
                 }
-                if options.volumeEdge == .bottom || options.brightnessEdge == .bottom {
+                if options.hasBottomIndicators {
                     divider
-                    toggle(tr("Вузька смужка гучності та яскравості","Slim volume and brightness bar","Узкая полоска громкости и яркости"),
+                    toggle(tr("Компактні системні індикатори", "Slim system indicators", "Компактные системные индикаторы"),
                            $hub.options.popups.narrowIndicators)
                 }
                 divider
@@ -117,7 +126,16 @@ struct PopupSettings: SettingsPart {
                    tr("Великі картки з хом’яком для AirPods, живлення, завантажень і лімітів. Угорі гучність видно обабіч камери.",
                       "Large illustrated cards for AirPods, charging, downloads and limits. At the top, volume wraps around the camera."))
         }
-        heading(tr("Системні індикатори", "System indicators"))
+        HStack {
+            heading(tr("Системні індикатори", "System indicators"))
+            Spacer()
+            Button(tr("Увімкнути всі", "Enable all", "Включить все")) {
+                hub.options.enableAllSystemIndicators()
+            }
+            .controlSize(.small)
+            .disabled(hub.options.allSystemIndicatorsEnabled)
+            .padding(.trailing, 12)
+        }
         group {
             InputSafetySettings(input:hub.inputSafety)
             divider

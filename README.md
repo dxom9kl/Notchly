@@ -66,6 +66,16 @@ These silent clips use sample data. The first three show the Dock. The fourth is
 
 [More videos](docs/customization.md#video-index)
 
+### Live Activities in the Dock · Preview
+
+Keep agent questions at the camera and send brightness, playback and keyboard layout changes to the bottom. In **Live Activities → Placement**, each group has its own position and preview button.
+
+<p align="center">
+  <a href="docs/demos/v2/themed-indicators.mp4"><img src="docs/demos/v2/indicator-glass.png" width="660" alt="Brightness at 78 percent above a Vivid Dock. The glass shows through the GitHub contribution graph."></a>
+</p>
+
+[Watch six examples · 12 seconds](docs/demos/v2/themed-indicators.mp4) · [Set up indicators and widgets](docs/customization.md#popups)
+
 ### Custom Dock themes
 
 <p align="center">
@@ -265,7 +275,7 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 - **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
 - **Screenshots and recordings.** Screen capture uses the macOS Screen Recording permission. Studio can also open local files. Text recognition runs on your Mac. Choosing Google translation sends the selected text to Google. An optional upload sends the chosen file to your configured service after confirmation. Layered projects can retain the original image under a mask. Review an exported copy before sharing it.
 - **Agents.** Activity is opt-in. When enabled, Notchly reads local session events and keeps pending question previews in memory. Choose **Badge only** before sharing your screen. Notchly does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
-- **Permissions.** Accessibility supports menu bar items, window actions, optional media keys and optional ⌘Tab handling. ⌥Tab uses a registered shortcut. Recording shortcut labels is a separate option that checks key codes and modifiers. Camera and microphone access depend on the chosen recording inputs. The optional input source indicator reads the layout name. Browser integration can read tab URLs and may need Automation permission.
+- **Permissions.** Accessibility supports menu bar items, window actions, optional media keys and optional ⌘Tab handling. ⌥Tab uses a registered shortcut. Recording shortcut labels is a separate option that checks key codes and modifiers. Camera and microphone access depend on the chosen recording inputs. The input source indicator reads the layout name and identifier when the keyboard layout changes. Browser integration can read tab URLs and may need Automation permission.
 - **Network use.** Preview skips update checks. Stable update checks contact GitHub. Weather widgets use Open-Meteo for the specified location, and the contributions widget requests the chosen public GitHub profile. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
 
 ## Build

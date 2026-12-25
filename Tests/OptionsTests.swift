@@ -145,7 +145,8 @@ struct OptionsTests {
         options.compact.liveHamster = false
         options.popups = .init(style: .ring, duration: .long, display: false, keyboard: false,
                                transport: true, inputSource: true, illustrations: true,
-                               volumeEdge: .bottom, brightnessEdge: .top, agentEdge: .bottom)
+                               volumeEdge: .bottom, brightnessEdge: .top, agentEdge: .bottom,
+                               mediaEdge: .bottom, inputEdge: .top, cardsEdge: .bottom)
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true,
@@ -154,13 +155,28 @@ struct OptionsTests {
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
-        // Whoever updates keeps the cards with the hamster, the volume beside the camera and the keys of macOS.
+        // All indicators start at the top. Existing choices survive an upgrade.
         let fresh = PanelOptions()
-        precondition(fresh.popups.volumeEdge == .top && fresh.popups.brightnessEdge == .top && fresh.popups.agentEdge == .top)
+        precondition(fresh.allSystemIndicatorsEnabled && !fresh.popups.hasBottomContent)
+        let legacy = Data(#"{"display":false,"keyboard":false,"transport":false,"inputSource":false,"volumeEdge":"bottom","brightnessEdge":"bottom","agentEdge":"bottom","narrowIndicators":false}"#.utf8)
+        defaults.set(legacy, forKey: "panel.popups")
+        let migratedIndicators = PanelOptions.load(defaults)
+        precondition(!migratedIndicators.compact.volume && !migratedIndicators.allSystemIndicatorsEnabled)
+        precondition(migratedIndicators.popups == .init(display: false, keyboard: false, transport: false, inputSource: false,
+                                                        volumeEdge: .bottom, brightnessEdge: .bottom, agentEdge: .bottom,
+                                                        mediaEdge: .top, inputEdge: .top, cardsEdge: .top, narrowIndicators: false))
+        var enabled = migratedIndicators
+        enabled.enableAllSystemIndicators()
+        precondition(enabled.allSystemIndicatorsEnabled && enabled.compact.volume)
+        precondition(enabled.popups == .init(volumeEdge: .bottom, brightnessEdge: .bottom, agentEdge: .bottom, narrowIndicators: false))
+        enabled.save(changesFrom: migratedIndicators, to: defaults)
+        precondition(PanelOptions.load(defaults) == enabled)
+        options.save(changesFrom: enabled, to: defaults)
+        precondition(PanelOptions.load(defaults) == options)
         // A missing or unknown destination cannot reset the other choices.
-        let mixed = Data(#"{"brightnessEdge":"bottom","agentEdge":"left","duration":"long"}"#.utf8)
+        let mixed = Data(#"{"brightnessEdge":"bottom","agentEdge":"left","mediaEdge":"bottom","inputEdge":"left","cardsEdge":9,"duration":"long","inputSource":false}"#.utf8)
         let decoded = try! JSONDecoder().decode(PanelOptions.Popups.self, from: mixed)
-        precondition(decoded == .init(duration: .long, brightnessEdge: .bottom))
+        precondition(decoded == .init(duration: .long, inputSource: false, brightnessEdge: .bottom, mediaEdge: .bottom))
         let dockHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:Data(#"{"bottomAlignment":"left","narrowIndicators":false,"revealDock":true}"#.utf8))
         precondition(dockHUD.bottomAlignment == .left && !dockHUD.narrowIndicators && dockHUD.revealDock)
         let encodedHUD = try! JSONEncoder().encode(dockHUD)
@@ -189,16 +205,21 @@ struct OptionsTests {
                 }
             }
         }
-        // Each of the eight layouts has a single destination for every card,
+        // Each of the 64 layouts has a single destination for every card,
         // and the settings survive a relaunch independently of feature switches.
-        for mask in 0..<8 {
+        for mask in 0..<64 {
             typealias Popups = PanelOptions.Popups
             let positions = Popups(volumeEdge: mask & 1 != 0 ? .bottom : .top,
                                    brightnessEdge: mask & 2 != 0 ? .bottom : .top,
-                                   agentEdge: mask & 4 != 0 ? .bottom : .top)
+                                   agentEdge: mask & 4 != 0 ? .bottom : .top,
+                                   mediaEdge: mask & 8 != 0 ? .bottom : .top,
+                                   inputEdge: mask & 16 != 0 ? .bottom : .top,
+                                   cardsEdge: mask & 32 != 0 ? .bottom : .top)
             let data = try! JSONEncoder().encode(positions)
             let roundTrip = try! JSONDecoder().decode(Popups.self, from: data)
             precondition(roundTrip == positions)
+            precondition(roundTrip.hasBottomContent == (mask != 0))
+            precondition(roundTrip.hasBottomIndicators == (mask & (1 | 2 | 8 | 16) != 0))
             for kind in Popups.Kind.allCases {
                 let alternate = (kind == .agent || kind == .question) && mask & 4 != 0
                 precondition(kind.display(in:roundTrip,agent:"B",connected:["A","B"],fallback:"A") == (alternate ? "B":"A"))
@@ -207,11 +228,14 @@ struct OptionsTests {
                 let atBottom = (mask & 1 != 0 && kind == .volume)
                     || (mask & 2 != 0 && [.display, .keyboard].contains(kind))
                     || (mask & 4 != 0 && [.agent, .question].contains(kind))
+                    || (mask & 8 != 0 && kind == .media)
+                    || (mask & 16 != 0 && kind == .input)
+                    || (mask & 32 != 0 && [.airpods, .power, .download, .shot].contains(kind))
                 precondition(kind.edge(in: roundTrip) == (atBottom ? .bottom : .top))
             }
         }
         precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
-        precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
+        precondition(!fresh.agents.watchesActivity && !fresh.menuBar.hidesIcons)
         precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
         precondition(!fresh.agents.sessionDetails && !fresh.agents.claudeFirst && !fresh.agents.questionSound && !fresh.agents.completionSound)
         precondition(fresh.agents.duration == 3 && PanelOptions.Agents(seconds:-90).duration == 3)

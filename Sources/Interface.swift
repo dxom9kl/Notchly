@@ -164,14 +164,7 @@ final class Hub: ObservableObject {
         card?.kind == .volume && options.popups.illustrations && !open && !(badges ?? activity).visible
     }
     /// The page with more about the card on the screen.
-    var cardPage: SectionID? {
-        switch card?.kind {
-        case .download: .shelf
-        case .agent, .question: .agents
-        case .shot: if case .shot(let news) = card, news.kind == .words || news.kind == .color { .clipboard } else { .shots }
-        default: nil
-        }
-    }
+    var cardPage: SectionID? { card?.cardPage }
     var extraHeight: CGFloat {
         guard open, let card else { return 0 }
         return (card.size(options.popups).height * options.appearance.scale).rounded() + 18
@@ -854,5 +847,16 @@ private struct PrefsPage: View {
             loginError = false
         } catch { loginError = true }
         atLogin = SMAppService.mainApp.status == .enabled
+    }
+}
+
+extension NotchCard {
+    var cardPage: SectionID? {
+        switch kind {
+        case .download: .shelf
+        case .agent, .question: .agents
+        case .shot: if case .shot(let news) = self, news.kind == .words || news.kind == .color { .clipboard } else { .shots }
+        default: nil
+        }
     }
 }

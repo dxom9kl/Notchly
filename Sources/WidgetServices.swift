@@ -115,6 +115,46 @@ extension DockWidget {
     var monitor: Bool { group == .system && self != .terminal }
 }
 
+/// The Dock already supplies the lens, blur and tint. Both bundled and local
+/// widgets share it, with a small shadow on the marks for bright wallpapers.
+struct DockWidgetFinish: ViewModifier {
+    let theme: DockTheme
+    let radius: CGFloat
+    var sample = false
+    @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius:theme.pixel ? 3:radius,style:.continuous)
+        let glass = theme.translucent && !solid
+        content
+            .foregroundStyle(theme.tileInk)
+            .environment(\.colorScheme,theme.bright || theme.paper ? .light:.dark)
+            .shadow(color:glass ? .black.opacity(0.52):.clear,radius:glass ? 1:0,y:0.6)
+            .background {
+                if theme.translucent {
+                    if solid {
+                        LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
+                    } else if contrast == .increased {
+                        Color.black.opacity(0.32)
+                    }
+                } else if sample && !theme.scenic {
+                    LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
+                } else if sample && theme == .railway {
+                    Color(dock:0xffefd4)
+                } else {
+                    theme.tileColor
+                }
+            }
+            .overlay {
+                if theme.paper {
+                    shape.strokeBorder(Color(dock:0x916e46).opacity(0.45),lineWidth:1)
+                }
+            }
+            .clipShape(shape)
+    }
+}
+
 struct DockWidgetTile:View {
     let hub:Hub
     let entry:DockEntry
@@ -144,14 +184,14 @@ struct DockWidgetTile:View {
             case .volume,.output,.muteMic:
                 WidgetOutputFace(sound:hub.sound,audio:services.audio,widget:widget,unit:unit,width:size.width)
             case .weather,.city,.forecast,.wind,.degrees,.hours,.days,.sun,.dateWeather,.github:
-                DockOnlineFace(data:services.online,entry:entry,size:size,widget:widget)
+                DockOnlineFace(data:services.online,entry:entry,size:size,widget:widget,theme:theme)
             case .cpu,.memory,.disk,.network,.battery,.rings:
                 DockMetersFace(monitor:hub.monitor,metrics:services.metrics,powerSource:hub.power,widget:widget,size:size,volume:entry.options["volume"] ?? "")
             case .shortcut:
                 let symbol = entry.options["symbol"].flatMap { WidgetShortcutPanel.symbols.contains($0) ? $0:nil } ?? widget.symbol
                 Image(systemName:symbol).font(.system(size:unit*0.51,weight:.medium))
                     .frame(width:unit*0.9,height:unit*0.9)
-                    .background(.indigo.opacity(0.33),in:RoundedRectangle(cornerRadius:unit*0.23))
+                    .background(theme.translucent ? .clear:theme.accent.opacity(0.22),in:RoundedRectangle(cornerRadius:unit*0.23))
             case .shelf,.recent,.airdrop,.links,.capture,.history:
                 DockFileFace(shelf:hub.shelf,day:services.day,shots:hub.shots,widget:widget,unit:unit)
             case .agents,.sessions,.limit,.limits,.usage:
@@ -159,24 +199,20 @@ struct DockWidgetTile:View {
             case .snippets,.clipboard,.lastCopy:
                 DockClipboardFace(board:hub.clipboard,day:services.day,widget:widget,unit:unit)
             case .voice,.switches,.picker,.emoji,.units,.web,.find,.terminal,.windows:
-                let shape = RoundedRectangle(cornerRadius:unit*0.22)
                 Image(systemName:widget.symbol).font(.system(size:unit*0.46,weight:.medium))
                     .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(widget == .terminal ? Color.mint:theme.tileInk)
+                    .foregroundStyle(widget == .terminal && !theme.translucent ? Color.mint:theme.tileInk)
                     .frame(width:unit*0.87,height:unit*0.87)
-                    .background(widget == .terminal ? Color(dock:0x141423):theme.tileInk.opacity(0.12),in:shape)
-                    .overlay(shape.strokeBorder(theme.tileInk.opacity(0.15)))
+                    .background {
+                        if !theme.translucent {
+                            let shape = RoundedRectangle(cornerRadius:theme.pixel ? 3:unit*0.22)
+                            shape.fill(widget == .terminal ? Color(dock:0x141423):theme.tileInk.opacity(0.12))
+                                .overlay(shape.strokeBorder(theme.tileInk.opacity(0.15)))
+                        }
+                    }
             }
         }.frame(width:size.width,height:size.height)
-            .foregroundStyle(theme.tileInk)
-            .environment(\.colorScheme,theme.bright || theme.paper ? .light:.dark)
-            .background(sample && !theme.scenic ? Color(dock:theme.bright ? 0xf7eee1:0x39373c):theme.tileColor,in:RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
-            .overlay {
-                if theme.paper {
-                    RoundedRectangle(cornerRadius:unit*0.21,style:.continuous).strokeBorder(Color(dock:0x916e46).opacity(0.45),lineWidth:1)
-                }
-            }
-            .clipShape(RoundedRectangle(cornerRadius:unit*0.22,style:.continuous))
+            .modifier(DockWidgetFinish(theme:theme,radius:unit*0.22,sample:sample))
             .accessibilityLabel(widget.label)
     }
 }

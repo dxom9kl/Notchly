@@ -154,7 +154,7 @@ struct DockMotionChoices: SettingsPart {
                 ForEach(DockPopupStyle.allCases,id:\.self) { style in
                     Button { store.options.popover = style } label: {
                         DockChoice(label:style.title,selected:store.options.popover == style,hovered:hovering == style,height:114) {
-                            DockRiseExample(style:style,hover:hovering == style)
+                            DockRiseExample(style:style,hover:hovering == style,theme:store.options.active.theme)
                         }
                     }.buttonStyle(DockPressStyle()).onHover { over in hovering = over ? style:nil }
                 }
@@ -166,30 +166,36 @@ struct DockMotionChoices: SettingsPart {
 struct DockRiseExample: View {
     let style:DockPopupStyle
     let hover:Bool
+    let theme:DockTheme
     @State private var active = true
     @Environment(\.accessibilityReduceMotion) private var reduce
     var body:some View {
         let frame = CGRect(x:0,y:22,width:96,height:60)
         let source = CGRect(x:32,y:0,width:32,height:22)
         let opening = DockOpening(style:style,edge:.bottom,source:source,frame:frame)
+        let corner:CGFloat = theme.pixel ? 7:12
         ZStack {
-            SettingsPaint.inset
+            if theme.translucent { DockSampleBackground(stripes:false) }
+            else { SettingsPaint.inset }
             VStack(spacing:0) {
                 Spacer(minLength:0)
                 if style == .liquid {
                     lines.frame(width:96,height:60)
-                        .modifier(DockExtrusion(opening:opening,theme:.midnight,reduced:reduce,closing:false,progress:active ? 1:0))
+                        .modifier(DockExtrusion(opening:opening,theme:theme,reduced:reduce,closing:false,progress:active ? 1:0))
                 } else {
-                    lines.frame(width:96,height:60).background(.black)
-                        .modifier(DockFlyMotion(opening:opening,reduced:reduce,corner:12,progress:active ? 1:0)).padding(.bottom,6)
+                    lines.frame(width:96,height:60)
+                        .background { DockCardFinish(theme:theme,corner:corner) }
+                        .modifier(DockFlyMotion(opening:opening,reduced:reduce,corner:corner,progress:active ? 1:0)).padding(.bottom,6)
                 }
                 HStack(spacing:5) {
                     ForEach(0..<7,id:\.self) { i in
-                        RoundedRectangle(cornerRadius:3).fill((i == 3 ? Color.cyan:Color.white).opacity(i == 3 ? 0.9:0.35))
+                        RoundedRectangle(cornerRadius:theme.pixel ? 1:3)
+                            .fill(i == 3 ? theme.accent:theme.plateInk.opacity(0.42))
                             .frame(width:13,height:13)
                     }
-                }.padding(5).background(.black,in:RoundedRectangle(cornerRadius:7))
+                }.padding(5).background { DockSurface(theme:theme,backdrop:false,glass:.swatch).equatable().clipped() }
             }.padding(.bottom,2).scaleEffect(0.93)
+                .environment(\.colorScheme,theme.bright ? .light:.dark)
         }
         .task(id:hover) {
             guard hover && !reduce else { active = true;return }
@@ -201,7 +207,11 @@ struct DockRiseExample: View {
     private var lines:some View {
         VStack(spacing:4) {
             ForEach(0..<3,id:\.self) { i in
-                HStack { Circle().fill(.cyan).frame(width:7,height:7); Capsule().fill(.white.opacity(0.36)).frame(width:i == 1 ? 41:50,height:4); Spacer() }
+                HStack {
+                    Circle().fill(theme.bright ? theme.foreground:theme.accent).frame(width:7,height:7)
+                    Capsule().fill(CardInk().opacity(0.45)).frame(width:i == 1 ? 41:50,height:4)
+                    Spacer()
+                }
             }
         }.padding(.horizontal,14)
     }

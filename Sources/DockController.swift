@@ -618,6 +618,7 @@ final class DockController {
                 if popup.display == key && (old.layout.geometry.box != layout.geometry.box || old.layout.profile.id != profile.id) {
                     popup.hide(immediate:true)
                 }
+                popup.updateTheme(profile.theme,on:key)
                 old.layout = layout
                 bar = old
             } else {
@@ -776,7 +777,7 @@ final class DockController {
         let source = bar?.layout.geometry.box ?? CGRect(x:screen.visibleFrame.midX-25,y:store.area(screen).minY,width:50,height:5)
         let size = widget.popupSize(for:hub)
         let yes = popup.show("key-"+widget.rawValue,display:screen.dockKey,screen:store.area(screen),size:size,source:source,
-                             edge:bar?.layout.geometry.edge ?? .bottom,theme:p.theme,style:store.options.popover,
+                             edge:bar?.layout.geometry.edge ?? .bottom,theme:store.popupTheme(on:screen.dockKey),style:store.options.popover,
                              tray:bar?.shown == true ? bar?.layout.geometry.box:nil,animate:hub.options.behavior.animations) {
             DockWidgetPanel(hub:hub,store:store,entry:entry,widget:widget,profile:p.id,configure:{ [weak self] in
                 self?.store.options.selected = p.id; self?.store.editing = entry.id; self?.openSettings(.dockSpaces)

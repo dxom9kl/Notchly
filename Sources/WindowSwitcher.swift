@@ -176,7 +176,7 @@ final class WindowSwitcher {
         let icons = Dictionary(apps.compactMap { app in (app.bundleURL.flatMap { store.tiles.current($0.path) } ?? app.icon).map { (app.processIdentifier,$0) } },
                                uniquingKeysWith:{ first,_ in first })
         let selection = WindowSelection(prefs.filter.apply(rows,screen:rect,pid:filter),preferences:prefs,icons:icons)
-        selection.theme = store.options.profile(on:screen.dockKey).theme
+        selection.theme = store.popupTheme(on:screen.dockKey)
         selection.settings = { [weak self] in self?.end(); self?.store.displaySettings(.windows) }
         if !accessPaused { selection.refreshDetails(rows,in:rect,pid:filter) }
         selection.minimize = { [weak self] item,image in self?.animateMinimize(item,image:image) }

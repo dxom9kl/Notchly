@@ -176,8 +176,10 @@ struct PanelOptions: Equatable {
                 switch self {
                 case .volume: options.volumeEdge
                 case .display, .keyboard: options.brightnessEdge
+                case .media: options.mediaEdge
+                case .input: options.inputEdge
                 case .agent, .question: options.agentEdge
-                case .media, .input, .airpods, .power, .download, .shot: .top
+                case .airpods, .power, .download, .shot: options.cardsEdge
                 }
             }
         }
@@ -190,19 +192,27 @@ struct PanelOptions: Equatable {
         }
         var style = Style.pixels
         var duration = Duration.regular
-        // Notchly takes over the keys of an indicator, so everybody turns these on themselves.
-        var display = false
-        var keyboard = false
-        var transport = false
-        var inputSource = false
+        // The user still has to opt in to handling hardware keys in InputSafety.
+        var display = true
+        var keyboard = true
+        var transport = true
+        var inputSource = true
         /// The big cards with the hamster and the volume beside the camera.
         var illustrations = true
         var volumeEdge = Edge.top
         var brightnessEdge = Edge.top
         var agentEdge = Edge.top
+        var mediaEdge = Edge.top
+        var inputEdge = Edge.top
+        var cardsEdge = Edge.top
         var bottomAlignment = Alignment.center
         var narrowIndicators = true
         var revealDock = false
+
+        var hasBottomIndicators: Bool {
+            volumeEdge == .bottom || brightnessEdge == .bottom || mediaEdge == .bottom || inputEdge == .bottom
+        }
+        var hasBottomContent: Bool { hasBottomIndicators || agentEdge == .bottom || cardsEdge == .bottom }
     }
 
     struct MenuBar: Codable, Equatable {
@@ -338,6 +348,18 @@ struct PanelOptions: Equatable {
     var agents = Agents()
     var shots = Shots()
 
+    var allSystemIndicatorsEnabled: Bool {
+        compact.volume && popups.display && popups.keyboard && popups.transport && popups.inputSource
+    }
+
+    mutating func enableAllSystemIndicators() {
+        compact.volume = true
+        popups.display = true
+        popups.keyboard = true
+        popups.transport = true
+        popups.inputSource = true
+    }
+
     static func load(_ defaults: UserDefaults = .standard) -> Self {
         func read<T: Decodable>(_ key: String) -> T? {
             guard let data = defaults.data(forKey: key) else { return nil }
@@ -405,6 +427,9 @@ extension PanelOptions.Popups {
         if let saved = try? values.decode(Edge.self, forKey: .volumeEdge) { volumeEdge = saved }
         if let saved = try? values.decode(Edge.self, forKey: .brightnessEdge) { brightnessEdge = saved }
         if let saved = try? values.decode(Edge.self, forKey: .agentEdge) { agentEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .mediaEdge) { mediaEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .inputEdge) { inputEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .cardsEdge) { cardsEdge = saved }
         if let saved = try? values.decode(Alignment.self,forKey:.bottomAlignment) { bottomAlignment = saved }
         if let saved = try? values.decode(Bool.self,forKey:.narrowIndicators) { narrowIndicators = saved }
         if let saved = try? values.decode(Bool.self,forKey:.revealDock) { revealDock = saved }

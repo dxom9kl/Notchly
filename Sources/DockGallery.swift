@@ -229,6 +229,8 @@ struct DockGallery: SettingsPart {
     private func card(_ listing:DockGalleryTile) -> some View {
         let w = listing.widget, saved = listing.pinned, active = hover == listing.id
         let tile = saved ?? DockEntry.widget(w)
+        let theme = profile.theme
+        let live = active && !reduce && !store.batterySaver
         let size = CGSize(width:min(184,w.span*46),height:46)
         let several = listing.count > 1 && mode == 1
         let hint = several ? tr("Показати всі у Dock","Show all in Dock","Показать все в Dock") :
@@ -237,12 +239,19 @@ struct DockGallery: SettingsPart {
         return Button { select(listing) } label: {
             DockChoice(label:listing.title,selected:saved != nil,hovered:active,subtitle:detail,height:69,space:7) {
                 GeometryReader { geo in
-                    DockWidgetTile(hub:hub,entry:tile,widget:w,theme:.glass,size:size,live:active,sample:true)
-                        .frame(width:size.width,height:size.height).foregroundStyle(.white)
-                        .environment(\.colorScheme,.dark)
-                        .scaleEffect(min(1,geo.size.width/size.width))
+                    DockWidgetTile(hub:hub,entry:tile,widget:w,theme:theme,size:size,live:live,sample:true)
+                        .background {
+                            DockCellSurface(theme:theme,active:false,hot:active,side:size.height,animated:live)
+                        }
+                        .padding(6)
+                        .background {
+                            DockSurface(theme:theme,backdrop:false,glass:.swatch).equatable().clipped()
+                        }
+                        .scaleEffect(min(1,geo.size.width/(size.width+12)))
                         .position(x:geo.size.width/2,y:geo.size.height/2)
-                }.allowsHitTesting(false)
+                }
+                .background { if theme.translucent { DockSampleBackground(stripes:false) } }
+                .allowsHitTesting(false)
             }
         }.buttonStyle(DockPressStyle())
             .help(hint)

@@ -1034,6 +1034,70 @@ struct DockInterfaceTests {
         print("✓ Two different cities, drag from catalog, reorder and remove without affecting the second instance")
     }
 
+    static func themeChecks(_ hub:Hub) throws {
+        let store = hub.dock
+        let saved = store.options,language = hub.language,preview = store.previewing
+        defer { store.options = saved;store.previewing = preview;hub.language = language }
+        hub.language = .ru
+        let options = PanelOptions.Popups(volumeEdge:.bottom,brightnessEdge:.bottom,agentEdge:.bottom,
+                                          mediaEdge:.bottom,inputEdge:.bottom,cardsEdge:.bottom)
+        var profile = DockProfile(.empty)
+        profile.theme = .spectrum
+        var item = DockEntry.widget(.github)
+        item.options["login"] = "fixture"
+        let grid = ContributionGrid(days:(0..<365).map { i in
+            .init(date:String(i),level:i%11 < 4 ? 0:1+i%4,count:1+i%22)
+        })
+        hub.widgets.online.preview(grid,for:item)
+        profile.items = [.app(DockStore.finderPath),.app(DockStore.apps[0]),item,.widget(.rings),.widget(.timer)]
+        var other = DockProfile(.empty)
+        other.theme = .railway
+        store.options.profiles = [profile,other]
+        store.options.selected = profile.id
+        store.options.locations = ["other":DockPlacement(edge:.right,profile:other.id)]
+        store.previewing = .coffee
+        precondition(store.popupTheme(on:"main") == .coffee && store.popupTheme(on:"other") == .railway)
+        store.previewing = nil
+        precondition(store.popupTheme(on:"main") == .spectrum)
+        for card in [NotchCard.input("Українська"),.media(.playPause),.media(.next),.media(.previous)] {
+            let face = DockIndicator(card:card,options:options,still:true)
+            precondition(PopupContent.make(card).percent == nil && face.slim && face.size.width < 230)
+        }
+        precondition(NotchCard.Kind.download.example.cardPage == .shelf)
+        precondition(NotchCard.Kind.volume.example.cardPage == nil)
+        // Sample an empty part of the actual GitHub tile, away from the chart.
+        let tile = DockWidgetTile(hub:hub,entry:item,widget:.github,theme:.spectrum,
+                                  size:CGSize(width:174,height:46),live:false)
+        let renderer = ImageRenderer(content:tile.environment(\.colorScheme,.dark))
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+           !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
+            guard let cg = renderer.cgImage else { fatalError("GitHub tile render failed") }
+            let bitmap = NSBitmapImageRep(cgImage:cg)
+            let alpha = bitmap.colorAt(x:1,y:bitmap.pixelsHigh/2)?.alphaComponent ?? 1
+            precondition(alpha < 0.05,"GitHub added an opaque background")
+            precondition((0..<bitmap.pixelsWide).contains { x in
+                (0..<bitmap.pixelsHigh).contains { y in (bitmap.colorAt(x:x,y:y)?.alphaComponent ?? 0) > 0.65 }
+            },"Empty contribution graph")
+        }
+        let scenes:[(DockTheme,DockPopupStyle,NotchCard.Kind)] = [
+            (.spectrum,.liquid,.display),(.spectrum,.floating,.input),(.spectrum,.spring,.media),
+            (.railway,.liquid,.keyboard),(.stereo,.spring,.download),(.ghoul,.floating,.volume),
+            (.pixelNight,.liquid,.agent),(.clear,.liquid,.question)
+        ]
+        for (theme,style,kind) in scenes {
+            store.options.active.theme = theme
+            store.options.popover = style
+            let sample = IndicatorSample(hub:hub,store:store,card:kind.example,options:options)
+            precondition(sample.theme == theme)
+            let stage = ZStack(alignment:.bottom) {
+                DockHorizon()
+                sample.padding(.bottom,15).padding(.horizontal,40)
+            }
+            try render(stage,"hud-theme-"+theme.id+"-"+style.rawValue,.init(width:660,height:245))
+        }
+        print("✓ GitHub transparency, per-display themes and compact media and language cards")
+    }
+
     static func indicatorChecks(_ hub:Hub,owner:DockController) throws {
         let store = hub.dock
         let original = store.options
@@ -1049,7 +1113,7 @@ struct DockInterfaceTests {
         prefs.style = .smooth
         hub.options.popups = prefs
         store.options.popover = .liquid
-        store.options.active.theme = .midnight
+        store.options.active.theme = .spectrum
         hub.settingsPage = .popups
         try render(SettingsView(hub:hub,tray:hub.tray),"hud-settings",.init(width:1180,height:800),settle:0.23)
         let active = AgentActivity(codex:.init(count:2,windows:[.init(minutes:300,share:0.24,resets:nil)]))
@@ -1378,6 +1442,10 @@ struct DockInterfaceTests {
         store.options.active.items.append(.widget(.clipboard))
         store.options.setFlag("windows.switcher",true)
         let owner = DockController(hub:hub)
+        let views = ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"]
+        if views == nil || views?.hasPrefix("hud-") == true { try themeChecks(hub) }
+        if views == "hud-theme-" { return }
+        if views == "hud-" { try indicatorChecks(hub,owner:owner);return }
         try ghoulChecks(hub,owner:owner)
         try ghoulTileChecks(hub,owner:owner)
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "zxc-" { return }

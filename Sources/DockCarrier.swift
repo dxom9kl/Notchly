@@ -209,10 +209,10 @@ private struct DockFloatView:View {
                 .shadow(color:.black.opacity(0.32),radius:7,y:5)
                 .scaleEffect(look.gone ? 0.25:look.scale).opacity(look.gone ? 0:look.away ? 0.8:1)
             if look.away,!look.gone {
-                Text(tr("Прибрати","Remove","Убрать")).font(.system(size:12,weight:.medium)).foregroundStyle(.white)
+                Text(tr("Прибрати","Remove","Убрать")).font(.system(size:12,weight:.medium)).foregroundStyle(CardInk())
                     .padding(.horizontal,8).padding(.vertical,5)
-                    .background(Color(dock:0x161621).opacity(0.94),in:RoundedRectangle(cornerRadius:9))
-                    .overlay(RoundedRectangle(cornerRadius:9).strokeBorder(.white.opacity(0.17)))
+                    .background { DockCardFinish(theme:face.theme,corner:face.theme.pixel ? 5:9) }
+                    .environment(\.colorScheme,face.theme.bright ? .light:.dark)
                     .offset(y:-size.height*DockFloat.scale/2-20).transition(.opacity)
             }
         }

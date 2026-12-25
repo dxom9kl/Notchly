@@ -221,6 +221,7 @@ final class IslandController: NSObject {
                 self?.updateIdlePanel()
             }.store(in: &observations)
         let activity = AgentActivityMonitor.shared
+        bottom.openPage = { [weak self] page in self?.expand(page,for:6) }
         bottom.openAgents = { [weak self] in
             guard let self else { return }
             if hub.options.tabs.hidden.contains(.agents) { hub.showActivity() }
@@ -311,8 +312,10 @@ final class IslandController: NSObject {
         bottom.hold = { [weak self] in self?.dock.holdIndicators($0) }
         bottom.occupied = { [weak self] in self?.dock.indicatorsMoved($0) }
         hub.dock.$options.removeDuplicates { prior,next in
-            prior.agentDisplay == next.agentDisplay && prior.popover == next.popover
-        }.dropFirst().receive(on:DispatchQueue.main)
+            prior.agentDisplay == next.agentDisplay && prior.popover == next.popover &&
+            prior.selected == next.selected && prior.locations == next.locations &&
+            prior.profiles.elementsEqual(next.profiles) { $0.id == $1.id && $0.theme == $1.theme }
+        }.combineLatest(hub.dock.$previewing.removeDuplicates()).dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.bottom.refresh() }.store(in:&observations)
         dock.onLayout = { [weak self] in self?.bottom.refresh() }
         dock.start()
@@ -351,22 +354,26 @@ final class IslandController: NSObject {
             self.inputListener = nil
             lastInput = nil
         } else {
-            lastInput = Self.inputName()
+            lastInput = Self.inputSource()?.id
             let name = Notification.Name(kTISNotifySelectedKeyboardInputSourceChanged as String)
             inputListener = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 Task { @MainActor in
-                    guard let self, self.hub.options.popups.inputSource, let input = Self.inputName(), input != self.lastInput else { return }
-                    self.lastInput = input
-                    self.show(.input(input))
+                    guard let self, self.hub.options.popups.inputSource, let input = Self.inputSource(), input.id != self.lastInput else { return }
+                    self.lastInput = input.id
+                    self.show(.input(input.name))
                 }
             }
         }
     }
 
-    private static func inputName() -> String? {
+    private static func inputSource() -> (id:String,name:String)? {
         guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
               let name = TISGetInputSourceProperty(source, kTISPropertyLocalizedName) else { return nil }
-        return Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
+        let label = Unmanaged<CFString>.fromOpaque(name).takeUnretainedValue() as String
+        let identifier = TISGetInputSourceProperty(source,kTISPropertyInputSourceID).map {
+            Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String
+        }
+        return (identifier ?? label,label)
     }
 
     private func previewQuestion() {

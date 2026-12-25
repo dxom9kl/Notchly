@@ -85,13 +85,13 @@ struct PowerScene: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: 1) {
                 Text(verbatim: "\(Int((fill * 100).rounded()))").font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
-                Text(verbatim: "%").font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.6))
+                Text(verbatim: "%").font(.system(size: 19, weight: .bold, design: .rounded)).foregroundStyle(PopupInk().opacity(0.6))
                 Image(systemName: "bolt.fill").font(.system(size: 15, weight: .bold)).foregroundStyle(warm)
                     .scaleEffect(since > 0 ? 1 + 0.5 * exp(-5 * since) : 0.6).opacity(Self.ease(since / 0.15))
                     .padding(.leading, 6)
             }
             Text(title).font(.system(size: 13.5, weight: .semibold))
-            Text(details).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.62)).padding(.top, 2)
+            Text(details).font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.62)).padding(.top, 2)
         }
         .lineLimit(1).minimumScaleFactor(0.8)
         .frame(width: 214, height: 82, alignment: .leading)

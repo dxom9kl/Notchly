@@ -56,31 +56,72 @@ struct DockMaterial: View {
     }
 }
 
-struct DockCardFinish: View {
+private struct DockPopupThemeKey: EnvironmentKey {
+    static let defaultValue:DockTheme? = nil
+}
+
+extension EnvironmentValues {
+    var dockPopupTheme: DockTheme? {
+        get { self[DockPopupThemeKey.self] }
+        set { self[DockPopupThemeKey.self] = newValue }
+    }
+}
+
+extension DockTheme {
+    var popupCorner:CGFloat { pixel ? 10:21 }
+    var popupRim:LinearGradient {
+        let stops:[Color]
+        switch self {
+        case .spectrum,.aurora,.prism:
+            stops = [.white.opacity(0.77),.cyan.opacity(0.31),.white.opacity(0.09),.pink.opacity(0.32)]
+        case .ghoul:
+            stops = [.white.opacity(0.36),.white.opacity(0.07),accent.opacity(0.55)]
+        default:
+            stops = [frameColor.opacity(0.75),.white.opacity(0.08),frameColor.opacity(0.38)]
+        }
+        return LinearGradient(colors:stops,startPoint:.topLeading,endPoint:.bottomTrailing)
+    }
+}
+
+/// A single material, clipped either to the moving shoulder or to a floating card.
+/// Keep the tint independent of animation progress so the join stays translucent.
+struct DockCardMaterial:View {
     let theme:DockTheme
     let corner:CGFloat
     @Environment(\.accessibilityReduceTransparency) private var solid
+    @Environment(\.colorSchemeContrast) private var contrast
     var body:some View {
-        let shape = RoundedRectangle(cornerRadius:corner,style:.continuous)
-        let neutral = theme == .glass || theme.optical || theme == .mist || theme == .dew
+        let glass = theme.translucent && !solid
         ZStack {
-            if !solid && theme.translucent { DockMaterial(theme:theme,radius:corner) }
-            if neutral {
-                Color(dock:0x1e1d24).opacity(solid ? 1:theme == .clear ? 0.54:0.73)
-            } else {
-                LinearGradient(colors:theme.colors,startPoint:.topLeading,endPoint:.bottomTrailing)
-                    .opacity(solid || !theme.translucent ? 1:0.90)
-                if !theme.bright { Color.black.opacity(theme.scenic ? 0.46:0.16) }
+            if glass { DockMaterial(theme:theme,radius:corner) }
+            LinearGradient(colors:theme.colors,startPoint:.topLeading,endPoint:.bottomTrailing)
+                .opacity(glass ? theme.density:1)
+            if glass {
+                if theme == .spectrum || theme == .aurora {
+                    LinearGradient(colors:[.indigo,.pink,.orange,.mint,.cyan,.indigo],
+                                   startPoint:.topLeading,endPoint:.bottomTrailing)
+                        .opacity(theme == .spectrum ? 0.21:0.11)
+                }
+                Color(dock:0x111124).opacity(contrast == .increased ? 0.56:theme.optical ? 0.17:0.21)
+            } else if theme.scenic && !theme.bright {
+                Color.black.opacity(0.42)
             }
-            LinearGradient(stops:[.init(color:theme.frameColor.opacity(0.13),location:0),
-                                  .init(color:.clear,location:0.48),.init(color:.clear,location:1)],
+            LinearGradient(colors:[theme.frameColor.opacity(0.10),.clear,.clear],
                            startPoint:.topLeading,endPoint:.bottomTrailing)
-        }.clipShape(shape).overlay {
-            shape.strokeBorder(LinearGradient(colors:[theme.frameColor.opacity(0.76),.white.opacity(0.08),
-                                                     theme.frameColor.opacity(0.38)],startPoint:.topLeading,endPoint:.bottomTrailing),
-                               lineWidth:theme.pixel ? 2:0.85)
         }
         .allowsHitTesting(false)
+    }
+}
+
+struct DockCardFinish: View {
+    let theme:DockTheme
+    let corner:CGFloat
+    var body:some View {
+        let shape = RoundedRectangle(cornerRadius:corner,style:.continuous)
+        DockCardMaterial(theme:theme,corner:corner)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(theme.popupRim,lineWidth:theme.line) }
+            .allowsHitTesting(false)
     }
 }
 
@@ -153,6 +194,7 @@ struct DockFlyMotion: AnimatableModifier {
 @MainActor
 final class DockReveal:ObservableObject {
     @Published var open = false
+    @Published var theme:DockTheme?
     private(set) var closing = false
     private var began: TimeInterval?
     let style:DockPopupStyle

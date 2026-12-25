@@ -30,6 +30,7 @@ struct AgentQuestionCard: View {
         if questions.indices.contains(index) {
             let question = questions[index]
             let accent = question.agent == .codex ? obBlue : Color(red: 1, green: 0.62, blue: 0.41)
+            let accentInk = PopupInk(accent, light: question.agent == .codex ? 0x1c4c98 : 0x913a18)
             HStack(spacing: 14) {
                 ZStack {
                     Circle().fill(accent.opacity(0.13)).frame(width: 78, height: 78)
@@ -43,17 +44,17 @@ struct AgentQuestionCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 5) {
                         Text(verbatim: question.agent == .codex ? "Codex" : "Claude Code")
-                            .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(accent)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(accentInk)
                         if question.isExample {
                             Text(tr("Приклад", "Preview"))
-                                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                                .font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.6))
                         }
                         Spacer(minLength: 0)
                         if questions.count > 1 {
                             step(-1, index: index)
                             Text(verbatim: "\(index + 1)/\(questions.count)")
                                 .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(PopupInk().opacity(0.8))
                             step(1, index: index)
                         }
                     }.frame(height: 24)
@@ -61,7 +62,7 @@ struct AgentQuestionCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .font(.system(size: 16, weight: .medium, design: .rounded))
                         .lineSpacing(1).lineLimit(nil).frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(.white)
+                        .foregroundStyle(PopupInk())
                     ViewThatFits(in: .vertical) {
                         prompt
                         ScrollView(.vertical) { prompt.padding(.trailing, 8) }
@@ -69,7 +70,7 @@ struct AgentQuestionCard: View {
                     }.id(question.id).frame(maxHeight: 60).fixedSize(horizontal: false, vertical: true)
                     if question.isExample {
                         Label(tr("Відповідь у застосунку агента", "Reply in the agent app"), systemImage: "arrow.up.forward")
-                            .foregroundStyle(.white.opacity(0.68)).frame(height: 27)
+                            .foregroundStyle(PopupInk().opacity(0.68)).frame(height: 27)
                     } else {
                         Button { open(question) } label: {
                             HStack(spacing: 5) {
@@ -77,7 +78,7 @@ struct AgentQuestionCard: View {
                                 Image(systemName: failed ? "arrow.clockwise" : "arrow.up.forward")
                                     .font(.system(size: 10.5, weight: .bold))
                             }.padding(.horizontal, 11).frame(height: 27)
-                                .foregroundStyle(accent).background(accent.opacity(0.14), in: Capsule())
+                                .foregroundStyle(accentInk).background(accent.opacity(0.14), in: Capsule())
                         }.buttonStyle(SoftAction()).disabled(opening)
                     }
                 }.font(.system(size: 12.5, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.78)
@@ -95,7 +96,7 @@ struct AgentQuestionCard: View {
         } label: {
             Image(systemName: direction > 0 ? "chevron.right" : "chevron.left")
                 .font(.system(size: 10.5, weight: .bold)).frame(width: 24, height: 24)
-                .background(.white.opacity(0.1), in: Circle())
+                .foregroundStyle(PopupInk()).background(PopupInk().opacity(0.1), in: Circle())
         }
         .accessibilityLabel(direction > 0 ? tr("Наступне запитання", "Next question") : tr("Попереднє запитання", "Previous question"))
         .buttonStyle(SoftAction())

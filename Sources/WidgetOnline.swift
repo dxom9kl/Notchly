@@ -24,6 +24,13 @@ final class DockOnline: ObservableObject {
     private var readers:[UUID:URL] = [:]
     init(source:DockPublicData? = .shared) { self.source = source }
 
+    #if NOTCHLY_TEST_FIXTURES
+    func preview(_ grid:ContributionGrid,for entry:DockEntry) {
+        guard let url = entry.publicSource else { preconditionFailure("Missing fixture source") }
+        data[url] = .contributions(grid)
+    }
+    #endif
+
     func use(_ entries:[DockEntry]) {
         visible = Set(entries.compactMap(\.publicSource))
         sync()
@@ -88,6 +95,7 @@ struct DockOnlineFace: View {
     let entry:DockEntry
     let size:CGSize
     let widget:DockWidget
+    var theme:DockTheme = .glass
     @Environment(\.colorScheme) private var scheme
     var u:CGFloat { min(size.width,size.height) }
     /// White clouds and snow need a dark tile.
@@ -102,9 +110,9 @@ struct DockOnlineFace: View {
             }
             case .contributions(let g):
                 if entry.options["year"] == "1" {
-                    ContributionCells(grid:g,columns:max(6,min(53,Int(size.width/3.5))))
+                    ContributionCells(grid:g,columns:max(6,min(53,Int(size.width/3.5))),theme:theme)
                         .frame(width:size.width*0.92,height:size.height*0.86)
-                } else { DockContributionSummary(grid:g,size:size) }
+                } else { DockContributionSummary(grid:g,size:size,theme:theme) }
             case .cities: EmptyView()
             }
         } else {
@@ -186,19 +194,34 @@ struct DockOnlineFace: View {
     }
 }
 
+/// Use the same intensity scale in the compact graph, yearly graph and panel.
+/// A paper tile can sit on a dark popup, so contrast follows the view's scheme.
+private func contributionColors(_ theme:DockTheme,scheme:ColorScheme) -> [Color] {
+    let accent: Color
+    if scheme == .light {
+        accent = theme.paper || theme == .stereo ? Color(dock:0x9b4207):Color(dock:0x006439)
+    } else {
+        accent = theme.accentRGB == 0xffffff ? Color(dock:0x47ef89):theme.accent
+    }
+    return [Color.primary.opacity(0.13),accent.opacity(0.37),accent.opacity(0.58),accent.opacity(0.79),accent]
+}
+
 struct DockContributionSummary:View {
     let grid:ContributionGrid
     let size:CGSize
+    var theme:DockTheme = .glass
+    @Environment(\.colorScheme) private var scheme
     var body:some View {
         let side = min(size.width,size.height),v = size.height > size.width
         let stats = grid.recent
-        let layout = v ? AnyLayout(VStackLayout(alignment:.leading,spacing:2)):AnyLayout(HStackLayout(spacing:7))
+        let colors = contributionColors(theme,scheme:scheme)
+        let layout = v ? AnyLayout(VStackLayout(alignment:.leading,spacing:2)):AnyLayout(HStackLayout(spacing:4))
         VStack(spacing:side*0.065) {
             if max(size.width,size.height) > side*1.75 {
                 layout {
-                    detail(stats.today,tr("день","today"))
-                    detail(stats.week,tr("тиждень","week"))
-                    detail(stats.streak,tr("серія","streak"))
+                    detail(stats.today,tr("день","today"),symbol:"sun.max.fill")
+                    detail(stats.week,tr("тиждень","week"),symbol:"calendar")
+                    detail(stats.streak,tr("серія","streak"),symbol:"flame.fill")
                 }
                 .font(.system(size:min(11,side*0.221),weight:.semibold,design:.rounded)).monospacedDigit()
                 .minimumScaleFactor(0.6).lineLimit(1)
@@ -207,52 +230,57 @@ struct DockContributionSummary:View {
                 // Four rows always fit below the numbers, so neither of them touches an edge.
                 let step = max(4.5,min(side*0.147,(s.height+0.7)/4))
                 let rows = max(1,Int((s.height+0.7)/step)),cols = max(1,Int((s.width+0.7)/step))
-                let colors:[Color] = [Color.primary.opacity(0.12),Color(dock:0x78b37d),Color(dock:0x61c17b),
-                                      Color(dock:0x4ed677),Color(dock:0x27ef69)]
                 let start = grid.days.suffix(rows*cols)
                 let offset = rows*cols-start.count
                 let left = (s.width-step*CGFloat(cols))*0.5,top = (s.height-step*CGFloat(rows))*0.5
                 for (n,day) in start.enumerated() {
                     let i = n+offset
                     let r = CGRect(x:left+CGFloat(i%cols)*step,y:top+CGFloat(i/cols)*step,width:step,height:step)
-                    c.fill(Path(ellipseIn:r.insetBy(dx:step*0.105,dy:step*0.105)),with:.color(colors[max(0,min(4,day.level))]))
+                    let cell = r.insetBy(dx:step*0.105,dy:step*0.105)
+                    c.fill(theme.pixel ? Path(cell):Path(ellipseIn:cell),with:.color(colors[max(0,min(4,day.level))]))
                 }
             }
         }.padding(.horizontal,side*0.135).padding(.vertical,side*0.08)
             .frame(width:size.width,height:size.height)
-            .background(Color.white.opacity(0.065),in:RoundedRectangle(cornerRadius:side*0.37))
     }
-    private func detail(_ n:Int?,_ name:String) -> some View {
-        HStack(spacing:3) {
-            Text(n.map(String.init) ?? "–").fontWeight(.heavy)
-            Text(name).foregroundStyle(.secondary)
-        }
+    private func detail(_ n:Int?,_ name:String,symbol:String) -> some View {
+        let count = n.map(String.init) ?? "–"
+        return HStack(spacing:2) {
+            Text(count).fontWeight(.heavy).fixedSize()
+            ViewThatFits(in:.horizontal) {
+                Text(name).fixedSize()
+                Image(systemName:symbol).imageScale(.small)
+            }.foregroundStyle(.secondary)
+        }.accessibilityElement(children:.ignore).accessibilityLabel(name).accessibilityValue(count)
     }
 }
 
 struct ContributionCells:View {
     let grid: ContributionGrid
     let columns:Int
+    var theme:DockTheme = .glass
+    @Environment(\.colorScheme) private var scheme
     var body:some View {
+        let colors = contributionColors(theme,scheme:scheme)
         Canvas { c,s in
             let list = grid.days
             let rest = (7-list.count%7)%7
             let total = max(1,min(53,columns)), start = max(0,list.count+rest-total*7)
             let offset = list.count+rest < total*7 ? total*7-list.count-rest:0
             let side = min(s.width/CGFloat(total),s.height/7)
-            let marks: [UInt32] = [0x465263,0x247056,0x2eab75,0x45dc84,0x9bf7ad]
             for (n,cell) in list.dropFirst(start).enumerated() {
                 let idx = n+offset
                 let p = CGRect(x:(s.width-side*CGFloat(total))/2+CGFloat(idx/7)*side,
                                y:(s.height-side*7)/2+CGFloat(idx%7)*side,width:side,height:side)
-                c.fill(Path(roundedRect:p.insetBy(dx:side*0.095,dy:side*0.095),cornerRadius:side*0.17),
-                       with:.color(Color(dock:marks[min(4,max(0,cell.level))])))
+                c.fill(Path(roundedRect:p.insetBy(dx:side*0.095,dy:side*0.095),cornerRadius:theme.pixel ? 0:side*0.17),
+                       with:.color(colors[min(4,max(0,cell.level))]))
             }
         }
     }
 }
 
 struct DockOnlinePanel:View {
+    @Environment(\.dockPopupTheme) private var popupTheme
     @ObservedObject var data: DockOnline
     @ObservedObject var store: DockStore
     let profile: UUID
@@ -368,13 +396,14 @@ struct DockOnlinePanel:View {
     }
     @ViewBuilder private func githubPanel(_ g:ContributionGrid) -> some View {
         let login = item.options["login"] ?? ""
+        let theme = popupTheme ?? store.options.profiles.first { $0.id == profile }?.theme ?? store.options.active.theme
         HStack {
             if let url = URL(string:"https://github.com/"+login) { Link("@"+login,destination:url) }
             Spacer()
             if let n = g.total { Text("\(n)").font(.system(size:24,weight:.bold,design:.rounded)) }
         }
-        DockContributionSummary(grid:g,size:.init(width:260,height:44))
-        ContributionCells(grid:g,columns:53).frame(height:66)
+        DockContributionSummary(grid:g,size:.init(width:260,height:44),theme:theme)
+        ContributionCells(grid:g,columns:53,theme:theme).frame(height:66)
         Toggle(tr("Показувати в Dock увесь рік","Show the full year in the Dock"),isOn:flag("year")).controlSize(.small)
         HStack {
             Text(g.days.first?.date ?? "")

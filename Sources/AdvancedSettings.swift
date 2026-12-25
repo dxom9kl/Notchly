@@ -232,7 +232,7 @@ enum SettingsPage: CaseIterable {
         case .dockPets: tr("Вибери друга для свого Dock.","Pick a companion for your Dock.","Выбери, кто будет жить в Dock.")
         case .dockSpaces: tr("Програми, файли, віджети й тема кожного простору.","Give each workspace its own apps, files, widgets and theme.","У каждого раздела свои приложения, файлы, виджеты и тема.")
         case .dockWidgets: tr("Натисни віджет, щоб додати його до Dock чи прибрати. Перетягни його вздовж Dock, щоб перемістити.","Click a widget to add it to the Dock or remove it. Drag it along the Dock to move it.","Нажми на виджет, чтобы добавить его в Dock или убрать. Перетащи вдоль Dock, чтобы переместить.")
-        case .popups: tr("Гучність, яскравість та агенти. Одна позиція для кожного індикатора.","Volume, brightness and agents. Each activity has one destination.","Громкость, яркость и агенты. Для каждого индикатора можно выбрать своё место.")
+        case .popups: tr("Вибери місце для кожного індикатора. Унизу картки мають тему Dock.","Choose a position for each indicator. Cards at the bottom use the Dock theme.","Выбери место для каждого индикатора. Снизу карточки используют тему Dock.")
         case .media: ""
         case .dockCalendar: ""
         case .dockClock: ""

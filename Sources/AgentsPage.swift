@@ -314,7 +314,7 @@ struct AgentNewsCard: View {
         let back = news.kind == .back, share = news.window.remaining(at: Date())
         HStack(spacing: 14) {
             ZStack {
-                Circle().stroke(.white.opacity(0.13), lineWidth: 4)
+                Circle().stroke(PopupInk().opacity(0.13), lineWidth: 4)
                 Circle().trim(from: 0, to: done ? share : 0)
                     .stroke(back ? AnyShapeStyle(obGreen) : AnyShapeStyle(AgentUsage.color(news.window.share)), style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .rotationEffect(.degrees(-90)).opacity(share > 0 ? 1 : 0)
@@ -329,12 +329,12 @@ struct AgentNewsCard: View {
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.system(size: 14.5, weight: .semibold))
-                Text(note).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.66))
+                Text(note).font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.66))
             }.lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 4)
             if !back {
                 Text(verbatim: SystemLoad.percent(share)).font(.system(size: 23, weight: .semibold, design: .rounded)).monospacedDigit()
-                    .foregroundStyle(AgentUsage.color(news.window.share))
+                    .foregroundStyle(PopupInk(AgentUsage.color(news.window.share)))
             }
         }
         .padding(.horizontal, 28).padding(.bottom, 12)

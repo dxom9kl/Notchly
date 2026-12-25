@@ -161,8 +161,10 @@ struct WidgetPreferences: SettingsPart {
                     } else if widget == .github || widget.group == .weather {
                         DockOnlinePanel(data:hub.widgets.online,store:store,profile:profile.id,initial:entry)
                             .padding(14).frame(maxWidth:.infinity).frame(height:390)
-                            .background(Color(dock:0x292831),in:RoundedRectangle(cornerRadius:11))
-                            .environment(\.colorScheme,.dark).padding(.bottom,10)
+                            .background { DockCardFinish(theme:profile.theme,corner:11) }
+                            .environment(\.dockPopupTheme,profile.theme)
+                            .environment(\.colorScheme,profile.theme.bright ? .light:.dark)
+                            .padding(.bottom,10)
                     }
                 }
             }
