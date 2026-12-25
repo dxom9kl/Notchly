@@ -25,6 +25,15 @@ Notchly’s Dock leaves the display while an app is in full screen. Move the poi
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
 
+### Apps running in the background
+
+Right-click a running app’s unpinned icon in Notchly’s Dock.
+
+- **Hide icon in Dock** leaves the app running. To bring the icon back, right-click the Dock and choose the app under **Hidden icons**.
+- **Quit** asks the app to close normally.
+
+Open **Dock → Contents and behavior → Manage…** in Advanced Settings to choose which icons appear or quit individual apps. Notchly remembers your choices. Hiding icons leaves Finder, pinned icons, ⌥Tab and the macOS Dock unchanged.
+
 ### ZXC Ghoul
 
 ![ZXC Ghoul on the bottom Dock](zxc-bottom.png)
@@ -33,7 +42,11 @@ Notchly’s Dock leaves the display while an app is in full screen. Move the poi
 
 In Notchly 2.0.2 or later, choose **Dock → Themes → Immersive themes → ZXC Ghoul**. Kaneki and Shadow Fiend sit at the ends of the bottom Dock or face the icons on a side Dock. The artwork uses spare space around the row. Click targets stay in place.
 
-The theme includes 20 graphite and silver tiles with crimson accents. Other apps keep their artwork in monochrome. Switch themes to see your previous icons again, or turn off **Match theme** in Workshop to use your own set with this background. Finder icons stay unchanged.
+This build expands the original 20 tiles with over 100 vector icons, including ChatGPT, TextEdit, Figma and Little Snitch. Notchly draws new icons on graphite with silver and crimson details. When an app has no dedicated drawing, Notchly adapts its own artwork locally. A missing image shows the app’s initial. The mark under the icon still indicates a running app.
+
+![ZXC Ghoul icons on the Vivid Dock with running indicators beneath the icons](zxc-apps.png)
+
+To keep your current background, open **Dock → Workshop → Sets** and choose **ZXC Ghoul** under **Icon style**. Your individual Workshop overrides take priority. To use a different set with the Ghoul background, turn off **Match theme**. The icons in Finder and the macOS Dock stay unchanged.
 
 ## Video index
 

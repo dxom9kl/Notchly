@@ -72,7 +72,7 @@ These silent clips use sample data. The first three show the Dock. The fourth is
   <img src="docs/zxc-bottom.png" width="100%" alt="The ZXC Ghoul theme on a bottom Dock: black with crimson light, a character at each end and matching icons">
 </p>
 
-**ZXC Ghoul** is a complete look, not only a background: crimson light around a black Dock, artwork at both ends and 20 icons drawn to match. Apps without a tile of their own turn monochrome. It fits the [bottom](docs/zxc-bottom.png), [left](docs/zxc-left.png) and [right](docs/zxc-right.png) edge, and your clicks land where they did before. Choose it in 2.0.2 or later under **Dock → Themes → Immersive themes**. [How the theme works](docs/customization.md#zxc-ghoul)
+**ZXC Ghoul** pairs a black Dock and crimson lighting with artwork at both ends. This build adds over 100 hand-drawn icons to the original 20 tiles. For other apps, Notchly uses the app’s own icon to create a silver and crimson design. It fits the [bottom](docs/zxc-bottom.png), [left](docs/zxc-left.png) and [right](docs/zxc-right.png) edge, and your clicks land where they did before. Choose it in 2.0.2 or later under **Dock → Themes → Immersive themes**. [How the theme works](docs/customization.md#zxc-ghoul)
 
 Or put together a look of your own in **Workshop**. Start from one of the icon styles, replace single icons with your pictures and export the set as a `.notchlyicons` file to keep or share. Turn off **Match theme** to combine it with any theme. The icons in the Finder stay as they are.
 

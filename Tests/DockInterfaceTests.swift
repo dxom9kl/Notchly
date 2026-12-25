@@ -1218,6 +1218,108 @@ struct DockInterfaceTests {
         print("✓ Native hamster layer, 88 forward and mirrored frames, transparency and alpha hits")
     }
 
+    static func runningAppChecks(_ hub:Hub,owner:DockController) throws {
+        let store = hub.dock
+        let saved = store.options
+        defer { store.options = saved }
+        precondition(!NSRunningApplication.current.dockCanQuit)
+        store.options.setRunningIcon(false,key:"test.mail",name:"Mail")
+        store.options.setRunningIcon(false,key:"test.message",name:"Messenger")
+        let manager = DockRunningApps(store:store,catalog:hub.apps)
+        precondition(manager.items.contains { $0.key == "test.mail" && $0.app == nil })
+        try render(manager,"running-hidden",.init(width:490,height:480))
+        store.options.setRunningIcon(true,key:"test.mail",name:"Mail")
+        precondition(!manager.items.contains { $0.key == "test.mail" })
+        store.reset(.dock)
+        precondition(store.options.hiddenRunningApps.isEmpty)
+
+        // Mix custom tiles with symbols. The last pin has no running mark.
+        var profile = DockProfile(.empty)
+        profile.theme = .spectrum
+        profile.icons = .ghoul
+        profile.synchronizeIcons = false
+        let entries = [("Finder","face.smiling"),("Discord","app.fill"),("Telegram","app.fill"),
+                       ("Notes fixture","note.text"),("Calendar fixture","calendar"),("Mail fixture","envelope.fill")]
+        let slots = entries.map { name,glyph in
+            DockSlot(id:name,role:.item,name:name,glyph:glyph,entry:.app("/Applications/"+name+".app"),
+                     app:name == "Mail fixture" ? nil:NSRunningApplication.current)
+        }
+        let custom = slots.filter { GhoulArt.index(name:$0.name,path:$0.appPath,glyph:$0.glyph) != nil }
+        precondition(custom.count == 3 && slots.filter { $0.app != nil }.count == 5)
+        let layout = DockLayout(screen:"example",area:.init(x:0,y:0,width:980,height:720),edge:.bottom,
+                                profile:profile,slots:slots,options:store.options)
+        let state = DockBarState(layout,owner:owner)
+        state.shown = true
+        try render(DockBarView(state:state,store:store,hub:hub),"running-markers",layout.frame.size)
+    }
+
+    static func ghoulTileChecks(_ hub:Hub,owner:DockController) throws {
+        precondition(GhoulArt.appKey(name:"Mail",path:nil,glyph:"doc.fill") == nil)
+        precondition(GhoulArt.appKey(name:"Alias",path:"/Applications/TextEdit.app",glyph:"app.fill") == "textedit")
+        precondition(GhoulMetal.render(key:"unknown",source:nil) == nil)
+
+        // Mix atlas icons and new artwork, including a running app without a pin.
+        let names = ["Finder","Google Chrome","Discord","Telegram","Warp","TextEdit","DeepSeek Harness",
+                     "RSCode","Antigravity","Devin","ChatGPT","AdsPower Global","OrbStack"]
+        for name in names where GhoulArt.index(name:name,path:nil,glyph:"app") == nil {
+            precondition(GhoulMetal.render(key:name.lowercased(),source:nil) != nil,"No custom tile for \(name)")
+        }
+        let cache = GhoulTileCache(capacity:2)
+        let sample = NSImage(cgImage:GhoulArt.tiles[6],size:NSSize(width:96,height:96))
+        let replacement = NSImage(cgImage:GhoulArt.tiles[10],size:sample.size)
+        let first = cache.tile("new app",source:sample)
+        let second = cache.tile("new app",source:replacement)
+        precondition(first !== second && first === cache.tile("new app",source:sample))
+        let named = cache.tile("chatgpt",source:nil)
+        precondition(cache.count == 2 && first === cache.tile("new app",source:sample))
+        let deadline = Date().addingTimeInterval(3)
+        while [first,second,named].contains(where:{ $0.image == nil }) && Date() < deadline { turn(0.01) }
+        for tile in [first,second,named] {
+            guard let image = tile.image else { fatalError("missing Ghoul icon") }
+            let pixels = NSBitmapImageRep(cgImage:image)
+            precondition(image.width == GhoulMetal.side && image.height == image.width)
+            precondition(pixels.colorAt(x:0,y:0)!.alphaComponent == 0)
+            precondition(pixels.colorAt(x:96,y:96)!.alphaComponent > 0.99)
+            var silver = 0, crimson = 0
+            for y in stride(from:0,to:image.height,by:4) {
+                for x in stride(from:0,to:image.width,by:4) {
+                    let color = pixels.colorAt(x:x,y:y)!.usingColorSpace(.sRGB)!
+                    if color.greenComponent > 0.45 { silver += 1 }
+                    if color.redComponent > color.greenComponent+0.3 {
+                        precondition(y < image.height*9/10,"Crimson overlaps the running indicator")
+                        crimson += 1
+                    }
+                }
+            }
+            precondition(silver > 30 && crimson > 5)
+
+        }
+
+        let examples = HStack(spacing:10) {
+            DockAppArt(name:"ChatGPT",image:nil,glyph:"app",style:.ghoul,side:64)
+            DockAppArt(name:"ChatGPT",image:nil,glyph:"app",style:.ghoul,side:64,stamp:IconStamp(mark:.letter,text:"C"))
+            DockAppArt(name:"New app",image:sample,glyph:"app",style:.ghoul,side:64)
+            DockAppArt(name:"New app",image:replacement,glyph:"app",style:.ghoul,side:64)
+            DockAppArt(name:"Missing",image:nil,glyph:"app.fill",style:.ghoul,side:64)
+        }
+        try render(examples,"zxc-replacement",.init(width:400,height:90),settle:0.3)
+
+        var profile = DockProfile(.empty)
+        profile.theme = .spectrum
+        profile.icons = .ghoul
+        profile.synchronizeIcons = false
+        precondition(profile.style(for:profile.theme) == .ghoul)
+        let slots = names.enumerated().map { i,name in
+            DockSlot(id:name,role:i < 5 ? .item:.running,name:name,glyph:i < 5 ? "app.fill":"app",
+                     entry:.app("/Applications/"+name+".app"),app:NSRunningApplication.current)
+        }
+        let layout = DockLayout(screen:"example",area:.init(x:0,y:0,width:1280,height:800),edge:.bottom,
+                                profile:profile,slots:slots,options:hub.dock.options)
+        let state = DockBarState(layout,owner:owner)
+        state.shown = true
+        try render(DockBarView(state:state,store:hub.dock,hub:hub),"zxc-apps",layout.frame.size,settle:0.5)
+    }
+
     static func ghoulChecks(_ hub:Hub,owner:DockController) throws {
         precondition(GhoulArt.portraits.count == 2 && GhoulArt.tiles.count == 20)
         precondition(GhoulArt.index(name:"Alias",path:"/Applications/AyuGram.app",glyph:"app.fill") == 4)
@@ -1277,7 +1379,10 @@ struct DockInterfaceTests {
         store.options.setFlag("windows.switcher",true)
         let owner = DockController(hub:hub)
         try ghoulChecks(hub,owner:owner)
+        try ghoulTileChecks(hub,owner:owner)
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "zxc-" { return }
+        try runningAppChecks(hub,owner:owner)
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "running-" { return }
         let profile = store.options.active
         _ = store.slots(profile,catalog:hub.apps)
         turn(0.16)

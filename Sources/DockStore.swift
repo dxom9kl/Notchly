@@ -50,6 +50,16 @@ extension DockEntry {
     }
 }
 
+extension NSRunningApplication {
+    var dockRunningKey: String {
+        DockOptions.runningKey(identifier:bundleIdentifier,path:bundleURL?.path ?? "")
+    }
+    var dockCanQuit: Bool {
+        self != NSRunningApplication.current && !isTerminated && bundleIdentifier != "com.apple.finder" &&
+            (activationPolicy == .regular || activationPolicy == .accessory)
+    }
+}
+
 struct DockSlot: Identifiable {
     enum Role { case item, workspace, add, trash, finder, running, separator, more }
     let id: String
@@ -111,6 +121,14 @@ final class DockStore: ObservableObject {
     private var fineness = 0
     private var stack: [pid_t] = []
     private var accessoryWindows = Set<pid_t>()
+    // Menu bar apps can keep running after the last window closes. Only explicit
+    // pins use this lookup. They never add a helper to the switcher or running row.
+    private var accessoryByPath: [String:NSRunningApplication] = [:]
+    /// An explicitly hidden menu bar app is still manageable after its last window closes.
+    var hiddenAccessories: [NSRunningApplication] {
+        guard !options.hiddenRunningApps.isEmpty else { return [] }
+        return accessoryByPath.values.filter { options.hiddenRunningApps[$0.dockRunningKey] != nil }
+    }
     private let defaults: UserDefaults
     private var dismissed: Task<Void,Never>?
     var settings: () -> Void = {}
@@ -228,6 +246,7 @@ final class DockStore: ObservableObject {
     }
     func stop() {
         updates.removeAll()
+        accessoryByPath.removeAll()
         trash.use(false)
         dismissed?.cancel()
         message = nil
@@ -252,13 +271,25 @@ final class DockStore: ObservableObject {
         updateApps()
     }
 
+    /// Settings can be opened before the Dock has started. In that case the
+    /// manager supplies workspace changes only for the lifetime of the sheet.
+    func refreshManagedApps() {
+        if updates.isEmpty { updateApps() }
+    }
+
     private func updateApps() {
         let ws = NSWorkspace.shared
+        let showAccessories = options.flag("accessories")
+        var accessories = [String:NSRunningApplication]()
         let list = ws.runningApplications.filter { app in
-            app != NSRunningApplication.current && !app.isTerminated && app.bundleURL != nil &&
-                (app.activationPolicy == .regular ||
-                 (app.activationPolicy == .accessory && options.flag("accessories") && accessoryWindows.contains(app.processIdentifier)))
+            guard app != NSRunningApplication.current,!app.isTerminated,let url = app.bundleURL else { return false }
+            if app.activationPolicy == .regular { return true }
+            guard app.activationPolicy == .accessory else { return false }
+            accessories[url.path] = app
+            return showAccessories && accessoryWindows.contains(app.processIdentifier)
         }
+        let accessoriesChanged = accessoryByPath != accessories
+        accessoryByPath = accessories
         let pids = Set(list.map(\.processIdentifier))
         let front = ws.frontmostApplication?.processIdentifier ?? 0
         if front != activePID, pids.contains(front) {
@@ -271,6 +302,7 @@ final class DockStore: ObservableObject {
         let old = running.filter { pids.contains($0.processIdentifier) }
         let next = old + list.filter { !old.contains($0) }
         if running != next { running = next }
+        else if accessoriesChanged { revision &+= 1 }
     }
 
     var mostRecent: [NSRunningApplication] {
@@ -286,7 +318,7 @@ final class DockStore: ObservableObject {
         },uniquingKeysWith:{ a,_ in a })
         var matched = Set<pid_t>()
         func instance(_ path:String) -> NSRunningApplication? {
-            let app = byPath[path] ?? identifier(path).flatMap { strangers[$0] }
+            let app = byPath[path] ?? accessoryByPath[path] ?? identifier(path).flatMap { strangers[$0] }
             if let app { matched.insert(app.processIdentifier) }
             return app
         }
@@ -325,7 +357,8 @@ final class DockStore: ObservableObject {
         if options.showRunning {
             var divider = !options.flag("groupRunning") && !slots.isEmpty
             for app in running {
-                guard let path = app.bundleURL?.path, !matched.contains(app.processIdentifier), pinned.insert(path).inserted else { continue }
+                guard let path = app.bundleURL?.path, !matched.contains(app.processIdentifier),
+                      options.showsRunningApp(app.dockRunningKey), pinned.insert(path).inserted else { continue }
                 if divider {
                     slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical")); divider=false
                 }

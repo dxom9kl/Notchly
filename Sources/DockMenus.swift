@@ -2,6 +2,14 @@ import AppKit
 import SwiftUI
 
 extension DockStore {
+    /// Ask this instance to quit normally so its own save prompts can run.
+    func quit(_ app:NSRunningApplication) {
+        guard app.dockCanQuit else { return }
+        if !app.terminate() && !app.isTerminated {
+            notify(tr("Не вдалося завершити програму.","The application did not quit.","Не удалось завершить приложение."))
+        }
+    }
+
     func confirmQuit(_ app:NSRunningApplication) {
         guard app != NSRunningApplication.current,!app.isTerminated,let name = app.localizedName else { return }
         let finder = app.bundleIdentifier == "com.apple.finder"
@@ -131,7 +139,7 @@ extension DockController {
             }
         case .more:
             present(from:bar,at:i,size:CGSize(width:350,height:min(482,124+CGFloat((spec.overflow.count+3)/4)*85))) {
-                DockOverflowMenu(slots:spec.overflow,profile:profile,close:close) { [weak self,weak bar] item in
+                DockOverflowMenu(store:store,slots:spec.overflow,profile:profile,close:close) { [weak self,weak bar] item in
                     guard let self,let bar else { return }
                     popup.hide(immediate:true)
                     activate(item,at:i,in:bar)
@@ -264,6 +272,7 @@ struct DockAddMenu: View {
 }
 
 struct DockOverflowMenu: View {
+    let store: DockStore
     let slots: [DockSlot]
     let profile: DockProfile
     let close: () -> Void
@@ -280,6 +289,11 @@ struct DockOverflowMenu: View {
                                 Text(slot.name).font(.caption).lineLimit(1).frame(maxWidth:.infinity)
                             }.padding(.vertical,5).background(CardInk().opacity(0.05),in:RoundedRectangle(cornerRadius:11))
                         }.buttonStyle(DockPressStyle()).help(slot.name)
+                        .contextMenu {
+                            if let app = slot.app {
+                                DockRunningActions(store:store,slot:slot,app:app,close:close)
+                            }
+                        }
                     }
                 }
             }

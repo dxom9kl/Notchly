@@ -12,6 +12,36 @@ struct DockTests {
         var o = DockOptions(applications: apps)
         precondition(!o.enabled && o.shows(screen: "1", main: true, builtIn: false))
         o.enabled = true
+        // A running icon stays hidden across upgrades, restarts and workspace switches.
+        var rules = o
+        let key = DockOptions.runningKey(identifier:"example.chat",path:apps[0])
+        let moved = DockOptions.runningKey(identifier:"example.chat",path:"/Applications/Chat 2.app")
+        let pathKey = DockOptions.runningKey(identifier:nil,path:apps[1])
+        precondition(key == moved && pathKey == apps[1] && rules.showsRunningApp(key))
+        rules.setRunningIcon(false,key:key,name:"Chat")
+        rules.setRunningIcon(false,key:pathKey,name:"Other")
+        rules.setRunningIcon(false,key:"com.apple.finder",name:"Finder")
+        rules.setRunningIcon(false,key:"",name:"Unknown")
+        precondition(rules.hiddenRunningApps.count == 2 && rules.showsRunningApp("com.apple.finder"))
+        precondition(!rules.showsRunningApp(moved) && !rules.showsRunningApp(pathKey))
+        precondition(rules.showRunning && rules.showsRunningApp("example.editor") && rules.active == o.active)
+        rules.create(.empty,applications:[])
+        let savedRules = try JSONEncoder().encode(rules)
+        var restoredRules = DockOptions.decode(savedRules)!
+        precondition(restoredRules == rules && !restoredRules.showsRunningApp(key))
+        restoredRules.setRunningIcon(true,key:key,name:"Renamed")
+        precondition(restoredRules.showsRunningApp(moved) && !restoredRules.showsRunningApp(pathKey))
+        restoredRules.showRunning = false
+        precondition(!restoredRules.showsRunningApp(key))
+        restoredRules.showRunning = true
+        precondition(restoredRules.showsRunningApp(key) && !restoredRules.showsRunningApp(pathKey))
+        var previousFormat = try JSONSerialization.jsonObject(with:savedRules) as! [String:Any]
+        for field in [nil, [false,true] as Any?] {
+            previousFormat["hiddenRunningApps"] = field
+            let bytes = try JSONSerialization.data(withJSONObject:previousFormat)
+            let migrated = DockOptions.decode(bytes)!
+            precondition(migrated.profiles == rules.profiles && migrated.hiddenRunningApps.isEmpty)
+        }
         var saved = o
         saved.setFlag("dock.system",true)
         saved.setFlag("windows.switcher",true)
