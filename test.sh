@@ -6,7 +6,7 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
 only=" $* "
 
-# The hosted Mac job also builds and opens the app within a 20 minute limit.
+# The hosted Mac job also builds and opens the app within a 35 minute limit.
 # Compile up to three binaries at once there. Run every test in the original
 # order so tests using the pasteboard, app services or fixtures stay isolated.
 parallel=1

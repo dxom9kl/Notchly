@@ -67,7 +67,7 @@ for arch in $ARCHS; do
     part="$BUILD/Notchly-$arch"
     optimization=(-whole-module-optimization)
     if [[ "${GITHUB_ACTIONS:-}" == true && "$arch" == x86_64 ]]; then
-        # The hosted Intel Mac has four cores and a 20 minute job budget.
+        # The hosted Intel Mac has four cores and a 35 minute job budget.
         # Split the frontend work across them and keep -O for every source.
         # Use the same explicit object paths for the compiler batches and linker.
         # Some Swift drivers otherwise produce -2.o files but try to link -1.o.

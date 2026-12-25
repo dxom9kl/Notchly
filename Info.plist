@@ -51,8 +51,8 @@
         <key>CFBundleURLName</key><string>Notchly Studio</string>
         <key>CFBundleURLSchemes</key><array><string>notchly-studio</string></array>
     </dict></array>
-    <key>CFBundleVersion</key><string>26</string>
-    <key>CFBundleShortVersionString</key><string>2.0.0</string>
+    <key>CFBundleVersion</key><string>27</string>
+    <key>CFBundleShortVersionString</key><string>2.0.1</string>
     <key>CFBundleDevelopmentRegion</key><string>uk</string>
     <key>CFBundleLocalizations</key><array><string>uk</string><string>en</string><string>ru</string></array>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
