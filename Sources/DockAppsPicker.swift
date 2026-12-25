@@ -57,7 +57,7 @@ struct DockAppsPicker:View {
                 let space = workspace ?? store.options.active
                 let stamp = store.icons.stamp(app.id,profile:space)
                 DockAppArt(name:app.name,image:store.icons.photo(stamp) ?? apps.icons[app.id],
-                           glyph:"app.fill",style:space.style(for:space.theme),side:44,foreground:.primary,stamp:stamp)
+                           glyph:"app.fill",style:space.style(for:space.theme),side:44,foreground:.primary,stamp:stamp,appPath:app.id)
                 Text(app.name).font(.system(size:11,weight:.medium)).lineLimit(1).truncationMode(.middle)
             }.frame(maxWidth:.infinity).frame(height:82)
                 .background((kept ? Color.accentColor:Color.primary).opacity(kept ? 0.16:0.04),in:RoundedRectangle(cornerRadius:12))

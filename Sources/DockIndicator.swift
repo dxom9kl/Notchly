@@ -181,7 +181,7 @@ struct IndicatorSample:View {
                         DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:CGSize(width:33*max(1,slot.width),height:33),live:false,sample:true)
                             .frame(width:33*max(1,slot.width),height:33)
                     } else {
-                        DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:theme),side:34,foreground:theme.foreground,stamp:slot.stamp)
+                        DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:theme),side:34,foreground:theme.foreground,stamp:slot.stamp,appPath:slot.appPath)
                     }
                 }.frame(maxWidth:max(46,33*slot.width+8))
             }

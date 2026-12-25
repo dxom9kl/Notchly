@@ -5,7 +5,7 @@ enum DockTheme: String, CaseIterable, Identifiable, Codable, Sendable {
     case dew = "T05", filament = "T06", graphite = "T07", mist = "T08", aurora = "T09"
     case clear = "T10", frost = "T11", prism = "T12", spectrum = "T13"
     case coffee = "T14", sunset = "T15", pixelNight = "T16", meadow = "T17"
-    case winter = "T18", rain = "T19", reef = "T20", railway = "T21"
+    case winter = "T18", rain = "T19", reef = "T20", railway = "T21", ghoul = "T22"
     var id: String { rawValue }
     var scenic: Bool { rawValue >= "T14" }
     var pixel: Bool { self == .pixelNight || self == .meadow }
@@ -32,6 +32,7 @@ enum DockTheme: String, CaseIterable, Identifiable, Codable, Sendable {
         case .rain: tr("Неоновий дощ", "Neon Rain")
         case .reef: tr("Акваріум", "Aquarium")
         case .railway: tr("Потяг", "Train")
+        case .ghoul: "ZXC Ghoul"
         }
     }
 }
@@ -68,7 +69,7 @@ struct DockPlacement: Equatable, Codable, Sendable {
 }
 
 enum DockIcons: String, CaseIterable, Codable, Sendable {
-    case original, brand, lens, ink, monochrome, sorbet, amber, neon, pixel, snow, violet
+    case original, brand, lens, ink, monochrome, sorbet, amber, neon, pixel, snow, violet, ghoul
     var title: String {
         switch self {
         case .original: tr("Оригінальні", "Original")
@@ -82,6 +83,7 @@ enum DockIcons: String, CaseIterable, Codable, Sendable {
         case .pixel: tr("Пікселі", "Pixels")
         case .snow: tr("Сніг", "Snow")
         case .violet: tr("Фіолетові", "Violet")
+        case .ghoul: "ZXC Ghoul"
         }
     }
 }
@@ -311,10 +313,20 @@ struct DockProfile: Codable, Identifiable, Equatable, Sendable {
     var theme: DockTheme
     var icons: DockIcons = .original
     var synchronizeIcons: Bool?
+    // Keep the previous workshop selection intact when trying on this complete skin.
+    var ghoulIcons: Bool?
+    var matchesTheme: Bool {
+        get { theme == .ghoul ? ghoulIcons ?? true : synchronizeIcons ?? (icons == .original) }
+        set {
+            if theme == .ghoul { ghoulIcons = newValue }
+            else { synchronizeIcons = newValue }
+        }
+    }
     var iconPack: UUID?
     var marker: DockMarker?
     var markerTint: String?
     func style(for theme:DockTheme) -> DockIcons {
+        if theme == .ghoul { return (ghoulIcons ?? true) ? .ghoul : icons }
         guard synchronizeIcons ?? (icons == .original) else { return icons }
         switch theme {
         case .coffee:return .amber

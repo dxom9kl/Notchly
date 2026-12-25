@@ -6,8 +6,8 @@ struct DockTests {
     static func main() throws {
         precondition(DockWidget.allCases.count == 80 && DockGroup.allCases.count == 14)
         precondition(Set(DockWidget.allCases.map(\.group)) == Set(DockGroup.allCases))
-        precondition(DockTheme.allCases.filter(\.scenic).count == 8 && DockTheme.allCases.count == 21)
-        precondition(DockIcons.allCases.count == 11)
+        precondition(DockTheme.allCases.filter(\.scenic).count == 9 && DockTheme.allCases.count == 22)
+        precondition(DockIcons.allCases.count == 12)
         let apps = ["/Applications/Example.app", "/Applications/Other.app"]
         var o = DockOptions(applications: apps)
         precondition(!o.enabled && o.shows(screen: "1", main: true, builtIn: false))
@@ -187,6 +187,17 @@ struct DockTests {
         precondition(themed.style(for:.meadow) == .pixel)
         themed.synchronizeIcons = false
         precondition(themed.style(for:.meadow) == .original)
+        themed.theme = .ghoul
+        themed.icons = .monochrome
+        themed.iconPack = UUID()
+        let prior = themed
+        precondition(themed.matchesTheme && themed.style(for:.ghoul) == .ghoul)
+        precondition(themed.style(for:.glass) == .monochrome)
+        themed.matchesTheme = false
+        precondition(themed.style(for:.ghoul) == .monochrome && themed.synchronizeIcons == false)
+        let savedGhoul = try JSONEncoder().encode(themed)
+        let decodedGhoul = try JSONDecoder().decode(DockProfile.self,from:savedGhoul)
+        precondition(decodedGhoul == themed && decodedGhoul.iconPack == prior.iconPack)
         for edge in DockEdge.allCases {
             for n in [0,1,3,12,28,96] {
                 for width in [520, 1024, 1512, 3840] {

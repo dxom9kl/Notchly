@@ -1122,7 +1122,7 @@ struct DockInterfaceTests {
         print("✓ Bounded icon cache, reuse hot entries, evict the oldest")
         let outline = DockIconPixels.shared.image(sampleIcon,pixel:false)
         precondition(outline.size.width == 92 && outline.isTemplate)
-        for (n,themes) in [Array(DockTheme.allCases.prefix(7)),Array(DockTheme.allCases.dropFirst(7).prefix(6)),Array(DockTheme.allCases.suffix(8))].enumerated() {
+        for (n,themes) in [Array(DockTheme.allCases.prefix(7)),Array(DockTheme.allCases.dropFirst(7).prefix(6)),DockTheme.allCases.filter(\.scenic)].enumerated() {
             let step:CGFloat = n == 2 ? 137:105
             let total = CGSize(width:area.width,height:step*CGFloat(themes.count)+22)
             var bars:[DockBarState] = []
@@ -1218,6 +1218,34 @@ struct DockInterfaceTests {
         print("✓ Native hamster layer, 88 forward and mirrored frames, transparency and alpha hits")
     }
 
+    static func ghoulChecks(_ hub:Hub,owner:DockController) throws {
+        precondition(GhoulArt.portraits.count == 2 && GhoulArt.tiles.count == 20)
+        precondition(GhoulArt.index(name:"Alias",path:"/Applications/AyuGram.app",glyph:"app.fill") == 4)
+        precondition(GhoulArt.index(name:"Music",path:nil,glyph:"doc.fill") == nil)
+        precondition(GhoulArt.index(name:"Unknown",path:nil,glyph:"app") == nil)
+        let apps = ["Finder","System Settings","Find My","Safari","Telegram","Visual Studio Code","Google Chrome",
+                    "Calculator","Shortcuts","Music","App Store","Claude","Terminal","Spotify","Discord","iPhone Mirroring"]
+        var profile = DockProfile(.empty)
+        profile.theme = .ghoul
+        for edge in DockEdge.allCases {
+            let names = edge.vertical ? apps : ["Finder","Safari","Telegram","Discord","Spotify","Steam","Dota 2","Terminal"]
+            var slots = names.map { DockSlot(id:$0,role:.item,name:$0,glyph:"app.fill") }
+            slots.append(.init(id:"divider",role:.separator,name:"",glyph:""))
+            if !edge.vertical { slots.append(.init(id:"folder",role:.item,name:"Downloads",glyph:"folder.fill")) }
+            slots.append(.init(id:"trash",role:.trash,name:"Trash",glyph:"trash"))
+            let area = CGRect(x:0,y:0,width:1050,height:edge == .left ? 865:1130)
+            let layout = DockLayout(screen:"fixture",area:area,edge:edge,profile:profile,slots:slots,options:hub.dock.options)
+            let state = DockBarState(layout,owner:owner)
+            state.shown = true
+            for i in layout.slots.indices {
+                let p = layout.point(layout.geometry.center(i),lift:0)
+                precondition(layout.contains(p) && layout.geometry.hit(layout.axis(p)) == i)
+            }
+            let view = DockBarView(state:state,store:hub.dock,hub:hub)
+            try render(view,"zxc-"+edge.rawValue,layout.frame.size)
+        }
+    }
+
     static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -1248,6 +1276,8 @@ struct DockInterfaceTests {
         store.options.active.items.append(.widget(.clipboard))
         store.options.setFlag("windows.switcher",true)
         let owner = DockController(hub:hub)
+        try ghoulChecks(hub,owner:owner)
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "zxc-" { return }
         let profile = store.options.active
         _ = store.slots(profile,catalog:hub.apps)
         turn(0.16)
@@ -1411,7 +1441,7 @@ struct DockInterfaceTests {
         precondition(nav.forward == [.dockThemes])
         nav.changed(.dockWidgets,.windows)
         precondition(nav.forward.isEmpty && nav.back == [.dock,.dockWidgets])
-        try render(ThemeSheet(), "themes",.init(width:960,height:865))
+        try render(ThemeSheet(), "themes",.init(width:960,height:983))
         hub.language = .ru
         for part in 0...3 {
             let list = Array(DockWidget.allCases.dropFirst(part*20).prefix(20))
@@ -1483,7 +1513,7 @@ struct DockInterfaceTests {
         }
         for dark in [false,true] {
             let key = dark ? "dark":"light"
-            try render(MaterialSheet(), "marks-"+key, .init(width:840,height:1040),settle:0.52,dark:dark)
+            try render(MaterialSheet(), "marks-"+key, .init(width:840,height:1180),settle:0.52,dark:dark)
         }
         try checkClocks()
         try checkEveryday(userStore,preferences)
@@ -1516,17 +1546,16 @@ struct DockInterfaceTests {
         let result = String(decoding:view.getTerminal().getBufferAsData(),as:UTF8.self)
         precondition(result.contains("Notchly PTY OK"))
         view.terminate()
-        print("PASS",count,"offscreen windows, 80 tiles, 21 themes, 6 switchers, source lifetime and local PTY")
+        print("PASS",count,"offscreen windows, 80 tiles, \(DockTheme.allCases.count) themes, 6 switchers, source lifetime and local PTY")
     }
 }
 
 private struct ThemeSheet:View {
     var body:some View {
         VStack(spacing:10) {
-            ForEach(0..<7,id:\.self) { n in
+            ForEach(0..<((DockTheme.allCases.count+2)/3),id:\.self) { n in
                 HStack(spacing:12) {
-                    ForEach(0..<3,id:\.self) { i in
-                        let theme = DockTheme.allCases[3*n+i]
+                    ForEach(DockTheme.allCases.dropFirst(n*3).prefix(3)) { theme in
                         VStack(alignment:.leading,spacing:6) {
                             ZStack {
                                 DockSurface(theme:theme,backdrop:false)
@@ -1556,7 +1585,7 @@ private struct SampleTiles:View {
                 HStack(spacing:13) {
                     ForEach(0..<4,id:\.self) { i in
                         let w = widgets[n*4+i]
-                        let theme = DockTheme.allCases[(n*4+i+1)%21]
+                        let theme = DockTheme.allCases[(n*4+i+1)%DockTheme.allCases.count]
                         let size = CGSize(width:min(w.span*54,191),height:54)
                         VStack(alignment:.leading,spacing:8) {
                             ZStack {

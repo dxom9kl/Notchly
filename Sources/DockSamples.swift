@@ -49,14 +49,14 @@ struct DockMiniature:View {
     var body:some View {
         ZStack {
             DockSampleBackground(stripes:stripes)
-            DockSurface(theme:theme,animate:animated,backdrop:false,glass:.swatch,detached:34)
-                .frame(width:theme == .stereo ? 110:97,height:theme == .stereo ? 34:39)
-                .offset(y:9)
+            DockSurface(theme:theme,animate:animated,backdrop:false,glass:.swatch,detached:34,ghoulRoom:25)
+                .frame(width:theme == .stereo ? 110:97,height:theme == .stereo || theme == .ghoul ? 34:39)
+                .offset(y:theme == .ghoul ? 14:9)
             HStack(spacing:0) {
                 ForEach(0..<3,id:\.self) { i in
                     icon(i).frame(width:30,height:39)
                 }
-            }.offset(y:9)
+            }.offset(y:theme == .ghoul ? 14:9)
         }
     }
     private func icon(_ i:Int) -> some View {
@@ -68,7 +68,7 @@ struct DockMiniature:View {
         return ZStack {
             DockCellSurface(theme:theme,active:selected,hot:false,side:22,animated:animated)
                 .frame(width:22,height:22).offset(y:theme == .stereo ? 0:y)
-            DockAppArt(name:item?.name ?? "",image:image,glyph:item?.glyph ?? "app",style:style,side:side,stamp:item?.stamp)
+            DockAppArt(name:item?.name ?? ["Finder","Terminal","Music"][i],image:image,glyph:item?.glyph ?? "app",style:style,side:side,stamp:theme == .ghoul && style == .ghoul ? nil:item?.stamp,appPath:item?.appPath)
                 .saturation(theme == .graphite && !selected ? 0.12:theme == .coffee ? 0.52:1)
                 .offset(y:y-(theme == .dew && selected ? 3.5:0))
             DockRunningMark(marker:.theme,theme:theme,color:theme.accent,windows:1,selected:selected,vertical:false)

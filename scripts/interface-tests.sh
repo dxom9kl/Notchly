@@ -19,7 +19,7 @@ sources=()
 for source in Sources/*.swift; do
     [[ "$source" == Sources/App.swift ]] || sources+=("$source")
 done
-cp Resources/{NotchlyMark,NotchlyMusic,NotchlyFiles}.png Resources/Russian.json "$dest/"
+cp Resources/{NotchlyMark,NotchlyMusic,NotchlyFiles,ZXC,ZXCIcons}.png Resources/Russian.json "$dest/"
 ditto --noextattr --norsrc Resources/Phosphor "$dest/Phosphor"
 ditto --noextattr --norsrc Resources/Widgets "$dest/Widgets"
 swiftc -D NOTCHLY_TEST_FIXTURES -swift-version 5 -target "$arch-apple-macos14.0" -module-cache-path "$BUILD/Modules" \

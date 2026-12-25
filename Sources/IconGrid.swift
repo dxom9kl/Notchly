@@ -46,7 +46,7 @@ struct IconGrid:SettingsPart {
                         VStack(spacing:5) {
                             DockAppArt(name:app.name,image:photo ?? source(app,cells),glyph:"app.fill",
                                        style:originals ? .original:profile.style(for:profile.theme),side:46,
-                                       foreground:.primary,stamp:originals ? nil:stamp)
+                                       foreground:.primary,stamp:originals ? nil:stamp,appPath:app.id)
                             Text(app.name).font(.system(size:11,weight:.medium)).lineLimit(1).truncationMode(.middle)
                         }.frame(maxWidth:.infinity).frame(height:85)
                             .background((selected == app.id ? Color.accentColor:Color.primary).opacity(selected == app.id ? 0.17:0.04),in:RoundedRectangle(cornerRadius:12))
@@ -147,7 +147,7 @@ struct IconEditor:View {
             VStack(spacing:6) {
                 DockAppArt(name:item.name,image:originals ? original:(store.icons.photo(saved) ?? original),
                            glyph:"app.fill",style:originals ? .original:profile.style(for:profile.theme),
-                           side:84,foreground:.white,stamp:originals ? nil:saved)
+                           side:84,foreground:.white,stamp:originals ? nil:saved,appPath:item.id)
                 Text(tr("Вибрати файл","Choose file","Выбрать файл")).foregroundStyle(.white.opacity(0.85)).font(.caption)
             }.frame(width:114,height:135)
                 .background(LinearGradient(colors:[Color(dock:0x353445),Color(dock:0x17171e)],startPoint:.top,endPoint:.bottom),in:RoundedRectangle(cornerRadius:12))

@@ -26,7 +26,7 @@ struct DockBarView: View {
 
     private func row(_ pulls:[CGFloat],_ place:CGFloat?,_ now:TimeInterval) -> some View {
         let drawn = g.tiles(pulls,around:place)
-        let box = g.box, o = spec.origin, v = g.edge.vertical, scenic = theme.scenic
+        let box = g.box, o = spec.origin, v = g.edge.vertical, scenic = theme.scenic && theme != .ghoul
         // After a change the icons and both ends of the ground slide to their new places. Those count on the display, where the row stays in the middle.
         let base = v ? -box.maxY:box.minX, ids = spec.slots.map(\.id)
         let slides = state.shuffle.look(drawn.indices.map { (ids.indices.contains($0) ? ids[$0]:"\($0)",base+g.center($0)) }+[("<",base),(">",base+g.span)],
@@ -39,7 +39,8 @@ struct DockBarView: View {
         return ZStack(alignment:.topLeading) {
             DockSurface(theme:theme,animate:animating,vertical:v,reaction:state.reaction,point:state.impact,
                         glass:spec.wallpaper,focus:scenic ? 0.5:position,orientation:g.edge,detached:scenic ? 0:tail,
-                        decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor()).equatable()
+                        decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor(),
+                        ghoulRoom:spec.ghoulRoom).equatable()
                 // A drawn scene is stretched, because drawing it for every width would make its trees and houses jump.
                 .frame(width:v || scenic ? box.width:ground.length,height:v && !scenic ? ground.length:box.height)
                 .scaleEffect(x:scenic && !v ? ground.length/box.width:1,y:scenic && v ? ground.length/box.height:1,anchor:.topLeading)
@@ -248,6 +249,8 @@ struct DockTileFace: View {
                 .allowsHitTesting(false)
         } else if let entry = slot.entry, let widget = entry.widget {
             DockWidgetTile(hub:hub,entry:entry,widget:widget,theme:theme,size:size,live:live)
+        } else if slot.role == .trash && spec.profile.style(for:theme) == .ghoul {
+            GhoulIcon(name:slot.name,path:nil,glyph:slot.glyph,image:slot.image,side:u)
         } else if slot.role == .trash,let icon = slot.image {
             Image(nsImage:icon).resizable().interpolation(.high).scaledToFit()
         } else if slot.role == .add || slot.role == .more || slot.role == .trash {
@@ -256,7 +259,7 @@ struct DockTileFace: View {
                 .frame(width:u*0.84,height:u*0.84)
                 .background(theme.foreground.opacity(hot ? 0.17:0.09),in:RoundedRectangle(cornerRadius:u*0.26))
         } else {
-            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground,stamp:slot.stamp)
+            DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:spec.profile.style(for:theme),side:theme == .stereo || theme == .railway ? u*0.72:u,foreground:theme.foreground,stamp:slot.stamp,appPath:slot.appPath)
                 .saturation(theme == .graphite && !selected && !hot ? 0.15:theme == .coffee ? 0.68:1)
                 .shadow(color:.black.opacity(0.23),radius:lifted ? 4:1,y:lifted ? 3:1)
         }

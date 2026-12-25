@@ -30,7 +30,7 @@ if [[ "${REGENERATE_ICON:-0}" == 1 ]]; then
     "$BUILD/icon" Resources/NotchlyMark.png "$BUILD/Notchly.iconset"
     iconutil -c icns "$BUILD/Notchly.iconset" -o Resources/Notchly.icns
 fi
-cp Resources/{Notchly.icns,NotchlyMark.png,NotchlyMusic.png,NotchlyFiles.png} "$DEST/Resources/"
+cp Resources/{Notchly.icns,NotchlyMark.png,NotchlyMusic.png,NotchlyFiles.png,ZXC.png,ZXCIcons.png} "$DEST/Resources/"
 # The plugin that passes the limits of Claude on.
 ditto --noextattr --norsrc Resources/claude-plugin "$DEST/Resources/claude-plugin"
 ditto --noextattr --norsrc Resources/Phosphor "$DEST/Resources/Phosphor"

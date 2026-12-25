@@ -12,10 +12,17 @@ struct DockLayout {
     var wallpaper:DockBackdrop?
     /// Empty space at both ends, so that the window doesn't change while an icon is on its way out of the row.
     var room: CGFloat = 0
+    // The artwork uses spare screen space only. Hit testing stays on the original row.
+    var ghoulRoom: CGFloat? {
+        guard profile.theme == .ghoul else { return nil }
+        let g = geometry
+        let free = g.edge.vertical ? area.height-g.span : area.width-g.span
+        return max(0,min(g.cross * (g.edge.vertical ? 0.8:1.25), free/2-g.overhang))
+    }
     var frame: CGRect {
         let g = geometry
-        let extra = g.overhang+room
-        let cross = (g.amplification*g.unit*1.16).rounded(.up)+(g.edge.vertical ? 174:45)
+        let extra = g.overhang+room+(ghoulRoom ?? 0)
+        let cross = max((g.amplification*g.unit*1.16).rounded(.up)+(g.edge.vertical ? 174:45), profile.theme == .ghoul ? g.cross+8:0)
         let x = g.edge == .bottom ? extra : g.edge == .right ? cross:6
         let y = g.edge.vertical ? extra:6
         let w = g.edge.vertical ? cross+6:extra*2

@@ -49,7 +49,7 @@ struct DockHero: View {
     private var samples: some View {
         GeometryReader { proxy in
             let s = store.slots(p,catalog:hub.apps,originals:originals).filter { !$0.divider }
-            let sample = Self.fitting(s,in:proxy.size.width-50)
+            let sample = Self.fitting(s,in:proxy.size.width-(theme == .ghoul ? 166:50))
             HStack(spacing:6) {
                 ForEach(sample) { slot in
                     if slot.role == .workspace {
@@ -59,11 +59,13 @@ struct DockHero: View {
                             .frame(width:44*max(1,slot.width),height:44)
                     } else {
                         DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,
-                                   style:originals ? .original:p.style(for:theme),side:44,foreground:theme.foreground,stamp:slot.stamp)
+                                   style:originals ? .original:p.style(for:theme),side:44,foreground:theme.foreground,stamp:theme == .ghoul && p.ghoulIcons != false ? nil:slot.stamp,appPath:slot.appPath)
                     }
                 }
             }.padding(10).foregroundStyle(theme.plateInk)
-            .background { DockSurface(theme:theme,animate:over && !store.batterySaver,backdrop:false) }
+            .background { DockSurface(theme:theme,animate:over && !store.batterySaver,backdrop:false,ghoulRoom:52) }
+            .scaleEffect(theme == .ghoul ? 0.77:1)
+            .offset(y:theme == .ghoul ? 16:0)
             .shadow(color:.black.opacity(0.32),radius:7,y:5)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
         }.frame(height:75)
@@ -82,7 +84,7 @@ struct DockWorkshop: SettingsPart {
     @State private var deleting:IconPack?
     @FocusState private var focus:Bool
     private var profile: DockProfile { store.options.active }
-    private var current:IconPack? { store.icons.shelf.pack(profile.iconPack) }
+    private var current:IconPack? { profile.theme == .ghoul && profile.matchesTheme ? nil:store.icons.shelf.pack(profile.iconPack) }
     var body: some View {
         HStack {
             WorkspacePicker(store:store)
@@ -179,8 +181,8 @@ struct DockWorkshop: SettingsPart {
             heading(tr("Стиль значків","Icon style","Стиль значков"))
             Spacer()
             Toggle(tr("За темою","Match theme","Вместе с темой"),isOn:Binding(
-                get:{ profile.synchronizeIcons ?? (profile.icons == .original) },
-                set:{ value in store.icons.edit(store) { _,p in p.synchronizeIcons = value } }
+                get:{ profile.matchesTheme },
+                set:{ value in store.icons.edit(store) { _,p in p.matchesTheme = value } }
             )).toggleStyle(.switch).controlSize(.small)
         }
         LazyVGrid(columns:[GridItem(.adaptive(minimum:126,maximum:192),spacing:10)],spacing:11) {
@@ -195,7 +197,7 @@ struct DockWorkshop: SettingsPart {
         }
     }
     private func iconCell(_ style:DockIcons,_ sample:[DockSlot],_ pack:IconPack? = nil) -> some View {
-        let selected = pack.map { $0.id == profile.iconPack } ?? (current == nil && profile.style(for:profile.theme) == style && profile.synchronizeIcons == false)
+        let selected = !(profile.theme == .ghoul && profile.matchesTheme) && (pack.map { $0.id == profile.iconPack } ?? (current == nil && profile.style(for:profile.theme) == style && !profile.matchesTheme))
         return Button {
             if !selected { store.icons.edit(store) { shelf,p in shelf.choose(pack,profile:&p,base:style) } }
         } label: {
@@ -203,7 +205,7 @@ struct DockWorkshop: SettingsPart {
                 HStack(spacing:-1) {
                     ForEach(sample) { item in
                         let stamp = item.appPath.flatMap { pack?.stamps[store.icons.key($0)] }
-                        DockAppArt(name:item.name,image:store.icons.photo(stamp) ?? item.image,glyph:item.glyph,style:style,side:36,stamp:stamp)
+                        DockAppArt(name:item.name,image:store.icons.photo(stamp) ?? item.image,glyph:item.glyph,style:style,side:36,stamp:stamp,appPath:item.appPath)
                     }
                     if sample.isEmpty { DockAppArt(name:"N",image:nil,glyph:"music.note",style:style,side:36) }
                 }.frame(maxWidth:.infinity).padding(.vertical,8)

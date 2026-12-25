@@ -11,6 +11,7 @@ final class IconDesk {
             let pack:UUID?
             let base:DockIcons
             let sync:Bool?
+            let ghoul:Bool?
         }
         let shelf:IconShelf
         let assignments:[UUID:Selection]
@@ -18,7 +19,7 @@ final class IconDesk {
         init(_ shelf:IconShelf,_ options:DockOptions) {
             self.shelf = shelf
             assignments = Dictionary(uniqueKeysWithValues:options.profiles.map {
-                ($0.id,Selection(pack:$0.iconPack,base:$0.icons,sync:$0.synchronizeIcons))
+                ($0.id,Selection(pack:$0.iconPack,base:$0.icons,sync:$0.synchronizeIcons,ghoul:$0.ghoulIcons))
             })
             legacy = options.customIcons
         }
@@ -37,7 +38,7 @@ final class IconDesk {
     /// Only what changes something in this workspace. The step may belong to another one.
     func canUndo(_ profile:DockProfile) -> Bool {
         guard let last = stack.last,let was = last.assignments[profile.id] else { return false }
-        return was != .init(pack:profile.iconPack,base:profile.icons,sync:profile.synchronizeIcons)
+        return was != .init(pack:profile.iconPack,base:profile.icons,sync:profile.synchronizeIcons,ghoul:profile.ghoulIcons)
             || last.shelf.pack(profile.iconPack) != shelf.pack(profile.iconPack) || last.shelf.packs.count != shelf.packs.count
     }
 
@@ -67,6 +68,7 @@ final class IconDesk {
         return name
     }
     func stamp(_ path:String,profile:DockProfile,app:NSRunningApplication? = nil) -> IconStamp? {
+        guard profile.theme != .ghoul || !profile.matchesTheme else { return nil }
         guard let pack = shelf.pack(profile.iconPack),!pack.stamps.isEmpty else { return nil }
         return pack.stamps[key(path,app:app)]
     }
@@ -114,6 +116,7 @@ final class IconDesk {
             if let record = saved.assignments[options.profiles[i].id] {
                 options.profiles[i].icons = record.base
                 options.profiles[i].synchronizeIcons = record.sync
+                options.profiles[i].ghoulIcons = record.ghoul
                 options.profiles[i].iconPack = record.pack
             } else if saved.shelf.pack(options.profiles[i].iconPack) == nil {
                 options.profiles[i].iconPack = nil

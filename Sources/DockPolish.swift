@@ -12,6 +12,12 @@ struct DockCellSurface: View {
 
     @ViewBuilder var body: some View {
         switch theme {
+        case .ghoul:
+            if active || hot {
+                shape.fill(theme.accent.opacity(hot ? 0.35:0.16))
+                    .shadow(color:theme.accent.opacity(hot ? 0.7:0.38),radius:side*0.15)
+                    .padding(side*0.06)
+            }
         case .tiles:
             shape.fill(.white.opacity(active ? 0.165:hot ? 0.14:0.075))
                 .overlay(shape.strokeBorder(.white.opacity(0.085),lineWidth:0.7))

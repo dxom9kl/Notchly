@@ -9,6 +9,7 @@ struct DockAppArt: View {
     let side: CGFloat
     var foreground: Color = .white
     var stamp: IconStamp?
+    var appPath: String?
 
     private var tint: Color {
         switch style {
@@ -80,6 +81,8 @@ struct DockAppArt: View {
         let shape = RoundedRectangle(cornerRadius:side*0.22,style:.continuous)
         Group {
             switch style {
+            case .ghoul:
+                GhoulIcon(name:name,path:appPath,glyph:glyph,image:image,side:side)
             case .original: art
             case .brand:
                 if motif.0.isEmpty { art.saturation(1.36).contrast(1.08) }
@@ -146,7 +149,7 @@ struct DockRunningMark: View {
         }
         .rotationEffect(.degrees(vertical ? 90:0))
         .opacity(selected || contrast == .increased ? 1:0.78)
-        .shadow(color:color.opacity(0.96),radius:resolved == .glow || theme == .stereo || theme == .sunset ? 4:0)
+        .shadow(color:color.opacity(0.96),radius:resolved == .glow || theme == .stereo || theme == .sunset || theme == .ghoul ? 4:0)
     }
 }
 

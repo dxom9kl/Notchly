@@ -125,7 +125,7 @@ struct DockSettingsTile: View {
                         let p = store.options.profiles.first { $0.id == profile } ?? store.options.active
                         let stamp = store.icons.stamp(item.value,profile:p)
                         DockAppArt(name:item.label,image:store.icons.photo(stamp) ?? store.tiles.current(item.value) ?? image,glyph:item.glyph,
-                                   style:p.style(for:p.theme),side:33,stamp:stamp)
+                                   style:p.style(for:p.theme),side:33,stamp:stamp,appPath:item.value)
                     } else if let image { Image(nsImage:image).resizable().scaledToFit() }
                     else { Image(systemName:item.glyph).font(.system(size:20,weight:.medium)).symbolRenderingMode(.hierarchical) }
                 }.frame(width:33,height:33)

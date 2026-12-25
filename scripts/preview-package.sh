@@ -42,7 +42,7 @@ verify_preview() {
     done
     codesign --verify --deep --strict --all-architectures "$bundle"
     local r="$bundle/Contents/Resources"
-    for item in Notchly.icns NotchlyFiles.png NotchlyMark.png NotchlyMusic.png Russian.json \
+    for item in Notchly.icns NotchlyFiles.png NotchlyMark.png NotchlyMusic.png ZXC.png ZXCIcons.png Russian.json \
                 Phosphor/License.txt Glasswork-LICENSE.txt Sparkle-LICENSE.txt SwiftTerm-LICENSE.txt WebP-LICENSE.txt \
                 ru.lproj/InfoPlist.strings en.lproj/InfoPlist.strings uk.lproj/InfoPlist.strings; do
         [[ -s "$r/$item" ]] || { echo "Missing resource: $item" >&2; exit 1; }

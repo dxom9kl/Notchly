@@ -99,7 +99,7 @@ extension DockStore {
             options.pet = .automatic
             options.preferences = options.preferences.filter { !$0.key.hasPrefix("pet.") && $0.key != "workspaceButton" }
         case .dockWorkshop:
-            icons.edit(self) { _,space in space.icons = .original;space.synchronizeIcons = nil;space.iconPack = nil }
+            icons.edit(self) { _,space in space.icons = .original;space.synchronizeIcons = nil;space.ghoulIcons = nil;space.iconPack = nil }
         case .dockMotion:
             options.popover = .liquid
             options.hoverDelay = DockOptions().hoverDelay
@@ -276,7 +276,7 @@ struct DockOverflowMenu: View {
                     ForEach(slots.filter { !$0.divider }) { slot in
                         Button { action(slot) } label: {
                             VStack(spacing:3) {
-                                DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:profile.theme),side:45,stamp:slot.stamp)
+                                DockAppArt(name:slot.name,image:slot.image,glyph:slot.glyph,style:profile.style(for:profile.theme),side:45,stamp:slot.stamp,appPath:slot.appPath)
                                 Text(slot.name).font(.caption).lineLimit(1).frame(maxWidth:.infinity)
                             }.padding(.vertical,5).background(CardInk().opacity(0.05),in:RoundedRectangle(cornerRadius:11))
                         }.buttonStyle(DockPressStyle()).help(slot.name)

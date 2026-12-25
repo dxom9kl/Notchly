@@ -116,6 +116,7 @@ struct IconShelf:Codable,Equatable,Sendable {
         profile.icons = pack?.base ?? base
         profile.iconPack = pack?.id
         profile.synchronizeIcons = false
+        if profile.theme == .ghoul { profile.ghoulIcons = false }
     }
     mutating func install(_ pack:IconPack,profile:inout DockProfile) throws {
         var next = self
@@ -127,7 +128,7 @@ struct IconShelf:Codable,Equatable,Sendable {
         choose(copy,profile:&profile,base:copy.base)
     }
     mutating func duplicate(_ profile:inout DockProfile,empty:Bool = false) throws {
-        var set = !empty ? pack(profile.iconPack):nil
+        var set = !empty && !(profile.theme == .ghoul && profile.matchesTheme) ? pack(profile.iconPack):nil
         if set == nil {
             let style = empty ? DockIcons.original:profile.style(for:profile.theme)
             set = .init(name:empty ? "":style.title+tr(" · копія"," · copy"," · копия"),base:style)
@@ -138,6 +139,11 @@ struct IconShelf:Codable,Equatable,Sendable {
     }
     mutating func change(_ stamp:IconStamp?,for key:String,in profile:inout DockProfile) throws {
         var draft = self,next = profile
+        if next.theme == .ghoul && next.matchesTheme {
+            guard stamp != nil else { return }
+            // The first manual edit starts a copy, leaving the pre-theme pack alone.
+            next.iconPack = nil
+        }
         if draft.pack(next.iconPack) == nil {
             guard stamp != nil else { return }
             try draft.duplicate(&next)

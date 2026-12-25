@@ -53,6 +53,14 @@ enum IconPackTests {
         try shelf.change(item,for:key,in:&options.active)
         let first = shelf.pack(options.active.iconPack)!
         precondition(first.stamps[key] == item && first.base == .sorbet && shelf.packs.count == 1)
+        var testShelf = shelf, zxc = options.active
+        zxc.theme = .ghoul
+        precondition(zxc.matchesTheme && zxc.style(for:.ghoul) == .ghoul && zxc.iconPack == first.id)
+        try testShelf.change(nil,for:key,in:&zxc)
+        precondition(testShelf == shelf && zxc.matchesTheme)
+        try testShelf.change(IconStamp(mark:.letter,text:"K"),for:key,in:&zxc)
+        precondition(!zxc.matchesTheme && zxc.iconPack != first.id)
+        precondition(testShelf.pack(zxc.iconPack)?.base == .ghoul && testShelf.pack(first.id) == first)
         let serial = try first.sharing()
         precondition(!String(decoding:serial,as:UTF8.self).contains("/Users/"))
         options.duplicate()

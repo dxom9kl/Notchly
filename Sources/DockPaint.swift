@@ -46,6 +46,7 @@ extension DockTheme {
         case .rain: rgb = 0xe1fb5a
         case .meadow: rgb = 0xef6253
         case .railway: rgb = 0x419850
+        case .ghoul: rgb = 0xff203c
         default: rgb = 0xffffff
         }
         return rgb
@@ -68,6 +69,7 @@ extension DockTheme {
         case .winter: set = [0x081b33,0x203757,0x38547e]
         case .rain: set = [0x0a0d26,0x211443,0x07101b]
         case .reef: set = [0x8fe1da,0x25a8b9,0x08798f]
+        case .ghoul: set = [0x211e21,0x100f12,0x0a090b,0x220c11]
         case .railway: set = [0xf1d7b1,0xe2ba87,0xcfa470]
         }
         return set.map(Color.init(dock:))
@@ -130,13 +132,16 @@ struct DockSurface: View {
     var orientation: DockEdge = .bottom
     var detached: CGFloat = 0
     var decor = DockDecor()
+    var ghoulRoom: CGFloat?
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if theme.scenic {
+        if theme == .ghoul {
+            GhoulPlate(edge:orientation,room:ghoulRoom,contrast:contrast == .increased)
+        } else if theme.scenic {
             DockSceneClock(theme:theme,decor:decor,moving:animate && !reduce,vertical:vertical,reaction:reaction) { frame in
                 surface(frame)
             }
@@ -227,7 +232,7 @@ struct DockSurface: View {
 /// The row changes in every frame while the pointer moves along it. A drawn scene doesn't, and is only drawn anew when something in it is different.
 extension DockSurface: Equatable {
     nonisolated static func == (a:DockSurface,b:DockSurface) -> Bool {
-        a.theme.scenic && a.theme == b.theme && a.animate == b.animate && a.vertical == b.vertical && a.backdrop == b.backdrop &&
+        a.theme.scenic && a.theme == b.theme && a.ghoulRoom == b.ghoulRoom && a.animate == b.animate && a.vertical == b.vertical && a.backdrop == b.backdrop &&
             a.reaction == b.reaction && a.point == b.point && a.focus == b.focus && a.orientation == b.orientation && a.detached == b.detached && a.decor == b.decor
     }
 }

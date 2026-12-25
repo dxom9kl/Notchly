@@ -35,6 +35,8 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
+**On main, after 2.0.1** · [ZXC Ghoul](docs/customization.md#zxc-ghoul) adds a 22nd Dock theme with custom icons and artwork for all three screen edges.
+
 ### Watch the four new demos
 
 These silent clips use sample data. The first three show the Dock. The fourth is a short export from Studio.

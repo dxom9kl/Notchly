@@ -25,6 +25,16 @@ Notchly’s Dock leaves the display while an app is in full screen. Move the poi
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
 
+### ZXC Ghoul
+
+![ZXC Ghoul on the bottom Dock](zxc-bottom.png)
+
+[Left edge](zxc-left.png) · [Right edge](zxc-right.png)
+
+On the main branch, choose **Dock → Themes → Immersive themes → ZXC Ghoul**. Kaneki and Shadow Fiend sit at the ends of the bottom Dock or face the icons on a side Dock. The artwork uses spare space around the row. Click targets stay in place.
+
+The theme includes 20 graphite and silver tiles with crimson accents. Other apps keep their artwork in monochrome. Switch themes to see your previous icons again, or turn off **Match theme** in Workshop to use your own set with this background. Finder icons stay unchanged.
+
 ## Video index
 
 These are silent recordings and exports with sample data. Select a video to replay it.
