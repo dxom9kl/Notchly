@@ -81,6 +81,29 @@ struct AgentsTests {
         try json(codex).write(to: log)
         precondition(LogTail.last(of: log, with: "\"rate_limits\"", piece: 100, read: AgentUsage.codex) == plan)
 
+        // The newline or marker may straddle any block boundary. Stop after
+        // the first accepted record, including when the file lacks a final LF.
+        for ending in ["","\n","\n\n"] {
+            let rows = ["·💎·","flag: старый","","×××","xxflag: 🐹","flag: skip"]
+            let bytes = Data((rows.joined(separator:"\n")+ending).utf8)
+            try bytes.write(to:log)
+            for size in 1...bytes.count+1 {
+                var seen:[String] = []
+                let result:String? = LogTail.last(of:log,with:"flag:",piece:size) { line in
+                    let value = String(decoding:line,as:UTF8.self)
+                    seen.append(value)
+                    return value.hasSuffix("skip") ? nil:value
+                }
+                precondition(result == rows[4] && seen == [rows[5],rows[4]])
+            }
+        }
+        let big = "flag: " + String(repeating:"a",count:2 << 20)
+        try Data((big+"\nno state here").utf8).write(to:log)
+        precondition(LogTail.last(of:log,with:"flag:",piece:8192,read:{ $0.count }) == big.utf8.count)
+        precondition(LogTail.last(of:log,with:"flag:",reach:4096,piece:8192,read:{ $0.count }) == nil)
+        precondition(LogTail.last(of:log,with:"flag:",piece:0,read:{ $0.count }) == nil)
+        precondition(LogTail.last(of:log,with:"flag:",reach:-1,read:{ $0.count }) == nil)
+
         // The news about a limit: silent at first, then every step once.
         var reminder = AgentReminder()
         func window(_ share: Double, _ resets: Double = 3600, _ minutes: Int = 300) -> AgentUsage.Window { .init(minutes: minutes, share: share, resets: now + resets) }

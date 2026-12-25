@@ -4,6 +4,25 @@ import JavaScriptCore
 @main
 struct MediaTests {
     static func main() {
+        for own in ["ua.obriy.notch","ua.obriy.notch.preview2"] {
+            precondition(!SourceSelection.canPlayMusic(own))
+        }
+        func ticks(_ cadence:PlaybackCadence) -> Int { cadence.interval.map { Int(3600 / $0) } ?? 0 }
+        for flags in 0..<32 {
+            var cadence = PlaybackCadence(visible:flags & 1 != 0,selected:flags & 2 != 0,playing:flags & 4 != 0,
+                                           browser:flags & 8 != 0,saving:flags & 16 != 0)
+            let active = ticks(cadence)
+            precondition(active > 0 && cadence.tolerance > 0 && cadence.tolerance < cadence.interval!)
+            cadence.suspended = true
+            precondition(ticks(cadence) == 0)
+            cadence.suspended = false
+            precondition(ticks(cadence) == active)
+            cadence.saving = true
+            precondition(ticks(cadence) <= active)
+        }
+        let foreground = ticks(.init(visible:true))
+        precondition(foreground == 4500 && ticks(.init()) == 900 && ticks(.init(saving:true)) == 480)
+        precondition(ticks(.init(playing:true)) < foreground && ticks(.init(browser:true)) < foreground)
         let spotify = "com.spotify.client"
         let chrome = "com.google.Chrome"
         let music = "com.apple.Music"
@@ -16,6 +35,36 @@ struct MediaTests {
                            ("com.apple.garageband10", "GarageBand"), ("org.example.music", "Music Editor"),
                            ("org.example.chat", "Discord"), ("org.example.other", "Spotify Helper")] {
             precondition(!MusicPlayers.contains(id, name: name, path: "/Applications/\(name).app"))
+        }
+        var options = MediaOptions()
+        options.playersOnly = true
+        options.dock = .init(source:false,line:true,words:.beside)
+        options.youtube = false
+        precondition(!options.includes(chrome,browser:true,name:"YouTube Music",path:nil))
+        precondition(!options.includes("org.example.other",browser:false,name:"Editor",path:nil))
+        precondition(options.includes(spotify,browser:false,name:nil,path:nil))
+        precondition(!options.allows(site:.music) && !options.hasSite)
+        precondition(options.keepIdle(301,player:true,browser:false))
+        precondition(!options.keepIdle(301,player:false,browser:true))
+        precondition(!options.keepIdle(6,player:false,browser:false))
+        options.keepPaused = false
+        precondition(!options.keepIdle(301,player:true,browser:false))
+        options.playersOnly = false
+        precondition(!options.allows(site:.video) && options.allows(site:.music))
+        let prefs = try! JSONDecoder().decode(MediaOptions.self,from:JSONEncoder().encode(options))
+        precondition(prefs == options && prefs.dock.line && prefs.dock.words == .beside)
+        var differing = options
+        differing.dock.line.toggle()
+        precondition(prefs.sameSources(as:differing))
+        for music in [false,true] {
+            var order = PlaybackOrder(music:music)
+            precondition(!order.accepts(.shuffle(false)) && !order.accepts(.loop(.off)))
+            order.shuffle = true
+            order.loop = .off
+            precondition(order.accepts(.shuffle(false)) && order.accepts(.loop(.all)))
+            precondition(order.accepts(.loop(.one)) == music)
+            precondition(order.shuffleKey == (music ? "pShE":"pShu"))
+            precondition(order.loopKey == (music ? "pRpt":"pRep"))
         }
         var choice = SourceSelection()
         var display = MediaOptions()

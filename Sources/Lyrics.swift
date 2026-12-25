@@ -20,15 +20,17 @@ struct Lyrics: Equatable {
     /// The LRC format: `[01:02.50] words`. One line can have several times, and `[offset:…]` moves all of them.
     init(lrc: String) {
         var offset = 0.0, rows: [(time: Double?, text: String)] = []
-        for row in lrc.components(separatedBy: .newlines) {
+        for row in lrc.split(whereSeparator: { $0.isNewline }) {
+            if rows.count >= 3000 { break }
             var rest = Substring(row.trimmingCharacters(in: .whitespaces)), times: [Double] = []
-            while rest.first == "[", let end = rest.firstIndex(of: "]") {
+            while times.count < 3000 - rows.count, rest.first == "[", let end = rest.firstIndex(of: "]") {
                 let tag = rest[rest.index(after: rest.startIndex)..<end]
                 if let time = Self.seconds(tag) { times.append(time) }
-                else if tag.lowercased().hasPrefix("offset:"), let shift = Double(tag.dropFirst(7).trimmingCharacters(in: .whitespaces)) { offset = shift / 1000 }
+                else if tag.lowercased().hasPrefix("offset:"), let shift = Double(tag.dropFirst(7).trimmingCharacters(in: .whitespaces)), shift.isFinite { offset = shift / 1000 }
                 else if times.isEmpty { break }
                 rest = rest[rest.index(after: end)...].drop { $0 == " " }
             }
+            guard !times.isEmpty else { continue }
             // Some files also time every single word.
             let text = rest.replacingOccurrences(of: #"<\d+:\d+(\.\d+)?>\s*"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
             for time in times { rows.append((time, text)) }
@@ -50,9 +52,14 @@ struct Lyrics: Equatable {
         return kept.enumerated().map { Line(id: $0.offset, time: $0.element.0, text: $0.element.1) }
     }
 
+    func caption(at time: Double, fallback: String) -> String {
+        guard let i = index(at:time), !lines[i].text.isEmpty else { return fallback }
+        return lines[i].text
+    }
+
     /// The line that is sung at this moment. Nil before the first one.
     func index(at time: Double) -> Int? {
-        guard isTimed else { return nil }
+        guard time.isFinite, isTimed else { return nil }
         var low = 0, high = lines.count
         while low < high {
             let middle = (low + high) / 2

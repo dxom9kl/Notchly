@@ -98,10 +98,13 @@ final class IslandController: NSObject {
     let panel = EdgePanel(contentRect: NSRect(x:0,y:0,width:280,height:32),
                           styleMask: [.borderless,.nonactivatingPanel], backing:.buffered, defer:false)
     let surface = DropSurface()
+    private lazy var bottom = BottomIndicators(hub: hub)
+    lazy var dock = DockController(hub: hub)
     let bubble = BubbleController()
     private lazy var settings = SettingsController(hub: hub)
     private(set) var session: CaptureSession?
     private var freezing = false
+    let studioOperation = StudioOperation()
     private let guide = AccessibilityGuide()
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
@@ -112,17 +115,20 @@ final class IslandController: NSObject {
     private var cardTask: DispatchWorkItem?
     private var questionExit: DispatchWorkItem?
     private var demonstration: Task<Void, Never>?
+    private var lastAgentSound = -Double.infinity
     private var completions: [Agent: Task<Void, Never>] = [:]
     private var inputListener: NSObjectProtocol?
     private var lastInput: String?
     private var clickMonitor: Any?
     private var holds = 0
+    private var pauses = Set<Notification.Name>()
     private var grace: TimeInterval = 0
     private var ignoreHover = false
     private var outsideSince: TimeInterval?
     private var lastMouseInside = false
     private var editing = false
     private var screenTop = CGPoint.zero
+    private var notchScreenKey:String?
     private var swipe = SwipeReader()
     private var waiting: [NSEvent] = []
     /// Where the panel was before it became smaller under a resting mouse. As long as the mouse stays there, it counts as inside.
@@ -181,10 +187,10 @@ final class IslandController: NSObject {
         nc.addObserver(self,selector:#selector(menuBegan),name:NSMenu.didBeginTrackingNotification,object:nil)
         nc.addObserver(self,selector:#selector(menuEnded),name:NSMenu.didEndTrackingNotification,object:nil)
         let workspace = NSWorkspace.shared.notificationCenter
-        for event in [NSWorkspace.didWakeNotification, NSWorkspace.sessionDidBecomeActiveNotification] {
+        for event in [NSWorkspace.didWakeNotification,NSWorkspace.screensDidWakeNotification,NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(wake), name: event, object: nil)
         }
-        for event in [NSWorkspace.willSleepNotification, NSWorkspace.sessionDidResignActiveNotification] {
+        for event in [NSWorkspace.willSleepNotification,NSWorkspace.screensDidSleepNotification,NSWorkspace.sessionDidResignActiveNotification] {
             workspace.addObserver(self, selector: #selector(rest), name: event, object: nil)
         }
         hub.beforeResize = { [weak self] size in
@@ -203,9 +209,35 @@ final class IslandController: NSObject {
             .dropFirst().receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.updateSize() }.store(in: &observations)
         let activity = AgentActivityMonitor.shared
+        bottom.openAgents = { [weak self] in
+            guard let self else { return }
+            if hub.options.tabs.hidden.contains(.agents) { hub.showActivity() }
+            else { expand(.agents) }
+        }
+        hub.relay.$badge.removeDuplicates().sink { [weak self] badge in
+            self?.changeActivity { $0.client = badge }
+        }.store(in:&observations)
+        hub.relay.onDone = { [weak self] in
+            guard let self,hub.options.agents.completionSound else { return }
+            playAgentAlert()
+        }
         activity.$snapshot.sink { [weak self] in self?.refreshActivity($0) }.store(in: &observations)
+        hub.questionPolicyChanged = { [weak self] in
+            guard let self else { return }
+            demonstration?.cancel()
+            demonstration = nil
+            questionExit?.cancel()
+            hoverTask?.cancel()
+            if hub.card?.kind == .question { hideCard() }
+            if bottom.card?.kind == .question { bottom.dismiss(immediate:true) }
+            bottom.refresh()
+        }
         hub.previewQuestion = { [weak self] in self?.previewQuestion() }
         activity.onFinished = { [weak self] in self?.finished($0) }
+        activity.onQuestion = { [weak self] in
+            guard let self,hub.options.agents.questionSound,hub.options.agents.questions != .off else { return }
+            playAgentAlert()
+        }
         clickMonitor = NSEvent.addGlobalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown]) { [weak self] _ in
             guard let self, self.hub.open, !self.hub.pinned, self.holds == 0,
                   !self.containsMouse(), NSApp.modalWindow == nil else { return }
@@ -221,6 +253,7 @@ final class IslandController: NSObject {
         hub.shots.pinUp = { [weak self] in self?.hub.pins.add($0, frame: $1) }
         hub.pins.copy = { [weak self] in self?.hub.shots.copy($0) }
         hub.shots.ask = { [weak self] in self?.askForScreen() }
+        connectStudio()
         hub.airpods.announce = { [weak self] in self?.showAirPods() }
         hub.power.announce = { [weak self] in self?.show(.power($0)) }
         hub.power.$state.dropFirst().sink { [weak self] state in
@@ -238,18 +271,36 @@ final class IslandController: NSObject {
         hub.volume.transport = { [weak self] in self?.show(.media($0)) }
         hub.agents.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in
             self?.hub.agentsChanged()
-            if self?.hub.activity.visible == true { self?.changeActivity { _ in } }
+            if self?.hub.liveActivity.visible == true { self?.changeActivity { _ in } }
         }.store(in: &observations)
         hub.sound.$devices.map(\.count).merge(with: hub.player.$playing.map(\.count)).receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.hub.devicesChanged() }.store(in: &observations)
-        hub.tray.$allowed.removeDuplicates().receive(on: DispatchQueue.main).sink { [weak self] _ in
-            self?.hub.volume.takeKeys()
-        }.store(in: &observations)
+        let input = hub.inputSafety
+        hub.volume.interrupted = { [weak input] in input?.send(.disabled) }
+        input.recheck = { [weak self] in self?.hub.tray.checkAccess() }
+        input.onChange = { [weak self] state in
+            self?.hub.volume.inputAllowed = state.open
+            self?.studioOperation.scrolling?.accessPaused = state.pausesAccessibility
+            if state.pausesAccessibility { self?.studioOperation.films?.recorder?.stopShortcutLabels() }
+        }
+        input.start()
+        hub.tray.$allowed.removeDuplicates().sink { [weak input] trusted in
+            input?.send(.trusted(trusted))
+        }.store(in:&observations)
         bubble.toShelf = { [weak self] in self?.drop($0) }
         bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
         bubble.restore()
         hub.apps.prepare(hub.options.home.apps)
+        hub.dock.openPage = { [weak self] page in self?.expand(page) }
+        bottom.hold = { [weak self] in self?.dock.holdIndicators($0) }
+        bottom.occupied = { [weak self] in self?.dock.indicatorsMoved($0) }
+        hub.dock.$options.removeDuplicates { prior,next in
+            prior.agentDisplay == next.agentDisplay && prior.popover == next.popover
+        }.dropFirst().receive(on:DispatchQueue.main)
+            .sink { [weak self] _ in self?.bottom.refresh() }.store(in:&observations)
+        dock.onLayout = { [weak self] in self?.bottom.refresh() }
+        dock.start()
     }
 
     private func startSources() {
@@ -259,8 +310,10 @@ final class IslandController: NSObject {
         hub.downloads.enabled = hub.options.compact.downloads
         hub.agents.options = hub.options.agents
         let options = hub.options.agents
+        hub.relay.configure(options)
         AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity,
-                                              questions: options.questions != .off, preview: options.questions == .preview)
+                                              questions: options.questions != .off, preview: options.questions == .preview,
+                                              details:options.sessionDetails)
         changeActivity {
             if !options.codexActivity || !options.showCompletion { $0.codex.finished = false }
             if !options.claudeActivity || !options.showCompletion { $0.claude.finished = false }
@@ -318,30 +371,34 @@ final class IslandController: NSObject {
             $0.claude.update(update.claude)
             $0.codex.questions = update.questions.filter { $0.agent == .codex }
             $0.claude.questions = update.questions.filter { $0.agent == .claude }
+            $0.protect(enabled:hub.options.agents.questions != .off,preview:hub.canPreviewQuestions)
             if demonstration != nil && !$0.claude.asking { $0.claude.questions = [.example] }
         }
         // Never leave an answered question (or a disabled preview) on the screen.
-        guard case .question(let shown) = hub.card, let first = shown.first else { return }
-        let current = orderedQuestions(first.agent)
-        if !current.contains(where: { $0.agent == first.agent && $0.session == first.session }) { hideCard() }
+        guard case .question(let shown) = hub.card, !shown.isEmpty else { return }
+        let current = hub.liveActivity.pending(shown,showText:hub.canPreviewQuestions)
+        if current.isEmpty { hideCard() }
         else if shown != current { hub.card = .question(current) }
     }
 
     private func orderedQuestions(_ preferred: Agent) -> [AgentQuestion] {
-        let activity = hub.activity
+        let activity = hub.liveActivity
         return preferred == .claude ? activity.claude.questions + activity.codex.questions : activity.questions
     }
 
     private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
-        var activity = hub.activity
+        var activity = hub.liveActivity
         edit(&activity)
         activity.showLimits(hub.agents.usage)
-        guard activity != hub.activity else { return }
+        guard activity != hub.liveActivity else { return }
         // The window makes room before the badges appear. The volume may have to go below them, or back beside the camera.
         let old = hub.size
-        makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
-        hub.activity = activity
-        hub.agents.inNotch = activity.visible
+        if hub.options.popups.agentEdge == .top {
+            makeRoom(hub.size(of: hub.card, collapsed: compactWidth(activity.side), beside: activity))
+        }
+        hub.liveActivity = activity
+        hub.agents.hasLiveBadge = activity.visible
+        bottom.refresh()
         updateSize()
         if !hub.open, hub.card != nil, hub.size != old { settleCard() }
     }
@@ -358,13 +415,22 @@ final class IslandController: NSObject {
         fit(CGSize(width: max(size.width, now.width), height: max(size.height, now.height)), swinging: true)
     }
 
+    private func playAgentAlert() {
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now-lastAgentSound >= 1 else { return }
+        lastAgentSound = now
+        NSSound.beep()
+    }
+
     private func finished(_ agent: Agent) {
         guard hub.options.agents.showCompletion else { return }
+        if hub.options.agents.completionSound { playAgentAlert() }
+        let duration = hub.options.agents.duration
         let status = agent == .codex ? \AgentActivity.codex : \AgentActivity.claude
         changeActivity { $0[keyPath: status].finished = true }
         completions[agent]?.cancel()
         completions[agent] = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
+            do { try await Task.sleep(for: .seconds(duration)) } catch { return }
             self?.changeActivity { $0[keyPath: status].finished = false }
             self?.completions[agent] = nil
         }
@@ -375,7 +441,11 @@ final class IslandController: NSObject {
         session?.act(.cancel)
         pendingShrink?.cancel()
         pendingShrink = nil
-        guard let screen = NSScreen.screens.first(where: { $0.safeAreaInsets.top > 0 }) ?? NSScreen.screens.first else { return }
+        bottom.refresh()
+        let current = NSScreen.notchlyDisplay
+        if current?.dockKey != notchScreenKey,hub.card?.kind == .question { hideCard() }
+        notchScreenKey = current?.dockKey
+        guard let screen = current else { return }
         hub.volume.brightness.reconnect()
         let height = screen.safeAreaInsets.top
         if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea, height > 0 {
@@ -389,17 +459,54 @@ final class IslandController: NSObject {
         }
         updateSize()
         fit(hub.size)
-        panel.orderFrontRegardless()
+        updateIdlePanel()
     }
 
-    @objc private func rest() {
+    /// Explicit commands and a selected HUD can always open the panel. When
+    /// it returns to rest, remove the entire hit-test window as well.
+    private func updateIdlePanel() {
+        let wanted = hub.open || hub.card != nil || hub.options.behavior.showsIdleNotch
+        if wanted {
+            if !panel.isVisible { panel.orderFrontRegardless() }
+        } else {
+            hoverTask?.cancel()
+            if panel.isVisible { panel.orderOut(nil) }
+        }
+    }
+
+    @objc private func rest(_ note:Notification) {
+        let initial = pauses.isEmpty
+        pauses.insert(note.name)
+        guard initial else { return }
+        hub.monitor.suspended = true
+        hub.power.suspended = true
+        hub.inputSafety.send(.asleep(true))
         hub.volume.rests = true
+        hub.player.suspended = true
+        hub.widgets.day.suspended = true
+        dock.resting = true
+        bottom.refresh()
         if hub.card?.kind == .question { hideCard() }
     }
-    @objc private func wake() {
+    @objc private func wake(_ note:Notification) {
+        switch note.name {
+        case NSWorkspace.didWakeNotification:pauses.remove(NSWorkspace.willSleepNotification)
+        case NSWorkspace.screensDidWakeNotification:pauses.remove(NSWorkspace.screensDidSleepNotification)
+        case NSWorkspace.sessionDidBecomeActiveNotification:pauses.remove(NSWorkspace.sessionDidResignActiveNotification)
+        default:break
+        }
+        guard pauses.isEmpty else { return }
+        hub.monitor.suspended = false
+        hub.power.suspended = false
         hub.volume.rests = false
+        hub.inputSafety.check()
+        hub.inputSafety.send(.asleep(false))
+        hub.player.suspended = false
+        dock.resting = false
+        hub.widgets.day.suspended = false
+        hub.widgets.clocks.refresh()
         screenChanged()
-        hub.player.refresh()
+        hub.relay.wake()
         AgentActivityMonitor.shared.rescan()
     }
     @objc private func menuBegan() { hoverTask?.cancel(); holds += 1 }
@@ -418,8 +525,11 @@ final class IslandController: NSObject {
 
     private func applyPreferences() {
         if !hub.options.behavior.hover { hoverTask?.cancel() }
+        if let card = hub.card, card.kind.edge(in: hub.options.popups) != .top { hideCard() }
         startSources()
+        bottom.refresh()
         updateSize()
+        updateIdlePanel()
         if hub.open || hub.card != nil {
             pendingShrink?.cancel()
             pendingShrink = nil
@@ -499,7 +609,7 @@ final class IslandController: NSObject {
     func hoverBegan() {
         questionExit?.cancel()
         if hub.card?.kind == .question { return }
-        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.hover else { return }
+        guard !hub.open, !ignoreHover, holds == 0, resize == nil, hub.options.behavior.showsIdleNotch, hub.options.behavior.hover else { return }
         hoverTask?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self, !hub.open, !ignoreHover, holds == 0, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return }
@@ -507,7 +617,7 @@ final class IslandController: NSObject {
             if hub.card?.isIndicator == true, mouse.y < screenTop.y - hub.cameraHeight { return }
             Haptics.tap()
             let offset = mouse.x - screenTop.x
-            if hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
+            if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
                 show(.question(orderedQuestions(agent)), untilExit: true)
                 return
             }
@@ -547,7 +657,7 @@ final class IslandController: NSObject {
         // Whoever clicks here wants to use Notchly, with the keys too.
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
-        if hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
+        if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
             hoverTask?.cancel()
             show(.question(orderedQuestions(agent)), untilExit: true)
             return
@@ -572,7 +682,17 @@ final class IslandController: NSObject {
     /// Repeated key presses update the same view and restart only its dismissal.
     private func show(_ card: NotchCard, untilExit: Bool = false) {
         guard !hub.volume.rests else { return }
-        if card.kind == .question, freezing || session != nil { return }
+        var card = card
+        if case .question(let asked) = card {
+            guard !freezing,session == nil else { return }
+            let pending = hub.liveActivity.pending(asked,showText:hub.canPreviewQuestions)
+            guard !pending.isEmpty else { return }
+            card = .question(pending)
+        }
+        if card.kind.edge(in: hub.options.popups) == .bottom {
+            bottom.show(card, untilExit: untilExit)
+            return
+        }
         questionExit?.cancel()
         cardTask?.cancel()
         if !untilExit {
@@ -717,29 +837,54 @@ final class IslandController: NSObject {
     // MARK: Pictures of the screen
 
     /// Freezes all displays, so that people can choose a part of them without a hurry.
-    func capture(_ start: CaptureKind, leaving: Bool = false) {
+    func capture(_ start:CaptureKind,leaving:Bool = false) {
+        performStudio(start == .screen ? .display:start == .words ? .recognition:.region,leaving:leaving)
+    }
+    func freezeStudio(_ start:CaptureKind,command:StudioCommand,leaving:Bool,target:String?) {
         session?.hurry()
         guard session == nil, !freezing else { return }
         guard hub.shots.source.allowed() else { return askForScreen() }
         freezing = true
+        if hub.card?.kind == .question { hideCard() }
+        bottom.capturing = true
+        dock.capturing = true
         Task {
-            defer { freezing = false }
+            defer {
+                freezing = false
+                if session == nil { bottom.capturing = false; dock.capturing = false }
+            }
             if leaving, hub.open {
                 // The panel only brought people here.
                 collapse()
                 try? await Task.sleep(for: .seconds(reduceMotion ? 0.05 : Motion.settled))
             }
             // Keep the closed notch and question text out of our own captures.
-            let includePanel = (hub.open || hub.card != nil) && hub.card?.kind != .question
+            let includePanel = !leaving && (hub.open || hub.card != nil) && hub.card?.kind != .question
             let hidden = includePanel ? [] : [CGWindowID(max(0, panel.windowNumber))]
-            guard let screens = try? await hub.shots.source.freeze(Set(hidden)), !screens.isEmpty else { return askForScreen() }
-            begin().begin(screens, start: start, mouse: mouse, level: captureLevel)
+            let exclusions = Set(hidden).union(hub.pins.windowNumbers).union(studioOperation.ignore())
+            let source = hub.shots.source
+            let shots = hub.studio.options
+            let screens:[FrozenScreen]?
+            if let configured = source.configured,shots.flag("cursor") || shots.flag("noDesktop") {
+                screens = try? await configured(exclusions,shots.flag("cursor"),!shots.flag("noDesktop"))
+            } else {
+                screens = try? await source.freeze(exclusions)
+            }
+            guard let screens,!screens.isEmpty else {
+                if !source.allowed() { askForScreen() }
+                else { hub.studio.note(tr("Не вдалося зняти екран. Спробуй ще раз.","Capture failed. Try again.","Не удалось снять экран. Попробуй ещё раз.")) }
+                return
+            }
+            let session = begin()
+            prepare(session,for:command,target:target)
+            session.begin(screens, start: start, mouse: mouse, level: captureLevel)
         }
     }
     /// Checks put it under the wallpaper.
     var captureLevel = NSWindow.Level.screenSaver
 
     private func edit(_ shot: Shot) {
+        if hub.studio.options.captureEditor { collapse();hub.studio.open(shot.url);return }
         guard session == nil, !freezing, let image = Shots.picture(shot.url),
               let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return hub.shots.look() }
         collapse()
@@ -748,6 +893,8 @@ final class IslandController: NSObject {
     }
 
     private func begin() -> CaptureSession {
+        bottom.capturing = true
+        dock.capturing = true
         let session = CaptureSession(options: hub.options.shots, source: hub.shots.source, still: reduceMotion)
         self.session = session
         // The panel neither opens nor closes below the frozen screen.
@@ -761,6 +908,8 @@ final class IslandController: NSObject {
             (options.ink, options.markerInk, options.size) = (model.ink, model.markerInk, model.size)
             if options != hub.options.shots { hub.options.shots = options }
             self.session = nil
+            bottom.capturing = false
+            dock.capturing = false
             menuEnded()
         }
         return session
@@ -886,6 +1035,7 @@ final class IslandController: NSObject {
     }
 
     @objc func collapse() {
+        if bottom.card?.kind == .question { bottom.dismiss() }
         if !hub.open, hub.card?.kind == .question { hideCard(); return }
         guard hub.open else { return }
         cardTask?.cancel()
@@ -920,6 +1070,7 @@ final class IslandController: NSObject {
             guard let self, !hub.open else { return }
             fit(hub.smallSize)
             resize = nil
+            updateIdlePanel()
             if !containsMouse() { ignoreHover = false }
         }
         resize = work

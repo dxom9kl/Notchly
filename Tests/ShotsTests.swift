@@ -106,6 +106,20 @@ struct ShotsTests {
         }
         let list = ScreenShooter.windowList([window(1, layer: 101), window(2, layer: 25), window(3), window(4, layer: 20), window(5, pid: 77), window(6, alpha: 0), window(7, CGRect(x: 0, y: 0, width: 20, height: 20)), window(8, layer: 3)], own: 77)
         precondition(list.map(\.id) == [1, 3, 8] && list[1].app == "App 3")
+        precondition(list.map(\.canIsolate) == [false,true,false])
+        var spotlight = window(11,layer:25)
+        spotlight[kCGWindowOwnerName as String] = "Spotlight"
+        let search = ScreenShooter.windowList([spotlight,window(12,layer:25)],own:77)
+        precondition(search.count == 1 && search.first?.transient == true && search.first?.canIsolate == false)
+        for overlay in [list[0],search[0],list[2]] {
+            precondition(!overlay.matches(overlay.pid,size:overlay.frame.size))
+        }
+        var normal = list[1]
+        precondition(normal.matches(normal.pid,size:normal.frame.size))
+        precondition(!normal.matches(normal.pid+1,size:normal.frame.size))
+        precondition(!normal.matches(normal.pid,size:.init(width:199,height:301)))
+        normal.clipped = true
+        precondition(!normal.matches(normal.pid,size:normal.frame.size))
 
         // Files: a name of their own, nothing is written over, and the density of the display.
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("NotchlyShots-\(UUID().uuidString)/New")
@@ -122,7 +136,7 @@ struct ShotsTests {
         // The list keeps only paths and forgets files that are gone. A new picture goes to the clipboard and to the front.
         let domain = "NotchlyTests." + UUID().uuidString, defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
-        defaults.set([second.path, "/gone.png", first.path], forKey: "panel.shots.recent")
+        defaults.set([second.path, "/gone.png", first.path, second.path], forKey: "panel.shots.recent")
         let shots = Shots(defaults: defaults)
         var copied = 0, news: [ShotNews] = [], text = ""
         shots.source = ShotSource(allowed: { true }, ask: { true }, freeze: { _ in [] }, window: { _ in nil }, words: { _ in "One\nTwo" })
@@ -134,6 +148,7 @@ struct ShotsTests {
         shots.look()
         await wait { shots.items.count == 2 }
         precondition(shots.items.map(\.url.lastPathComponent) == ["Shot 2.png", "Shot.png"])
+        precondition(shots.unavailable == 1)
         shots.take(Capture(image: drawn, scale: 2))
         await wait { shots.items.count == 3 }
         precondition(copied == 1 && news.count == 1 && news[0].kind == .picture && shots.items[0].size.width == 200 && defaults.stringArray(forKey: "panel.shots.recent")?.first == shots.items[0].url.path)
@@ -144,6 +159,16 @@ struct ShotsTests {
         shots.read(drawn)
         await wait { !text.isEmpty }
         precondition(text == "One\nTwo" && news.last?.kind == .words && news.last?.detail == "One Two")
+        let initial = text
+        shots.picked("invalid")
+        precondition(text == initial)
+        shots.colorFormat = .rgb
+        shots.picked("#FF0080")
+        precondition(text == "rgb(255, 0, 128)" && news.last?.swatch == "#FF0080")
+        precondition(Shots(defaults:defaults).colorFormat == .rgb)
+        precondition(SampleColorFormat.hsl.format("#00FF00") == "hsl(120, 100%, 50%)")
+        precondition(SampleColorFormat.hsl.format("#ffffff") == "hsl(0, 0%, 100%)")
+        precondition(SampleColorFormat.hex.format("#a9b8c7") == "#A9B8C7")
         shots.options = PanelOptions.Shots()
         shots.options.folder = "/System/Notchly"
         shots.take(Capture(image: drawn, scale: 2))

@@ -10,6 +10,7 @@ enum AudioOutputs {
         var active: Bool
         /// Whether it listens to a microphone.
         var recording = false
+        var object:AudioObjectID = kAudioObjectUnknown
     }
 
     static func objects(_ selector: AudioObjectPropertySelector) -> [AudioObjectID] {
@@ -23,7 +24,9 @@ enum AudioOutputs {
         return Array(ids.prefix(Int(bytes)/stride))
     }
 
-    static func clients() -> [Client] {
+    /// The player needs only audible clients and callers, while the mixer
+    /// also needs paused apps. Skip bundle and PID lookups for idle entries.
+    static func clients(onlyRunning:Bool = false) -> [Client] {
         objects(kAudioHardwarePropertyProcessObjectList).compactMap { id in
             var prop = AudioObjectPropertyAddress(mSelector:kAudioProcessPropertyIsRunningOutput,mScope:kAudioObjectPropertyScopeGlobal,mElement:kAudioObjectPropertyElementMain)
             var flag: UInt32 = 0, size = UInt32(MemoryLayout<UInt32>.size)
@@ -31,6 +34,7 @@ enum AudioOutputs {
             var input: UInt32 = 0
             prop.mSelector = kAudioProcessPropertyIsRunningInput
             if AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &input) != noErr { input = 0 }
+            if onlyRunning && flag == 0 && input == 0 { return nil }
             prop.mSelector = kAudioProcessPropertyPID
             var pid: pid_t = 0
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &pid) == noErr,
@@ -40,7 +44,7 @@ enum AudioOutputs {
             size = UInt32(MemoryLayout.size(ofValue: bundle))
             guard AudioObjectGetPropertyData(id, &prop, 0, nil, &size, &bundle) == noErr,
                   let name = bundle?.takeRetainedValue() as String?, !name.isEmpty else { return nil }
-            return Client(bundle: name, pid: pid, active: flag != 0, recording: input != 0)
+            return Client(bundle: name, pid:pid,active:flag != 0,recording:input != 0,object:id)
         }
     }
 
@@ -60,7 +64,7 @@ struct SourceSelection {
     static let supported: Set<String> = browsers.union(["com.spotify.client","com.apple.Music"])
     /// Parts of macOS that make sounds, and Notchly itself.
     private static let silent: Set<String> = ["com.apple.systemuiserver", "com.apple.notificationcenterui", "com.apple.controlcenter", "com.apple.finder",
-                                              "com.apple.systemsoundserver", "com.apple.Siri", "ua.obriy.notch"]
+                                              "com.apple.systemsoundserver", "com.apple.Siri", "ua.obriy.notch", "ua.obriy.notch.preview2"]
     /// Beginnings of the bundle IDs of apps that people talk in. Their sound is never music.
     private static let talks = ["com.hnc.Discord", "us.zoom.", "com.microsoft.teams", "com.apple.FaceTime", "com.apple.mobilephone", "com.skype.", "com.cisco.webex",
                                 "Cisco-Systems.Spark", "com.tinyspeck.slackmacgap", "net.whatsapp.", "com.viber.", "org.whispersystems.signal", "com.teamspeak.", "info.mumble."]
@@ -89,5 +93,27 @@ struct SourceSelection {
         if let current, candidates.contains(current) { return current }
         if let front, candidates.contains(front) { return front }
         return candidates.sorted().first
+    }
+}
+
+/// Event notifications still handle playback changes immediately. This is
+/// the fallback when a client misses a notification or only metadata changes.
+struct PlaybackCadence:Equatable {
+    var visible = false
+    var selected = false
+    var playing = false
+    var browser = false
+    var saving = false
+    var suspended = false
+    var interval:TimeInterval? {
+        if suspended { return nil }
+        if visible { return saving ? 1:0.8 }
+        if browser { return saving ? 1.8:1.2 }
+        if playing { return saving ? 2.3:1.2 }
+        if selected { return saving ? 3.6:2.0 }
+        return saving ? 7.5:4.0
+    }
+    var tolerance:TimeInterval {
+        min(1,(interval ?? 0)*(visible ? 0.12:0.22))
     }
 }

@@ -68,14 +68,21 @@ enum OtherCopies {
     /// name for this launch only, and only if there was a single older copy.
     private(set) static var previousName: String?
 
-    static func quit() async {
+    static func quit() async -> Bool {
         let mine = NSRunningApplication.current, opened = mine.launchDate ?? .now
         let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "")
-            .filter { $0 != mine && ($0.launchDate ?? .distantPast) <= opened }
+            .filter { $0 != mine && AppEntrance.older($0.launchDate ?? .distantPast,pid:$0.processIdentifier,
+                                                       than:opened,owner:mine.processIdentifier) }
         previousName = others.count == 1 ? others.first?.bundleURL?.lastPathComponent : nil
         others.forEach { $0.terminate() }
         for _ in 0..<50 where !others.allSatisfy(\.isTerminated) { try? await Task.sleep(for: .milliseconds(100)) }
-        others.filter { !$0.isTerminated }.forEach { $0.forceTerminate() }
+        // An editor can be saving a file or waiting for the user's decision.
+        // A second launch must never kill the copy that owns those edits.
+        if let running = others.first(where:{ !$0.isTerminated }) {
+            running.activate(options:[])
+            return false
+        }
+        return true
     }
 }
 
@@ -90,7 +97,7 @@ final class Installer: ObservableObject {
         stage = .moving
         Task {
             let start = ContinuousClock.now
-            await OtherCopies.quit()
+            guard await OtherCopies.quit() else { stage = .failed;return }
             let copy = await Task.detached(priority: .userInitiated) { try? Installation.current.install() }.value
             // Copying takes less time than the jump of the hamster.
             try? await Task.sleep(until: start + .seconds(InstallerView.jump + 0.05), clock: .continuous)

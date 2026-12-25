@@ -8,6 +8,12 @@ final class SoundOutputs: ObservableObject {
         let id: AudioObjectID
         let name: String
         let symbol: String
+        let uid: String
+
+        func resolved(in devices: [Self]) -> AudioObjectID? {
+            if uid.isEmpty { return devices.first(where: { $0 == self })?.id }
+            return devices.first(where: { $0.uid == uid })?.id
+        }
     }
     @Published private(set) var devices: [Device] = []
     @Published private(set) var current: AudioObjectID?
@@ -16,34 +22,49 @@ final class SoundOutputs: ObservableObject {
     private let work = DispatchQueue(label: "obriy.outputs.list", qos: .userInitiated)
     private static let laptop = PowerSystem.level() != nil
 
+    private let system = AudioObjectID(kAudioObjectSystemObject)
+    private var listener: AudioObjectPropertyListenerBlock?
+    private var revision = 0
+
     init() {
-        let changed: AudioObjectPropertyListenerProc = { _, _, _, info in
-            guard let info else { return noErr }
-            let outputs = Unmanaged<SoundOutputs>.fromOpaque(info).takeUnretainedValue()
-            DispatchQueue.main.async { outputs.look() }
-            return noErr
+        let changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in self?.look() }
         }
-        for var address in [SoundDevice.all, SoundDevice.selected] {
-            AudioObjectAddPropertyListener(AudioObjectID(kAudioObjectSystemObject), &address, changed, Unmanaged.passUnretained(self).toOpaque())
+        listener = changed
+        for var address in [SoundDevice.all,SoundDevice.selected] {
+            AudioObjectAddPropertyListenerBlock(system,&address,work,changed)
         }
         look()
     }
 
-    /// A slow Bluetooth device must not hold up the panel.
-    func look() {
-        work.async { [weak self, laptop = Self.laptop] in
-            let list = SoundDevice.outputs(laptop: laptop), now = SoundDevice.current()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                if list != devices { devices = list }
-                if now != current { current = now }
+    deinit {
+        if let listener {
+            for var address in [SoundDevice.all,SoundDevice.selected] {
+                AudioObjectRemovePropertyListenerBlock(system,&address,work,listener)
             }
         }
     }
 
-    func select(_ device: Device) {
-        current = device.id
-        work.async { SoundDevice.select(device.id) }
+    /// A slow Bluetooth device must not hold up the panel.
+    func look() { refresh(selecting:nil) }
+
+    func select(_ device: Device) { refresh(selecting:device) }
+
+    private func refresh(selecting requested: Device?) {
+        revision &+= 1
+        work.async { [weak self, laptop = Self.laptop, version = revision] in
+            if let requested, let target = requested.resolved(in:SoundDevice.outputs(laptop:laptop)) {
+                SoundDevice.select(target)
+            }
+            // A rejected route or unplug must never leave a fictitious checkmark.
+            let list = SoundDevice.outputs(laptop:laptop), currentID = SoundDevice.current()
+            let now = list.contains { $0.id == currentID } ? currentID : nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self, revision == version else { return }
+                if list != devices { devices = list }
+                if now != current { current = now }
+            }
+        }
     }
 }
 
@@ -71,7 +92,7 @@ extension SoundDevice {
             let source = read(address(kAudioDevicePropertyDataSource, out), of: id, UInt32(0)) ?? 0
             let product = text(kAudioDevicePropertyModelUID, id)?.split(separator: " ")
             let apple = product?.count == 2 && product?[1].lowercased() == "4c" ? product.flatMap { Int($0[0], radix: 16) } : nil
-            return (transport == kAudioDeviceTransportTypeBuiltIn, .init(id: id, name: name, symbol: symbol(transport: transport, source: source, airpods: apple.flatMap(AirPodsModel.init(product:)), laptop: laptop)))
+            return (transport == kAudioDeviceTransportTypeBuiltIn, .init(id: id, name: name, symbol: symbol(transport: transport, source: source, airpods: apple.flatMap(AirPodsModel.init(product:)), laptop: laptop), uid:text(kAudioDevicePropertyDeviceUID,id) ?? ""))
         }
         return found.sorted { $0.own != $1.own ? $0.own : $0.device.name.localizedStandardCompare($1.device.name) == .orderedAscending }.map(\.device)
     }

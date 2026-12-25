@@ -30,7 +30,14 @@ struct VolumeTests {
         print("PASS — volume steps, media key routing, independent light controls and reconnect")
     }
 
-    static func routing() {
+    @MainActor static func routing() {
+        let volume = Volume()
+        var shown = 0, observed:[Int] = []
+        volume.announce = { _ in shown += 1 }
+        volume.observed = { observed.append($0?.percent ?? -1) }
+        for l in [0.5,0.5,0.7,.nan,1.3,1] { volume.sync(.init(share:l)) }
+        volume.sync(.init(share:1,muted:true))
+        precondition(shown == 0 && observed == [50,70,100,0])
         let all = VolumeKeys.Wanted(steps: true, mute: true, display: true, keyboard: true, transport: true)
         func key(_ code: Int, _ flags: CGEventFlags = [], on: VolumeKeys.Wanted? = nil,
                  phase: Int = 10, repeating: Bool = false) -> VolumeKeys.Press? {
@@ -50,6 +57,13 @@ struct VolumeTests {
         for (code, command) in [(16, MediaCommand.playPause), (17, .next), (18, .previous), (19, .next), (20, .previous)] {
             precondition(key(code)?.action == .transport(command) && key(code)?.consumes == false)
             precondition(key(code, phase: 11) == nil && key(code, repeating: true) == nil)
+        }
+        for code in [0,1,2,3,7,21,22,23] {
+            let press = key(code)!, repeatPress = key(code,repeating:true)!, up = key(code,phase:11)!
+            precondition(press.delivers && up.delivers && repeatPress.consumes)
+            precondition(repeatPress.delivers == ![7,23].contains(code))
+            precondition(!VolumeKeys.Wanted().accepts(press.action))
+            precondition(all.accepts(press.action))
         }
         precondition(key(65) == nil)
     }

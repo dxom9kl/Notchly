@@ -303,6 +303,27 @@ enum MenuBarFace {
         }
     }
 
+    static let marks = ["rectangle.topthird.inset.filled","camera.viewfinder","command","circle.grid.2x2.fill","waveform","sparkles","moon.stars.fill"]
+    static func mark(_ name:String?) -> NSImage? {
+        guard let name,!name.isEmpty,name.utf8.count <= 96,
+              let image = NSImage(systemSymbolName:name,accessibilityDescription:"Notchly") else { return nil }
+        return image.withSymbolConfiguration(.init(pointSize:14,weight:.semibold))
+    }
+    private static func drawMark(_ name:String?,in area:CGRect) {
+        guard let image = mark(name),image.size.width>0,image.size.height>0 else {
+            NotchlyMark.artwork.draw(in:area)
+            return
+        }
+        let factor = min(1,min(area.width/image.size.width,area.height/image.size.height))
+        let w = image.size.width*factor,h = image.size.height*factor
+        let box = CGRect(x:area.midX-w/2,y:area.midY-h/2,width:w,height:h)
+        NSGraphicsContext.saveGraphicsState()
+        image.draw(in:box)
+        NSColor.labelColor.setFill()
+        box.fill(using:.sourceAtop)
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     static func image(options: Options, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
                       right: [MenuBarIcons.Icon] = [], microphone: Bool = false) -> NSImage {
         let layout = layout(options: options, load: load, left: left.count, right: right.count, microphone: microphone)
@@ -317,7 +338,7 @@ enum MenuBarFace {
             if layout.microphone { MenuMicrophone.draw(x: layout.microphoneX) }
             if options.hidesIcons { drawTrigger(options.trigger, x: layout.drawerX + MenuBarLayout.button / 2) }
             if options.icon {
-                NotchlyMark.artwork.draw(in: NSRect(x: layout.markX, y: (height - side) / 2, width: side, height: side))
+                drawMark(options.symbol,in:NSRect(x:layout.markX,y:(height-side)/2,width:side,height:side))
             }
             for (index, value) in columns.enumerated() {
                 let column = layout.columnWidth

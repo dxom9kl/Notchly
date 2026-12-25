@@ -37,7 +37,28 @@ struct MediaSettings: SettingsPart {
                        tr("Увімкни, щоб бачити хвилю біля камери.", "Turn this on to see the waveform beside the camera."))
             }
         }
+        heading(tr("У панелі Dock","In the Dock","В панели Dock"))
+        group {
+            toggle(tr("Значок джерела","Show app badge","Значок приложения"),$hub.options.media.dock.source,
+                   tr("Поверх обкладинки","Over the cover art","Поверх обложки"))
+            divider
+            toggle(tr("Текст замість виконавця","Lyrics instead of artist","Строка вместо исполнителя"),$hub.options.media.dock.line,
+                   tr("З локального файлу .lrc під час відтворення.","Show the current line from an attached .lrc.","Текущая строка из прикреплённого файла .lrc."))
+            divider
+            Picker(tr("Розташування тексту","Lyrics layout","Текст песни"),selection:$hub.options.media.dock.words) {
+                Text(tr("Знизу","Below","Снизу")).tag(MediaOptions.Tile.Words.below)
+                Text(tr("Поруч","Beside","Рядом")).tag(MediaOptions.Tile.Words.beside)
+                Text(tr("Лише текст","Lyrics only","Только текст")).tag(MediaOptions.Tile.Words.alone)
+            }.pickerStyle(.segmented).padding(.vertical,10)
+        }
         heading(tr("Музичні плеєри", "Music players"))
+        group {
+            toggle(tr("Лише музичні плеєри","Music players only","Только музыкальные плееры"),$hub.options.media.playersOnly,
+                   tr("Фільтри сайтів збережуться.","Keeps site preferences for later.","Выбор сайтов сохранится."))
+            divider
+            toggle(tr("Залишати трек на паузі","Keep paused track","Оставлять трек на паузе"),$hub.options.media.keepPaused,
+                   tr("Поки відкрито Music або Spotify.","While Music or Spotify is open.","Пока открыты Music или Spotify."))
+        }
         group {
             if players.isEmpty {
                 Text(ready ? tr("Музичних плеєрів не знайдено.", "No music players found.") : tr("Шукаємо плеєри…", "Finding players…"))
@@ -53,6 +74,7 @@ struct MediaSettings: SettingsPart {
                    tr("Показувати й програми, яких немає у списку, наприклад VLC, Podcasts чи Firefox.",
                       "Also show apps that aren’t listed, such as VLC, Podcasts or Firefox."))
         }
+        .disabled(hub.options.media.playersOnly)
         .onAppear { catalog.prepare([]) }
         .task(id: catalog.entries) {
             let entries = catalog.entries
@@ -73,7 +95,7 @@ struct MediaSettings: SettingsPart {
             divider
             site(tr("Інші сайти", "Other websites"), icon: "globe", color: .blue, enabled: $hub.options.media.otherSites)
             BrowserAccess(player: hub.player)
-        }
+        }.disabled(hub.options.media.playersOnly)
         Text(tr("Фільтри діють у вибраних браузерах. Без доступу до вкладок фільтр приховує звук браузера.",
                 "Filters apply to enabled browsers. With tab access blocked, a site filter hides that browser’s audio."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true)

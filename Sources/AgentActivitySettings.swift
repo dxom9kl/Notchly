@@ -35,9 +35,16 @@ struct AgentActivitySettings: SettingsPart {
                 }
         }
         group {
-            provider(.codex, $hub.options.agents.codexActivity, hub.activity.codex)
+            provider(.codex, $hub.options.agents.codexActivity, hub.liveActivity.codex)
             divider
-            provider(.claude, $hub.options.agents.claudeActivity, hub.activity.claude)
+            provider(.claude, $hub.options.agents.claudeActivity, hub.liveActivity.claude)
+            divider
+            row(tr("Де показувати агентів", "Agent placement")) {
+                Picker(tr("Агенти", "Agents"), selection: $hub.options.popups.agentEdge) {
+                    Text(tr("Угорі", "Top")).tag(PanelOptions.Popups.Edge.top)
+                    Text(tr("Унизу", "Bottom")).tag(PanelOptions.Popups.Edge.bottom)
+                }.labelsHidden().pickerStyle(.segmented).frame(width: 152)
+            }
             divider
             row(tr("Запитання агентів", "Agent questions"),
                 tr("Наведи на піксельний знак питання або натисни на нього. Під час показу екрана можна приховати текст.",
@@ -50,12 +57,55 @@ struct AgentActivitySettings: SettingsPart {
             }.disabled(!hub.options.agents.watchesActivity)
             divider
             toggle(tr("Коли завдання виконано", "Show when a task finishes"), $hub.options.agents.showCompletion,
-                   tr("Індикатор і галочка на три секунди.", "Show a green checkmark for three seconds."))
+                   tr("Зелена галочка поруч із залишком ліміту.", "Show a green check next to the remaining limit.","Зелёная галочка рядом с остатком лимита."))
                 .disabled(!hub.options.agents.watchesActivity)
+            if hub.options.agents.showCompletion {
+                divider
+                row(tr("Тривалість","Duration","Длительность")) {
+                    Picker("",selection:$hub.options.agents.seconds) {
+                        ForEach([2,3,5,8],id:\.self) { n in
+                            Text(String(n) + tr(" с"," s"," с")).tag(n)
+                        }
+                    }.labelsHidden().pickerStyle(.segmented).frame(width:190)
+                }
+            }
         }
+        sessionSettings
+        if hub.options.agents.sessionDetails { AgentConnections(hub:hub,relay:hub.relay) }
         Text(tr("Для локальних сеансів Codex і Claude Code у програмах та терміналі. Текст запитання доступний до відповіді лише в пам’яті Mac. Відповідай у застосунку агента. Звичайні чати не відстежуються.",
                 "Tracks local Codex and Claude Code sessions in desktop apps and Terminal. Question previews stay in memory on this Mac until answered. Reply in the agent app. Regular chats are excluded."))
             .font(.system(size: 12)).foregroundStyle(secondaryText).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 4)
+    }
+
+    private var sessionSettings:some View {
+        group {
+            row(tr("Перегляд сесій","Session display","Отображение сессий"),
+                tr("Деталі показують стан та час сесій і підзадач. Без імен файлів і команд.",
+                   "Details adds session states, activity times and child tasks. No filenames or commands.",
+                   "В подробном режиме видны состояние, время активности и подзадачи. Имена файлов и команды скрыты.")) {
+                Picker("",selection:$hub.options.agents.sessionDetails) {
+                    Text(tr("Коротко","Summary","Кратко")).tag(false)
+                    Text(tr("Докладно","Details","Подробно")).tag(true)
+                }.pickerStyle(.segmented).labelsHidden().frame(width:175)
+            }
+            divider
+            row(tr("Перший у списку","First in list","Первый в списке")) {
+                Picker("",selection:$hub.options.agents.claudeFirst) {
+                    Text("Codex").tag(false)
+                    Text("Claude Code").tag(true)
+                }.labelsHidden().fixedSize()
+            }
+            divider
+            row(tr("Звук сповіщення","Alert sound","Звуковой сигнал"),
+                tr("Системний звук macOS. Нові сповіщення з інтервалом до секунди об’єднуються.",
+                   "Uses the macOS alert. Events within one second share a sound.",
+                   "Системный звук macOS. События в пределах секунды дают один сигнал.")) {
+                Toggle(tr("Запитання","Questions","Вопросы"),isOn:$hub.options.agents.questionSound)
+                    .disabled(hub.options.agents.questions == .off)
+                Toggle(tr("Готово","Done","Готово"),isOn:$hub.options.agents.completionSound)
+                    .disabled(!hub.options.agents.showCompletion)
+            }
+        }
     }
 
     private func provider(_ agent: Agent, _ enabled: Binding<Bool>, _ status: AgentActivity.Status) -> some View {
@@ -69,9 +119,9 @@ struct AgentActivitySettings: SettingsPart {
             Text(verbatim: title).font(.system(size: 13.5, weight: .medium))
             Spacer()
             if enabled.wrappedValue {
-                Text(status.asking ? tr("Запитання · \(status.questions.count)", "Questions · \(status.questions.count)") :
+                Text(status.asking ? tr("Запитання · \(status.questions.count)","Questions · \(status.questions.count)","Вопросы · \(status.questions.count)") :
                      status.finished ? tr("Готово", "Done") : status.count == 0 ? tr("Очікування", "Idle") :
-                        tr("Активні сеанси · \(status.count)", "Active sessions · \(status.count)"))
+                        tr("Активні сеанси · \(status.count)","Active sessions · \(status.count)","Активные сессии · \(status.count)"))
                     .font(.system(size: 12)).foregroundStyle(secondaryText)
             }
             Toggle(title, isOn: enabled).labelsHidden().accessibilityLabel(title).controlSize(.small)
@@ -87,8 +137,13 @@ struct AgentActivitySettings: SettingsPart {
             RadialGradient(colors: [AgentPixels.color(.codex).opacity(0.46), .clear], center: .init(x: 0.22, y: 0.1), startRadius: 0, endRadius: 260)
             RadialGradient(colors: [AgentPixels.color(.claude).opacity(0.36), .clear], center: .init(x: 0.84, y: 1.1), startRadius: 0, endRadius: 240)
             VStack(spacing: 19) {
-                AgentStrip(activity: activity, camera: 139, side: 86, moves: moves && playing)
-                    .frame(width: 333, height: 38).background(.black, in: Island(radius: 15))
+                let bottom = hub.options.popups.agentEdge == .bottom
+                AgentStrip(activity: activity, camera: bottom ? 0 : 139, side: 86, moves: moves && playing)
+                    .frame(width: bottom ? 190 : 333, height: 38)
+                    .background {
+                        if bottom { Capsule().fill(.black) }
+                        else { Island(radius: 15).fill(.black) }
+                    }
                     .animation(moves ? Motion.page : nil, value: done)
                 HStack(spacing: 9) {
                     Button { replay += 1 } label: {
@@ -101,7 +156,8 @@ struct AgentActivitySettings: SettingsPart {
                     } label: {
                         HStack(spacing: 6) {
                             PixelQuestion(agent: .claude).frame(width: 13, height: 14)
-                            Text(tryingQuestion ? tr("Наведи на знак у чолці", "Hover over ? in the notch") :
+                            Text(tryingQuestion ? (bottom ? tr("Наведи на знак унизу", "Hover over ? at the bottom") :
+                                                        tr("Наведи на знак угорі", "Hover over ? at the top")) :
                                     tr("Приклад запитання", "Try a question"))
                         }.padding(.horizontal, 13).frame(height: 28).background(.white.opacity(0.13), in: Capsule())
                     }.task(id: tryingQuestion) {

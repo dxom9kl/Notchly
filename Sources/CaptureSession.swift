@@ -19,6 +19,22 @@ final class CaptureModel: ObservableObject {
     @Published var selected: UUID?
     /// The chosen part is wanted as text, not as a picture.
     @Published var reads = false
+    @Published var command:StudioCommand?
+    @Published var selectMode = StudioSelectMode.window
+    @Published var sizing = StudioSizing()
+    @Published var snap = false
+    var settings = StudioOptions()
+    var customSize:()->Void = {}
+    var sizeSelection:(StudioSizing)->Void = { _ in }
+    var restore:()->Void = {}
+    var align:()->Void = {}
+    func switchCommand(_ value:StudioCommand) {
+        if command != nil { command = value }
+        reads = value == .recognition
+    }
+    var waits:Bool {
+        settings.flag("confirm") && command != nil && command != .quick && command != .recognition && command != .previous
+    }
     var act: (Act) -> Void = { _ in }
     var toolFrames: [String: CGRect] = [:]
     /// A text that is being typed changes together with the colors.
@@ -66,6 +82,76 @@ final class CaptureSession {
     var deliver: (Capture) -> Void = { _ in }, read: (CGImage) -> Void = { _ in }, color: (String) -> Void = { _ in }
     var ended: () -> Void = {}
     private var over = false
+    var presentsWindows = true
+    private var lastArea:StudioLastArea?
+    private var mosaic:StudioMosaic?
+    private var selectedWindow:FrozenScreen.Window?
+    private var loading = UUID()
+    var selected:(StudioSelection)->Void = { _ in }
+    var failed:(String)->Void = { _ in }
+    var onSizing:(StudioSizing)->Void = { _ in }
+
+    func prepare(_ command:StudioCommand,options:StudioOptions,previous:StudioLastArea?) {
+        model.settings = options
+        if command == .recordScreen { model.settings.setFlag("confirm",false) }
+        model.command = command
+        lastArea = previous
+        model.snap = options.flag("snap")
+        model.selectMode = StudioSelectMode(rawValue:Int(options.options["target"] ?? "") ?? 0) ?? .window
+        model.sizing = .init(aspect:options.options["aspect"] ?? "",
+                             width:Int(options.number("width",0,0...32768)),height:Int(options.number("height",0,0...32768)))
+        model.restore = { [weak self] in self?.repeatArea() }
+        model.sizeSelection = { [weak self] size in self?.setSize(size) }
+        model.customSize = { [weak self] in self?.workingView?.showSize() }
+        model.align = { [weak self] in self?.workingView?.adjust() }
+    }
+    private var workingView:CaptureView? {
+        views.first { $0.area != nil } ?? views.first { $0.window?.isKeyWindow == true } ?? views.first
+    }
+    private func repeatArea() {
+        guard !over,let (i,part) = lastArea?.match(views.map(\.screen.display)) else {
+            if model.command == .previous { model.command = .region }
+            workingView?.explain(tr("Вибери область заново","Choose an area again","Выбери область заново"));return
+        }
+        let view = views[i]
+        if presentsWindows { view.window?.makeKeyAndOrderFront(nil) }
+        view.choose(part)
+    }
+    private func setSize(_ size:StudioSizing) {
+        guard let view = workingView else { return }
+        let display = view.screen.display
+        guard let frame = size.centered(in:view.area ?? view.bounds,on:display) else {
+            view.explain(tr("Розмір більший за екран","Larger than this display","Размер больше экрана"))
+            if model.sizing.fixed && view.area == nil { model.sizing = .init() }
+            return
+        }
+        model.sizing = size
+        onSizing(size)
+        if view.area != nil { view.adjust(frame) }
+    }
+
+    func span(from view:CaptureView,start:CGPoint,end:CGPoint) -> Bool {
+        guard model.command != nil,model.command?.recording == false,model.command != .scroll,
+              !model.sizing.fixed,model.sizing.ratio == nil,views.count > 1 else { return false }
+        let display = view.screen.display
+        mosaic = view.bounds.contains(end) ? nil:StudioMosaic(displays:views.map(\.screen.display),
+                                                              between:display.at(start),and:display.at(end))
+        for other in views where other !== view {
+            let d = other.screen.display
+            other.span(mosaic.map { d.crop($0.frame.intersection(d.frame)) })
+        }
+        if let mosaic { view.span(display.crop(mosaic.frame.intersection(display.frame)));return true }
+        return false
+    }
+    func endSpan() -> Bool {
+        guard let mosaic,let command = model.command else { return false }
+        guard let image = mosaic.render(views.map(\.screen.image)) else {
+            finish { self.failed(StudioFailure.render.localizedDescription) };return true
+        }
+        let d = StudioDisplay(number:0,frame:mosaic.frame,pixels:image.studioSize)
+        finish { self.selected(.init(command:command,image:image,display:d,area:d.local,multiple:true)) }
+        return true
+    }
     /// A picture from before is open once more.
     private var finished = false
 
@@ -81,11 +167,12 @@ final class CaptureSession {
         for screen in screens { add(screen, level: level) }
         let first = views.first { $0.screen.frame.contains(mouse) } ?? views.first
         for view in views { view.appear(main: view === first) }
-        first?.window?.makeKeyAndOrderFront(nil)
+        if presentsWindows { first?.window?.makeKeyAndOrderFront(nil) }
         first?.moved(to: first?.window.map { $0.convertPoint(fromScreen: mouse) } ?? .zero)
+        if model.command == .previous { repeatArea();return }
         if start == .screen, let first {
             first.choose(first.bounds)
-            act(.done)
+            if model.command == nil || model.command == .recordScreen { act(.done) }
         }
     }
 
@@ -125,18 +212,37 @@ final class CaptureSession {
         panel.initialFirstResponder = view
         panels.append(panel)
         views.append(view)
-        panel.orderFrontRegardless()
+        if presentsWindows { panel.orderFrontRegardless() }
     }
 
     /// An area was chosen on one display, so the others are out.
     func chosen(on view: CaptureView, window: FrozenScreen.Window?) {
         for other in views where other !== view { other.leave() }
-        let ready = model.reads || !model.draws && !finished
-        guard let window else { if ready { act(.done) }; return }
+        let ready = model.command == nil ? model.reads || !model.draws && !finished : !model.waits
+        selectedWindow = window
+        loading = UUID()
+        let token = loading
+        if model.command != nil {
+            // Keep the frame as it was at shortcut time for transient menus,
+            // clipped windows, repeat capture and a visible pointer.
+            if let window,window.canIsolate,!model.settings.flag("cursor"),
+               model.command?.recording != true,model.command != .scroll {
+                Task { [weak self,weak view] in
+                    let image = await self?.source.window(window)
+                    guard let self,!over,loading == token,let view,view.area != nil else { return }
+                    if let image { view.use(image,of:window) }
+                    if ready { act(.done) }
+                }
+            } else if ready { act(.done) }
+            return
+        }
+        guard let window,window.canIsolate,!model.settings.flag("cursor") else { if ready { act(.done) }; return }
         // A window alone looks better than a piece of the screen.
         Task { [weak self, weak view] in
-            if let image = await self?.source.window(window.id) { view?.use(image, of: window) }
-            if ready { self?.act(.done) }
+            let image = await self?.source.window(window)
+            guard let self,!over,loading == token,let view,view.area != nil else { return }
+            if let image { view.use(image, of:window) }
+            if ready { act(.done) }
         }
     }
     func picked(color hex: String) { finish { self.color(hex) } }
@@ -145,6 +251,15 @@ final class CaptureSession {
         guard !over, model.phase != .leaving else { return }
         let view = views.first { $0.area != nil } ?? views.first
         view?.endTyping()
+        if let command = model.command,let view,let area = view.area,act == .done || act == .words {
+            guard let image = view.render() else { finish { self.failed(StudioFailure.render.localizedDescription) };return }
+            let target = view.screen.windows.first { $0.frame.contains(CGPoint(x:area.midX,y:area.midY)) }
+            let choice = StudioSelection(command:model.reads || act == .words ? .recognition:command,image:image,
+                                         display:view.screen.display,area:area,
+                                         window:selectedWindow?.frame == area ? selectedWindow:nil,owner:target)
+            finish { self.selected(choice) }
+            return
+        }
         switch act {
         case .cancel: finish {}
         case .whole:
@@ -191,6 +306,67 @@ final class CaptureSession {
     }
 }
 
+extension CaptureView {
+    fileprivate func span(_ part:CGRect?) {
+        area = part.flatMap { $0.isNull || $0.isEmpty ? nil:$0 }
+        hover = nil;child = nil
+        updateShade();updateLabel()
+        bar?.isHidden = true
+    }
+    fileprivate func adjust(_ rect:CGRect? = nil) {
+        guard let area else { return }
+        change(to:rect ?? StudioEdges.align(area,in:screen.image,scale:source.scale))
+    }
+    fileprivate func explain(_ text:String) {
+        helpGeneration &+= 1
+        let id = helpGeneration
+        label.show(text)
+        label.setFrameOrigin(.init(x:(bounds.width-label.frame.width)/2,y:screen.camera.height+65))
+        label.isHidden = false
+        DispatchQueue.main.asyncAfter(deadline:.now()+2) { [weak self] in
+            if self?.helpGeneration == id { self?.updateLabel() }
+        }
+    }
+    private func explainSize() {
+        explain(tr("Розмір більший за екран","Larger than this display","Размер больше экрана"))
+    }
+    fileprivate func showSize() {
+        guard custom == nil else { return }
+        let current = area ?? bounds
+        let w = model.sizing.fixed ? model.sizing.width:Int((current.width*source.scale).rounded())
+        let h = model.sizing.fixed ? model.sizing.height:Int((current.height*source.scale).rounded())
+        let root = StudioCustomSize(width:String(w),height:String(h),maximum:screen.image.studioSize) { [weak self] size in
+            guard let self else { return }
+            custom?.removeFromSuperview();custom = nil
+            window?.makeFirstResponder(self)
+            if let size { model.sizeSelection(size) }
+        }
+        let host = NSHostingView(rootView:root)
+        host.frame = .init(x:bounds.midX-142.5,y:bounds.midY-88,width:285,height:176)
+        custom = host
+        addSubview(host)
+        loupe.isHidden = true
+    }
+    private func inspect(_ window:FrozenScreen.Window) {
+        let screen = screen,point = mouse
+        let top = NSScreen.screens.first?.frame.maxY ?? 0
+        let dx = screen.frame.minX,dy = top-screen.frame.maxY
+        let location = CGPoint(x:dx+point.x,y:dy+point.y)
+        probe = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for:.milliseconds(58)) } catch { return }
+            let frame = await Task.detached(priority:.userInitiated) {
+                StudioProbe.rect(pid:window.pid,at:location)
+            }.value
+            guard !Task.isCancelled,let self,model.phase == .choosing,model.selectMode == .element,
+                  let frame,frame.contains(location),window.id == hover?.id else { return }
+            let local = frame.offsetBy(dx:-dx,dy:-dy).intersection(window.frame)
+            guard !local.isEmpty,local.contains(point) else { return }
+            child = screen.display.snapped(local)
+            updateShade();updateLabel()
+        }
+    }
+}
+
 /// The picture of one display with everything that people do to it. Counts in points from the upper left corner.
 @MainActor
 final class CaptureView: NSView, NSTextViewDelegate {
@@ -222,6 +398,16 @@ final class CaptureView: NSView, NSTextViewDelegate {
     private let label = SizeLabel()
     private var tools: ToolsHost?
     private var bar: NSHostingView<CaptureBar>?
+    private var confirm:NSHostingView<StudioConfirmBar>?
+    private var custom:NSHostingView<StudioCustomSize>?
+    private var probe:Task<Void,Never>?
+    private var child:CGRect?
+    private var holdingSpace = false
+    private var shiftFrom:(CGPoint,CGRect)?
+    private var helpGeneration = 0
+    private var failedSize = false
+    private var hoverFrame:CGRect? { child ?? hover?.frame }
+    private var showLoupe:Bool { model.settings.flag("loupe",true) }
 
     init(screen: FrozenScreen, model: CaptureModel, session: CaptureSession, picture place: CGRect?, still: Bool) {
         (self.screen, self.model, self.session, self.place, self.still) = (screen, model, session, place, still)
@@ -279,9 +465,9 @@ final class CaptureView: NSView, NSTextViewDelegate {
     /// The ground gets darker, and on the display with the mouse the notch says what to do.
     func appear(main: Bool) {
         updateShade()
-        let dark: Float = place == nil ? 0.42 : 0.78
+        let dark: Float = place == nil ? Float(model.settings.number("dim",0.42,0...0.92)) : 0.78
         fade(shade, to: dark, from: 0, 0.16)
-        guard main else { return }
+        guard main,model.settings.flag("guide",true) else { return }
         let bar = NSHostingView(rootView: CaptureBar(model: model, camera: screen.camera, still: still))
         bar.frame = CGRect(x: (bounds.width - CaptureBar.size.width) / 2, y: 0, width: CaptureBar.size.width, height: screen.camera.height + CaptureBar.size.height)
         addSubview(bar)
@@ -289,9 +475,10 @@ final class CaptureView: NSView, NSTextViewDelegate {
     }
     /// Nothing more to do on this display, so the apps on it get their clicks again.
     func leave() {
+        probe?.cancel()
         window?.ignoresMouseEvents = true
         fade(shade, to: 0, 0.16)
-        for part in [bar, tools, label, loupe, front] as [NSView?] { part?.isHidden = true }
+        for part in [bar, tools, label, loupe, front, confirm, custom] as [NSView?] { part?.isHidden = true }
         fade(picture, to: 0, 0.16)
     }
     private func fade(_ layer: CALayer, to value: Float, from old: Float? = nil, _ seconds: Double) {
@@ -307,7 +494,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     private func updateShade() {
         let path = CGMutablePath()
         path.addRect(bounds)
-        if let area { path.addRect(area) } else if let hover { path.addRoundedRect(in: hover.frame, cornerWidth: 10, cornerHeight: 10) }
+        if let area { path.addRect(area) } else if let hoverFrame { path.addRoundedRect(in:hoverFrame,cornerWidth:child == nil ? 10:3,cornerHeight:child == nil ? 10:3) }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         shade.path = path
@@ -317,7 +504,14 @@ final class CaptureView: NSView, NSTextViewDelegate {
             if model.phase == .editing, min(area.width, area.height) > 20 {
                 for grip in Grip.allCases { points.addEllipse(in: CGRect(origin: grip.place(on: area), size: .zero).insetBy(dx: -4, dy: -4)) }
             }
-        } else if let hover { lines.addRoundedRect(in: hover.frame.insetBy(dx: 1, dy: 1), cornerWidth: 9, cornerHeight: 9) }
+            if model.settings.flag("crosshair") {
+                for t in [CGFloat(1)/3,CGFloat(2)/3] {
+                    let x = area.minX+area.width*t,y = area.minY+area.height*t
+                    lines.move(to:.init(x:x,y:area.minY));lines.addLine(to:.init(x:x,y:area.maxY))
+                    lines.move(to:.init(x:area.minX,y:y));lines.addLine(to:.init(x:area.maxX,y:y))
+                }
+            }
+        } else if let hoverFrame { lines.addRoundedRect(in:hoverFrame.insetBy(dx:1,dy:1),cornerWidth:child == nil ? 9:2,cornerHeight:child == nil ? 9:2) }
         outline.path = lines
         outline.lineWidth = area == nil ? 2.5 : 1.5
         grips.path = points
@@ -327,7 +521,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     }
 
     private func updateLabel() {
-        let frame = area ?? hover?.frame
+        let frame = area ?? hoverFrame
         label.isHidden = frame == nil || model.phase == .leaving
         guard let frame else { return }
         let size = "\(Int((frame.width * source.scale).rounded())) × \(Int((frame.height * source.scale).rounded()))"
@@ -345,6 +539,19 @@ final class CaptureView: NSView, NSTextViewDelegate {
     }
 
     private func updateTools() {
+        if model.command != nil {
+            guard model.phase == .editing,let area,model.waits else {
+                confirm?.removeFromSuperview();confirm = nil;return
+            }
+            let size = CGSize(width:353,height:46)
+            let origin = Area.tools(size,for:area,in:bounds,top:screen.camera.height+8)
+            if confirm == nil {
+                let host = NSHostingView(rootView:StudioConfirmBar(model:model))
+                host.sizingOptions = [];addSubview(host);confirm = host
+            }
+            confirm?.frame = .init(origin:origin,size:size)
+            return
+        }
         guard model.phase == .editing, let area, !model.reads else { tools?.removeFromSuperview(); tools = nil; return }
         let size = CaptureTools.size, origin = Area.tools(size, for: area, in: bounds, top: screen.camera.height + 6), above = origin.y < area.minY
         if tools == nil {
@@ -383,6 +590,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     }
     /// Lets go of the pictures at once and not only when macOS finds the time.
     func clear() {
+        probe?.cancel()
         for layer in [picture, paper, patch] { layer.contents = nil }
         loupe.clear()
         for part in subviews { part.removeFromSuperview() }
@@ -398,7 +606,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     func choose(_ wanted: CGRect, window: FrozenScreen.Window? = nil) {
         let limits = place ?? bounds
         area = Area.snapped(wanted.intersection(limits), scale: source.scale)
-        hover = nil
+        probe?.cancel();child = nil;hover = nil
         model.phase = .editing
         loupe.isHidden = true
         bar?.isHidden = true
@@ -410,7 +618,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
     }
     /// The picture of a window alone has arrived. Whoever has changed the area meanwhile wants the screen.
     func use(_ image: CGImage, of window: FrozenScreen.Window) {
-        guard model.phase == .editing, let area, abs(area.width - window.frame.width) < 1, abs(area.height - window.frame.height) < 1,
+        guard model.phase == .editing, let area,abs(area.minX-window.frame.minX)<1,abs(area.minY-window.frame.minY)<1,abs(area.width - window.frame.width) < 1, abs(area.height - window.frame.height) < 1,
               abs(CGFloat(image.width) / window.frame.width - source.scale) < 0.1 else { return }
         source = MarkPainter.Source(image: image, frame: area)
         isWindow = true
@@ -425,6 +633,7 @@ final class CaptureView: NSView, NSTextViewDelegate {
         useScreen()
         area = nil
         model.phase = .choosing
+        bar?.isHidden = false
         model.pick(nil)
         updateTools()
         updateShade()
@@ -436,15 +645,18 @@ final class CaptureView: NSView, NSTextViewDelegate {
         mouse = convert(point, from: nil)
         if model.phase == .choosing, drag == nil {
             let covered = bar.map { !$0.isHidden && $0.frame.insetBy(dx: 20, dy: 0).contains(mouse) } ?? false
-            let next = covered || model.reads ? nil : screen.windows.first { $0.frame.contains(mouse) }
+            let next = covered || model.reads || model.selectMode == .manual || model.sizing.fixed ? nil : screen.windows.first { $0.frame.contains(mouse) }
+            if child?.contains(mouse) != true || model.selectMode != .element { child = nil }
+            probe?.cancel()
+            if let next,model.selectMode == .element { inspect(next) }
             if next != hover {
                 hover = next
                 updateShade()
             }
             updateLabel()
-            loupe.isHidden = covered
+            loupe.isHidden = covered || !showLoupe || custom != nil
         }
-        loupe.look(at: mouse, in: bounds)
+        if showLoupe { loupe.look(at: mouse, in: bounds) }
         cursor(at: mouse).set()
     }
 
@@ -481,7 +693,12 @@ final class CaptureView: NSView, NSTextViewDelegate {
         if editor != nil { endTyping(); return }
         switch model.phase {
         case .leaving: return
-        case .choosing: drag = .area(point)
+        case .choosing:
+            guard custom == nil else { return }
+            probe?.cancel();failedSize = false;shiftFrom = nil
+            let snap = model.snap && !event.modifierFlags.contains(.option)
+            let initial = snap ? StudioEdges.snap(point,in:screen.image,scale:source.scale):point
+            drag = .area(initial)
         case .editing:
             guard let area else { return }
             if let grip = Grip.at(point, on: area) { drag = .grip(grip, area) } else if area.contains(point) { press(point, event) } else if model.drawing.marks.isEmpty, place == nil {
@@ -523,15 +740,32 @@ final class CaptureView: NSView, NSTextViewDelegate {
         switch drag {
         case .area(let start):
             guard area != nil || hypot(point.x - start.x, point.y - start.y) > 4 else { return }
-            hover = nil
+            hover = nil;child = nil
             bar?.isHidden = true
-            loupe.isHidden = false
-            area = Area.snapped(Area.between(start, point, square: held.contains(.shift), in: limits), scale: source.scale)
-            loupe.look(at: point, in: bounds)
+            loupe.isHidden = !showLoupe
+            if holdingSpace,let area {
+                let (anchor,rect) = shiftFrom ?? (point,area)
+                shiftFrom = (anchor,rect)
+                change(to:Area.moved(rect,by:.init(width:point.x-anchor.x,height:point.y-anchor.y),in:limits))
+                return
+            }
+            if session?.span(from:self,start:start,end:point) == true { return }
+            let snap = model.snap && !held.contains(.option)
+            let end = snap ? StudioEdges.snap(point,in:screen.image,scale:source.scale):point
+            if model.command != nil {
+                guard let next = model.sizing.drag(start,end,on:screen.display,square:held.contains(.shift)) else {
+                    if !failedSize { explainSize() }
+                    failedSize = true;area = nil;return
+                }
+                area = next
+            } else { area = Area.snapped(Area.between(start,point,square:held.contains(.shift),in:limits),scale:source.scale) }
+            if showLoupe { loupe.look(at:end,in:bounds) }
             updateShade()
             updateLabel()
         case .grip(let grip, let old):
-            change(to: grip.pull(old, to: point, in: limits))
+            let next = model.snap && !held.contains(.option) ? StudioEdges.snap(point,in:screen.image,scale:source.scale):point
+            let dragged = grip.pull(old,to:next,in:limits)
+            change(to:model.sizing.centered(in:dragged,on:screen.display) ?? dragged)
         case .move(let start, let old):
             change(to: Area.moved(old, by: CGSize(width: point.x - start.x, height: point.y - start.y), in: limits))
         case .draw(var mark):
@@ -566,9 +800,18 @@ final class CaptureView: NSView, NSTextViewDelegate {
             cursor(at: mouse).set()
         }
         switch drag {
-        case .area:
+        case .area(let start):
+            if session?.endSpan() == true { return }
+            if failedSize { bar?.isHidden = false;return }
+            if model.sizing.fixed && area == nil {
+                if let next = model.sizing.drag(start,start,on:screen.display) { choose(next) }
+                else { explainSize() }
+                return
+            }
+            if let child,area == nil { choose(child);return }
             if let area, area.width >= 3, area.height >= 3 { return choose(area) }
             area = nil
+            if model.selectMode == .manual { bar?.isHidden = false;return }
             if let window = screen.windows.first(where: { $0.frame.contains(mouse) }), !model.reads {
                 choose(window.frame, window: window)
             } else if !model.reads { choose(bounds) }
@@ -690,7 +933,9 @@ final class CaptureView: NSView, NSTextViewDelegate {
         case 53:
             if model.selected != nil || model.tool != nil { model.pick(nil) } else { model.act(.cancel) }
         case 36, 76: model.phase == .editing ? model.act(.done) : model.act(.whole)
-        case 49: if model.phase == .choosing { model.act(.whole) }
+        case 49:
+            if case .area = drag { holdingSpace = true }
+            else if model.phase == .choosing { model.act(.whole) }
         case 51, 117:
             if let id = model.selected { model.selected = nil; model.drawing.remove(id) } else { model.undo() }
         case 123: nudge(-far, 0)
@@ -698,6 +943,11 @@ final class CaptureView: NSView, NSTextViewDelegate {
         case 125: nudge(0, far)
         case 126: nudge(0, -far)
         case 48:
+            if model.command != nil,model.phase == .choosing {
+                model.selectMode = StudioSelectMode(rawValue:(model.selectMode.rawValue+1)%3) ?? .window
+                if model.selectMode == .element && !AXIsProcessTrusted() { model.selectMode = .manual }
+                moved(to:convert(mouse,to:nil));return
+            }
             // Through the colors.
             let inks = Ink.allCases, place = inks.firstIndex(of: model.currentInk) ?? 0
             model.currentInk = inks[(place + (event.modifierFlags.contains(.shift) ? inks.count - 1 : 1)) % inks.count]
@@ -707,7 +957,17 @@ final class CaptureView: NSView, NSTextViewDelegate {
         }
     }
 
+    override func keyUp(with event:NSEvent) {
+        if event.keyCode == 49 { holdingSpace = false;shiftFrom = nil }
+        else { super.keyUp(with:event) }
+    }
     private func key(_ letter: String) {
+        if model.command != nil {
+            if letter == "R",model.phase == .choosing { model.restore();return }
+            if letter == "A",model.phase == .editing { adjust();return }
+            if letter == "T" { model.switchCommand(model.reads ? .region:.recognition);moved(to:convert(mouse,to:nil));return }
+            if model.phase == .editing { return }
+        }
         if model.phase == .choosing {
             if letter == "C", let color = loupe.color { session?.picked(color: color) }
             if letter == "T" { model.reads.toggle(); moved(to: convert(mouse, to: nil)) }

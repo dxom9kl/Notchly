@@ -64,6 +64,7 @@ final class AccessibilityGuide {
     }
 
     private static func openSettings(_ access: Access) {
+        NotificationCenter.default.post(name:InputSafety.willOpenSettings,object:nil)
         for page in ["com.apple.settings.PrivacySecurity.extension", "com.apple.preference.security"] {
             if let url = URL(string: "x-apple.systempreferences:\(page)?\(access.anchor)"),
                NSWorkspace.shared.open(url) { return }
@@ -139,7 +140,7 @@ private struct AccessCard: View {
                            "Agree to restart Notchly when macOS offers it."))
             } else {
                 step(1, tr("Якщо бачиш старий запис «\(app.previousName)», вибери його й натисни «−». Це вилучить лише дозвіл.",
-                           "If you see an old “\(app.previousName)” entry, select it and click −. This removes only its permission."))
+                           "If you see an old “\(app.previousName)” entry, select it and click −. This removes only its permission.", "Если в списке осталась старая запись «\(app.previousName)», выделите её и нажмите «−». Удалится только разрешение."))
                 step(2, tr("Перетягни цю програму в список і ввімкни перемикач біля неї.",
                            "Drag this app into the list, then turn on its switch."))
             }

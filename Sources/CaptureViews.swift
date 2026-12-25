@@ -211,6 +211,9 @@ struct CaptureBar: View {
         ZStack(alignment: .top) {
             Color.black
             HStack(spacing: 7) {
+                if model.command != nil {
+                    StudioSelectButtons(model:model)
+                } else {
                 Image(systemName: model.reads ? "text.viewfinder" : "viewfinder").font(.system(size: 15, weight: .semibold)).foregroundStyle(obLilac)
                 Text(model.reads ? tr("Виділи текст на екрані", "Select text on the screen") : tr("Виділи область або клацни вікно", "Drag an area or click a window"))
                     .font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
@@ -218,6 +221,7 @@ struct CaptureBar: View {
                 button(tr("Екран", "Screen"), "␣", on: false) { model.act(.whole) }
                 button(tr("Текст", "Text"), "T", on: model.reads) { model.reads.toggle() }
                 button(nil, "esc", on: false) { model.act(.cancel) }
+                }
             }
             .padding(.horizontal, 27).frame(width: Self.size.width, height: 38).padding(.top, camera.height)
             .opacity(shown ? 1 : 0)

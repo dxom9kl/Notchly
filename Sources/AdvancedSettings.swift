@@ -13,7 +13,8 @@ final class SettingsController: NSWindowController {
 
     init(hub: Hub) {
         self.hub = hub
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 650),
+        let available = NSScreen.main?.visibleFrame.size ?? CGSize(width:1180,height:800)
+        let window = NSWindow(contentRect: NSRect(x:0,y:0,width:min(available.width,1180),height:min(available.height,800)),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         super.init(window: window)
@@ -84,56 +85,177 @@ final class SettingsController: NSWindowController {
 }
 
 enum SettingsPage: CaseIterable {
-    case appearance, compact, popups, tabs, home, behavior, media, shots, agents, menuBar, bubble, about
+    case behavior, access, dockThemes, dock, dockDisplays, dockMotion, windows, dockWorkshop, dockPets, dockSpaces, dockWidgets, popups, media, dockCalendar, dockClock, dockWeather, dockDeveloper, dockTerminal, dockMetrics, dockPaste, agents, shots, appearance, compact, tabs, home, menuBar, bubble, about
 
     var title: String {
         switch self {
-        case .appearance: tr("Вигляд", "Appearance")
-        case .compact: tr("Згорнута чолка", "Compact notch")
-        case .popups: tr("Сповіщення", "Popups")
-        case .tabs: tr("Вкладки", "Tabs")
-        case .behavior: tr("Поведінка", "Behavior")
-        case .home: tr("Огляд", "Home")
-        case .media: tr("Медіа", "Media")
-        case .shots: tr("Знімки екрана", "Screenshots")
-        case .bubble: tr("Бульбашка", "Bubble")
-        case .agents: tr("Агенти", "Agents")
-        case .menuBar: tr("Рядок меню", "Menu bar")
-        case .about: tr("Про Notchly", "About Notchly")
+        case .behavior: tr("Основні","General")
+        case .access: tr("Дозволи","Permissions")
+        case .dockThemes: tr("Теми","Themes")
+        case .dock: "Dock"
+        case .dockDisplays: tr("Дисплеї","Displays")
+        case .dockMotion: tr("Анімації","Animations")
+        case .windows: tr("Перемикач вікон","Window switcher")
+        case .dockWorkshop: tr("Майстерня","Workshop")
+        case .dockPets: tr("Улюбленці","Pets")
+        case .dockSpaces: tr("Простори","Workspaces")
+        case .dockWidgets: tr("Віджети","Widgets")
+        case .popups: tr("Індикатори","Live Activities")
+        case .media: tr("Музика","Music")
+        case .dockCalendar: tr("Календар","Calendar")
+        case .dockClock: tr("Годинники","Clock")
+        case .dockWeather: tr("Погода","Weather")
+        case .dockDeveloper: "GitHub"
+        case .dockTerminal: tr("Термінал","Terminal")
+        case .dockMetrics: tr("Система","System monitor")
+        case .dockPaste: tr("Буфер обміну","Clipboard")
+        case .agents: tr("Агенти","Agents")
+        case .shots: tr("Знімки екрана","Screenshots")
+        case .appearance: tr("Вигляд","Appearance")
+        case .compact: tr("Згорнута чолка","Compact notch")
+        case .tabs: tr("Вкладки","Tabs")
+        case .home: tr("Огляд","Home")
+        case .menuBar: tr("Рядок меню","Menu bar")
+        case .bubble: tr("Бульбашка","Bubble")
+        case .about: tr("Про Notchly","About Notchly")
         }
     }
-
+    var icon: String {
+        switch self {
+        case .behavior: "gear-six"
+        case .access: "shield-check"
+        case .dockThemes: "palette"
+        case .dock: "square-half-bottom"
+        case .dockDisplays: "monitor"
+        case .dockMotion: "arrows-in-simple"
+        case .windows: "cards-three"
+        case .dockWorkshop: "paint-brush"
+        case .dockPets: "paw-print"
+        case .dockSpaces: "stack"
+        case .dockWidgets: "squares-four"
+        case .popups: "pulse"
+        case .media: "music-notes"
+        case .dockCalendar: "calendar-blank"
+        case .dockClock: "clock"
+        case .dockWeather: "cloud-sun"
+        case .dockDeveloper: "github-logo"
+        case .dockTerminal: "terminal-window"
+        case .dockMetrics: "cpu"
+        case .dockPaste: "clipboard-text"
+        case .agents: "sparkle"
+        case .shots: "camera"
+        case .appearance: "app-window"
+        case .compact: "selection"
+        case .tabs: "layout"
+        case .home: "house"
+        case .menuBar: "sliders-horizontal"
+        case .bubble: "chat-circle-dots"
+        case .about: "info"
+        }
+    }
     var symbol: String {
         switch self {
+        case .behavior: "gearshape"
+        case .access: "shield.lefthalf.filled"
+        case .dockThemes: "paintpalette"
+        case .dock: "dock.rectangle"
+        case .dockDisplays: "display"
+        case .dockMotion: "arrow.down.right.and.arrow.up.left"
+        case .windows: "macwindow.on.rectangle"
+        case .dockWorkshop: "paintbrush"
+        case .dockPets: "pawprint"
+        case .dockSpaces: "square.stack.3d.up"
+        case .dockWidgets: "square.grid.2x2"
+        case .popups: "waveform.path.ecg"
+        case .media: "music.note"
+        case .dockCalendar: "calendar"
+        case .dockClock: "clock"
+        case .dockWeather: "cloud.sun"
+        case .dockDeveloper: "chevron.left.forwardslash.chevron.right"
+        case .dockTerminal: "terminal"
+        case .dockMetrics: "cpu"
+        case .dockPaste: "list.clipboard"
+        case .agents: "sparkles"
+        case .shots: "camera.viewfinder"
         case .appearance: "paintpalette.fill"
         case .compact: "rectangle.compress.vertical"
-        case .popups: "bell.badge.fill"
         case .tabs: "rectangle.3.group.fill"
-        case .behavior: "cursorarrow.rays"
         case .home: "house.fill"
-        case .media: "waveform"
-        case .shots: "camera.viewfinder"
-        case .bubble: "bubbles.and.sparkles.fill"
-        case .agents: "square.grid.3x3.fill"
         case .menuBar: "menubar.rectangle"
-        case .about: "info.circle.fill"
+        case .bubble: "bubbles.and.sparkles.fill"
+        case .about: "info.circle"
         }
     }
-
     var color: Color {
         switch self {
-        case .appearance: .purple
-        case .compact: .blue
-        case .popups: .orange
-        case .tabs: .indigo
-        case .behavior: .orange
-        case .home: .teal
-        case .media: .purple
-        case .shots: .green
-        case .bubble: .cyan
-        case .agents: .indigo
-        case .menuBar: .pink
-        case .about: .gray
+        case .behavior: Color(dock:0x8d8c91)
+        case .access: Color(dock:0x32cb5c)
+        case .dockThemes: Color(dock:0x6771ee)
+        case .dock: Color(dock:0x3bc5e6)
+        case .dockDisplays: Color(dock:0x7465f6)
+        case .dockMotion: Color(dock:0xfa4266)
+        case .windows: Color(dock:0xdd46ee)
+        case .dockWorkshop: Color(dock:0xff982e)
+        case .dockPets: Color(dock:0xbb8c66)
+        case .dockSpaces: Color(dock:0x248de9)
+        case .dockWidgets: Color(dock:0x178cea)
+        case .popups: Color(dock:0x7367ff)
+        case .media: Color(dock:0xfa3d5f)
+        case .dockCalendar: Color(dock:0xf14d45)
+        case .dockClock: Color(dock:0xf7a22c)
+        case .dockWeather: Color(dock:0x27bfca)
+        case .dockDeveloper: Color(dock:0x46c968)
+        case .dockTerminal: Color(dock:0x77757e)
+        case .dockMetrics: Color(dock:0x9980e3)
+        case .dockPaste: Color(dock:0x3194e8)
+        case .agents: Color(dock:0x7362e8)
+        case .shots: Color(dock:0x2388ee)
+        case .appearance: Color(dock:0x9355ee)
+        case .compact: Color(dock:0x4986eb)
+        case .tabs: Color(dock:0x6972ec)
+        case .home: Color(dock:0x12b8b4)
+        case .menuBar: Color(dock:0xed5275)
+        case .bubble: Color(dock:0x5cc6ec)
+        case .about: Color(dock:0x717279)
+        }
+    }
+    var caption: String {
+        switch self {
+        case .behavior: tr("Запуск Notchly та реакція на вказівник.","How Notchly opens, responds to the pointer and starts up.","Запуск Notchly и поведение при наведении.")
+        case .access: tr("Дозволи для окремих можливостей.","Choose which features can use the system.","Доступ к функциям macOS для отдельных возможностей.")
+        case .dockThemes: tr("Наведи вказівник на тему, щоб побачити її на Dock.","Choose a finish. See it on your Dock as you browse.","Как выглядит Dock. Наведи на тему, чтобы примерить её на панели.")
+        case .dock: tr("Положення, розмір і поведінка Dock.","Size, position and behavior of your Dock.","Положение, размер и поведение Dock.")
+        case .dockDisplays: tr("Вибери простір та край для кожного дисплея.","Choose a workspace and an edge for each display.","Выбери раздел и сторону на каждом дисплее.")
+        case .dockMotion: tr("Попередній перегляд вікон, згортання та відкриття віджетів.","Preview windows, minimize effects and the way widgets open.","Просмотр окон, сворачивание и раскрытие виджетов.")
+        case .windows: tr("Вибери спосіб перемикання між вікнами з клавіатури.","Choose how to switch between windows with the keyboard.","Выбери, как переключаться между окнами с клавиатуры.")
+        case .dockWorkshop: tr("Стиль значків цього простору та власні зображення.","Style the icons of this workspace or choose your own artwork.","Стиль значков в этом разделе и свои изображения.")
+        case .dockPets: tr("Вибери друга для свого Dock.","Pick a companion for your Dock.","Выбери, кто будет жить в Dock.")
+        case .dockSpaces: tr("Програми, файли, віджети й тема кожного простору.","Give each workspace its own apps, files, widgets and theme.","У каждого раздела свои приложения, файлы, виджеты и тема.")
+        case .dockWidgets: tr("Натисни віджет, щоб додати його до Dock чи прибрати. Перетягни його вздовж Dock, щоб перемістити.","Click a widget to add it to the Dock or remove it. Drag it along the Dock to move it.","Нажми на виджет, чтобы добавить его в Dock или убрать. Перетащи вдоль Dock, чтобы переместить.")
+        case .popups: tr("Гучність, яскравість та агенти. Одна позиція для кожного індикатора.","Volume, brightness and agents. Each activity has one destination.","Громкость, яркость и агенты. Для каждого индикатора можно выбрать своё место.")
+        case .media: ""
+        case .dockCalendar: ""
+        case .dockClock: ""
+        case .dockWeather: ""
+        case .dockDeveloper: ""
+        case .dockTerminal: ""
+        case .dockMetrics: ""
+        case .dockPaste: ""
+        case .agents: ""
+        case .shots: ""
+        case .appearance: ""
+        case .compact: ""
+        case .tabs: ""
+        case .home: ""
+        case .menuBar: ""
+        case .bubble: ""
+        case .about: ""
+        }
+    }
+    var canReset:Bool {
+        switch self {
+        case .about,.access,.dockSpaces,.dockWidgets,.dockCalendar,.dockClock,.dockWeather,.dockDeveloper,.dockPaste,.dockTerminal,.dockMetrics: false
+        default: true
         }
     }
 }
@@ -153,17 +275,16 @@ protocol SettingsPart: View {}
 extension SettingsPart {
     func group<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 0, content: content)
-            .padding(.horizontal, 17).padding(.vertical, 4)
+            .padding(.horizontal, 12).padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(rule, lineWidth: 0.5))
+            .background(SettingsPaint.group, in:.rect(cornerRadius:10))
     }
 
     var divider: some View { rule.frame(height: 0.5) }
 
     func heading(_ title: String) -> some View {
         Text(title).font(.system(size: 13, weight: .semibold))
-            .padding(.leading, 3).padding(.top, 3).accessibilityAddTraits(.isHeader)
+            .padding(.leading, 12).padding(.top, 3).accessibilityAddTraits(.isHeader)
     }
 
     func row<Control: View>(_ title: String, _ subtitle: String? = nil,
@@ -208,13 +329,15 @@ extension SettingsPart {
     }
 }
 
-private struct SettingsView: SettingsPart {
+struct SettingsView: SettingsPart {
     @ObservedObject var hub: Hub
     @ObservedObject var tray: MenuBarIcons
     @ObservedObject private var updates = AppUpdates.shared
     private var page: SettingsPage { hub.settingsPage }
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var navigation = SettingsNavigation()
+    @State private var expanded = true
     @State private var confirmingReset = false
     private var animated: Bool { !reduceMotion && hub.options.behavior.animations }
     @State private var edit: PreviewEdit?
@@ -223,77 +346,98 @@ private struct SettingsView: SettingsPart {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsSidebar(page: $hub.settingsPage, language: $hub.language, animated: animated)
-            rule.frame(width: 1)
-            VStack(spacing: 0) {
-                HStack {
-                    Text(page.title).font(.system(size: 24, weight: .bold)).accessibilityAddTraits(.isHeader)
-                    Spacer()
-                    if page != .about {
-                        Button { confirmingReset = true } label: {
-                            Label(tr("Скинути", "Reset"), systemImage: "arrow.counterclockwise")
-                                .font(.system(size: 12, weight: .medium))
-                                .padding(.horizontal, 12).frame(height: 28)
-                                .background(surfaceColor, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .confirmationDialog(tr("Скинути налаштування розділу «\(page.title)»?",
-                                               "Reset “\(page.title)” to its defaults?"),
-                                            isPresented: $confirmingReset, titleVisibility: .visible) {
-                            Button(tr("Скинути", "Reset"), role: .destructive, action: reset)
-                            Button(tr("Скасувати", "Cancel"), role: .cancel) {}
-                        }
-                        .help(tr("Відновити початкові значення цього розділу", "Restore defaults for this section"))
-                    }
-                }
-                .frame(maxWidth: 800)
-                .padding(.horizontal, 26).padding(.top, 36).padding(.bottom, 17)
+            if expanded {
+                SettingsSidebar(page:$hub.settingsPage,language:$hub.language,animated:animated,expanded:$expanded)
+                    .transition(.move(edge:.leading).combined(with:.opacity))
+                    .overlay(alignment:.trailing) { SettingsPaint.line.frame(width:0.5) }
+            }
+            VStack(spacing:0) {
+                SettingsToolbar(page:$hub.settingsPage,navigation:$navigation,expanded:$expanded,motion:animated)
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        switch page {
-                        case .appearance: appearance
-                        case .compact: compact
-                        case .popups: PopupSettings(hub: hub, tray: tray)
-                        case .tabs: TabsSettings(hub: hub)
-                        case .behavior: behavior
-                        case .home: home
-                        case .media: MediaSettings(hub: hub, catalog: hub.apps)
-                        case .shots: ShotSettings(hub: hub, shots: hub.shots)
-                        case .bubble: BubbleSettings(hub: hub)
-                        case .agents: AgentSettings(hub: hub, agents: hub.agents)
-                        case .menuBar: menuBar
-                        case .about: about
+                    VStack(alignment:.leading,spacing:0) {
+                        SettingsIntroduction(page:page).padding(.bottom,25)
+                        VStack(alignment:.leading,spacing:14) {
+                            pageContent
                         }
-                        if page != .about {
-                            Label(tr("Зміни зберігаються автоматично", "Changes are saved automatically"),
-                                  systemImage: "checkmark.circle")
-                                .font(.system(size: 12)).foregroundStyle(secondaryText).padding(.leading, 3)
-                        }
+                        footer.padding(.top,24)
                     }
-                    .frame(maxWidth: 800).frame(maxWidth: .infinity)
-                    .padding(.horizontal, 26).padding(.bottom, 24)
+                    .frame(maxWidth:894).frame(maxWidth:.infinity)
+                    .padding(.horizontal,28).padding(.bottom,24)
                 }
                 .id(page)
                 .transition(.opacity)
-                .animation(animated ? .easeOut(duration: 0.16) : nil, value: page)
             }
+            .animation(animated ? .easeOut(duration:0.14):nil,value:page)
         }
         .id(hub.language)
-        .onChange(of: page) { edit = nil }
-        .task(id: edit) {
-            guard let edit, !edit.held else { return }
-            do { try await Task.sleep(for: .milliseconds(950)) } catch { return }
+        .onChange(of:page) { previous,next in
+            edit = nil
+            navigation.changed(previous,next)
+        }
+        .task(id:edit) {
+            guard let edit,!edit.held else { return }
+            do { try await Task.sleep(for:.milliseconds(950)) } catch { return }
             if self.edit == edit { self.edit = nil }
         }
         .ignoresSafeArea()
-        .background {
-            Color(nsColor: .windowBackgroundColor)
-                .overlay(.black.opacity(colorScheme == .dark ? 0.23 : 0.035))
-                .ignoresSafeArea()
+        .background(SettingsPaint.window.ignoresSafeArea())
+        .font(.system(size:13,weight:.medium))
+        .tint(SettingsPaint.accent).toggleStyle(.switch)
+        .environment(\.locale,hub.language.locale)
+    }
+
+    @ViewBuilder private var pageContent:some View {
+        switch page {
+        case .appearance: appearance
+        case .compact: compact
+        case .popups: PopupSettings(hub: hub, tray: tray)
+        case .tabs: TabsSettings(hub: hub)
+        case .behavior: behavior
+        case .home: home
+        case .access: AccessPreferences(hub:hub,tray:tray)
+        case .dock,.dockDisplays,.dockSpaces: DockSettings(hub:hub,store:hub.dock,section:page)
+        case .dockMotion: WindowSettings(store:hub.dock,motionPage:true)
+        case .dockWorkshop: DockWorkshop(hub:hub,store:hub.dock)
+        case .dockPets: DockPets(store:hub.dock)
+        case .dockCalendar,.dockClock,.dockWeather,.dockDeveloper,.dockTerminal,.dockMetrics,.dockPaste:
+            WidgetPreferences(hub:hub,store:hub.dock,page:page)
+        case .dockThemes: DockThemeSettings(hub:hub,store:hub.dock)
+        case .dockWidgets: DockGallery(hub:hub,store:hub.dock)
+        case .windows: WindowSettings(store:hub.dock,input:hub.inputSafety)
+        case .media: MediaSettings(hub: hub, catalog: hub.apps)
+        case .shots: ShotSettings(hub: hub, shots: hub.shots)
+        case .bubble: BubbleSettings(hub: hub)
+        case .agents: AgentSettings(hub: hub, agents: hub.agents)
+        case .menuBar: menuBar
+        case .about: about
         }
-        .font(.system(size: 13, weight: .medium))
-        .tint(settingsAccent).toggleStyle(.switch)
-        .environment(\.locale, hub.language.locale)
+    }
+
+    private var footer:some View {
+        HStack {
+            if page != .about {
+                Label(tr("Зміни зберігаються автоматично","Changes are saved automatically"),systemImage:"checkmark.circle")
+                    .font(.system(size:11.5)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if page.canReset {
+            Button { confirmingReset = true } label: {
+                Label(tr("Скинути", "Reset"), systemImage: "arrow.counterclockwise")
+                    .font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 12).frame(height: 28)
+                    .background(surfaceColor, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .confirmationDialog(tr("Скинути налаштування розділу «\(page.title)»?",
+                                   "Reset “\(page.title)” to its defaults?", "Сбросить настройки раздела «\(page.title)»?"),
+                                isPresented: $confirmingReset, titleVisibility: .visible) {
+                Button(tr("Скинути", "Reset"), role: .destructive, action: reset)
+                Button(tr("Скасувати", "Cancel"), role: .cancel) {}
+            }
+            .help(tr("Відновити початкові значення цього розділу", "Restore defaults for this section"))
+
+            }
+        }.padding(.horizontal,12)
     }
 
     private func reset() {
@@ -314,8 +458,10 @@ private struct SettingsView: SettingsPart {
         case .tabs: hub.options.tabs = .init()
         case .behavior: hub.options.behavior = .init()
         case .home: hub.options.home = .init()
+        case .dock,.dockThemes,.windows,.dockDisplays,.dockMotion,.dockPets,.dockWorkshop: hub.dock.reset(page)
+        case .access,.dockWidgets,.dockSpaces,.dockClock,.dockCalendar,.dockWeather,.dockDeveloper,.dockTerminal,.dockMetrics,.dockPaste: break
         case .media: hub.options.media = .init()
-        case .shots: hub.options.shots = .init()
+        case .shots: hub.options.shots = .init();hub.studio.options = .init();hub.studio.defaults.removeObject(forKey:"studio.film.folder")
         case .bubble: hub.options.bubble = .init()
         case .agents: hub.options.agents = .init()
         case .menuBar:
@@ -422,7 +568,7 @@ private struct SettingsView: SettingsPart {
                           "The progress stays beside the camera. The last six files appear in Files by themselves."))
                 divider
                 row(tr("Гучність, яскравість і картки", "Volume, brightness and cards"),
-                    tr("Стиль і тривалість сповіщень під камерою.", "Style and duration of popups below the camera.")) {
+                    tr("Де та як показувати індикатори, стиль і тривалість карток.", "Choose the screen edge, style and duration for indicators.")) {
                     Button(tr("Налаштувати…", "Customize…")) { hub.settingsPage = .popups }
                 }
             }
@@ -432,6 +578,12 @@ private struct SettingsView: SettingsPart {
     private var behavior: some View {
         Group {
             group {
+                toggle(tr("Показувати чолку у спокої","Show the idle notch","Показывать чёлку в покое"),
+                       $hub.options.behavior.showsIdleNotch,
+                       tr("Коли панель прихована, викликай її з меню, Dock або клавіатури. Індикатори працюють окремо.",
+                          "Open the hidden panel from the menu, Dock or keyboard. Indicators work independently.",
+                          "Скрытую панель можно открыть из меню, Dock или с клавиатуры. Индикаторы работают отдельно."))
+                divider
                 row(tr("Початкова вкладка", "Start page")) {
                     Picker(tr("Початкова вкладка", "Start page"), selection: $hub.options.behavior.startPage) {
                         Text(tr("Остання відкрита", "Last opened")).tag(SectionID?.none)
@@ -449,11 +601,11 @@ private struct SettingsView: SettingsPart {
                           "A light tap of the trackpad when the panel opens on hover, when the bubble comes and when a file is over it."))
             }
             group {
-                toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover,
-                       tr("Чолку завжди можна відкрити кліком.", "You can always click the notch to open it."))
+                toggle(tr("Відкривати наведенням", "Open on hover"), $hub.options.behavior.hover)
+                    .disabled(!hub.options.behavior.showsIdleNotch)
                 divider
                 liveSlider(.opening)
-                    .disabled(!hub.options.behavior.hover).opacity(hub.options.behavior.hover ? 1 : 0.45)
+                    .disabled(!hub.options.behavior.showsIdleNotch || !hub.options.behavior.hover).opacity(hub.options.behavior.hover && hub.options.behavior.showsIdleNotch ? 1 : 0.45)
                 divider
                 liveSlider(.closing)
             }
@@ -471,7 +623,7 @@ private struct SettingsView: SettingsPart {
                 }.padding(.top, 11)
                 HStack(spacing: 8) { ForEach(HomeBlock.allCases, id: \.self) { HomeBlockTile(home: $hub.options.home, block: $0) } }.padding(.top, 9).padding(.bottom, 12)
                 if hub.agentCount == 0, hub.options.home.blocks.contains(.agents), let other = hub.homeBlocks.first(where: { !hub.options.home.blocks.contains($0) }) {
-                    Text(tr("ШІ-агентів на цьому Mac поки немає, тому замість лімітів видно «\(other.title)».", "There are no AI agents on this Mac yet, so “\(other.title)” takes the place of their limits."))
+                    Text(tr("ШІ-агентів на цьому Mac поки немає, тому замість лімітів видно «\(other.title)».", "There are no AI agents on this Mac yet, so “\(other.title)” takes the place of their limits.", "На этом Mac ещё нет ИИ-агентов. Вместо лимитов показывается «\(other.title)»."))
                         .font(.system(size: 12)).foregroundStyle(secondaryText).padding(.bottom, 12)
                 }
             }
@@ -669,7 +821,9 @@ private struct SettingsView: SettingsPart {
                        Binding(get: { updates.automatic }, set: updates.setAutomatic),
                        tr("Щогодини. Ти обираєш, коли встановити оновлення.",
                           "Checks hourly. You choose when to install."))
+                    .disabled(DockStore.preview)
             }
+            SupportReportButton(hub:hub)
             group {
                 row(tr("Відкрити або згорнути панель", "Toggle panel")) {
                     Text(hub.shortcut ? "⌃  ⌥  O" : tr("Рядок меню", "Menu bar")).foregroundStyle(settingsAccent)

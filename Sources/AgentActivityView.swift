@@ -13,7 +13,7 @@ struct AgentQuota: View {
                 let fraction = window.remaining(at: now)
                 let tint = fraction <= 0.10 ? obCoral : fraction <= 0.30 ? obAmber : AgentPixels.color(agent)
                 let hint = [agent.name, window.title, window.left(at: now),
-                            window.reset(from: now).map { tr("оновиться \($0)", "resets \($0)") }]
+                            window.reset(from: now).map { tr("оновиться \($0)","resets \($0)","обновление \($0)") }]
                     .compactMap { $0 }.joined(separator: " · ")
                 HStack(spacing: 4) {
                     if ring {
@@ -85,7 +85,13 @@ struct AgentStrip: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if activity.both {
+            if let client = activity.separateClient {
+                ClientTracker(status:client).frame(width:side)
+                Color.clear.frame(width:camera)
+                Text(client.finished ? tr("Готово","Done","Готово"):client.name)
+                    .font(.system(size:11.5,weight:.semibold,design:.rounded))
+                    .lineLimit(1).minimumScaleFactor(0.61).frame(width:side)
+            } else if activity.both {
                 AgentBadge(agent: .codex, status: activity.codex, showsQuota: side >= 55, moves: moves)
                     .frame(width: side)
                 Color.clear.frame(width: camera)
@@ -121,7 +127,7 @@ struct AgentStrip: View {
                     Text(tr("Готово", "Done"))
                     if status.count > 0 {
                         Text(verbatim: "+\(status.count)").monospacedDigit()
-                            .accessibilityLabel(tr("Ще працюють · \(status.count)", "Still working · \(status.count)"))
+                            .accessibilityLabel(tr("Ще працюють · \(status.count)","Still working · \(status.count)","В работе · \(status.count)"))
                     }
                 }.frame(width: side)
             }

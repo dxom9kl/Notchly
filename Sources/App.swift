@@ -1,13 +1,15 @@
 import AppKit
 import SwiftUI
 import Combine
+import UniformTypeIdentifiers
 
 @MainActor
 final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var controller: IslandController!
     private lazy var hotKeys = HotKeys()
+    private let commandTab = CommandTab()
     private var menuBar: MenuBar!
-    private var pendingAudio: [URL] = []
+    private var pendingFiles: [URL] = []
     private let quickMenu = NSMenu()
     private let appsPopover = NSPopover()
     private var observations = Set<AnyCancellable>()
@@ -23,7 +25,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func takeOver() {
         Task {
-            await OtherCopies.quit()
+            guard await OtherCopies.quit() else { NSApp.terminate(nil);return }
             start()
         }
     }
@@ -34,14 +36,53 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppUpdates.shared.start()
         makeMenu()
         setupHotKeys()
-        if pendingAudio.isEmpty {
-            controller.expand(nil, for: 8)
-        } else {
-            controller.hub.player.openLocal(pendingAudio)
-            pendingAudio.removeAll()
-            controller.expand(.music,for:5)
+        #if NOTCHLY_PREVIEW
+        previewChecks()
+        #endif
+        enter(reopen:false)
+    }
+
+    private func enter(reopen:Bool) {
+        guard let controller else { InstallerWindow.bringForward();return }
+        let hub = controller.hub
+        switch AppEntrance.route(pending:!pendingFiles.isEmpty,reopen:reopen,notch:hub.options.behavior.showsIdleNotch,
+                                 dock:hub.dock.options.enabled,menu:hub.options.menuBar.icon,shortcut:hub.shortcut) {
+        case .panel: controller.expand(nil,for:8)
+        case .settings: hub.openSettings()
+        case .background: break
+        case .files:
+            let batch = pendingFiles
+            pendingFiles.removeAll()
+            application(NSApp,open:batch)
         }
     }
+
+    #if NOTCHLY_PREVIEW
+    /// Opt-in smoke test for the running Preview, without recording other
+    /// windows. Only aggregate view and shortcut counts are printed to stdout.
+    private func previewChecks() {
+        guard DockStore.preview,CommandLine.arguments.contains("--preview-health") else { return }
+        for delay in [3,12,52] {
+            DispatchQueue.main.asyncAfter(deadline:.now()+Double(delay)) { [weak self] in
+                guard let controller = self?.controller else { return }
+                let hub = controller.hub
+                let active = controller.dock.bars.values.filter { $0.shown && $0.panel.isVisible }
+                let pets = active.filter { $0.mascot != .off && !$0.friendBox.isNull }
+                let output:[String:Int] = [
+                    "seconds":delay, "bars":active.count, "pets":pets.count,
+                    "hamster":pets.filter { $0.mascot == .hamster }.count,
+                    "widgets":hub.widgets.visible.count, "clock":hub.widgets.clocks.cadence,
+                    "dockConflicts":hub.dock.shortcutsFailed.count, "studioConflicts":hub.refusedKeys.count,
+                    "panelShortcut":hub.shortcut ? 1:0, "top":controller.panel.isVisible ? 1:0
+                ]
+                if var bytes = try? JSONSerialization.data(withJSONObject:output,options:.sortedKeys) {
+                    bytes.append(10)
+                    try? FileHandle.standardOutput.write(contentsOf:bytes)
+                }
+            }
+        }
+    }
+    #endif
 
     private func setupHotKeys() {
         let hub = controller.hub
@@ -50,30 +91,154 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shots = hub.$options.map(\.shots).removeDuplicates { ($0.area, $0.screen, $0.words) == ($1.area, $1.screen, $1.words) }
         // While somebody chooses new keys in the settings, the old ones must not do anything.
         let resting = NotificationCenter.default.publisher(for: .init("NotchlyKeysRest")).map { $0.object as? Bool == true }.prepend(false).removeDuplicates()
-        shots.combineLatest(resting).receive(on: DispatchQueue.main).sink { [weak self] options, rests in
+        let commandAvailable = hub.inputSafety.$gate.map(\.open).removeDuplicates()
+        commandAvailable.sink { [weak self] ready in
+            if !ready { self?.commandTab.stop() }
+        }.store(in:&observations)
+        hub.dock.$options.map { value in
+            var prefs = WindowPreferences(value.preferences)
+            prefs.workspaces = value.enabled && prefs.workspaces
+            return prefs
+        }.removeDuplicates()
+            .combineLatest(resting,commandAvailable).receive(on:DispatchQueue.main).sink { [weak self] prefs, rests, allowed in
+                guard let self,allowed == controller.hub.inputSafety.gate.open else { return }
+                controller.dock.switcher.settingsChanged()
+                commandTab.stop()
+                var conflicts = Set<String>()
+                @MainActor func bind(_ name:HotKeys.Name,_ combo:KeyCombo,_ active:Bool,_ perform:@escaping (IslandController)->Void) {
+                    if !hotKeys.set(name,rests || !active ? .none:combo,act:{ [weak self] in
+                        if let controller = self?.controller { perform(controller) }
+                    }) { conflicts.insert(combo.label) }
+                }
+                bind(.nextWindow,.init(48,2048),prefs.enabled && !prefs.command) { $0.dock.switcher.hotkey(direction:1,same:false) }
+                bind(.backWindow,.init(48,2560),prefs.enabled && !prefs.command) { $0.dock.switcher.hotkey(direction:-1,same:false) }
+                if prefs.enabled,prefs.command,!rests {
+                    let using = allowed && commandTab.start(available:{ [weak self] in
+                        guard let dock = self?.controller?.dock,!dock.capturing,!dock.resting,NSApp.modalWindow == nil else { return false }
+                        return true
+                    },disabled:{ [weak self] in self?.controller?.hub.inputSafety.send(.disabled) },advance:{ [weak self] direction in
+                        self?.controller?.dock.switcher.hotkey(direction:direction,same:false)
+                    })
+                    if !using { conflicts.insert("⌘ Tab") }
+                }
+                bind(.sameWindow,.init(50,2048),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:1,same:true) }
+                bind(.priorWindow,.init(50,2560),prefs.enabled && prefs.same) { $0.dock.switcher.hotkey(direction:-1,same:true) }
+                bind(.nextSpace,.init(124,6144),prefs.workspaces) { $0.hub.dock.cycle(1) }
+                bind(.priorSpace,.init(123,6144),prefs.workspaces) { $0.hub.dock.cycle(-1) }
+                if !rests { hub.dock.shortcutsFailed = conflicts }
+            }.store(in:&observations)
+        let utilities = hub.dock.$options.map { value in
+            [value.flag("paste.keys"),value.enabled && value.flag("terminal.keys") && value.profiles.contains { profile in
+                profile.items.contains { $0.widget == .terminal }
+            }]
+        }.removeDuplicates()
+        utilities.combineLatest(resting).receive(on:DispatchQueue.main).sink { [weak self] active, rests in
             guard let self else { return }
-            var refused = Set<HotKeys.Name>()
-            for (name, combo, start) in [(HotKeys.Name.area, options.area, CaptureKind.area), (.screen, options.screen, .screen), (.words, options.words, .words)] {
-                if !hotKeys.set(name, rests ? .none : combo, act: { [weak self] in self?.controller.capture(start) }) { refused.insert(name) }
+            var conflicts = Set<String>()
+            for (i,entry) in [(HotKeys.Name.pasteBoard,KeyCombo(9,6144),DockWidget.clipboard),
+                              (.terminal,KeyCombo(17,6144),.terminal)].enumerated() {
+                if !hotKeys.set(entry.0,active[i] && !rests ? entry.1:.none,act:{ [weak self] in
+                    self?.controller.dock.summon(entry.2)
+                }) { conflicts.insert(entry.1.label) }
             }
-            if !rests { hub.refusedKeys = refused }
+            if !rests { hub.dock.utilityConflicts = conflicts }
+        }.store(in:&observations)
+        let extras = hub.studio.$options.map { $0.shortcutsEnabled ? $0.bindings:nil }.removeDuplicates()
+        shots.combineLatest(extras,resting).receive(on: DispatchQueue.main).sink { [weak self] options, keys, rests in
+            guard let self else { return }
+            var refused = Set<HotKeys.Name>(),extra = Set<StudioCommand>()
+            // Release the whole set before installing swaps, even during import.
+            StudioCommand.allCases.forEach { self.hotKeys.remove($0.binding) }
+            if rests { return }
+            guard let keys else {
+                hub.refusedKeys = [];hub.studio.refused = []
+                refreshMenus()
+                return
+            }
+            for command in StudioCommand.allCases {
+                let combo:KeyCombo
+                switch command {
+                case .region:combo = options.area
+                case .display:combo = options.screen
+                case .recognition:combo = options.words
+                default:combo = keys[command.rawValue] ?? .none
+                }
+                if !hotKeys.set(command.binding,combo,act:{ [weak self] in self?.controller.performStudio(command) }) {
+                    refused.insert(command.binding)
+                    extra.insert(command)
+                }
+            }
+            hub.refusedKeys = refused
+            hub.studio.refused = extra
             refreshMenus()
         }.store(in: &observations)
+        hub.dock.$options.map(SpaceBindings.init).removeDuplicates()
+            .combineLatest(resting).receive(on:DispatchQueue.main)
+            .sink { [weak self] plan,rests in
+                guard let self else { return }
+                let active = rests ? []:plan.items.map { ($0.id,$0.key) }
+                let refused = hotKeys.workspaces(active) { [weak self] id in
+                    guard let store = self?.controller?.hub.dock,store.options.enabled else { return }
+                    let display = NSScreen.screens.first { $0.frame.contains(NSEvent.mouseLocation) }
+                    store.switchTo(id,on:display?.dockKey)
+                }
+                if !rests { hub.dock.spaceConflicts = plan.duplicates.union(refused) }
+            }.store(in:&observations)
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if let controller { controller.expand(nil,for:8) } else { InstallerWindow.bringForward() }
+        enter(reopen:true)
         return true
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         guard !urls.isEmpty else { return }
-        guard let controller else { pendingAudio += urls; return }
-        controller.hub.player.openLocal(urls)
-        controller.expand(.music,for:5)
+        guard let controller else { pendingFiles += urls; return }
+        let center = controller.hub.studio
+        var audio = [URL]()
+        for url in urls {
+            if !url.isFileURL {
+                if let route = StudioRoute(url,enabled:center.options.urls) { controller.acceptStudio(route) }
+            } else if url.pathExtension.lowercased() == IconPack.suffix {
+                let store = controller.hub.dock
+                store.displaySettings(.dockWorkshop)
+                store.icons.install(url,store:store,confirm:true)
+            } else if let type = UTType(filenameExtension:url.pathExtension),type.conforms(to:.audio) {
+                audio.append(url)
+            } else { center.open(url) }
+        }
+        if !audio.isEmpty { controller.hub.player.openLocal(audio);controller.expand(.music,for:5) }
+    }
+
+    func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
+        guard let controller else { return .terminateNow }
+        let studio = controller.hub.studio
+        if studio.cloud.phase == .sending {
+            let ask = NSAlert()
+            ask.messageText = tr("Зупинити надсилання та вийти?","Cancel the upload and quit?","Прервать отправку и выйти?")
+            ask.addButton(withTitle:tr("Продовжити надсилання","Continue upload","Продолжить отправку"))
+            ask.addButton(withTitle:tr("Вийти","Quit","Выйти"))
+            guard ask.runModal() == .alertSecondButtonReturn else { return .terminateCancel }
+            studio.cloud.cancel()
+        }
+        let films = controller.studioOperation.films
+        guard !studio.fileJobs.isEmpty || films?.pending == true || !studio.documents.isEmpty else { return .terminateNow }
+        Task { @MainActor in
+            let saved = await films?.flush() ?? true
+            while let job = studio.fileJobs.values.first { await job.value }
+            let allowed = saved ? await studio.allowTermination():false
+            if !allowed { films?.resume() }
+            sender.reply(toApplicationShouldTerminate:allowed)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.hub.inputSafety.stop()
+        commandTab.stop()
+        controller?.studioOperation.shutdown()
+        controller?.hub.studio.shutdown()
+        controller?.dock.shutdown()
         controller?.hub.tray.stop()
         hotKeys.stop()
     }
@@ -90,6 +255,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         refreshMenus()
         // @Published emits before didSet persists the selected language.
         hub.$language.removeDuplicates().dropFirst().map { _ in }
+            .merge(with: hub.studio.$options.map(\.commands).removeDuplicates().dropFirst().map { _ in })
             .merge(with: AppUpdates.shared.$available.removeDuplicates().dropFirst().map { _ in })
             .merge(with: hub.$options.map(\.tabs.visible).removeDuplicates().dropFirst().map { _ in })
             .receive(on: DispatchQueue.main)
@@ -121,6 +287,8 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private static var tip: String { tr("Notchly  ·  Правий клік для меню", "Notchly  ·  Right-click for menu") }
+
+    @objc private func dockSettings() { controller.hub.dock.settings() }
 
     private func refreshMenus() {
         let quit = tr("Вийти з Notchly", "Quit Notchly")
@@ -157,10 +325,30 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let shot = quickMenu.addItem(withTitle: tr("Зняти область екрана", "Capture an area"), action: #selector(captureArea), keyEquivalent: "")
         shot.target = self
         shot.image = NSImage(systemSymbolName: SectionID.shots.glyph, accessibilityDescription: nil)
-        if let (key, flags) = controller.hub.options.shots.area.menuKey { (shot.keyEquivalent, shot.keyEquivalentModifierMask) = (key, flags) }
+        if controller.hub.studio.options.shortcutsEnabled,let (key, flags) = controller.hub.options.shots.area.menuKey { (shot.keyEquivalent, shot.keyEquivalentModifierMask) = (key, flags) }
+        let item = quickMenu.addItem(withTitle:tr("Студія","Studio","Студия"),action:nil,keyEquivalent:"")
+        item.image = NSImage(systemSymbolName:"rectangle.stack.fill",accessibilityDescription:nil)
+        let menu = NSMenu()
+        let hub = controller.hub
+        for group in [hub.studio.options.commands,[.recordArea,.recordScreen,.gif],[.history,.editPaste,.pinPaste,.clear]] {
+            if !menu.items.isEmpty { menu.addItem(.separator()) }
+            for command in group {
+                let entry = menu.addItem(withTitle:command.title,action:#selector(studioCommand(_:)),keyEquivalent:"")
+                entry.representedObject = command.rawValue
+                entry.target = self
+                entry.image = NSImage(systemSymbolName:command.symbol,accessibilityDescription:nil)
+                if hub.studio.options.shortcutsEnabled,!hub.studio.refused.contains(command),let (key,flags) = hub.combo(command).menuKey {
+                    (entry.keyEquivalent,entry.keyEquivalentModifierMask) = (key,flags)
+                }
+            }
+        }
+        item.submenu = menu
         let apps = quickMenu.addItem(withTitle: tr("Приховані значки", "Hidden icons"), action: #selector(showApps), keyEquivalent: "")
         apps.target = self
         apps.image = NSImage(systemSymbolName: "square.grid.2x2", accessibilityDescription: nil)
+        let dockItem = quickMenu.addItem(withTitle:tr("Налаштувати Dock…","Configure Dock…"),action:#selector(dockSettings),keyEquivalent:"")
+        dockItem.image = NSImage(systemSymbolName:"dock.rectangle",accessibilityDescription:nil)
+        dockItem.target = self
         let settings = quickMenu.addItem(withTitle: advancedTitle + "…", action: #selector(advanced), keyEquivalent: ",")
         settings.target = self
         settings.image = NSImage(systemSymbolName: "slider.horizontal.3", accessibilityDescription: nil)
@@ -176,6 +364,11 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func advanced() { controller.hub.openSettings() }
+    @objc private func studioCommand(_ item:NSMenuItem) {
+        if let name = item.representedObject as? String,let action = StudioCommand(rawValue:name) {
+            controller.performStudio(action,leaving:true)
+        }
+    }
     @objc private func captureArea() { controller.capture(.area) }
 
     @objc private func showApps() { presentApps(atNotch: false) }
@@ -222,7 +415,16 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 @main
 struct NotchlyApp {
     @MainActor static func main() {
+        if CommandLine.arguments.dropFirst().first == AgentHook.flag {
+            AgentHook.run(Array(CommandLine.arguments.dropFirst(2)))
+            return
+        }
+        if CommandLine.arguments.dropFirst().first == "--widget" {
+            exit(WidgetInbox.run(Array(CommandLine.arguments.dropFirst(2))))
+        }
+        if CommandLine.arguments.dropFirst().first == SystemDock.flag { SystemDock.restoreOnly(); return }
         // Only words of a picture are wanted, no app.
+        if CommandLine.arguments.dropFirst().first == StudioVision.flag { StudioVision.run() }
         if CommandLine.arguments.dropFirst().first == TextReader.flag { TextReader.run() }
         let app = NSApplication.shared
         let delegate = NotchlyDelegate()

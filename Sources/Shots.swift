@@ -23,6 +23,25 @@ struct Capture {
     var flight = 0.0
 }
 
+enum SampleColorFormat:String,CaseIterable {
+    case hex = "HEX",rgb = "RGB",hsl = "HSL"
+    func format(_ value:String) -> String? {
+        guard value.hasPrefix("#"),value.utf8.count == 7,
+              let hex = UInt32(value.dropFirst(),radix:16) else { return nil }
+        let r = Int(hex>>16), g = Int(hex>>8 & 255), b = Int(hex & 255)
+        switch self {
+        case .hex: return value.uppercased()
+        case .rgb: return "rgb(\(r), \(g), \(b))"
+        case .hsl:
+            let color = NSColor(srgbRed:CGFloat(r)/255,green:CGFloat(g)/255,blue:CGFloat(b)/255,alpha:1)
+            let lum = color.brightnessComponent * (1-color.saturationComponent/2)
+            let saturation = (lum == 0 || lum == 1) ? 0 : (color.brightnessComponent-lum)/min(lum,1-lum)
+            let hue = Int((color.hueComponent * 360).rounded()) % 360
+            return "hsl(\(hue), \(Int((saturation*100).rounded()))%, \(Int((lum*100).rounded()))%)"
+        }
+    }
+}
+
 /// What the notch says after a picture was taken.
 struct ShotNews: Equatable {
     enum Kind: Equatable { case picture, words, color, failed }
@@ -30,6 +49,7 @@ struct ShotNews: Equatable {
     var kind = Kind.picture
     var title: String, detail: String
     var image: NSImage?
+    var swatch: String?
     static func == (a: Self, b: Self) -> Bool { a.id == b.id }
 
     /// A made-up picture for the settings: hills in the evening.
@@ -58,6 +78,10 @@ final class Shots: ObservableObject {
 
     @Published private(set) var items: [Shot] = []
     @Published private(set) var allowed = true
+    @Published private(set) var unavailable = 0
+    @Published var colorFormat:SampleColorFormat {
+        didSet { defaults.set(colorFormat.rawValue,forKey:"shots.colorFormat") }
+    }
     var options = PanelOptions.Shots()
     var source = ShotSource()
     /// Puts something on the clipboard, together with the history of Notchly.
@@ -72,7 +96,10 @@ final class Shots: ObservableObject {
     var ask: () -> Void = {}
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        colorFormat = defaults.string(forKey:"shots.colorFormat").flatMap(SampleColorFormat.init(rawValue:)) ?? .hex
+    }
 
     var folder: URL {
         options.folder.map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -84,16 +111,29 @@ final class Shots: ObservableObject {
         allowed = source.allowed()
         let paths = defaults.stringArray(forKey: Self.key) ?? []
         Task {
-            let found = await Task.detached(priority: .userInitiated) { paths.compactMap(Self.read) }.value
+            var seen = Set<String>()
+            let distinct = Array(paths.filter { seen.insert($0).inserted }.prefix(Self.limit))
+            let found = await Task.detached(priority: .userInitiated) { distinct.compactMap(Self.read) }.value
+            guard (defaults.stringArray(forKey: Self.key) ?? []) == paths else { return }
             if found != items { items = found }
+            if unavailable != distinct.count - found.count { unavailable = distinct.count - found.count }
         }
     }
     nonisolated static func read(_ path: String) -> Shot? {
         let url = URL(fileURLWithPath: path)
+        if let info = try? url.resourceValues(forKeys:[.isUbiquitousItemKey,.ubiquitousItemDownloadingStatusKey]),
+           info.isUbiquitousItem == true,info.ubiquitousItemDownloadingStatus != .current { return nil }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let width = info[kCGImagePropertyPixelWidth] as? Int, let height = info[kCGImagePropertyPixelHeight] as? Int else { return nil }
         let date = (try? url.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
         return Shot(url: url, date: date, size: CGSize(width: width, height: height))
+    }
+    func register(_ url: URL) {
+        Task {
+            if let item = await Task.detached(priority:.utility,operation:{ Self.read(url.path) }).value {
+                remember(item)
+            }
+        }
     }
     private func remember(_ shot: Shot) {
         items = Array(([shot] + items.filter { $0.url != shot.url }).prefix(Self.limit))
@@ -165,8 +205,9 @@ final class Shots: ObservableObject {
     }
 
     func picked(_ hex: String) {
-        copyWords(hex)
-        announce(ShotNews(kind: .color, title: tr("Колір скопійовано", "Color copied"), detail: hex))
+        guard let value = colorFormat.format(hex) else { return }
+        copyWords(value)
+        announce(ShotNews(kind: .color, title: tr("Колір скопійовано", "Color copied"), detail:value,swatch:hex))
     }
 
     // MARK: Pictures from before
@@ -175,6 +216,10 @@ final class Shots: ObservableObject {
         Task { if let data = await Self.png(image, scale: 2) { copyPicture(data) } }
     }
     func copy(_ shot: Shot) {
+        if shot.url.pathExtension.lowercased() != "png" {
+            guard let image = Self.picture(shot.url) else { return look() }
+            return copy(image)
+        }
         guard let data = try? Data(contentsOf: shot.url) else { return look() }
         copyPicture(data)
     }

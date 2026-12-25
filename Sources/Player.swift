@@ -148,6 +148,30 @@ private struct AudioBridge {
         }
     }
 
+    func order(changing change: PlaybackOrder.Change?) throws -> PlaybackOrder {
+        var order = PlaybackOrder(music:source == .music)
+        if let change {
+            let key: String, value: Descriptor
+            switch change {
+            case .shuffle(let on):
+                key = order.shuffleKey
+                value = Descriptor(boolean:on)
+            case .loop(let mode):
+                guard order.supported.contains(mode) else { return order }
+                key = order.loopKey
+                value = order.music ? Descriptor(enumCode:code(mode.rawValue)) : Descriptor(boolean:mode != .off)
+            }
+            _ = try send("core","setd",object:spec(key),value:value)
+        }
+        if let state = read(order.shuffleKey) { order.shuffle = state.booleanValue }
+        if let state = read(order.loopKey) {
+            if order.music {
+                order.loop = order.supported.first { code($0.rawValue) == state.enumCodeValue }
+            } else { order.loop = state.booleanValue ? .all : .off }
+        }
+        return order
+    }
+
     func snapshot(previous: String?) throws -> RemoteSong {
         let state = try send("core", "getd", object: spec("pPlS"))
         var song = RemoteSong(playing: state?.enumCodeValue == code("kPSP"))
@@ -199,7 +223,8 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var signalSource: PlaybackSignals?
     private var options = MediaOptions()
     private var lastClients: [AudioOutputs.Client] = []
-    private var lastScan = Date.distantPast
+    private var signalEpoch = 0
+    private var monitoring = false
     private var scanAgain = false
     private var snapshots: [String: BrowserSnapshot] = [:]
     private var checks: [String: UUID] = [:]
@@ -258,13 +283,70 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private let local = "ua.obriy.audio"
     var visible = false {
         didSet {
-            timer?.tolerance = Self.tolerance(visible)
+            guard visible != oldValue else { return }
+            reschedule()
             if visible { refresh() }
         }
     }
-    /// Nobody sees the seconds of a song in a closed panel. Then macOS may wake Notchly up together with others, which saves the battery.
-    private static func tolerance(_ visible: Bool) -> TimeInterval { visible ? 0.12 : 0.35 }
+    var savingPower = false {
+        didSet { if savingPower != oldValue { reschedule() } }
+    }
+    var suspended = false {
+        didSet {
+            guard suspended != oldValue, monitoring else { return }
+            signalEpoch &+= 1
+            if suspended {
+                timer?.invalidate()
+                timer = nil
+                signalSource?.stop()
+                signalSource = nil
+                scanAgain = false
+                endProbe()
+                checks.removeAll()
+                displayedSnapshot = nil
+            } else {
+                observeOutput()
+                refresh()
+            }
+        }
+    }
+    private func observeOutput() {
+        let epoch = signalEpoch
+        signalSource = PlaybackSignals { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.signalEpoch == epoch else { return }
+                self.scan()
+            }
+        }
+        reschedule()
+    }
+    private func reschedule() {
+        guard monitoring else { return }
+        let cadence = PlaybackCadence(visible:visible,selected:bundle != nil,playing:isPlaying,
+                                      browser:!snapshots.isEmpty,saving:savingPower,suspended:suspended)
+        guard timer?.timeInterval != cadence.interval else { return }
+        timer?.invalidate()
+        timer = nil
+        guard let interval = cadence.interval else { return }
+        let tick = Timer(timeInterval:interval,repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scan() }
+        }
+        tick.tolerance = cadence.tolerance
+        RunLoop.main.add(tick,forMode:.common)
+        timer = tick
+    }
     var picture: NSImage? { artwork ?? sourceIcon }
+    var dockSource: String { sourceLabel }
+    var dockLocal: Bool { bundle == local }
+    var dockBadge: NSImage? { dockMusic.source && artwork != nil ? sourceIcon : nil }
+    var dockClient: String? {
+        guard !denied, let id = bundle, AudioSource(rawValue:id) != nil, !title.isEmpty else { return nil }
+        return id
+    }
+    var dockFallback: String { artist.isEmpty ? (dockSource.isEmpty ? "Notchly" : dockSource) : artist }
+    @Published private(set) var dockMusic = MediaOptions.Tile()
+    @Published var dockShuffle = false
+    @Published var dockRepeat = false
     /// Where the song is at this very moment, between two looks at the player.
     var position: Double {
         if let audio { return audio.currentTime }
@@ -280,25 +362,12 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     init(monitor: Bool) {
         super.init()
         guard monitor else { return }
-        signalSource = PlaybackSignals { [weak self] in
-            DispatchQueue.main.async { [weak self] in self?.scan() }
-        }
+        monitoring = true
+        observeOutput()
         for source in ["com.spotify.client.PlaybackStateChanged", "com.apple.Music.playerInfo"] {
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(playbackChanged(_:)),
                 name: .init(source), object: nil, suspensionBehavior: .deliverImmediately)
         }
-        let tick = Timer(timeInterval: 0.8,repeats:true) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                // Device notifications still wake the player immediately while idle.
-                if self.visible || self.bundle != nil || !self.snapshots.isEmpty || -self.lastScan.timeIntervalSinceNow >= 3.2 {
-                    self.scan()
-                }
-            }
-        }
-        tick.tolerance = Self.tolerance(visible)
-        RunLoop.main.add(tick,forMode:.common)
-        timer = tick
     }
 
     deinit {
@@ -311,7 +380,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     @objc private func playbackChanged(_ notification: Notification) {
         let id = notification.name.rawValue.hasPrefix("com.spotify") ? AudioSource.spotify.rawValue : AudioSource.music.rawValue
-        guard options.allows(id) else { return }
+        guard !suspended, options.allows(id) else { return }
         if id == bundle, let state = (notification.userInfo?["Player State"] as? String)?.lowercased() {
             if state == "paused" || state == "stopped" {
                 changingUntil = Date(timeIntervalSinceNow: 0.32)
@@ -326,13 +395,18 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
 
     /// Apply immediately, including the current track and the alternate-source menu.
     func configure(_ next: MediaOptions) {
-        guard !options.sameSources(as: next) else { return }
-        let sitesChanged = options.youtube != next.youtube || options.youtubeMusic != next.youtubeMusic || options.otherSites != next.otherSites
+        if dockMusic != next.dock { dockMusic = next.dock }
+        guard !options.sameSources(as: next) else { options = next; return }
+        let sitesChanged = options.playersOnly != next.playersOnly || options.youtube != next.youtube || options.youtubeMusic != next.youtubeMusic || options.otherSites != next.otherSites
         options = next
         snapshots = snapshots.filter { !sitesChanged && next.allows($0.key) }
         checks.removeAll()
-        if let id = bundle, id != local, !next.allows(id) || (sitesChanged && SourceSelection.browsers.contains(id)) {
-            clear()
+        if let id = bundle, id != local {
+            let browser = SourceSelection.browsers.contains(id)
+            let owner = app(id)
+            if (sitesChanged && browser) || !next.includes(id,browser:browser,name:owner?.localizedName,path:owner?.bundleURL?.path) {
+                clear()
+            }
         }
         detect(lastClients)
         refresh()
@@ -346,13 +420,13 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         }
         guard !scanning else { scanAgain = true; return }
         scanning = true
-        lastScan = Date()
+        let epoch = signalEpoch
         outputs.async { [weak self] in
-            let clients = AudioOutputs.clients()
+            let clients = AudioOutputs.clients(onlyRunning:true)
             DispatchQueue.main.async {
                 guard let self else { return }
                 self.scanning = false
-                self.detect(clients)
+                if !self.suspended && self.signalEpoch == epoch { self.detect(clients) }
                 if self.scanAgain { self.scanAgain = false; self.scan() }
             }
         }
@@ -368,12 +442,13 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     private func detect(_ clients: [AudioOutputs.Client]) {
+        guard !suspended else { return }
+        defer { reschedule() }
         lastClients = clients
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         let enabled = SourceSelection.music(clients, watching: videoID == nil ? nil : bundle).filter {
             guard options.allows($0), let owner = app($0), owner.activationPolicy == .regular else { return false }
-            return options.otherApps || SourceSelection.browsers.contains($0)
-                || MusicPlayers.contains($0, name: owner.localizedName, path: owner.bundleURL?.path)
+            return options.includes($0,browser:SourceSelection.browsers.contains($0),name:owner.localizedName,path:owner.bundleURL?.path)
         }
         let browsers = options.hasSite ? enabled.intersection(SourceSelection.browsers) : []
         // Reclassify a browser after silence. Never reuse another tab's prior approval.
@@ -422,7 +497,10 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         else if idleSince == nil { idleSince = Date() }
         let idle = -(idleSince ?? Date()).timeIntervalSinceNow
         // Never keep a stale thumbnail for a closed tab indefinitely.
-        if idle > (SourceSelection.supported.contains(id) ? 300 : 5) { clear(); return }
+        let native = AudioSource(rawValue:id) != nil
+        if !options.keepIdle(idle, player:native, browser:SourceSelection.browsers.contains(id)) {
+            clear(); return
+        }
         if commandMessageUntil < Date(), notice != nil { notice = nil }
         let changing = Date() < changingUntil
         if !audible && isPlaying && !changing { isPlaying = false }
@@ -605,7 +683,12 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         } else { send(.toggle) }
     }
     func previous() { if bundle == local { playFile(index-1) } else { send(.previous) } }
-    func next() { if bundle == local { playFile(index+1) } else { send(.next) } }
+    func next() {
+        if bundle == local {
+            let step = dockShuffle && queue.count > 1 ? Int.random(in:1..<queue.count):1
+            playFile(index+step)
+        } else { send(.next) }
+    }
     fileprivate func seek(_ fraction: Double) {
         guard fraction.isFinite, length > 0 else { return }
         elapsed = length * min(1,max(0,fraction))
@@ -616,6 +699,66 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     func jump(to seconds: Double) {
         guard length > 0 else { return }
         seek(seconds / length)
+    }
+
+    /// Called only for a visible music card. Replies from an old client cannot
+    /// update the controls of the app that replaced it.
+    func readOrder(for id: String, changing change: PlaybackOrder.Change? = nil) async -> PlaybackOrder? {
+        guard dockClient == id, let source = AudioSource(rawValue:id),
+              let pid = app(id)?.processIdentifier, !Task.isCancelled else { return nil }
+        let value: PlaybackOrder? = await withCheckedContinuation { reply in
+            events.async {
+                guard NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == id else {
+                    reply.resume(returning:nil)
+                    return
+                }
+                reply.resume(returning:try? AudioBridge(source:source,pid:pid).order(changing:change))
+            }
+        }
+        guard !Task.isCancelled, dockClient == id, app(id)?.processIdentifier == pid else { return nil }
+        return value
+    }
+
+    #if NOTCHLY_TEST_FIXTURES
+    func dockFixture(_ track: Song?, current:Double = 0, playing:Bool = false, picture:NSImage? = nil) {
+        clear()
+        guard let track else { return }
+        bundle = "test.notchly.fixture"
+        sourceName = "Notchly"
+        apply(RemoteSong(playing:playing,title:track.title,artist:track.artist,length:track.length,elapsed:current),audible:playing)
+        artwork = picture
+        sourceIcon = NSImage(systemSymbolName:"music.note.list",accessibilityDescription:nil)
+    }
+    #endif
+
+    enum DockAction { case toggle,previous,next }
+
+    func controls(_ app:NSRunningApplication) -> Bool {
+        guard let id = app.bundleIdentifier,!app.isTerminated else { return false }
+        return AudioSource(rawValue:id) != nil && options.allows(id)
+    }
+
+    /// A menu opened on Music must never accidentally control a browser,
+    /// Spotify or the last global Now Playing source.
+    func direct(_ action:DockAction,to app:NSRunningApplication,failed:@escaping ()->Void) {
+        guard controls(app),let id = app.bundleIdentifier,let source = AudioSource(rawValue:id) else { return failed() }
+        let pid = app.processIdentifier
+        let command:PlayerCommand
+        switch action {
+        case .previous:command = .previous
+        case .toggle:command = .toggle
+        case .next:command = .next
+        }
+        events.async { [weak self] in
+            do {
+                guard NSRunningApplication(processIdentifier:pid)?.bundleIdentifier == id else {
+                    DispatchQueue.main.async { failed() }
+                    return
+                }
+                try AudioBridge(source:source,pid:pid).perform(command)
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.1) { self?.refresh() }
+            } catch { DispatchQueue.main.async { failed() } }
+        }
     }
 
     private func send(_ command: PlayerCommand) {
@@ -761,7 +904,8 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
             guard let self, self.audio === player else { return }
-            if self.index + 1 < self.queue.count { self.next() }
+            if self.dockRepeat { self.playFile(self.index) }
+            else if self.index + 1 < self.queue.count || self.dockShuffle && self.queue.count > 1 { self.next() }
             else {
                 self.isPlaying = false
                 self.audio?.currentTime = 0

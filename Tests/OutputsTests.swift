@@ -14,6 +14,11 @@ struct OutputsTests {
         precondition(symbol(kAudioDeviceTransportTypeHDMI) == "display" && symbol(kAudioDeviceTransportTypeUSB) == "hifispeaker.fill" && symbol(kAudioDeviceTransportTypeAirPlay) == "airplayaudio")
         precondition(symbol(kAudioDeviceTransportTypeVirtual) == "waveform" && symbol(0) == "hifispeaker.fill")
 
+        let old = SoundOutputs.Device(id:10,name:"Display",symbol:"display",uid:"one")
+        let other = SoundOutputs.Device(id:10,name:"Display",symbol:"display",uid:"two")
+        let returned = SoundOutputs.Device(id:12,name:"Display",symbol:"display",uid:"one")
+        precondition(old.resolved(in:[other]) == nil && old.resolved(in:[]) == nil)
+        precondition(old.resolved(in:[other,returned]) == 12)
         // Macs without speakers, like the ones that run these tests online, can have an empty list.
         let list = SoundDevice.outputs(laptop: true)
         precondition(Set(list.map(\.id)).count == list.count && list.allSatisfy { !$0.name.isEmpty && !$0.symbol.isEmpty })

@@ -41,6 +41,12 @@ final class Hub: ObservableObject {
                 if !options.tabs.showPin { pinned = false }
                 if options.tabs.hidden.contains(page) { go(options.tabs.start(page)) }
             }
+            if options.agents.questions != oldValue.agents.questions {
+                if !canPreviewQuestions {
+                    liveActivity.protect(enabled:options.agents.questions != .off,preview:false)
+                }
+                questionPolicyChanged?()
+            }
             options.save(changesFrom: oldValue)
             if options.home.blocks != oldValue.home.blocks { follow() }
         }
@@ -83,20 +89,37 @@ final class Hub: ObservableObject {
     @Published var refusedKeys = Set<HotKeys.Name>()
     @Published var settingsPage = SettingsPage.appearance
     @Published var collapsedWidth: CGFloat = 281
-    @Published var activity = AgentActivity()
+    /// The monitor updates one snapshot, even when the notch has no badges.
+    var questionPolicyChanged:(()->Void)?
+    var canPreviewQuestions:Bool { options.agents.questions == .preview }
+    @Published var liveActivity = AgentActivity()
+    var activity: AgentActivity { options.popups.agentEdge == .top ? liveActivity : AgentActivity() }
+    var bottomActivity: AgentActivity { options.popups.agentEdge == .bottom ? liveActivity : AgentActivity() }
     var previewQuestion: () -> Void = {}
-    let player = Player()
+    let player: Player
     let shelf = Shelf()
     let airpods = AirPods()
     let power = Power()
     let downloads = Downloads()
-    let clipboard = Clipboard()
+    let clipboard: Clipboard
+    let studio: StudioCenter
+    private let liveWidgets:Bool
+    init(monitor:Bool = true, pasteboard:NSPasteboard = .general) {
+        liveWidgets = monitor
+        player = Player(monitor:monitor)
+        clipboard = Clipboard(board:pasteboard)
+        studio = StudioCenter(pasteboard:pasteboard)
+    }
     let shots = Shots()
     let pins = Pins()
     let apps = AppCatalog()
+    let dock = DockStore()
+    lazy var widgets = WidgetServices(live:liveWidgets)
     let monitor = SystemMonitor()
     let tray = MenuBarIcons()
     let agents = Agents()
+    let relay = AgentRelay()
+    let inputSafety = InputSafety()
     let volume = Volume()
     let words = SongWords()
     let sound = SoundOutputs()
@@ -391,6 +414,11 @@ struct IslandRoot: View {
         .animation(lowMotion ? nil : hub.card == nil ? Motion.closing : Motion.opening, value: hub.card?.kind)
         .animation(lowMotion ? nil : Motion.opening, value: hub.collapsedWidth)
         .animation(lowMotion ? nil : Motion.status, value: hub.activity)
+        // An edge change is a transfer. Do not fade out a copy on the old edge.
+        .transaction(value: hub.options.popups.agentEdge) {
+            $0.animation = nil
+            $0.disablesAnimations = true
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .foregroundStyle(.white).tint(obLilac)
         .environment(\.locale, hub.language.locale)
@@ -453,7 +481,7 @@ struct IslandRoot: View {
                 if hub.activity.visible {
                     let side = min(100, (size.width - hub.cameraWidth) / 2 - 16)
                     Button {
-                        if hub.activity.questions.isEmpty { hub.showActivity() }
+                        if !hub.canPreviewQuestions || hub.activity.questions.isEmpty { hub.showActivity() }
                         else { hub.showCard(.question(hub.activity.questions)) }
                     } label: {
                         AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion,
@@ -478,7 +506,7 @@ struct IslandRoot: View {
                                liveHamster: hub.options.compact.liveHamster)
                         .frame(height: hub.cameraHeight).transition(.opacity)
                 }
-            } else if hub.activity.completed {
+            } else if hub.activity.completed || hub.activity.separateClient != nil {
                 AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: hub.activity.side, moves: !lowMotion,
                            liveHamster: hub.options.compact.liveHamster)
                     .frame(width: hub.smallSize.width, height: hub.smallSize.height)

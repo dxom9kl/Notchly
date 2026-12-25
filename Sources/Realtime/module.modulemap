@@ -1,0 +1,4 @@
+module NotchlyFader {
+    header "Fader.h"
+    export *
+}

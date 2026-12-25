@@ -98,6 +98,9 @@ struct OptionsTests {
         // The numbers come and go with the hidden icons. What the user changes stays for each of the two states.
         precondition(options.menuBar == .init() && options.menuBar.icon && !options.menuBar.monitor)
         precondition(!options.menuBar.hideDuringMicrophone)
+        precondition(options.menuBar.symbol == nil && options.behavior.showsIdleNotch)
+        options.menuBar.symbol = "rectangle.dashed"
+        options.behavior.showsIdleNotch = false
         options.menuBar.hideDuringMicrophone = true
         options.menuBar.hidesIcons = true
         precondition(options.menuBar.monitor)
@@ -141,19 +144,77 @@ struct OptionsTests {
         options.compact.volume = false
         options.compact.liveHamster = false
         options.popups = .init(style: .ring, duration: .long, display: false, keyboard: false,
-                               transport: true, inputSource: true, illustrations: true)
+                               transport: true, inputSource: true, illustrations: true,
+                               volumeEdge: .bottom, brightnessEdge: .top, agentEdge: .bottom)
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true,
-                               showCompletion: false, questions: .badge)
+                               showCompletion: false, questions: .badge, sessionDetails:true, claudeFirst:true,
+                               questionSound:true,completionSound:true,seconds:5)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
         precondition(PanelOptions.load(defaults) == options)
         // Whoever updates keeps the cards with the hamster, the volume beside the camera and the keys of macOS.
         let fresh = PanelOptions()
+        precondition(fresh.popups.volumeEdge == .top && fresh.popups.brightnessEdge == .top && fresh.popups.agentEdge == .top)
+        // A missing or unknown destination cannot reset the other choices.
+        let mixed = Data(#"{"brightnessEdge":"bottom","agentEdge":"left","duration":"long"}"#.utf8)
+        let decoded = try! JSONDecoder().decode(PanelOptions.Popups.self, from: mixed)
+        precondition(decoded == .init(duration: .long, brightnessEdge: .bottom))
+        let dockHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:Data(#"{"bottomAlignment":"left","narrowIndicators":false,"revealDock":true}"#.utf8))
+        precondition(dockHUD.bottomAlignment == .left && !dockHUD.narrowIndicators && dockHUD.revealDock)
+        let encodedHUD = try! JSONEncoder().encode(dockHUD)
+        let restoredHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:encodedHUD)
+        precondition(dockHUD == restoredHUD)
+        let damagedHUD = try! JSONDecoder().decode(PanelOptions.Popups.self,from:Data(#"{"bottomAlignment":"other","narrowIndicators":"bad","brightnessEdge":"bottom"}"#.utf8))
+        precondition(damagedHUD.bottomAlignment == .center && damagedHUD.narrowIndicators && !damagedHUD.revealDock && damagedHUD.brightnessEdge == .bottom)
+        for x:CGFloat in [-2200,0,1512] {
+            for width:CGFloat in [320,1024,1728] {
+                let area = CGRect(x:x,y:-64,width:width,height:700)
+                for fraction:CGFloat in [0.22,0.94] {
+                    let rail = CGRect(x:area.midX-width*fraction*0.5,y:area.minY+4,width:width*fraction,height:58)
+                    for factor:CGFloat in [0.8,1,1.4] {
+                        for size in [CGSize(width:238,height:34),CGSize(width:410,height:146)] {
+                            var previous = -CGFloat.infinity
+                            for alignment in PanelOptions.Popups.Alignment.allCases {
+                                let p = PanelOptions.Popups.Placement(area:area,tray:rail,size:size,scale:factor,side:alignment,joined:true)
+                                precondition(area.contains(p.frame) && p.frame.minY == rail.maxY-1 && p.factor <= factor)
+                                precondition(p.frame.minX >= previous && p.source.midX == p.frame.midX)
+                                previous = p.frame.minX
+                                let alone = PanelOptions.Popups.Placement(area:area,tray:nil,size:size,scale:factor,side:alignment,joined:false)
+                                precondition(area.contains(alone.frame) && alone.frame.minY == area.minY+14)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Each of the eight layouts has a single destination for every card,
+        // and the settings survive a relaunch independently of feature switches.
+        for mask in 0..<8 {
+            typealias Popups = PanelOptions.Popups
+            let positions = Popups(volumeEdge: mask & 1 != 0 ? .bottom : .top,
+                                   brightnessEdge: mask & 2 != 0 ? .bottom : .top,
+                                   agentEdge: mask & 4 != 0 ? .bottom : .top)
+            let data = try! JSONEncoder().encode(positions)
+            let roundTrip = try! JSONDecoder().decode(Popups.self, from: data)
+            precondition(roundTrip == positions)
+            for kind in Popups.Kind.allCases {
+                let alternate = (kind == .agent || kind == .question) && mask & 4 != 0
+                precondition(kind.display(in:roundTrip,agent:"B",connected:["A","B"],fallback:"A") == (alternate ? "B":"A"))
+                precondition(kind.display(in:roundTrip,agent:"B",connected:["A"],fallback:"A") == "A")
+                precondition(kind.display(in:roundTrip,agent:nil,connected:["A","B"],fallback:"A") == "A")
+                let atBottom = (mask & 1 != 0 && kind == .volume)
+                    || (mask & 2 != 0 && [.display, .keyboard].contains(kind))
+                    || (mask & 4 != 0 && [.agent, .question].contains(kind))
+                precondition(kind.edge(in: roundTrip) == (atBottom ? .bottom : .top))
+            }
+        }
         precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
         precondition(![fresh.popups.display, fresh.popups.keyboard, fresh.popups.transport, fresh.popups.inputSource, fresh.agents.watchesActivity, fresh.menuBar.hidesIcons].contains(true))
         precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
+        precondition(!fresh.agents.sessionDetails && !fresh.agents.claudeFirst && !fresh.agents.questionSound && !fresh.agents.completionSound)
+        precondition(fresh.agents.duration == 3 && PanelOptions.Agents(seconds:-90).duration == 3)
         precondition(fresh.agents.questions == .preview && fresh.compact.liveHamster)
         // A look of a newer version doesn't reset the other choices.
         for (key, saved) in [("panel.popups", #"{"style":"cloud","duration":"long","display":true,"illustrations":false}"#), ("panel.media", #"{"youtube":false,"allApps":true,"exceptions":["com.spotify.client"],"wave":"tide"}"#)] {

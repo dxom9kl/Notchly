@@ -1,0 +1,211 @@
+import AppKit
+import ScreenCaptureKit
+
+/// Everything kept by the switcher is scoped to a presentation. No thumbnail
+/// is saved, put on the pasteboard or taken before Screen Recording is granted.
+enum WindowSystem {
+    static func read(_ apps: [NSRunningApplication]) -> [DesktopWindow] {
+        let byPID = Dictionary(apps.map { ($0.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
+        let list = CGWindowListCopyWindowInfo([.optionAll,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+        var seen = Set<pid_t>()
+        var rows: [DesktopWindow] = []
+        for info in list {
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t,let app = byPID[pid],
+                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+                  info[kCGWindowLayer as String] as? Int == 0, (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.07,
+                  let rect = (info[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation:$0) }),
+                  rect.width > 80,rect.height > 48 else { continue }
+            let shown = info[kCGWindowIsOnscreen as String] as? Bool == true
+            let title = info[kCGWindowName as String] as? String ?? ""
+            seen.insert(pid)
+            rows.append(.init(pid:pid,number:id,title:title,application:app.localizedName ?? "",frame:rect,
+                              hidden:app.isHidden,current:shown))
+        }
+        let rest = apps.filter { !seen.contains($0.processIdentifier) }.map {
+            DesktopWindow(pid:$0.processIdentifier,title:"",application:$0.localizedName ?? "",frame:.zero,hidden:$0.isHidden)
+        }
+        return rows.filter(\.current)+rows.filter { !$0.current }+rest
+    }
+    @MainActor static func display(_ screen:NSScreen) -> CGRect {
+        let f = screen.frame
+        return .init(x:f.minX,y:(NSScreen.screens.first?.frame.maxY ?? f.maxY)-f.maxY,width:f.width,height:f.height)
+    }
+    static func value<T>(_ k: String,_ element:AXUIElement) -> T? {
+        var v: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element,k as CFString,&v) == .success else { return nil }
+        return v as? T
+    }
+    static func entries(_ pid:pid_t) -> [(AXUIElement,DesktopWindow.Candidate)] {
+        guard AXIsProcessTrusted() else { return [] }
+        let app = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(app,0.11)
+        guard let rows:[AXUIElement] = value(kAXWindowsAttribute,app) else { return [] }
+        return rows.prefix(80).compactMap { elem in
+            AXUIElementSetMessagingTimeout(elem,0.10)
+            guard let position: AXValue = value(kAXPositionAttribute,elem), let size:AXValue = value(kAXSizeAttribute,elem) else { return nil }
+            var p = CGPoint.zero, s = CGSize.zero
+            guard AXValueGetValue(position,.cgPoint,&p),AXValueGetValue(size,.cgSize,&s) else { return nil }
+            return (elem,.init(title:value(kAXTitleAttribute,elem) ?? "",frame:.init(origin:p,size:s),
+                               minimized:value(kAXMinimizedAttribute,elem) ?? false))
+        }
+    }
+    static func updated(_ windows:[DesktopWindow]) -> [DesktopWindow] {
+        guard AXIsProcessTrusted() else { return windows }
+        let start = ProcessInfo.processInfo.systemUptime
+        var infos: [pid_t:[DesktopWindow.Candidate]] = [:]
+        var rows = windows
+        for i in rows.indices where !rows[i].current || rows[i].title.isEmpty {
+            guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime-start < 1.3 else { break }
+            let w = rows[i]
+            guard w.number != nil else { continue }
+            if infos[w.pid] == nil { infos[w.pid] = entries(w.pid).map(\.1) }
+            guard let candidates = infos[w.pid],let j = w.match(candidates,allowSingle:false) else { continue }
+            rows[i].minimized = candidates[j].minimized
+            if rows[i].title.isEmpty { rows[i].title = candidates[j].title }
+        }
+        return rows
+    }
+
+    enum Operation { case raise, close, minimize, quit }
+    @MainActor static func perform(_ command:Operation,_ item:DesktopWindow,changed:((DesktopWindow) -> Void)? = nil) async -> Bool {
+        guard let app = NSRunningApplication(processIdentifier:item.pid),app != NSRunningApplication.current,!app.isTerminated else { return false }
+        if command == .quit { return app.bundleIdentifier != "com.apple.finder" && app.terminate() }
+        if item.number == nil {
+            guard command == .raise else { return false }
+            if app.isHidden { app.unhide() }
+            return app.activate(options:[])
+        }
+        // A delayed AX result or a closed preview must never make a
+        // neighboring window the target. Resolve the window server identity
+        // again before activation as well as close and minimize.
+        let rows = await Task.detached(priority:.userInitiated) { read([app]) }.value
+        guard var live = rows.first(where:{ $0.id == item.id }),!app.isTerminated,!Task.isCancelled else { return false }
+        if live.title.isEmpty { live.title = item.title }
+        live.minimized = item.minimized
+        guard AXIsProcessTrusted() else {
+            guard command == .raise,rows.first?.id == live.id,rows.count == 1 || live.current else { return false }
+            if app.isHidden { app.unhide() }
+            return app.activate(options:[])
+        }
+        let target = live
+        let outcome = await Task.detached(priority:.userInitiated) { () -> (success:Bool,changed:Bool) in
+            let pairs = entries(target.pid)
+            guard let i = target.match(pairs.map(\.1),allowSingle:false),
+                  !app.isTerminated,!Task.isCancelled else { return (false,false) }
+            let (window,meta) = pairs[i]
+            switch command {
+            case .raise:
+                if meta.minimized {
+                    guard AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) == .success else { return (false,false) }
+                }
+                let main = AXUIElementSetAttributeValue(window,kAXMainAttribute as CFString,kCFBooleanTrue)
+                let raised = AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success || main == .success
+                return (raised,raised && meta.minimized && target.minimized)
+            case .minimize:
+                // If an external action won the race, don't undo it.
+                guard meta.minimized == target.minimized else { return (true,false) }
+                let applied = AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,meta.minimized ? kCFBooleanFalse:kCFBooleanTrue) == .success
+                return (applied,applied)
+            case .close:
+                guard let b:AXUIElement = value(kAXCloseButtonAttribute,window) else { return (false,false) }
+                return (AXUIElementPerformAction(b,kAXPressAction as CFString) == .success,false)
+            case .quit: return (false,false)
+            }
+        }.value
+        let success = outcome.success
+        if outcome.changed && !Task.isCancelled { changed?(target) }
+        if command == .raise && success {
+            if app.isHidden { app.unhide() }
+            return app.activate(options:[])
+        }
+        return success
+    }
+
+    static func badges(_ paths:[String:pid_t]) -> [pid_t:String] {
+        guard AXIsProcessTrusted(),let process = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first else { return [:] }
+        let app = AXUIElementCreateApplication(process.processIdentifier)
+        AXUIElementSetMessagingTimeout(app,0.10)
+        guard let groups:[AXUIElement] = value(kAXChildrenAttribute,app) else { return [:] }
+        var result: [pid_t:String] = [:]
+        for group in groups {
+            guard let items:[AXUIElement] = value(kAXChildrenAttribute,group) else { continue }
+            for item in items.prefix(160) {
+                guard let url:URL = value(kAXURLAttribute,item),let pid = paths[url.path],
+                      let text:String = value("AXStatusLabel",item), !text.isEmpty else { continue }
+                result[pid] = DockStatusBadge.display(text)
+            }
+        }
+        return result
+    }
+}
+
+@MainActor
+final class WindowImages: ObservableObject {
+    private var content: Task<[CGWindowID:SCWindow],Never>?
+    private var tasks = [CGWindowID:Task<Void,Never>]()
+    private var demand = PreviewDemand()
+    private var owners = [CGWindowID:pid_t]()
+    @Published private(set) var images: [CGWindowID:NSImage] = [:]
+    private(set) var enabled: Bool
+    init(_ enabled:Bool,preview:[CGWindowID:NSImage] = [:]) {
+        self.enabled = preview.isEmpty && enabled && CGPreflightScreenCaptureAccess()
+        images = preview
+    }
+    func load(_ item: DesktopWindow) {
+        guard enabled,item.current,let id = item.number,owners[id] == nil || owners[id] == item.pid else { return }
+        owners[id] = item.pid
+        demand.show(id)
+        pump()
+    }
+    func release(_ item:DesktopWindow) {
+        guard enabled,item.current,let id = item.number else { return }
+        demand.hide(id)
+        if !demand.wanted(id),!demand.loading.contains(id),images[id] == nil { owners[id] = nil }
+    }
+    private func pump() {
+        while enabled,let id = demand.next() {
+            tasks[id] = Task { [weak self] in
+                // A fast pass across a strip should not capture every window.
+                do { try await Task.sleep(for:.milliseconds(42)) } catch { return }
+                guard let self,!Task.isCancelled else { return }
+                guard demand.wanted(id),let pid = owners[id] else { finish(id,nil);return }
+                guard CGPreflightScreenCaptureAccess() else { clear();return }
+                if content == nil {
+                    content = Task {
+                        guard let source = try? await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true) else { return [:] }
+                        return Dictionary(source.windows.map { ($0.windowID,$0) },uniquingKeysWith:{ a,_ in a })
+                    }
+                }
+                guard let window = await content?.value[id],!Task.isCancelled,demand.wanted(id),
+                      window.owningApplication?.processID == pid else { finish(id,nil);return }
+                let filter = SCContentFilter(desktopIndependentWindow:window)
+                let setup = SCStreamConfiguration()
+                let scale = min(1,620/max(1,max(window.frame.width,window.frame.height)))
+                setup.width = max(2,Int(window.frame.width*scale))
+                setup.height = max(2,Int(window.frame.height*scale))
+                setup.ignoreShadowsSingleWindow = true
+                setup.showsCursor = false
+                setup.shouldBeOpaque = false
+                let result = try? await SCScreenshotManager.captureImage(contentFilter:filter,configuration:setup)
+                guard !Task.isCancelled else { return }
+                finish(id,result)
+            }
+        }
+    }
+    private func finish(_ id:CGWindowID,_ image:CGImage?) {
+        tasks[id] = nil
+        guard enabled else { return }
+        let expired = demand.finish(id,received:image != nil)
+        if let expired { images[expired] = nil;owners[expired] = nil }
+        if let image,demand.wanted(id) { images[id] = NSImage(cgImage:image,size:.zero) }
+        else { owners[id] = nil }
+        pump()
+    }
+    func clear() {
+        enabled = false
+        content?.cancel(); content = nil
+        tasks.values.forEach { $0.cancel() }
+        demand.reset()
+        owners.removeAll();tasks.removeAll();images.removeAll()
+    }
+}

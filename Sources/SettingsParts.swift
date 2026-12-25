@@ -84,7 +84,7 @@ struct HomeAppTile: View {
                         .foregroundStyle(.white).background(Color(white: 0.3), in: Circle())
                 }
                 .buttonStyle(SoftAction()).padding(5)
-                .help(tr("Забрати з «Огляду»", "Remove from Home")).accessibilityLabel(tr("Забрати \(name)", "Remove \(name)"))
+                .help(tr("Забрати з «Огляду»", "Remove from Home")).accessibilityLabel(tr("Забрати \(name)", "Remove \(name)", "Убрать \(name)"))
             }
         }
         .onHover { hovered = $0 }
@@ -272,6 +272,10 @@ struct MenuBarDesign: SettingsPart {
             }
             divider
             toggle(tr("Значок Notchly", "Notchly icon"), $options.icon)
+            if options.icon {
+                divider
+                MenuMarkPicker(options:$options)
+            }
             if options.hidesIcons {
                 divider
                 row(tr("Кнопка прихованих значків", "Drawer button")) {

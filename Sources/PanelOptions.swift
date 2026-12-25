@@ -101,6 +101,7 @@ struct PanelOptions: Equatable {
     struct Behavior: Codable, Equatable {
         static let opening = 0.0 ... 600.0
         static let closing = 150.0 ... 1500.0
+        var showsIdleNotch = true
         var hover = true
         var openMS = 160.0
         var closeMS = 420.0
@@ -131,6 +132,55 @@ struct PanelOptions: Equatable {
     }
 
     struct Popups: Codable, Equatable {
+        /// One destination per source. The two edges never subscribe separately.
+        enum Edge: String, CaseIterable, Codable { case top, bottom }
+        enum Alignment:String,CaseIterable,Codable { case left,center,right }
+        struct Placement:Equatable {
+            let frame:CGRect
+            let source:CGRect
+            let factor:CGFloat
+
+            init(area:CGRect,tray:CGRect?,size:CGSize,scale:CGFloat,side:Alignment,joined:Bool) {
+                let rail = tray ?? area
+                let margin:CGFloat = 12
+                let baseline = tray?.maxY ?? area.minY
+                let y = baseline + (joined && tray != nil ? -1:14)
+                let limit = min(max(1,area.width-2*margin)/max(1,size.width),max(1,area.maxY-y-6)/max(1,size.height))
+                factor = min(scale.isFinite ? max(0.1,scale):1,limit)
+                let w = max(1,ceil(size.width*factor)),h = max(1,ceil(size.height*factor))
+                let room = max(0,rail.width-w)
+                let pad = min(room/2,joined ? 28:16)
+                let offset:CGFloat = switch side {
+                case .left: pad
+                case .center: room/2
+                case .right: room-pad
+                }
+                let origin = w > rail.width ? rail.midX-w/2:rail.minX+offset
+                let low = area.minX+min(margin,max(0,(area.width-w)/2))
+                let x = max(low,min(origin,area.maxX-w-margin))
+                frame = CGRect(x:x.rounded(),y:min(y,area.maxY-h).rounded(),width:w,height:h)
+                source = CGRect(x:frame.midX-6,y:baseline-9,width:12,height:9)
+            }
+        }
+        enum Kind: CaseIterable {
+            case volume, display, keyboard, media, input, airpods, power, download, shot, agent, question
+
+            /// The notch owns all top presentations. At the bottom an
+            /// explicitly chosen monitor affects only agent-related events.
+            func display(in options:Popups,agent:String?,connected:Set<String>,fallback:String) -> String {
+                guard edge(in:options) == .bottom, self == .agent || self == .question,
+                      let agent,connected.contains(agent) else { return fallback }
+                return agent
+            }
+            func edge(in options: Popups) -> Edge {
+                switch self {
+                case .volume: options.volumeEdge
+                case .display, .keyboard: options.brightnessEdge
+                case .agent, .question: options.agentEdge
+                case .media, .input, .airpods, .power, .download, .shot: .top
+                }
+            }
+        }
         enum Style: String, CaseIterable, Codable { case pixels, smooth, ring }
         enum Duration: String, CaseIterable, Codable {
             case brief, regular, long
@@ -147,6 +197,12 @@ struct PanelOptions: Equatable {
         var inputSource = false
         /// The big cards with the hamster and the volume beside the camera.
         var illustrations = true
+        var volumeEdge = Edge.top
+        var brightnessEdge = Edge.top
+        var agentEdge = Edge.top
+        var bottomAlignment = Alignment.center
+        var narrowIndicators = true
+        var revealDock = false
     }
 
     struct MenuBar: Codable, Equatable {
@@ -167,8 +223,9 @@ struct PanelOptions: Equatable {
         var hidesIcons = false
         /// Opt in to the visible Notchly microphone indicator during audio calls.
         var hideDuringMicrophone = false
-        /// Shows the hamster.
+        /// The default mark is the hamster. An optional system symbol can replace it.
         var icon = true
+        var symbol:String?
         // The numbers take the place of hidden icons. Beside visible ones there is often no room for them.
         private var numbersAlone = true, numbersBeside = false
         /// Shows the load of the processor, memory and the temperature.
@@ -213,6 +270,13 @@ struct PanelOptions: Equatable {
         var claudeActivity = false
         var showCompletion = true
         var questions = Questions.preview
+        var sessionDetails = false
+        var clients = Set<String>()
+        var claudeFirst = false
+        var questionSound = false
+        var completionSound = false
+        var seconds = 3
+        var duration:Int { [2,3,5,8].contains(seconds) ? seconds:3 }
         var watchesActivity: Bool { codexActivity || claudeActivity }
     }
 
@@ -338,6 +402,12 @@ extension PanelOptions.Popups {
         if let saved = try? values.decode(Bool.self, forKey: .transport) { transport = saved }
         if let saved = try? values.decode(Bool.self, forKey: .inputSource) { inputSource = saved }
         if let saved = try? values.decode(Bool.self, forKey: .illustrations) { illustrations = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .volumeEdge) { volumeEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .brightnessEdge) { brightnessEdge = saved }
+        if let saved = try? values.decode(Edge.self, forKey: .agentEdge) { agentEdge = saved }
+        if let saved = try? values.decode(Alignment.self,forKey:.bottomAlignment) { bottomAlignment = saved }
+        if let saved = try? values.decode(Bool.self,forKey:.narrowIndicators) { narrowIndicators = saved }
+        if let saved = try? values.decode(Bool.self,forKey:.revealDock) { revealDock = saved }
     }
 }
 
@@ -387,6 +457,7 @@ extension PanelOptions.Appearance {
 extension PanelOptions.Behavior {
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
+        if let saved = try? values.decode(Bool.self,forKey:.showsIdleNotch) { showsIdleNotch = saved }
         hover = try values.decode(Bool.self, forKey: .hover)
         openMS = try values.decode(Double.self, forKey: .openMS)
         closeMS = try values.decode(Double.self, forKey: .closeMS)
@@ -414,6 +485,13 @@ extension PanelOptions.Agents {
         if let saved = try? values.decode(Bool.self, forKey: .claudeActivity) { claudeActivity = saved }
         if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
         if let saved = try? values.decode(Questions.self, forKey: .questions) { questions = saved }
+        sessionDetails = (try? values.decode(Bool.self,forKey:.sessionDetails)) ?? false
+        clients = (try? values.decode(Set<String>.self,forKey:.clients)) ?? []
+        claudeFirst = (try? values.decode(Bool.self,forKey:.claudeFirst)) ?? false
+        questionSound = (try? values.decode(Bool.self,forKey:.questionSound)) ?? false
+        completionSound = (try? values.decode(Bool.self,forKey:.completionSound)) ?? false
+        seconds = (try? values.decode(Int.self,forKey:.seconds)) ?? 3
+        seconds = duration
     }
 }
 
@@ -441,6 +519,7 @@ extension PanelOptions.MenuBar {
         hidesIcons = try values.decode(Bool.self, forKey: .hidesIcons)
         if let saved = try? values.decode(Bool.self, forKey: .hideDuringMicrophone) { hideDuringMicrophone = saved }
         icon = try values.decode(Bool.self, forKey: .icon)
+        if let saved = try? values.decode(String.self,forKey:.symbol),saved.utf8.count <= 96 { symbol = saved }
         if let saved = try? values.decode(Style.self, forKey: .style) { style = saved }
         if let saved = try? values.decode(Face.self, forKey: .face) { face = saved }
         if let saved = try? values.decode(Trigger.self, forKey: .trigger) { trigger = saved }

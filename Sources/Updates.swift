@@ -9,6 +9,8 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
     private var subscriptions = Set<AnyCancellable>()
     private var notice: NSPanel?
+    private var hasStarted = false
+    private var offers = UpdateOffers()
     private var dismissal: Task<Void, Never>?
     @Published private(set) var canCheck = false
     @Published private(set) var automatic = true
@@ -19,7 +21,12 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
         return tr("Перевірити оновлення…", "Check for Updates…")
     }
 
+    private var preview: Bool { Bundle.main.object(forInfoDictionaryKey: "NotchlyPreview") as? Bool == true }
+
     func start() {
+        guard !preview else { automatic = false; return }
+        guard !hasStarted else { return }
+        hasStarted = true
         controller.startUpdater()
         let updater = controller.updater
         updater.publisher(for: \.canCheckForUpdates).removeDuplicates()
@@ -31,10 +38,12 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     }
 
     func setAutomatic(_ enabled: Bool) {
+        guard !preview else { return }
         controller.updater.automaticallyChecksForUpdates = enabled
     }
 
     func check() {
+        guard !preview else { return }
         hideNotice()
         // Sparkle would only say that it can't update a copy in this place.
         if Installation.current.isNeeded { return InstallerWindow.show() }
@@ -47,8 +56,9 @@ final class AppUpdates: NSObject, ObservableObject, @preconcurrency SPUStandardU
     var supportsGentleScheduledUpdateReminders: Bool { true }
 
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem, state: SPUUserUpdateState) {
-        guard !state.userInitiated else { return }
+        guard !state.userInitiated,!preview else { return }
         available = update.displayVersionString
+        guard offers.shouldNotify(build:update.versionString,manual:state.userInitiated,preview:preview) else { return }
         showNotice(update.displayVersionString)
     }
 

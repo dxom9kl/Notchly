@@ -3,8 +3,8 @@ import IOKit
 import IOKit.ps
 
 /// A connected charger and the battery.
-struct PowerState: Equatable {
-    enum Plug: Equatable { case magSafe, usb }
+struct PowerState: Equatable,Sendable {
+    enum Plug: Equatable,Sendable { case magSafe, usb }
 
     var level: Int
     var isCharging = true
@@ -13,9 +13,22 @@ struct PowerState: Equatable {
     var watts: Int?
     /// Minutes until the battery is full. macOS needs about a minute to work it out.
     var minutes: Int?
+    var onAC = true
 }
 
 extension PowerState {
+    /// The widget also needs an unplugged reading. The charge notification
+    /// only consumes the connected subset of these snapshots.
+    static func snapshot(battery:[String:Any],adapter:[String:Any]?,magSafe:Bool) -> PowerState? {
+        if let plugged = PowerState(battery:battery,adapter:adapter,magSafe:magSafe) { return plugged }
+        guard battery[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
+              battery[kIOPSPowerSourceStateKey] as? String == kIOPSBatteryPowerValue,
+              let current = battery[kIOPSCurrentCapacityKey] as? Int,current >= 0,
+              let maxLevel = battery[kIOPSMaxCapacityKey] as? Int,maxLevel > 0 else { return nil }
+        let percent = Int((min(1,Double(current)/Double(maxLevel))*100).rounded())
+        let remaining = (battery[kIOPSTimeToEmptyKey] as? Int).flatMap { $0 > 0 ? $0:nil }
+        return PowerState(level:percent,isCharging:false,isFull:percent == 100,minutes:remaining,onAC:false)
+    }
     /// Nil when the Mac runs on its battery or has none.
     init?(battery: [String: Any], adapter: [String: Any]?, magSafe: Bool) {
         guard battery[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
@@ -32,10 +45,12 @@ extension PowerState {
 }
 
 enum PowerSystem {
-    static func read() -> PowerState? {
+    static func sample() -> PowerState? {
         for battery in batteries() {
-            let adapter = IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String: Any]
-            if let state = PowerState(battery: battery, adapter: adapter, magSafe: isMagSafe()) { return state }
+            guard battery[kIOPSTypeKey] as? String == kIOPSInternalBatteryType else { continue }
+            let plugged = battery[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue
+            let adapter = plugged ? IOPSCopyExternalPowerAdapterDetails()?.takeRetainedValue() as? [String:Any]:nil
+            if let state = PowerState.snapshot(battery:battery,adapter:adapter,magSafe:plugged && isMagSafe()) { return state }
         }
         return nil
     }
@@ -71,50 +86,73 @@ enum PowerSystem {
 final class Power: ObservableObject {
     @Published private(set) var state: PowerState?
     var announce: (PowerState) -> Void = { _ in }
-    var enabled = false {
-        didSet {
-            guard enabled != oldValue else { return }
-            if enabled { listen() }
-            unplugging?.cancel()
-            unplugging = nil
-            // A charger that was already there is not news.
-            state = enabled ? read() : nil
+    @Published private(set) var battery:PowerState?
+    var enabled = false { didSet { if enabled != oldValue { sync() } } }
+    var inDock = false { didSet { if inDock != oldValue { sync() } } }
+    var suspended = false { didSet { if suspended != oldValue { sync() } } }
+    private var needed:Bool { !suspended && (enabled || inDock) }
+    private var notification:CFRunLoopSource?
+
+    private func sync() {
+        unplugging?.cancel()
+        unplugging = nil
+        if !enabled || suspended { following?.cancel();following = nil }
+        if needed { listen() }
+        else if let notification {
+            CFRunLoopSourceInvalidate(notification)
+            self.notification = nil
         }
+        let value = needed ? read():nil
+        if battery != value { battery = value }
+        // A charger already present when an observer starts is not news.
+        let connected = enabled && value?.onAC == true ? value:nil
+        if state != connected { state = connected }
     }
 
     private let read: () -> PowerState?
     private let pace: Double
     private var unplugging: DispatchWorkItem?
     private var following: Task<Void, Never>?
-    private var listening = false
+    private let notifications:Bool
 
     /// The tests replace the source and run faster than real time.
-    init(read: @escaping () -> PowerState? = PowerSystem.read, pace: Double = 1) {
-        self.read = read
+    init(read: (() -> PowerState?)? = nil, pace: Double = 1) {
+        self.read = read ?? PowerSystem.sample
+        notifications = read == nil
         self.pace = pace
     }
 
     private func listen() {
-        guard !listening else { return }
-        listening = true
+        guard notifications,notification == nil else { return }
         let source = IOPSNotificationCreateRunLoopSource({ context in
             guard let context else { return }
             let power = Unmanaged<Power>.fromOpaque(context).takeUnretainedValue()
             MainActor.assumeIsolated { power.changed() }
         }, Unmanaged.passUnretained(self).toOpaque())?.takeRetainedValue()
-        // The app keeps this object until it quits.
+        notification = source
         if let source { CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes) }
     }
 
+    deinit {
+        if let notification { CFRunLoopSourceInvalidate(notification) }
+        following?.cancel()
+        unplugging?.cancel()
+    }
     func changed() {
+        guard needed else { return }
+        let reading = read()
+        if battery != reading { battery = reading }
         guard enabled else { return }
-        guard let next = read() else {
+        guard let next = reading,next.onAC else {
             // The contact can slip for a moment while the connector settles.
             guard state != nil, unplugging == nil else { return }
             let work = DispatchWorkItem { [weak self] in
                 guard let self else { return }
                 unplugging = nil
-                state = read()
+                guard enabled,!suspended else { return }
+                let next = read()
+                if battery != next { battery = next }
+                state = next?.onAC == true ? next:nil
             }
             unplugging = work
             return DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * pace, execute: work)

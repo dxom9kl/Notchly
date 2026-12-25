@@ -218,8 +218,10 @@ struct JSONText {
 
 /// The API keys that the user entered, in the Keychain of this Mac.
 enum AgentKeys {
+    static func service(preview:Bool) -> String { preview ? "ua.obriy.notch.preview2.balances":"Notchly" }
     private static func item(_ agent: Agent) -> [CFString: Any] {
-        [kSecClass: kSecClassGenericPassword, kSecAttrService: "Notchly", kSecAttrAccount: agent.rawValue]
+        let preview = Bundle.main.object(forInfoDictionaryKey:"NotchlyPreview") as? Bool == true
+        return [kSecClass:kSecClassGenericPassword,kSecAttrService:service(preview:preview),kSecAttrAccount:agent.rawValue]
     }
 
     /// Whether there is a key, without reading it.
@@ -233,10 +235,18 @@ enum AgentKeys {
     }
 
     @discardableResult static func save(_ key: String?, for agent: Agent) -> Bool {
-        SecItemDelete(item(agent) as CFDictionary)
-        guard let key else { return true }
-        let new = item(agent).merging([kSecValueData: Data(key.utf8), kSecAttrLabel: "Notchly: \(agent.name)"]) { $1 }
-        return SecItemAdd(new as CFDictionary, nil) == errSecSuccess
+        guard agent.needsKey else { return false }
+        let query = item(agent)
+        guard let key else {
+            let code = SecItemDelete(query as CFDictionary)
+            return code == errSecSuccess || code == errSecItemNotFound
+        }
+        // An unsuccessful change must leave the previous entry intact.
+        let title = Bundle.main.object(forInfoDictionaryKey:"CFBundleDisplayName") as? String ?? "Notchly"
+        let attributes:[CFString:Any] = [kSecValueData:Data(key.utf8),kSecAttrLabel:"\(title) · \(agent.name)"]
+        let status = SecItemUpdate(query as CFDictionary,attributes as CFDictionary)
+        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        return SecItemAdd(query.merging(attributes) { _,value in value } as CFDictionary,nil) == errSecSuccess
     }
 
     /// Keys are pasted by hand. Anything that can't be a key must not get into a request.

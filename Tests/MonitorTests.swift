@@ -8,6 +8,7 @@ struct MonitorTests {
         readsTemperature()
         namesApps()
         looksOnlyWhenNeeded()
+        sharedReadings()
         looksAtThisMac()
         print("PASS — processor share, temperature, app names, pauses of the monitor and a look at this Mac")
     }
@@ -15,7 +16,10 @@ struct MonitorTests {
     @discardableResult
     static func wait(_ seconds: Double = 10, until done: () -> Bool = { false }) -> Bool {
         let end = Date() + seconds
-        while !done(), Date() < end { RunLoop.main.run(until: Date() + 0.005) }
+        while Date() < end {
+            if done() { return true }
+            RunLoop.main.run(until: Date() + 0.005)
+        }
         return done()
     }
 
@@ -60,7 +64,11 @@ struct MonitorTests {
 
     static func looksOnlyWhenNeeded() {
         let looks = Looks()
-        let monitor = SystemMonitor(measure: { looks.add($0) }, pace: 0.01)
+        let monitor = SystemMonitor(measure: { withApps in
+            let sample = looks.add(withApps)
+            await Task.yield()
+            return sample
+        }, pace: 0.01)
         wait(0.1)
         precondition(looks.all.isEmpty && monitor.load == nil)
 
@@ -84,10 +92,84 @@ struct MonitorTests {
         wait(0.2)
         precondition(looks.all.count == end)
         // After the pause the line starts again, and until then the old one stays.
-        let old = monitor.history.count
+        let old = monitor.history
         monitor.onPage = true
-        precondition(old > 3 && monitor.history.count == old && wait { looks.all.count > end } && monitor.history.count < old)
+        precondition(old.count > 3 && monitor.history == old)
+        // The sampler records a request before the main actor publishes its result.
+        // Wait for that result, then verify the resumed history contains only new data.
+        precondition(wait { (monitor.load?.processor ?? 0) > Double(end) })
+        precondition(looks.all.count > end && monitor.history.count < old.count)
+        precondition(monitor.history.first?.processor == Double(end+1) && monitor.history.last == monitor.load)
         monitor.onPage = false
+    }
+
+    /// Hold a measurement in flight until the test explicitly delivers it.
+    /// The main actor can now suspend the monitor at a known point in a sample.
+    @MainActor private final class Probe {
+        private(set) var requests = [Bool]()
+        private var reply: CheckedContinuation<SystemLoad, Never>?
+        var pending: Bool { reply != nil }
+
+        func measure(_ withApps: Bool) async -> SystemLoad {
+            precondition(!pending)
+            requests.append(withApps)
+            return await withCheckedContinuation { reply = $0 }
+        }
+
+        func deliver() {
+            guard let reply else { preconditionFailure("Missing monitor request") }
+            self.reply = nil
+            reply.resume(returning: SystemLoad(processor: Double(requests.count)))
+        }
+    }
+
+    static func sharedReadings() {
+        let probe = Probe()
+        let monitor = SystemMonitor(measure:{ await probe.measure($0) },pace:0.01)
+        precondition(monitor.active == nil)
+        monitor.inDock = true
+        monitor.dockInterval = 10
+        precondition(monitor.active?.period == 10)
+        monitor.inMenuBar = true
+        precondition(monitor.active?.period == 3)
+        monitor.onPage = true
+        precondition(monitor.active == .init(period:1.5,includeApps:true))
+        monitor.dockInterval = 1
+        precondition(monitor.active == .init(period:1,includeApps:true))
+        for number in 1...6 {
+            precondition(wait { probe.pending })
+            precondition(probe.requests.count == number && probe.requests.last == true)
+            probe.deliver()
+            precondition(wait { monitor.load?.processor == Double(number) })
+        }
+        precondition(wait { probe.pending })
+        let mark = probe.requests.count
+        let previous = monitor.history
+        for _ in 0..<200 { monitor.inMenuBar = false;monitor.inMenuBar = true }
+        precondition(monitor.active == .init(period:1,includeApps:true))
+        monitor.suspended = true
+        precondition(monitor.active == nil)
+        probe.deliver()
+        wait(0.1)
+        precondition(probe.requests.count == mark && !probe.pending)
+        precondition(monitor.history == previous && monitor.load == previous.last)
+        monitor.dockInterval = 8
+        monitor.onPage = false
+        monitor.inMenuBar = false
+        precondition(monitor.active == nil)
+        monitor.suspended = false
+        precondition(monitor.active == .init(period:8,includeApps:false))
+        precondition(wait { probe.pending })
+        precondition(probe.requests.count == mark+1 && probe.requests.last == false)
+        probe.deliver()
+        precondition(wait { monitor.load?.processor == Double(mark+1) && monitor.history.count == 1 })
+        precondition(wait { probe.pending })
+        let after = probe.requests.count
+        monitor.inDock = false
+        probe.deliver()
+        wait(0.16)
+        precondition(monitor.active == nil && after == probe.requests.count && !probe.pending)
+        precondition(monitor.load?.processor == Double(mark+1) && monitor.history.count == 1)
     }
 
     static func looksAtThisMac() {

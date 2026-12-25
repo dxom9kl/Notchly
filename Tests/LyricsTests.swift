@@ -28,6 +28,13 @@ struct LyricsTests {
         precondition(!plain.isTimed && plain.lines.map(\.text) == ["First", "", "Second"] && plain.index(at: 5) == nil)
         precondition(Lyrics(lrc: "nothing here").lines.isEmpty && Lyrics(lrc: "").lines.isEmpty)
 
+        precondition(lyrics.caption(at:11.499,fallback:"artist") == "artist")
+        precondition(lyrics.caption(at:11.5,fallback:"artist") == lyrics.lines[0].text)
+        precondition(lyrics.caption(at:20,fallback:"artist") == "artist")
+        precondition(lyrics.caption(at:Double.nan,fallback:"artist") == "artist")
+        precondition(plain.caption(at:1,fallback:"artist") == "artist")
+        precondition(Lyrics(lrc:"[offset:inf]\r\n[00:01.0]A\r\n[00:12.0]B").lines.first?.time == 1)
+        precondition(Lyrics(lrc:String(repeating:"[00:01]",count:5000)+"A").lines.count == 3000)
         // Names without what players and channels add.
         func names(_ title: String, _ artist: String, video: Bool = false) -> [String] {
             let song = Song(title: title, artist: artist, isVideo: video).plain

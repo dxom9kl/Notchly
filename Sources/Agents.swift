@@ -1,5 +1,5 @@
 import AppKit
-import SwiftUI
+import Combine
 
 /// The limits of AI agents for the page, and the news about them for the cards.
 @MainActor
@@ -13,6 +13,19 @@ final class Agents: ObservableObject {
     /// Whether Claude Code passes its percentages on.
     @Published private(set) var claudeLinked = false
     @Published private(set) var asking = Set<Agent>()
+    @Published private(set) var storageFailures = Set<Agent>()
+    private var requests:[Agent:(id:UUID,task:Task<Void,Never>)] = [:]
+    private func forget(_ agent:Agent) {
+        requests.removeValue(forKey:agent)?.task.cancel()
+        if asking.contains(agent) { asking.remove(agent) }
+        if usage[agent] != nil { usage[agent] = nil }
+        if failures[agent] != nil { failures[agent] = nil }
+        asked[agent] = nil
+    }
+    deinit {
+        loop?.cancel()
+        for request in requests.values { request.task.cancel() }
+    }
     var announce: (AgentReminder.News) -> Void = { _ in }
     var options = PanelOptions.Agents() {
         didSet {
@@ -22,7 +35,8 @@ final class Agents: ObservableObject {
     var onPage = false { didSet { if onPage != oldValue { restart() } } }
     var inSettings = false { didSet { if inSettings != oldValue { restart() } } }
     /// A live badge only needs local limits. Never ask keyed services for a badge.
-    var inNotch = false { didSet { if inNotch != oldValue && !watched { restart() } } }
+    var hasLiveBadge = false { didSet { if hasLiveBadge != oldValue && !watched { restart() } } }
+    var inDock = false { didSet { if inDock != oldValue { restart() } } }
     private var watched: Bool { onPage || inSettings }
 
     var shown: [Agent] { found.filter { !options.hidden.contains($0.rawValue) } }
@@ -62,11 +76,11 @@ final class Agents: ObservableObject {
     func restart() {
         loop?.cancel()
         loop = nil
-        guard watched || options.cards || inNotch else { return }
+        guard watched || options.cards || hasLiveBadge || inDock else { return }
         loop = Task(priority: .utility) { [weak self] in
             while !Task.isCancelled {
                 await self?.refresh()
-                let delay = self?.watched == true ? 8 : self?.inNotch == true ? 30 : 60
+                let delay = self?.watched == true ? 8 : self?.hasLiveBadge == true || self?.inDock == true ? 30 : 60
                 try? await Task.sleep(for: .seconds(delay), tolerance: .seconds(3))
             }
         }
@@ -76,7 +90,10 @@ final class Agents: ObservableObject {
         let local = await sources.local()
         guard !Task.isCancelled else { return }
         let now = Date(), list = Agent.allCases.filter { $0.needsKey ? sources.has($0) : local.found.contains($0) }
-        if list != found { found = list }
+        if list != found {
+            for agent in found where agent.needsKey && !list.contains(agent) { forget(agent) }
+            found = list
+        }
         if local.linked != claudeLinked { claudeLinked = local.linked }
         for agent in Agent.allCases where !agent.needsKey && usage[agent] != local.usage[agent] { usage[agent] = local.usage[agent] }
         let news = local.found.compactMap { reminder.news($0, local.usage[$0]?.windows ?? [], at: now) }
@@ -89,46 +106,71 @@ final class Agents: ObservableObject {
         if watched { for agent in shown where agent.needsKey && -(asked[agent]?.timeIntervalSinceNow ?? -.infinity) > 120 { ask(agent) } }
     }
 
+    func requestBalance(_ agent:Agent) {
+        guard agent.needsKey,shown.contains(agent) else { return }
+        ask(agent)
+    }
+
     private func ask(_ agent: Agent, _ key: String? = nil) {
         guard !asking.contains(agent) else { return }
         asking.insert(agent)
         asked[agent] = Date()
-        Task { [weak self, sources] in
+        let id = UUID()
+        let task = Task { [weak self, sources] in
             let answer: Result<AgentUsage, AgentService.Failure>
             do {
                 // macOS can ask the user about the Keychain first. The panel must not wait for that.
+                guard !Task.isCancelled else { return }
                 let saved = key == nil ? await Task.detached { sources.key(agent) }.value : key
+                guard !Task.isCancelled else { return }
                 guard let saved else { throw AgentService.Failure.key }
                 answer = .success(try await sources.ask(agent, saved))
             } catch { answer = .failure(error as? AgentService.Failure ?? .offline) }
-            guard let self else { return }
+            guard let self,!Task.isCancelled,requests[agent]?.id == id else { return }
+            requests[agent] = nil
             asking.remove(agent)
             guard found.contains(agent) else { return }
             switch answer {
-            case .success(let new): usage[agent] = new; failures[agent] = nil
+            case .success(let new):
+                guard new.seen >= (usage[agent]?.seen ?? .distantPast) else { return }
+                usage[agent] = new
+                failures[agent] = nil
             case .failure(let failure):
                 failures[agent] = failure
                 // Without a connection the last known balance is better than nothing.
                 if failure == .key { usage[agent] = nil }
             }
         }
+        requests[agent] = (id,task)
     }
 
     /// Saves a pasted key and tries it at once. Without a key the service is forgotten.
     @discardableResult func setKey(_ text: String?, for agent: Agent) -> Bool {
-        guard let text else {
-            _ = sources.save(nil, agent)
+        guard agent.needsKey else { return false }
+        let next = text.flatMap(AgentKeys.cleaned)
+        guard text == nil || next != nil else { return false }
+        guard sources.save(next,agent) else { storageFailures.insert(agent);return false }
+        storageFailures.remove(agent)
+        forget(agent)
+        guard let next else {
             found.removeAll { $0 == agent }
-            usage[agent] = nil
-            failures[agent] = nil
-            asked[agent] = nil
             return true
         }
-        guard let key = AgentKeys.cleaned(text), sources.save(key, agent) else { return false }
         if !found.contains(agent) { found = Agent.allCases.filter { found.contains($0) || $0 == agent } }
-        failures[agent] = nil
-        ask(agent, key)
+        ask(agent,next)
         return true
+    }
+
+    func balanceWarning(_ agent:Agent) -> String? {
+        if storageFailures.contains(agent) {
+            return tr("Не вдалося змінити запис у В’язці ключів.","Unable to change the Keychain entry.","Не удалось изменить запись в Связке ключей.")
+        }
+        switch failures[agent] {
+        case .offline:return tr("Немає з’єднання","Offline","Нет соединения")
+        case .answer:return tr("Немає свіжих даних","No recent data","Нет свежих данных")
+        case .key:return tr("Перевір ключ","Check key","Проверьте ключ")
+        case nil:return nil
+        }
     }
 
     /// Adds Notchly's plugin to Claude, or takes it out again.
@@ -137,57 +179,5 @@ final class Agents: ObservableObject {
         claudeLinked = on
         restart()
         return true
-    }
-}
-
-// MARK: - Words
-
-extension AgentUsage.Window {
-    func left(at now: Date) -> String {
-        let text = SystemLoad.percent(remaining(at: now))
-        return tr("Лишилося \(text)", "\(text) left")
-    }
-
-    /// The length of the limit: "5 годин", "тиждень".
-    var title: String {
-        switch minutes {
-        case AgentUsage.week: return tr("Тиждень", "Week")
-        case 43_200, 44_640: return tr("Місяць", "Month")
-        case 1440: return tr("Доба", "Day")
-        default: break
-        }
-        let hours = minutes / 60
-        guard minutes % 60 == 0 else { return tr("\(minutes) хв", "\(minutes) min") }
-        // Ukrainian counts 1 година, 2–4 години, 5 годин.
-        let word = (11...14).contains(hours % 100) ? "годин" : [1: "година", 2: "години", 3: "години", 4: "години"][hours % 10] ?? "годин"
-        return tr("\(hours) \(word)", hours == 1 ? "1 hour" : "\(hours) hours")
-    }
-
-    /// When the limit starts again, in as few words as possible.
-    func reset(from now: Date) -> String? {
-        guard let resets, resets > now else { return nil }
-        let locale = AppLanguage.current.locale
-        if resets.timeIntervalSince(now) < 20 * 3600 { return resets.formatted(.dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits).locale(locale)) }
-        if resets.timeIntervalSince(now) < 6 * 86_400 {
-            return resets.formatted(.dateTime.weekday(.abbreviated).locale(locale)) + " " + resets.formatted(.dateTime.hour(.twoDigits(amPM: .abbreviated)).minute(.twoDigits).locale(locale))
-        }
-        return resets.formatted(.dateTime.day().month(.abbreviated).locale(locale))
-    }
-}
-
-extension AgentUsage.Money {
-    var text: String { left.formatted(.currency(code: currency).presentation(.narrow).locale(AppLanguage.current.locale)) }
-}
-
-extension AgentUsage {
-    static func color(_ used: Double) -> Color { used >= 0.9 ? obCoral : used >= 0.7 ? obAmber : obLilac }
-
-    /// How long ago the agent said this. Fresh numbers need no remark.
-    func age(at now: Date) -> String? {
-        let minutes = Int(now.timeIntervalSince(seen) / 60)
-        if minutes < 10 { return nil }
-        if minutes < 60 { return tr("\(minutes) хв тому", "\(minutes) min ago") }
-        if minutes < 24 * 60 { return tr("\(minutes / 60) год тому", "\(minutes / 60) h ago") }
-        return seen.formatted(.dateTime.day().month(.abbreviated).locale(AppLanguage.current.locale))
     }
 }

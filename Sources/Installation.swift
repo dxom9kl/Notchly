@@ -27,8 +27,16 @@ struct Installation {
     func install() throws -> URL {
         let files = FileManager.default
         let folder = try writableFolder()
-        // Downloads can be called "Notchly 2.app".
-        let target = folder.appendingPathComponent("Notchly.app", isDirectory: true)
+        // A renamed download must still land in its own release channel.
+        guard let metadata = NSDictionary(contentsOf:app.appendingPathComponent("Contents/Info.plist")),
+              let identifier = metadata["CFBundleIdentifier"] as? String else { throw Problem.damaged }
+        let preview = metadata["NotchlyPreview"] as? Bool == true || identifier == "ua.obriy.notch.preview2"
+        let name = preview ? "Notchly Preview.app":"Notchly.app"
+        let target = folder.appendingPathComponent(name,isDirectory:true)
+        if files.fileExists(atPath:target.path) {
+            let old = NSDictionary(contentsOf:target.appendingPathComponent("Contents/Info.plist"))
+            guard old?["CFBundleIdentifier"] as? String == identifier else { throw Problem.damaged }
+        }
         if let old = Self.build(of: target), let new = Self.build(of: app), old.compare(new, options: .numeric) == .orderedDescending { return target }
 
         let workshop = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: folder, create: true)
@@ -78,5 +86,20 @@ struct Installation {
     private static func removeDownloadMark(from app: URL) {
         let inside = FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
         for item in [app] + inside { removexattr(item.path, "com.apple.quarantine", XATTR_NOFOLLOW) }
+    }
+}
+
+/// A file or studio URL always takes priority. Reopening is also the escape
+/// hatch when a user has switched off the notch and every menu entry point.
+enum AppEntrance:Equatable {
+    case panel,settings,files,background
+    static func route(pending:Bool,reopen:Bool,notch:Bool,dock:Bool,menu:Bool,shortcut:Bool) -> Self {
+        if pending { return .files }
+        if notch { return .panel }
+        if reopen || (!dock && !menu && !shortcut) { return .settings }
+        return .background
+    }
+    static func older(_ other:Date,pid:Int32,than opened:Date,owner:Int32) -> Bool {
+        other < opened || (other == opened && pid < owner)
     }
 }

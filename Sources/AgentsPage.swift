@@ -78,10 +78,31 @@ struct LimitRing: View {
 
 /// The limits of all agents. One or two get big cards with rings, more of them share a list.
 struct AgentsPage: View {
+    @State private var showSessions = false
     @ObservedObject var agents: Agents
     @ObservedObject var hub: Hub
 
     var body: some View {
+        if hub.options.agents.sessionDetails {
+            VStack(spacing:7) {
+                Picker("",selection:$showSessions) {
+                    Text(tr("Ліміти","Limits","Лимиты")).tag(false)
+                    Text(tr("Сесії","Sessions","Сессии")).tag(true)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:252)
+                if showSessions {
+                    ScrollView {
+                        ActiveSessionList(relay:hub.relay,claudeFirst:hub.options.agents.claudeFirst) {
+                            NotificationCenter.default.post(name:.init("NotchlyClose"),object:nil)
+                        }
+                    }
+                } else { limits }
+            }.frame(width:466,height:SectionID.agents.contentHeight)
+                .onAppear { if hub.liveActivity.visible { showSessions = true } }
+        } else {
+            limits.frame(width:466,height:SectionID.agents.contentHeight)
+        }
+    }
+    private var limits:some View {
         // The minute matters for resets and for the age of the numbers.
         TimelineView(.everyMinute) { moment in
             let shown = agents.shown
@@ -103,7 +124,7 @@ struct AgentsPage: View {
                 }
             }
         }
-        .frame(width: 466, height: SectionID.agents.contentHeight)
+        .frame(maxWidth:.infinity,maxHeight:.infinity)
     }
 
     private var empty: some View {
@@ -174,7 +195,7 @@ private struct AgentCard: View {
                             LimitRing(remaining: window.remaining(at: now), still: still)
                             VStack(spacing: 1) {
                                 Text(window.title + " · " + tr("залишок", "left")).font(.system(size: 11.5, weight: .semibold)).minimumScaleFactor(0.78)
-                                Text(window.reset(from: now).map { tr("оновиться \($0)", "resets \($0)") } ?? (window.resets == nil ? " " : tr("оновлено", "reset")))
+                                Text(window.reset(from: now).map { tr("оновиться \($0)","resets \($0)","обновление \($0)") } ?? (window.resets == nil ? " " : tr("оновлено", "reset")))
                                     .font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.58)).minimumScaleFactor(0.85)
                             }.lineLimit(1)
                         }.frame(maxWidth: .infinity).accessibilityElement(children: .combine)
@@ -184,7 +205,7 @@ private struct AgentCard: View {
                 VStack(spacing: 4) {
                     Text(verbatim: money.text).font(.system(size: 34, weight: .semibold, design: .rounded)).monospacedDigit().contentTransition(.numericText(value: money.left))
                         .foregroundStyle(money.left > 0 ? .white : obCoral).lineLimit(1).minimumScaleFactor(0.6)
-                    Text(tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
+                    Text(agents.balanceWarning(agent) ?? tr("на рахунку", "on the account")).font(.system(size: 11.5, weight: .medium)).foregroundStyle(.white.opacity(0.74))
                 }
             } else { nothing }
             Spacer(minLength: 0)
@@ -263,14 +284,14 @@ private struct AgentTile: View {
                             }.frame(height: 5)
                             Text(window.left(at: now)).monospacedDigit().minimumScaleFactor(0.8).frame(width: 76, alignment: .trailing)
                         }
-                        .help(window.reset(from: now).map { tr("Оновиться \($0)", "Resets \($0)") } ?? window.left(at: now))
+                        .help(window.reset(from: now).map { tr("Оновиться \($0)","Resets \($0)","Обновление \($0)") } ?? window.left(at: now))
                         .accessibilityElement(children: .combine)
                     }
                 }.font(.system(size: 10.5, weight: .medium)).lineLimit(1)
             } else if let money = usage?.money {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: money.text).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(money.left > 0 ? .white : obCoral)
-                    Text(tr("на рахунку", "on the account")).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.58))
+                    Text(agents.balanceWarning(agent) ?? tr("на рахунку", "on the account")).font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.58))
                 }.lineLimit(1)
             } else if agent == .claude, !agents.claudeLinked {
                 Text(tr("Під’єднай Claude у налаштуваннях, щоб бачити відсотки.", "Connect Claude in Settings to see the percentages.")).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.62))
@@ -324,14 +345,14 @@ struct AgentNewsCard: View {
     private var title: String {
         let name = news.agent.name
         switch news.kind {
-        case .low: return tr("\(name) · залишилося мало", "\(name) · Low remaining limit")
-        case .out: return tr("\(name) · ліміт вичерпано", "\(name) · Limit reached")
-        case .back: return tr("\(name) · ліміт оновився", "\(name) · Limit reset")
+        case .low: return tr("\(name) · залишилося мало","\(name) · Low remaining limit","\(name) · Скоро закончится лимит")
+        case .out: return tr("\(name) · ліміт вичерпано","\(name) · Limit reached","\(name) · Лимит исчерпан")
+        case .back: return tr("\(name) · ліміт оновився","\(name) · Limit reset","\(name) · Лимит обновлён")
         }
     }
     private var note: String {
         let length = news.window.title
         guard news.kind != .back, let reset = news.window.reset(from: Date()) else { return length }
-        return length + " · " + tr("оновиться \(reset)", "resets \(reset)")
+        return length + " · " + tr("оновиться \(reset)","resets \(reset)","обновление \(reset)")
     }
 }

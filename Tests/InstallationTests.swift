@@ -9,6 +9,20 @@ struct InstallationTests {
 
     static func main() throws {
         defer { try? files.removeItem(at: root) }
+        for flags in 0..<64 {
+            let files = flags & 1 != 0,reopen = flags & 2 != 0,notch = flags & 4 != 0
+            let route = AppEntrance.route(pending:files,reopen:reopen,notch:notch,
+                                          dock:flags & 8 != 0,menu:flags & 16 != 0,shortcut:flags & 32 != 0)
+            if files { precondition(route == .files) }
+            else if notch { precondition(route == .panel) }
+            else if reopen || flags & 56 == 0 { precondition(route == .settings) }
+            else { precondition(route == .background) }
+        }
+        let now = Date()
+        precondition(AppEntrance.older(now,pid:123,than:now,owner:124))
+        precondition(!AppEntrance.older(now,pid:124,than:now,owner:123))
+        precondition(!AppEntrance.older(now+4,pid:122,than:now,owner:123))
+        print("PASS 64 launch and reopen combinations, deterministic simultaneous launch order")
         let applications = try folder("Applications"), own = root.appendingPathComponent("Own", isDirectory: true)
         let target = applications.appendingPathComponent("Notchly.app")
 
@@ -39,6 +53,15 @@ struct InstallationTests {
         precondition(setxattr(marked.appendingPathComponent("Contents/Resources/text.txt").path, "com.apple.FinderInfo", hidden, 32, 0, 0) == 0)
         place = try Installation(app: marked, folders: [applications, own]).install()
         precondition(place.path == target.path && build(target) == "10")
+
+        // Installation from a read-only Preview volume never replaces the
+        // main build, even when the user renamed the download in Finder.
+        let preview = try app("Test/Notchly 2.app",build:"22",preview:true)
+        let alternate = try Installation(app:preview,folders:[applications,own]).install()
+        precondition(alternate.lastPathComponent == "Notchly Preview.app")
+        precondition(build(target) == "10" && build(alternate) == "22")
+        _ = try Installation(app:newer,folders:[applications,own]).install()
+        precondition(build(target) == "10" && build(alternate) == "22")
 
         // A damaged download changes nothing.
         let damaged = try app("Damaged/Notchly.app", build: "11")
@@ -78,11 +101,11 @@ struct InstallationTests {
     }
 
     /// A small signed app with the mark that browsers leave on downloads.
-    private static func app(_ name: String, build: String) throws -> URL {
+    private static func app(_ name: String, build: String, preview:Bool = false) throws -> URL {
         let app = try folder(name), contents = app.appendingPathComponent("Contents")
         for part in ["MacOS", "Resources"] { try files.createDirectory(at: contents.appendingPathComponent(part), withIntermediateDirectories: true) }
         try files.copyItem(atPath: "/usr/bin/true", toPath: contents.appendingPathComponent("MacOS/Notchly").path)
-        let info: NSDictionary = ["CFBundleIdentifier": "test.notchly.installation", "CFBundleExecutable": "Notchly", "CFBundlePackageType": "APPL", "CFBundleVersion": build]
+        let info: NSDictionary = ["CFBundleIdentifier": preview ? "ua.obriy.notch.preview2":"test.notchly.installation", "NotchlyPreview":preview, "CFBundleExecutable": "Notchly", "CFBundlePackageType": "APPL", "CFBundleVersion": build]
         try info.write(to: contents.appendingPathComponent("Info.plist"))
         try "text".write(to: contents.appendingPathComponent("Resources/text.txt"), atomically: true, encoding: .utf8)
         let sign = Process()
