@@ -143,7 +143,7 @@ struct StudioSettings:SettingsPart {
     }
     func percent(_ amount:Binding<Double>,_ limits:ClosedRange<Double> = 0...1) -> some View {
         HStack {
-            Slider(value:amount,in:limits,step:0.01).frame(width:132)
+            Slider(value:amount.steps(of:0.01),in:limits).frame(width:132)
             Text("\(Int((amount.wrappedValue*100).rounded()))%").monospacedDigit().frame(width:42,alignment:.trailing)
         }
     }

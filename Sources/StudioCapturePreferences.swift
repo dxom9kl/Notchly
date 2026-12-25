@@ -106,7 +106,7 @@ extension StudioSettings {
                 divider
                 row(tr("Розмір","Size","Размер")) {
                     let size = number("film.cameraSize",165,80...480)
-                    Slider(value:size,in:80...480,step:5).frame(width:140)
+                    Slider(value:size.steps(of:5),in:80...480).frame(width:140)
                     Text("\(Int(size.wrappedValue)) pt").monospacedDigit()
                 }
                 divider

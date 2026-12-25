@@ -87,6 +87,8 @@ enum DockStatusBadge {
         let value = text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }
         if value == "•" { return value }
+        // Some messengers keep only the last two digits of a number above 999, like “..94”.
+        if value.hasPrefix(".."),value.count > 2,value.dropFirst(2).allSatisfy(\.isNumber) { return "99+" }
         let chars = value.hasSuffix("+") ? value.dropLast():value[...]
         guard !chars.isEmpty,chars.allSatisfy({$0.isNumber}) else { return nil }
         if let count = Int(chars) {

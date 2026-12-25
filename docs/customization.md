@@ -20,6 +20,8 @@ Press an icon and pull it to another place, right in the Dock or in **Workspaces
 
 **Dock → When you point at an icon** decides what happens under the pointer. **Magnify** lets the neighbors grow too, **One icon** leaves them alone, **Wave** lifts the row, and **Off** keeps everything still. The slider below sets how far it goes.
 
+**Icon size** ends where all your icons still fit on that edge, and the number is their real size. When you add more, icons shrink down to 24 points before anything moves into the **…** menu. The line under **Maximum length** says how much of the edge the Dock takes now.
+
 Notchly’s Dock leaves the display while an app is in full screen. Move the pointer to the edge to bring it back. It stays in screenshots and recordings like everything else on the screen. To leave it out, turn on **Studio → Hide Notchly’s Dock**.
 
 > [!WARNING]
@@ -40,9 +42,9 @@ Open **Dock → Contents and behavior → Manage…** in Advanced Settings to ch
 
 [Left edge](zxc-left.png) · [Right edge](zxc-right.png)
 
-In Notchly 2.0.2 or later, choose **Dock → Themes → Immersive themes → ZXC Ghoul**. Kaneki and Shadow Fiend sit at the ends of the bottom Dock or face the icons on a side Dock. The artwork uses spare space around the row. Click targets stay in place.
+Choose **Dock → Themes → Immersive themes → ZXC Ghoul**. Kaneki and Shadow Fiend sit at the ends of the bottom Dock or face the icons on a side Dock. The artwork uses spare space around the row. Click targets stay in place.
 
-This build expands the original 20 tiles with over 100 vector icons, including ChatGPT, TextEdit, Figma and Little Snitch. Notchly draws new icons on graphite with silver and crimson details. When an app has no dedicated drawing, Notchly adapts its own artwork locally. A missing image shows the app’s initial. The mark under the icon still indicates a running app.
+The theme has over 100 icons of its own, including ChatGPT, TextEdit, Figma and Little Snitch. Notchly draws new icons on graphite with silver and crimson details. When an app has no dedicated drawing, Notchly adapts its own artwork locally. A missing image shows the app’s initial. The mark under the icon still indicates a running app.
 
 ![ZXC Ghoul icons on the Vivid Dock with running indicators beneath the icons](zxc-apps.png)
 
@@ -188,7 +190,7 @@ A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/9
 
 ## Popups
 
-Open **Advanced Settings → Live Activities**. In the preview build, each row under **Placement** has a **Top** or **Bottom** choice and a button to try it. Volume and mute share a position, as do display and keyboard brightness. Playback keys, input source, agents and Notchly cards each have their own row.
+Open **Advanced Settings → Live Activities**. Each row under **Placement** has a **Top** or **Bottom** choice and a button to try it. Volume and mute share a position, as do display and keyboard brightness. Playback keys, input source, agents and Notchly cards each have their own row.
 
 Try moving **Input source** to the bottom. The slim card shows the layout name and a globe. Playback keys show the action, while brightness and volume show a level. The bottom cards follow the Dock theme assigned to that screen, including when the Dock is hidden. To compare themes, choose **Vivid** and then **Train** and try the same example.
 
@@ -206,7 +208,7 @@ Glass themes let the Dock show through the GitHub graph and other widget tiles. 
 
 Pick a duration, select an example and click its preview button. This uses the card layout without changing a device setting. An open panel shows its cards below the tabs. While an agent badge is beside the camera, the volume moves below it.
 
-- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. New profiles enable all five indicators. Existing choices are preserved. **Enable all** turns on the five switches and leaves system key handling unchanged.
+- **System indicators** cover volume and mute, display brightness, keyboard light, playback keys and the input source. All five are on at first. If you have changed this page before, your choices stay. **Enable all** turns on the five switches and leaves system key handling unchanged.
 - **Notchly cards** group AirPods, charging, downloads and screenshots. Agent limits follow the **Agents** position.
 
 Handling supported volume and brightness keys requires Accessibility and the **System keys** switch for the current session. Brightness uses optional system interfaces for compatible built-in displays and keyboards. Unsupported devices keep their normal controls. Other apps’ notifications and some macOS overlays may still appear. Download progress depends on the browser reporting it to macOS.

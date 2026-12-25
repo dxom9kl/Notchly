@@ -119,6 +119,8 @@ final class DockStore: ObservableObject {
     private var identifiers = [String:String]()
     private var pending = Set<String>()
     private var fineness = 0
+    /// How fine every picture is. The old ones stay until the new ones are there, otherwise icons would blink while people change their size.
+    private var sides:[String:Int] = [:]
     private var stack: [pid_t] = []
     private var accessoryWindows = Set<pid_t>()
     // Menu bar apps can keep running after the last window closes. Only explicit
@@ -411,11 +413,12 @@ final class DockStore: ObservableObject {
     }
     private func icon(_ path: String, load: Bool, custom: Bool = false) -> NSImage? {
         let side = detail
-        if side != fineness { fineness = side;images.removeAll();pending.removeAll() }
+        if side != fineness { fineness = side;pending.removeAll() }
         if !custom,load,let own = tiles.picture(path,side:side) { return own }
         let key = custom ? "custom:"+path : path
-        if let cached = images[key] { return cached }
-        guard load, pending.insert(key).inserted else { return nil }
+        let cached = images[key]
+        if cached != nil,sides[key] == side { return cached }
+        guard load, pending.insert(key).inserted else { return cached }
         Task { [weak self] in
             let (image,version) = await Task.detached(priority:.utility) {
                 if custom, let image = NSImage(contentsOfFile:path) { return (AppCatalog.drawn(image,side:side),Date?.none) }
@@ -425,10 +428,11 @@ final class DockStore: ObservableObject {
             guard let self,side == fineness,pending.remove(key) != nil else { return }
             if images.count >= 512 { images.removeAll(keepingCapacity:true) }
             images[key] = image
+            sides[key] = side
             if let version { versions[path] = version }
             revision &+= 1
         }
-        return nil
+        return cached
     }
 
     func changeProfile(_ id: UUID?, _ mutate: (inout DockProfile) -> Void) {
@@ -514,6 +518,13 @@ final class DockStore: ObservableObject {
 
     func area(_ screen:NSScreen) -> CGRect {
         DockGeometry.area(display:screen.frame,free:screen.visibleFrame,replacing:options.enabled && options.flag("dock.system"))
+    }
+    /// The row as it is on this display, for the settings.
+    func geometry(on screen:NSScreen,catalog:AppCatalog) -> DockGeometry {
+        let key = screen.dockKey
+        return DockGeometry(area:area(screen),edge:options.locations[key]?.edge ?? options.edge,size:options.size,length:options.length,
+                            zoom:options.magnification,hover:options.hover,
+                            spans:slots(options.profile(on:key),catalog:catalog,allowLoading:false).map(\.width))
     }
 
     /// Displays that show the Dock now stay chosen when people begin to choose them one by one.

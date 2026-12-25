@@ -11,6 +11,10 @@ struct DockGeometry: Equatable {
     let widths: [CGFloat]
     let count: Int
     let missing: Int
+    /// How big the icons can become before the row doesn't fit any longer.
+    let largest: CGFloat
+    /// How much of the edge the Dock takes, on the scale of the longest length that people can choose.
+    let share: CGFloat
     let gap: CGFloat
     let pad: CGFloat
     let amplification: CGFloat
@@ -22,28 +26,44 @@ struct DockGeometry: Equatable {
         guard replacing else { return free }
         return CGRect(x:display.minX,y:display.minY,width:display.width,height:max(1,free.maxY-display.minY))
     }
+    private static let margin: CGFloat = 12, padding: CGFloat = 8, spacing: CGFloat = 4
+
     /// The room that growing icons need beside the row.
     static func reserve(_ limit: CGFloat, size: CGFloat, zoom: CGFloat, hover: DockHover) -> CGFloat {
         min(limit * (hover == .magnify ? 0.26:0.18), size * zoom * hover.stretch)
+    }
+    /// How long the row may be with icons of this size: at rest as long as people allow, and with grown icons it has to stay on the display.
+    static func room(_ side: CGFloat, length: CGFloat, size: CGFloat, zoom: CGFloat, hover: DockHover) -> CGFloat {
+        let whole = max(1, side - margin)
+        return max(1, min(side * length - margin, whole - reserve(whole, size: size, zoom: max(0, min(1, zoom)), hover: hover)))
+    }
+    /// How long the row is with icons of this size.
+    static func row(_ units: [CGFloat], size: CGFloat) -> CGFloat {
+        2 * padding + units.reduce(0) { $0 + max(1, (size * $1).rounded()) } + spacing * CGFloat(max(0, units.count - 1))
     }
 
     init(area: CGRect, edge: DockEdge, size: CGFloat, length: CGFloat, zoom: CGFloat, hover: DockHover = .magnify, spans: [CGFloat]) {
         self.edge = edge
         self.hover = hover
-        let limit = max(1, (edge.vertical ? area.height : area.width) * length - 12)
-        let pad: CGFloat = 8, gap: CGFloat = 4
+        let side = edge.vertical ? area.height : area.width
+        let pad = Self.padding, gap = Self.spacing
         let gain = max(0, min(1,zoom))
-        let reserve = Self.reserve(limit, size: size, zoom: gain, hover: hover)
-        let available = max(1, limit - 2 * pad - reserve)
         let units = spans.map { max(0.12, min($0, 4)) }
-        var fit = min(size, (available - CGFloat(max(0, units.count - 1)) * gap) / max(1,units.reduce(0,+)))
-        fit = max(min(size, 32),fit.rounded(.down))
+        // The room is measured with the icons that are really there. Measured with the wish, it would shrink while people ask for bigger ones.
+        func room(_ size: CGFloat) -> CGFloat { Self.room(side, length: length, size: size, zoom: gain, hover: hover) }
+        let sizes = DockOptions.sizes
+        var largest = sizes.upperBound
+        while largest > sizes.lowerBound, Self.row(units, size: largest) > room(largest) { largest -= 1 }
+        self.largest = largest
+        let fit = min(size, largest).rounded(.down)
+        let limit = room(fit), complete = Self.row(units, size: fit) <= limit
+        let available = max(1, limit - 2 * pad)
         var cursor = pad
         var offsets: [CGFloat] = [], widths: [CGFloat] = []
         for i in units.indices {
             let value = max(1, (fit * units[i]).rounded())
-            let more = i + 1 < units.count ? fit + gap : 0
-            if cursor - pad + value + more > available { break }
+            // The menu needs a place too.
+            if !complete, cursor - pad + value + gap + fit > available { break }
             offsets.append(cursor)
             widths.append(value)
             cursor += value + gap
@@ -64,6 +84,7 @@ struct DockGeometry: Equatable {
         self.pad = pad
         self.amplification = gain
         let total = min(limit,cursor + pad - gap)
+        self.share = min(1,(total + Self.margin)/max(1,side))
         let depth = min(fit + 2*pad, edge.vertical ? area.width : area.height)
         let w = edge.vertical ? depth : total, h = edge.vertical ? total : depth
         let x = edge == .bottom ? area.midX - w/2 : edge == .left ? area.minX + 6 : area.maxX - w - 6

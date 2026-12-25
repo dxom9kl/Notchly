@@ -6,6 +6,7 @@ struct WindowTests {
         precondition(DockStatusBadge.display("0") == nil && DockStatusBadge.display(" 1 ") == "1")
         precondition(DockStatusBadge.display("99+") == "99+" && DockStatusBadge.display("103") == "99+")
         precondition(DockStatusBadge.display("sensitive") == nil && DockStatusBadge.display("•") == "•")
+        precondition(DockStatusBadge.display("..94") == "99+" && DockStatusBadge.display("..") == nil && DockStatusBadge.display("..new") == nil)
         let display = CGRect(x:0,y:0,width:1440,height:900)
         let left = CGRect(x:-1366,y:0,width:1366,height:768)
         precondition(WindowFlightPlan.screen(for:CGRect(x:-650,y:44,width:705,height:300),in:[display,left]) == 1)

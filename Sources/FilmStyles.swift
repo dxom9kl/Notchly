@@ -208,7 +208,7 @@ private struct FilmAutomaticZoom:View {
                 Text(tr("Автоматичний зум","Auto zoom","Автоприближение"))
                 Spacer();Text(String(format:"%.1f×",intensity)).monospacedDigit()
             }
-            Slider(value:$intensity,in:1.2...5,step:0.1)
+            Slider(value:$intensity.steps(of:0.1),in:1.2...5)
             Picker("",selection:$curve) {
                 Text(tr("М’який","Gentle","Мягкий")).tag(FilmEase.gentle)
                 Text(tr("Плавний","Smooth","Плавный")).tag(FilmEase.smooth)
