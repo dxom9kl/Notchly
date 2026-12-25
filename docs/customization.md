@@ -25,6 +25,15 @@ Notchly’s Dock leaves the display while an app is in full screen. Move the poi
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
 
+### Apps running in the background
+
+Right-click a running app’s unpinned icon in Notchly’s Dock.
+
+- **Hide icon in Dock** leaves the app running. To bring the icon back, right-click the Dock and choose the app under **Hidden icons**.
+- **Quit** asks the app to close normally.
+
+Open **Dock → Contents and behavior → Manage…** in Advanced Settings to choose which icons appear or quit individual apps. Notchly remembers your choices. Hiding icons leaves Finder, pinned icons, ⌥Tab and the macOS Dock unchanged.
+
 ### ZXC Ghoul
 
 ![ZXC Ghoul on the bottom Dock](zxc-bottom.png)

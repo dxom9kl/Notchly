@@ -25,6 +25,7 @@ struct DockSettings: SettingsPart {
     @State private var replaceDock = false
     @State private var renaming = false
     @State private var choosingApps = false
+    @State private var managingApps = false
     @StateObject private var listener = KeyListener()
     @State private var name = ""
     @State private var screens = NSScreen.screens
@@ -293,7 +294,17 @@ struct DockSettings: SettingsPart {
     @ViewBuilder private var behaviorControls: some View {
         heading(tr("Вміст та поведінка","Contents and behavior"))
         group {
-            toggle(tr("Запущені програми","Running apps"),$store.options.showRunning)
+            let running = tr("Запущені програми","Running apps")
+            row(running) {
+                Button(tr("Керувати…","Manage…","Управлять…")) { managingApps = true }
+                    .sheet(isPresented:$managingApps) {
+                        DockRunningApps(store:store,catalog:hub.apps)
+                            .onReceive(NSWorkspace.shared.publisher(for:\.runningApplications).receive(on:DispatchQueue.main)) { _ in
+                                store.refreshManagedApps()
+                            }
+                    }
+                Toggle(running,isOn:$store.options.showRunning).labelsHidden().accessibilityLabel(running).controlSize(.small)
+            }
             if store.options.showRunning {
                 divider
                 toggle(tr("Програми рядка меню з відкритим вікном","Menu bar apps with open windows","Приложения строки меню с открытым окном"),

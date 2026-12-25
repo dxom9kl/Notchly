@@ -1218,6 +1218,41 @@ struct DockInterfaceTests {
         print("✓ Native hamster layer, 88 forward and mirrored frames, transparency and alpha hits")
     }
 
+    static func runningAppChecks(_ hub:Hub,owner:DockController) throws {
+        let store = hub.dock
+        let saved = store.options
+        defer { store.options = saved }
+        precondition(!NSRunningApplication.current.dockCanQuit)
+        store.options.setRunningIcon(false,key:"test.mail",name:"Mail")
+        store.options.setRunningIcon(false,key:"test.message",name:"Messenger")
+        let manager = DockRunningApps(store:store,catalog:hub.apps)
+        precondition(manager.items.contains { $0.key == "test.mail" && $0.app == nil })
+        try render(manager,"running-hidden",.init(width:490,height:480))
+        store.options.setRunningIcon(true,key:"test.mail",name:"Mail")
+        precondition(!manager.items.contains { $0.key == "test.mail" })
+        store.reset(.dock)
+        precondition(store.options.hiddenRunningApps.isEmpty)
+
+        // Mix custom tiles with monochrome ones. The last pin has no running mark.
+        var profile = DockProfile(.empty)
+        profile.theme = .spectrum
+        profile.icons = .ghoul
+        profile.synchronizeIcons = false
+        let entries = [("Finder","face.smiling"),("Discord","app.fill"),("Telegram","app.fill"),
+                       ("Notes fixture","note.text"),("Calendar fixture","calendar"),("Mail fixture","envelope.fill")]
+        let slots = entries.map { name,glyph in
+            DockSlot(id:name,role:.item,name:name,glyph:glyph,entry:.app("/Applications/"+name+".app"),
+                     app:name == "Mail fixture" ? nil:NSRunningApplication.current)
+        }
+        let custom = slots.filter { GhoulArt.index(name:$0.name,path:$0.appPath,glyph:$0.glyph) != nil }
+        precondition(custom.count == 3 && slots.filter { $0.app != nil }.count == 5)
+        let layout = DockLayout(screen:"example",area:.init(x:0,y:0,width:980,height:720),edge:.bottom,
+                                profile:profile,slots:slots,options:store.options)
+        let state = DockBarState(layout,owner:owner)
+        state.shown = true
+        try render(DockBarView(state:state,store:store,hub:hub),"running-markers",layout.frame.size)
+    }
+
     static func ghoulChecks(_ hub:Hub,owner:DockController) throws {
         precondition(GhoulArt.portraits.count == 2 && GhoulArt.tiles.count == 20)
         precondition(GhoulArt.index(name:"Alias",path:"/Applications/AyuGram.app",glyph:"app.fill") == 4)
@@ -1278,6 +1313,8 @@ struct DockInterfaceTests {
         let owner = DockController(hub:hub)
         try ghoulChecks(hub,owner:owner)
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "zxc-" { return }
+        try runningAppChecks(hub,owner:owner)
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "running-" { return }
         let profile = store.options.active
         _ = store.slots(profile,catalog:hub.apps)
         turn(0.16)

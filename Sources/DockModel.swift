@@ -406,6 +406,22 @@ struct DockOptions: Codable, Equatable, Sendable {
     static let key = "dock.configuration.v2"
     var enabled = false
     var showRunning = true, showFinder = true, showTrash = true, showAdd = true
+    /// Applies to the automatic row only. Keep names so a rule can be removed after the app quits.
+    var hiddenRunningApps: [String:String] = [:]
+    static func runningKey(identifier:String?,path:String) -> String {
+        if let identifier, !identifier.isEmpty { return identifier }
+        return path
+    }
+
+    func showsRunningApp(_ key:String) -> Bool {
+        showRunning && (key == "com.apple.finder" || hiddenRunningApps[key] == nil)
+    }
+
+    mutating func setRunningIcon(_ visible:Bool,key:String,name:String) {
+        guard !key.isEmpty,key != "com.apple.finder" else { return }
+        hiddenRunningApps[key] = visible ? nil:name
+    }
+
     var hideActive = false, showLabels = true, showBadges = true
     var autoHide = false, hideInFullScreen = true, immediate = false
     var energy = true

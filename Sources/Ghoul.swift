@@ -86,8 +86,6 @@ struct GhoulIcon: View {
                     } else {
                         Image(systemName:glyph).resizable().scaledToFit().foregroundStyle(.white).padding(side*0.21)
                     }
-                    Capsule().fill(DockTheme.ghoul.accent).frame(width:side*0.22,height:max(1,side*0.034))
-                        .offset(y:side*0.38)
                 }
             }
         }.frame(width:side*0.9,height:side*0.9)

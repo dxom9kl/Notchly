@@ -315,6 +315,16 @@ struct DockBaseMenu: View {
             }.pickerStyle(.inline).labelsHidden()
         }
         Divider()
+        if store.options.showRunning, !store.options.hiddenRunningApps.isEmpty {
+            Menu(tr("Приховані значки","Hidden icons","Скрытые значки")) {
+                let hidden = store.options.hiddenRunningApps.sorted { $0.value.localizedStandardCompare($1.value) == .orderedAscending }
+                ForEach(hidden,id:\.key) { item in
+                    Button { store.options.hiddenRunningApps[item.key] = nil } label: {
+                        Label(item.value,systemImage:"eye")
+                    }
+                }
+            }
+        }
         Menu(tr("Робочий простір", "Workspace")) {
             ForEach(store.options.profiles) { p in
                 Button { store.switchTo(p.id,on:screen) } label: {
@@ -331,6 +341,36 @@ struct DockBaseMenu: View {
         Button(tr("Улюбленці…","Pets…","Питомцы…")) { store.options.selected = profile;store.displaySettings(.dockPets) }
         Button(tr("Теми та значки…","Themes & icons…")) { store.options.selected = profile; store.displaySettings(.dockThemes) }
         Button(tr("Налаштувати Dock…","Configure Dock…")) { store.options.selected = profile; store.settings() }
+    }
+}
+
+struct DockRunningActions: View {
+    let store: DockStore
+    let slot: DockSlot
+    let app: NSRunningApplication
+    var close: () -> Void = {}
+
+    var body: some View {
+        if app.dockCanQuit {
+            if slot.role == .running {
+                Button {
+                    close()
+                    store.options.setRunningIcon(false,key:app.dockRunningKey,name:slot.name)
+                } label: {
+                    Label(tr("Сховати значок у Dock","Hide icon in Dock","Скрыть значок в Dock"),systemImage:"eye.slash")
+                }
+            }
+            Button { close(); store.quit(app) } label: {
+                Label(tr("Вийти","Quit"),systemImage:"power")
+            }
+        }
+        if NSEvent.modifierFlags.contains(.option) {
+            Button(app.bundleIdentifier == "com.apple.finder" ? tr("Перезапустити Finder…","Relaunch Finder…","Перезапустить Finder…"):
+                    tr("Завершити примусово…","Force Quit…","Завершить принудительно…"),role:.destructive) {
+                close()
+                store.confirmQuit(app)
+            }
+        }
     }
 }
 
@@ -358,15 +398,8 @@ private struct DockSlotMenu: View {
             }
             Button(tr("Усі вікна","All windows")) { state.owner?.applicationWindows(state,index,app,false) }
             if app.isHidden { Button(tr("Показати", "Show")) { app.unhide(); app.activate() } }
-            else { Button(tr("Сховати", "Hide")) { app.hide() } }
-            if NSEvent.modifierFlags.contains(.option) {
-                Button(app.bundleIdentifier == "com.apple.finder" ? tr("Перезапустити Finder…","Relaunch Finder…","Перезапустить Finder…"):
-                        tr("Завершити примусово…","Force Quit…","Завершить принудительно…"),role:.destructive) {
-                    store.confirmQuit(app)
-                }
-            } else if app.bundleIdentifier != "com.apple.finder" {
-                Button(tr("Вийти","Quit")) { app.terminate() }
-            }
+            else { Button(tr("Сховати вікна","Hide windows","Скрыть окна")) { app.hide() } }
+            DockRunningActions(store:store,slot:slot,app:app)
         }
         if let path = slot.appPath {
             if let browser = slot.entry,let url = browser.url,DockBrowser(app:url) != nil {
