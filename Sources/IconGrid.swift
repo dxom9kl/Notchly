@@ -66,7 +66,7 @@ struct IconGrid:SettingsPart {
         }
     }
     private func source(_ entry:AppCatalog.Entry,_ cells:[DockSlot]) -> NSImage? {
-        apps.icons[entry.id] ?? cells.first { $0.appPath == entry.id }?.image
+        store.tiles.current(entry.id) ?? apps.icons[entry.id] ?? cells.first { $0.appPath == entry.id }?.image
     }
     private var dockCells:[DockSlot] {
         store.slots(profile,catalog:apps,originals:true).filter { $0.appPath != nil }

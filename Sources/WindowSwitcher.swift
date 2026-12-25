@@ -172,7 +172,9 @@ final class WindowSwitcher {
     }
     private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil) -> WindowSelection {
         let rows = WindowSystem.read(apps), rect = WindowSystem.display(screen)
-        let icons = Dictionary(apps.compactMap { app in app.icon.map { (app.processIdentifier,$0) } },uniquingKeysWith:{ first,_ in first })
+        // The same icons as in the Dock, also when an app has another one than its file.
+        let icons = Dictionary(apps.compactMap { app in (app.bundleURL.flatMap { store.tiles.current($0.path) } ?? app.icon).map { (app.processIdentifier,$0) } },
+                               uniquingKeysWith:{ first,_ in first })
         let selection = WindowSelection(prefs.filter.apply(rows,screen:rect,pid:filter),preferences:prefs,icons:icons)
         selection.theme = store.options.profile(on:screen.dockKey).theme
         selection.settings = { [weak self] in self?.end(); self?.store.displaySettings(.windows) }
