@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/banner.gif" width="100%" alt="Notchly. Your notch has a new boss.">
+  <img src="docs/banner.avif" width="100%" alt="Notchly. Your notch has a new boss.">
 </p>
 
 <p align="center">
@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/demo.gif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
+  <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
 ## Notchly 2.0.2
@@ -35,9 +35,7 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-**[ZXC Ghoul](docs/customization.md#zxc-ghoul)** brings 20 custom icons and artwork for all three Dock positions. Choose **Dock → Themes → Immersive themes → ZXC Ghoul**.
-
-![ZXC Ghoul on the bottom Dock](docs/zxc-bottom.png)
+New in 2.0.2 · [ZXC Ghoul, a Dock theme with its own icons and artwork](#custom-dock-themes)
 
 ### Watch the four new demos
 
@@ -46,27 +44,37 @@ These silent clips use sample data. The first three show the Dock. The fourth is
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/demos/v2/dock.gif" width="100%" alt="A five-minute timer opens from its Dock tile and folds back into the panel">
+      <img src="docs/demos/v2/dock.avif" width="100%" alt="The icons of the Dock grow under the pointer. A timer opens from its tile, starts with ten minutes and folds back into the Dock">
       <a href="docs/demos/v2/dock.mp4">Open the timer · MP4</a>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/demos/v2/nova.gif" width="100%" alt="The hamster walks along the Dock, eats an apple and falls asleep">
+      <img src="docs/demos/v2/nova.avif" width="100%" alt="The hamster walks along the Dock, eats an apple, gets a heart and falls asleep">
       <a href="docs/demos/v2/nova.mp4">Meet Nova · MP4</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/demos/v2/indicators.gif" width="100%" alt="Volume and brightness appear at the bottom, followed by a running agent, a question and a completion check">
+      <img src="docs/demos/v2/indicators.avif" width="100%" alt="Volume and brightness appear above the Dock, followed by a running agent, its question and a completion check">
       <a href="docs/demos/v2/indicators.mp4">See the indicators · MP4</a>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/demos/v2/studio.gif" width="100%" alt="An exported sample clip zooms in on the pointer and shows a title">
+      <img src="docs/demos/v2/studio.avif" width="100%" alt="An exported sample recording zooms in on a checklist, shows clicks and a title, and the hamster waves from the camera circle">
       <a href="docs/demos/v2/studio.mp4">Watch a Studio export · MP4</a>
     </td>
   </tr>
 </table>
 
 [More videos](docs/customization.md#video-index)
+
+### Custom Dock themes
+
+<p align="center">
+  <img src="docs/zxc-bottom.png" width="100%" alt="The ZXC Ghoul theme on a bottom Dock: black with crimson light, a character at each end and matching icons">
+</p>
+
+**ZXC Ghoul** is a complete look, not only a background: crimson light around a black Dock, artwork at both ends and 20 icons drawn to match. Apps without a tile of their own turn monochrome. It fits the [bottom](docs/zxc-bottom.png), [left](docs/zxc-left.png) and [right](docs/zxc-right.png) edge, and your clicks land where they did before. Choose it in 2.0.2 or later under **Dock → Themes → Immersive themes**. [How the theme works](docs/customization.md#zxc-ghoul)
+
+Or put together a look of your own in **Workshop**. Start from one of the icon styles, replace single icons with your pictures and export the set as a `.notchlyicons` file to keep or share. Turn off **Match theme** to combine it with any theme. The icons in the Finder stay as they are.
 
 ## Features
 
@@ -75,7 +83,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/screenshots.gif" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn, and the finished picture flies into the notch">
+      <img src="docs/screenshots.avif" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn in the editor, and the picture is copied">
       <p><b>Screenshots</b><br>Press ⇧⌘S and drag an area or click a window. Add arrows, text and numbered steps, hide private details, and the finished picture is on your clipboard.</p>
       <a href="docs/customization.md#screenshots">Take a screenshot</a>
     </td>
@@ -86,76 +94,76 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/demos/agent-questions.mp4"><img src="docs/demos/agent-questions.gif" alt="Hovering over an orange pixel question mark reveals a question from Claude Code. A checkmark appears when the turn finishes."></a>
+      <a href="docs/demos/agent-questions.mp4"><img src="docs/demos/agent-questions.avif" alt="Hovering over an orange pixel question mark reveals a question from Claude Code. A checkmark appears when the turn finishes."></a>
       <p><b>Agents Pro</b><br>Hover over the pixel question mark to see what Codex or Claude Code is asking. Answer in the original app or terminal. See active sessions, remaining limits and a green check when a task finishes.</p>
       <a href="docs/customization.md#agent-questions">Try a question</a> · <a href="docs/demos/agent-questions.mp4">MP4</a> · <a href="docs/demos/activity.mp4">Activity demo</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/demos/drawer.mp4"><img src="docs/demos/drawer.gif" alt="ChatGPT and Little Snitch move into a drawer while two other icons stay in the menu bar."></a>
+      <a href="docs/demos/drawer.mp4"><img src="docs/demos/drawer.avif" alt="Two more apps are hidden in the settings, then the popup shows the hidden icons as a row and as a list."></a>
       <p><b>Menu bar</b><br>Choose which icons stay on the bar in macOS 27. The arrow opens just the hidden ones in a row, a grid or a list.</p>
       <a href="docs/customization.md#menu-bar">Organize icons</a> · <a href="docs/demos/drawer.mp4">MP4</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.gif" alt="Volume, brightness and other cards appear below the camera while both agent indicators stay in view."></a>
+      <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.avif" alt="Volume, brightness and AirPods drop out of the notch as pixels, as a smooth bar and as a ring."></a>
       <p><b>Popups</b><br>Choose one location each for volume, brightness and agent activity. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
       <a href="docs/customization.md#popups">Preview cards</a> · <a href="docs/demos/popups.mp4">MP4</a>
     </td>
     <td width="50%" valign="top">
-      <a href="docs/demos/tabs.mp4"><img src="docs/demos/tabs.gif" alt="Eight tabs become five, Music moves to the second slot, and the tab bar switches from Glass to Pearl to Line."></a>
+      <a href="docs/demos/tabs.mp4"><img src="docs/demos/tabs.avif" alt="The tab bar switches from Glass to Pearl to Line, Files disappears and comes back, and Home changes its place."></a>
       <p><b>Tabs</b><br>Keep one to nine pages, change their order and pick a style. Swipes and keyboard shortcuts follow the same order.</p>
       <a href="docs/customization.md#tabs">Arrange tabs</a> · <a href="docs/demos/tabs.mp4">MP4</a>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/demos/media.mp4"><img src="docs/demos/media.gif" alt="Three wave styles, a pause indicator and separate switches for YouTube and YouTube Music."></a>
+      <a href="docs/demos/media.mp4"><img src="docs/demos/media.avif" alt="Three wave styles beside the camera, a pause symbol and separate switches for Safari, YouTube and YouTube Music."></a>
       <p><b>Playback</b><br>Pick the players and websites that appear beside the camera. The wave changes to a pause symbol when playback stops.</p>
       <a href="docs/customization.md#media">Filter sources</a> · <a href="docs/demos/media.mp4">MP4</a>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/sound.gif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
+      <img src="docs/sound.avif" alt="The volume appears beside the camera, then a list in the player moves the sound from the speakers to AirPods">
       <p><b>Volume and sound</b><br>The volume appears beside the camera while you change it. In the player you move the sound to other speakers or headphones.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/bubble.gif" alt="A dragged file is shaken, a bubble appears, keeps the file and gives it away again">
+      <img src="docs/bubble.avif" alt="A dragged file is shaken, a bubble appears, keeps the file and gives it away again">
       <p><b>A bubble for files</b><br>Shake a file while you drag it and a bubble appears beside the pointer. It floats above your windows and keeps the files until you drag them where they belong.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/agents.gif" alt="Rings for Claude and Codex usage limits">
+      <img src="docs/agents.avif" alt="Rings show how much of the Claude and Codex limits is left">
       <p><b>AI limits</b><br>Check your remaining Claude and Codex allowances and see when they reset. DeepSeek, Kimi, MiniMax and OpenRouter work with an API key.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/music.gif" alt="A song plays beside the camera and the notch opens into a player">
+      <img src="docs/music.avif" alt="A song plays beside the camera, the notch opens into a player and pauses it">
       <p><b>Music</b><br>Spotify, Apple Music and YouTube in Chrome or Safari, with the cover right beside the camera.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/lyrics.gif" alt="The lyrics open beside the player, follow the song and then fill the whole panel">
+      <img src="docs/lyrics.avif" alt="The lyrics open beside the player, follow the song and then fill the whole panel">
       <p><b>Lyrics</b><br>Press the letter L beside the title. The lines follow the song, a click on one jumps there, and they can fill the whole panel.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/monitor.gif" alt="The monitor with the processor, memory and temperature">
+      <img src="docs/monitor.avif" alt="The monitor opens and follows the processor, memory and temperature">
       <p><b>Monitor</b><br>Choose CPU, memory and temperature readings for the menu bar. Switch between numbers, meters and rings.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/downloads.gif" alt="A download counts up beside the camera and drops out as a finished file">
+      <img src="docs/downloads.avif" alt="A download counts up beside the camera and drops out as a finished file">
       <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. The shelf collects finished downloads and skips background transfers identified as iCloud Drive syncs.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/charging.gif" alt="A charger snaps on, the ring fills up and the hamster wakes up">
+      <img src="docs/charging.avif" alt="A charger snaps on, the ring fills up and the hamster wakes up">
       <p><b>Charging</b><br>Connect MagSafe or USB-C, and the hamster shows the charge, the power and the time left.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="docs/airpods.gif" alt="AirPods connect and the notch shows the charge of both buds and the case">
+      <img src="docs/airpods.avif" alt="AirPods connect and the notch shows the charge of both buds and the case">
       <p><b>AirPods</b><br>The hamster puts on headphones when your AirPods connect and tells you when they run low.</p>
     </td>
   </tr>
@@ -174,7 +182,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
 ### Meet the hamster
 
 <p align="center">
-  <a href="docs/demos/live-hamster.mp4"><img src="docs/demos/live-hamster.gif" width="640" alt="The hamster looks around, types, tilts its head, waves, nods along to music and sleeps."></a>
+  <a href="docs/demos/live-hamster.mp4"><img src="docs/demos/live-hamster.avif" width="640" alt="The hamster looks around, types, tilts its head, waves, nods along to music and sleeps."></a>
 </p>
 
 Add **Hamster** to Home and click it for a wave. It types while an agent works and tilts its head when a question arrives. [Choose how it moves](docs/customization.md#live-hamster) · [Watch the six expressions](docs/demos/live-hamster.mp4)
@@ -201,10 +209,10 @@ Per-app hiding requires macOS 27. Earlier systems use a divider. On macOS 27 you
 
 Choose up to five parts for Home from music, apps, AI limits, the monitor, files, the clipboard, a clock and the live hamster. The clock can be a sky that follows the time of day, a dial, the hamster or your own photo. Adjust the size, corners, hover timing and vibration in Advanced Settings. Liquid Glass requires macOS 26 or newer. A black panel works on all supported versions.
 
-Settings follow your Mac’s light or dark appearance. Use the language menu in the sidebar to switch between English and Ukrainian.
+Settings follow your Mac’s light or dark appearance. Use the language menu in the sidebar to switch between English, Ukrainian and Russian.
 
 <p align="center">
-  <a href="docs/demos/settings.mp4"><img src="docs/demos/settings.gif" width="640" alt="Searching for brightness, YouTube and tabs in English and Ukrainian opens the matching settings pages."></a>
+  <a href="docs/demos/settings.mp4"><img src="docs/demos/settings.avif" width="640" alt="A search for brightness opens Live Activities, a search for theme opens the themes, and two of them are tried."></a>
 </p>
 
 ## Trackpad and keyboard
@@ -236,7 +244,7 @@ These work in every app. Change or remove them under **Advanced Settings → Scr
 ## Install
 
 <p align="center">
-  <img src="docs/install.gif" width="640" alt="The hamster is dragged into the Applications folder">
+  <img src="docs/install.avif" width="640" alt="The hamster is dragged into the Applications folder">
 </p>
 
 1. [Download Notchly](https://github.com/dxom9kl/Notchly/releases/latest/download/Notchly.dmg) and open the file.

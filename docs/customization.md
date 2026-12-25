@@ -48,7 +48,7 @@ These are silent recordings and exports with sample data. Select a video to repl
 ## Screenshots
 
 <p align="center">
-  <img src="screenshots.gif" width="640" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn, and the finished picture flies into the notch">
+  <img src="screenshots.avif" width="640" alt="An area is chosen, two private lines are hidden, an arrow and a highlighter are drawn in the editor, and the picture is copied">
 </p>
 
 | Keys | What happens |
@@ -98,7 +98,7 @@ Activity works independently of usage limits. Codex reports limits through its l
 ### Agent questions
 
 <p align="center">
-  <a href="demos/agent-questions.mp4"><img src="demos/agent-questions.gif" width="580" alt="Hover over a pixel question mark to see which menu bar style Claude Code is asking about."></a>
+  <a href="demos/agent-questions.mp4"><img src="demos/agent-questions.avif" width="580" alt="Hover over a pixel question mark to see which menu bar style Claude Code is asking about."></a>
 </p>
 
 Click **Agents → Try a question**. An orange **?** appears on the right of the camera for 15 seconds. Hover over it or click it to open a sample. Move away to close the card.
@@ -177,7 +177,7 @@ A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/9
 
 Open **Advanced Settings → Live Activities**. Placement is independent for volume, brightness and agent activity.
 
-[Watch the nine popup types](demos/popups.mp4)
+[Watch the popups in three styles](demos/popups.mp4)
 
 <p align="center">
   <img src="popup-volume.png" width="416" alt="Volume at 19 percent with both coding agents visible above the meter">
@@ -198,7 +198,7 @@ Opening an online-only file can look like a new download. When macOS identifies 
 
 ## Tabs
 
-[Watch the tab bar shrink from eight pages to five](demos/tabs.mp4)
+[Watch the tab bar change its style, its pages and their order](demos/tabs.mp4)
 
 Right-click the tab bar and open **Visible tabs** to turn individual pages on or off. **Customize tabs** opens the full settings. Keep at least one tab and use the arrows to reorder pages. Swipes and **⌘1** through **⌘9** follow the visible order. The shortcuts work while the panel has focus.
 
@@ -206,7 +206,7 @@ Choose **Glass**, **Pearl** or **Line**. The active label and pin button have se
 
 ## Media
 
-[Watch the three waves and the YouTube filter](demos/media.mp4)
+[Watch the three waves and the switches for websites](demos/media.mp4)
 
 **Media → Music players** lists recognized music apps installed on your Mac, such as Apple Music and Spotify. **Other apps** covers everything else that plays, like VLC, Podcasts or Firefox. The **Apps** tab still holds the full application catalog.
 
@@ -216,6 +216,6 @@ If a site filter is active, Notchly hides browser audio it cannot identify. macO
 
 Choose **Aurora**, **Ribbon** or **Dots**. These animations indicate playback without sampling sound. A pause briefly replaces the wave with a pause symbol. **Compact notch** controls visibility and motion. Reduce Motion keeps the wave still.
 
-Open the player’s output list to switch speakers or headphones. If several apps are playing, you can choose which one to control. [See the output list in an earlier release](sound.gif).
+Open the player’s output list to switch speakers or headphones. If several apps are playing, you can choose which one to control. [See the output list](sound.avif).
 
 [Back to the README](../README.md)
