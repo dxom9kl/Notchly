@@ -18,15 +18,15 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.2
+## Notchly 2.0.3
 
-[Download 2.0.2](https://github.com/dxom9kl/Notchly/releases/download/v2.0.2/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.2) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.3](https://github.com/dxom9kl/Notchly/releases/download/v2.0.3/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.3) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
-- **Dock** can sit at the bottom or on either side, also in the place of the one from macOS. Icons grow the same way, you pull them to another place, and apps that let you choose their icon show it here too. Pick a layout per display, choose from 22 themes and 80 widget variants, and add a pet. Enable **Window switcher** to use ⌥Tab in one of six layouts.
-- **Live Activities → Placement** gives volume, brightness and coding agents one location each. Keep questions at the camera and send volume to the bottom, or choose the reverse.
-- **Studio** opens local images and movies. Annotate a screenshot, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF.
+- **Dock** can sit at the bottom or on either side, also in the place of the one from macOS. Icons grow the same way, you pull them to another place, and apps that let you choose their icon show it here too. Right-click a running app to hide its icon or quit it. Pick a layout per display, choose from 22 themes and 80 widget variants, and add a pet. Enable **Window switcher** to use ⌥Tab in one of six layouts.
+- **Live Activities → Placement** gives volume, brightness, playback, the keyboard layout, coding agents and Notchly’s own cards a place each. Keep questions at the camera and send volume to the bottom, or choose the reverse.
+- **Studio** opens local images and movies. Annotate a screenshot, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF. A new screenshot floats over your desktop with its tools around it.
 
 > [!IMPORTANT]
 > System key handling and hiding the macOS Dock start **off** each time, unless you turn on **Always on** or **Hide it again after a restart**. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
@@ -35,7 +35,7 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-New in 2.0.2 · [ZXC Ghoul, a Dock theme with its own icons and artwork](#custom-dock-themes)
+New in 2.0.3 · [Every activity in its own place](#live-activities-in-the-dock) · [Hide or quit running apps](docs/customization.md#apps-running-in-the-background) · [Over 100 more icons for ZXC Ghoul](#custom-dock-themes)
 
 ### Watch the four new demos
 
@@ -66,7 +66,7 @@ These silent clips use sample data. The first three show the Dock. The fourth is
 
 [More videos](docs/customization.md#video-index)
 
-### Live Activities in the Dock · Preview
+### Live Activities in the Dock
 
 Keep agent questions at the camera and send brightness, playback and keyboard layout changes to the bottom. In **Live Activities → Placement**, each group has its own position and preview button.
 
@@ -82,7 +82,7 @@ Keep agent questions at the camera and send brightness, playback and keyboard la
   <img src="docs/zxc-bottom.png" width="100%" alt="The ZXC Ghoul theme on a bottom Dock: black with crimson light, a character at each end and matching icons">
 </p>
 
-**ZXC Ghoul** pairs a black Dock and crimson lighting with artwork at both ends. This build adds over 100 hand-drawn icons to the original 20 tiles. For other apps, Notchly uses the app’s own icon to create a silver and crimson design. It fits the [bottom](docs/zxc-bottom.png), [left](docs/zxc-left.png) and [right](docs/zxc-right.png) edge, and your clicks land where they did before. Choose it in 2.0.2 or later under **Dock → Themes → Immersive themes**. [How the theme works](docs/customization.md#zxc-ghoul)
+**ZXC Ghoul** pairs a black Dock and crimson lighting with artwork at both ends and over 100 hand-drawn icons. For other apps, Notchly uses the app’s own icon to create a silver and crimson design. It fits the [bottom](docs/zxc-bottom.png), [left](docs/zxc-left.png) and [right](docs/zxc-right.png) edge, and your clicks land where they did before. Choose it under **Dock → Themes → Immersive themes**. [How the theme works](docs/customization.md#zxc-ghoul)
 
 Or put together a look of your own in **Workshop**. Start from one of the icon styles, replace single icons with your pictures and export the set as a `.notchlyicons` file to keep or share. Turn off **Match theme** to combine it with any theme. The icons in the Finder stay as they are.
 
@@ -117,7 +117,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   <tr>
     <td width="50%" valign="top">
       <a href="docs/demos/popups.mp4"><img src="docs/demos/popups.avif" alt="Volume, brightness and AirPods drop out of the notch as pixels, as a smooth bar and as a ring."></a>
-      <p><b>Popups</b><br>Choose one location each for volume, brightness and agent activity. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
+      <p><b>Popups</b><br>Choose where volume, brightness, playback, the keyboard layout and agents appear. Keep the big cards with the hamster, or choose a segmented bar, a smooth bar or a ring below the camera.</p>
       <a href="docs/customization.md#popups">Preview cards</a> · <a href="docs/demos/popups.mp4">MP4</a>
     </td>
     <td width="50%" valign="top">
