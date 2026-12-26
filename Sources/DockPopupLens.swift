@@ -65,6 +65,10 @@ private struct DockLensHost:NSViewRepresentable {
     final class Host:NSHostingView<DockMaterial<Path>> {
         var optics:DockPopupOptics?
         var fallback:(()->Void)?
+        private weak var surface: CALayer?
+        private weak var adjustedFilter: NSObject?
+        private static let height = "inputInnerRefractionHeight"
+        private static let amount = "inputInnerRefractionAmount"
 
         override func hitTest(_ point:NSPoint) -> NSView? { nil }
 
@@ -92,23 +96,47 @@ private struct DockLensHost:NSViewRepresentable {
 
         private func configureLens() -> Bool {
             guard let layer,let optics else { return false }
+            // layout() and viewWillDraw() often visit the same native effect
+            // within one frame. A new backing layer or replacement filter
+            // must still go through the full capability check.
+            if let surface, let adjustedFilter, matchesSize(surface, optics),
+               let filters = surface.filters, filters.count == 1,
+               (filters.first as? NSObject) === adjustedFilter,
+               (adjustedFilter.value(forKey:Self.height) as? NSNumber)?.doubleValue == optics.radius,
+               (adjustedFilter.value(forKey:Self.amount) as? NSNumber)?.doubleValue == optics.amount {
+                var parent:CALayer? = surface
+                while let current = parent {
+                    if current === layer { return true }
+                    parent = current.superlayer
+                }
+            }
+            surface = nil
+            adjustedFilter = nil
             return configure(layer,for:optics)
+        }
+
+        private func matchesSize(_ layer:CALayer,_ optics:DockPopupOptics) -> Bool {
+            abs(layer.bounds.width-optics.circle.width) < 1.5 &&
+            abs(layer.bounds.height-optics.circle.height) < 1.5
         }
 
         // Undocumented Core Animation inputs. Inspect only our own small
         // hosting tree. Never mutate a filter shared with another surface.
         private func configure(_ layer:CALayer,for optics:DockPopupOptics) -> Bool {
-            let height = "inputInnerRefractionHeight"
-            let amount = "inputInnerRefractionAmount"
-            if abs(layer.bounds.width-optics.circle.width) < 1.5,
-               abs(layer.bounds.height-optics.circle.height) < 1.5,
+            let height = Self.height
+            let amount = Self.amount
+            if matchesSize(layer,optics),
                var filters = layer.filters,filters.count == 1,let source = filters.first as? NSObject,
                source.responds(to:NSSelectorFromString("inputKeys")),
                let keys = source.value(forKey:"inputKeys") as? [String],
                keys.contains(height),keys.contains(amount),
                let current = source.value(forKey:height) as? NSNumber,
                let strength = source.value(forKey:amount) as? NSNumber {
-                if current.doubleValue == optics.radius && strength.doubleValue == optics.amount { return true }
+                if current.doubleValue == optics.radius && strength.doubleValue == optics.amount {
+                    surface = layer
+                    adjustedFilter = source
+                    return true
+                }
                 guard let copy = (source as? NSCopying)?.copy(with:nil) as? NSObject,
                       copy !== source else { return false }
                 copy.setValue(optics.radius,forKey:height)
@@ -118,6 +146,8 @@ private struct DockLensHost:NSViewRepresentable {
                 CATransaction.setDisableActions(true)
                 layer.filters = filters
                 CATransaction.commit()
+                surface = layer
+                adjustedFilter = copy
                 return true
             }
             for child in layer.sublayers ?? [] where configure(child,for:optics) { return true }

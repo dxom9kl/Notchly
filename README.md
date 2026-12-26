@@ -149,7 +149,7 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   <tr>
     <td width="50%" valign="top">
       <img src="docs/bubble.avif" alt="A dragged file is shaken, a bubble appears, keeps the file and gives it away again">
-      <p><b>A bubble for files</b><br>Shake a file while you drag it and a bubble appears beside the pointer. It floats above your windows and keeps the files until you drag them where they belong.</p>
+      <p><b>A bubble for files</b><br>Shake a file while dragging it to collect it in a floating bubble. Choose a messenger, set names for sharing or make a temporary ZIP without leaving the bubble.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/agents.avif" alt="Rings show how much of the Claude and Codex limits is left">
@@ -169,11 +169,11 @@ The short demos use sample data. Open an MP4 to pause or replay a step.
   <tr>
     <td width="50%" valign="top">
       <img src="docs/monitor.avif" alt="The monitor opens and follows the processor, memory and temperature">
-      <p><b>Monitor</b><br>Choose CPU, memory and temperature readings for the menu bar. Switch between numbers, meters and rings.</p>
+      <p><b>Monitor</b><br>Choose CPU, memory and temperature readings for the menu bar. Click the CPU tile marked <b>Pro</b> to see the top five apps by CPU or memory and live upload and download graphs.</p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/downloads.avif" alt="A download counts up beside the camera and drops out as a finished file">
-      <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. The shelf collects finished downloads and skips background transfers identified as iCloud Drive syncs.</p>
+      <p><b>Files and downloads</b><br>Drop files onto the notch or paste them, then drag them into another app or send them with AirDrop. Click the sparkles to open Smart Shelf. Search by name or extension, filter by file type and pin files so they stay in reach as new downloads arrive.</p>
     </td>
   </tr>
   <tr>
@@ -215,6 +215,13 @@ Add **Hamster** to Home and click it for a wave. It types while an agent works a
 | The record appears when the player has neither cover art nor an app icon. | The folder appears when the shelf is empty and no downloads are in progress. |
 
 </details>
+
+## Share files from the bubble
+
+1. Shake a file as you drag it. Drop more files onto the bubble, then click it to see the list. Check individual files to send a selection. With nothing checked, the whole list is selected.
+2. **Rename** changes the names used for sharing. Type a single name or use the name, number and date buttons for a batch. Review the preview and press Return to apply or Esc to cancel. The originals keep their names.
+3. **ZIP** asks for a name inside the bubble. The new archive includes the chosen names and is selected on its own. Click a messenger or drag the selection into a chat. Some apps ask you to choose a chat and paste or drag the files yourself.
+4. Collapsing the bubble keeps the archive. Closing it removes the archive and any temporary copies made for sharing. Finish the transfer first. To keep a copy, choose a destination under **Folders** or move it to **Files** before closing.
 
 ## Make it yours
 

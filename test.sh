@@ -57,16 +57,22 @@ run DockTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel
 run DockCarryTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift Sources/DockCarry.swift
 run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
 run MonitorTests Sources/SystemMonitor.swift
+run SmartShelfTests Sources/SmartShelf.swift
+run ShelfActionsTests Sources/ShelfActions.swift Sources/StudioCommit.swift
+run BubbleWorkspaceTests Sources/BubbleWorkspace.swift Sources/TransferCopies.swift Sources/StudioCommit.swift Sources/ShelfActions.swift
+run TransferCopiesTests Sources/TransferCopies.swift Sources/StudioCommit.swift
+run TransferImagesTests Sources/StudioCommit.swift Sources/TransferImages.swift
+run BubbleRoutesTests Sources/BubbleRoutes.swift
 run PowerTests Sources/Power.swift
 run DownloadsTests Sources/Downloads.swift
 run NotchHoverTests Sources/NotchHover.swift
 run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
 run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift Sources/MenuVisibility.swift Sources/MenuStatusOwners.swift Sources/MenuMicrophone.swift Sources/Language.swift
-run AgentsTests Sources/AgentUsage.swift Sources/AgentSources.swift
-run AgentActivityTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
-run AgentQuestionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
-run LiveHamsterTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/LiveHamster.swift
+run AgentsTests Sources/AgentUsage.swift Sources/AgentFileIndex.swift Sources/AgentSources.swift
+run AgentActivityTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentActivityMonitor.swift
+run AgentQuestionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentActivityMonitor.swift
+run LiveHamsterTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/LiveHamster.swift Sources/AgentPixels.swift
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
 run AccessibilityTests Sources/AccessibilityApp.swift
@@ -79,7 +85,7 @@ run SwipeTests Sources/Swipe.swift
 run WindowTests Sources/Language.swift Sources/WindowModel.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/WindowFlightPlan.swift
 run WidgetTimeTests Sources/Language.swift Sources/WidgetTime.swift
 run PublicDataTests Sources/WidgetPublicData.swift
-run AgentTotalsTests Sources/AgentTotals.swift
+run AgentTotalsTests Sources/AgentFileIndex.swift Sources/AgentTotals.swift
 if [[ "$only" == "  " || "$only" == *" StudioTests "* ]]; then
     bash scripts/webp.sh "$BUILD" "$(uname -m)"
     webp="$BUILD/libwebp-1.6.0/$(uname -m)"
@@ -113,7 +119,7 @@ run TrashTests Sources/TrashWatch.swift
 run InputSafetyTests Sources/InputSafety.swift
 run InputPortTests Sources/InputSafety.swift
 run CommandTabTests Sources/InputSafety.swift Sources/CommandTab.swift
-run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentActivityMonitor.swift
+run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentActivityMonitor.swift
 run QuotaChoiceTests Sources/AgentUsage.swift
 run AgentHookTests Sources/AgentHook.swift
 run MixerTests -I Sources/Realtime Sources/MixerPlan.swift Sources/MixerHardware.swift Sources/MixerEngine.swift Sources/OutputDevices.swift
@@ -124,6 +130,6 @@ run VoiceLibraryTests Sources/VoiceLibrary.swift
 run DockUtilitiesTests Sources/DockUtilities.swift
 run ClockPulseTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/ClockPulse.swift
 run DockSceneTests Sources/DockSceneMotion.swift
-run AgentBalanceTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/AgentUsage.swift Sources/AgentSources.swift Sources/Agents.swift Sources/UpdateOffers.swift
+run AgentBalanceTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/AgentUsage.swift Sources/AgentFileIndex.swift Sources/AgentSources.swift Sources/Agents.swift Sources/UpdateOffers.swift
 while (( first < next )); do finish_test; done
 if [[ -n "$terminal_pid" ]]; then wait "$terminal_pid"; fi

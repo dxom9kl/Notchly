@@ -72,3 +72,14 @@ struct DockPresence {
         }
     }
 }
+
+/// One probe at 240 ms and its 600 ms follow-up cover a burst of clicks.
+/// Space, display and activation changes always restart the transition checks.
+struct DockDisplayProbe {
+    private var started:TimeInterval?
+    mutating func begin(at now:TimeInterval,click:Bool) -> Bool {
+        if click,let started,now >= started,now-started < 0.8 { return false }
+        started = now
+        return true
+    }
+}

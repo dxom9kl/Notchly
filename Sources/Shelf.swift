@@ -12,12 +12,13 @@ private func shelfHold(_ held: Bool) {
 @MainActor
 final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     private static let key = "Obriy.shelf.paths", downloadsKey = "panel.shelf.downloads"
+    private static let pinKey = "panel.shelf.pins"
     private static let downloadLimit = 6
     private static let pastedFolder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent(Bundle.main.object(forInfoDictionaryKey:"NotchlyPreview") as? Bool == true ? "Notchly Preview/Pasted":"Notchly/Pasted", isDirectory:true)
     @Published private(set) var items: [URL] = []
     @Published private(set) var selected: Set<URL> = []
-    @Published fileprivate private(set) var notice: (uk: String, en: String)?
+    @Published private(set) var notice: (uk: String, en: String)?
     @Published fileprivate private(set) var refresh = 0
     /// Paths of the downloads that came here by themselves, the newest first.
     private var downloads:[String]
@@ -25,9 +26,48 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     private var anchor: URL?
     private var dismissal: Task<Void, Never>?
     private var service: NSSharingService?
+    private var pendingPastes = 0
+    @Published private(set) var pinned = Set<String>()
+    @Published private(set) var visible: [URL] = []
+    @Published var searchRequested = false
+    @Published var filter = SmartShelf() {
+        didSet { if filter != oldValue { updateVisible() } }
+    }
+    @Published private(set) var archiving = false
+    private var archiveTask: Task<Void,Never>?
+
+    func clearFilter() {
+        if searchRequested { searchRequested = false }
+        if filter != SmartShelf() { filter = SmartShelf() }
+    }
+
+    private func updateVisible() {
+        visible = filter.visible(items, pinned:pinned, downloads:Set(downloads))
+        selected.formIntersection(visible)
+        if let anchor, !visible.contains(anchor) { self.anchor = nil }
+    }
+
+    /// The Dock has an independent filter but always shares the same pins and files.
+    func ordered(_ group: SmartShelf.Group) -> [URL] {
+        if filter.group == group && filter.query.isEmpty { return visible }
+        return SmartShelf(group:group).visible(items, pinned:pinned, downloads:Set(downloads))
+    }
+
+    func isPinned(_ url:URL) -> Bool { pinned.contains(url.path) }
+
+    func togglePins(_ urls:Set<URL>) {
+        let paths = Set(items.filter(urls.contains).map(\.path))
+        guard !paths.isEmpty else { return }
+        if paths.isSubset(of:pinned) {
+            pinned.subtract(paths)
+            // Keep explicitly unpinned downloads as manual shelf items.
+            downloads.removeAll(where:paths.contains)
+        } else { pinned.formUnion(paths) }
+        save()
+    }
 
     var count: Int { items.count }
-    fileprivate var selection: [URL] { items.filter(selected.contains) }
+    fileprivate var selection: [URL] { visible.filter(selected.contains) }
 
     init(defaults:UserDefaults = .standard) {
         self.defaults = defaults
@@ -38,11 +78,16 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         items = paths.filter { $0.hasPrefix("/") }.map {
             URL(fileURLWithPath: $0, isDirectory: $0.hasSuffix("/"))
         }.filter { seen.insert($0.path).inserted }
-        if let first = items.first { selected = [first] }
+        pinned = Set(defaults.stringArray(forKey: Self.pinKey) ?? []).intersection(seen)
+        updateVisible()
+        if let first = visible.first { selected = [first] }
     }
 
     private func save() {
         let paths = items.map { $0.hasDirectoryPath && $0.path != "/" ? $0.path + "/" : $0.path }
+        pinned.formIntersection(items.map(\.path))
+        updateVisible()
+        defaults.set(pinned.sorted(), forKey: Self.pinKey)
         defaults.set(paths, forKey: Self.key)
         defaults.set(downloads, forKey: Self.downloadsKey)
     }
@@ -53,6 +98,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
             URL(fileURLWithPath: $0.path, isDirectory: $0.hasDirectoryPath)
         }.filter { seen.insert($0.path).inserted }
         guard !incoming.isEmpty else { return }
+        clearFilter()
         items = incoming + items.filter { !seen.contains($0.path) }
         // What the user adds stays until the user removes it.
         downloads.removeAll(where: seen.contains)
@@ -82,9 +128,9 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     func add(download url: URL) {
         guard downloads.contains(url.path) || !items.contains(where: { $0.path == url.path }) else { return }
         downloads = [url.path] + downloads.filter { $0 != url.path }
-        let old = Set(downloads.dropFirst(Self.downloadLimit) + [url.path])
-        downloads = Array(downloads.prefix(Self.downloadLimit))
-        items = [url] + items.filter { !old.contains($0.path) }
+        let old = Set(downloads.filter { !pinned.contains($0) }.dropFirst(Self.downloadLimit))
+        downloads.removeAll(where:old.contains)
+        items = [url] + items.filter { $0.path != url.path && !old.contains($0.path) }
         selected.formIntersection(items)
         refresh += 1
         save()
@@ -93,9 +139,25 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     /// Adds copied files. A copied picture becomes a file first.
     func paste(from board: NSPasteboard = .general) {
         if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
-            add(urls)
+            guard pendingPastes > 0 else { return add(urls) }
+            pendingPastes += 1
+            ClipboardImage.afterPending { [weak self] in
+                guard let self else { return }
+                pendingPastes -= 1
+                add(urls)
+            }
         } else if let picture = Clipboard.picture(on: board) {
-            if let url = Self.save(picture) { add([url]) } else { message("Не вдалося зберегти зображення", "Couldn’t save the picture") }
+            let folder = Self.pastedFolder, name = tr("Зображення","Picture"), date = Date()
+            pendingPastes += 1
+            picture.process({ bytes in
+                let stem = StudioNaming.base(StudioNaming.photo,name:name,date:date)
+                // Two pastes in the same second must never replace the first file.
+                return try? StudioNaming.write(bytes,folder:folder,stem:stem,ext:"png")
+            }) { [weak self] url in
+                guard let self else { return }
+                pendingPastes -= 1
+                if let url { add([url]) } else { message("Не вдалося зберегти зображення", "Couldn’t save the picture") }
+            }
         } else if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny {
             message("Дозволь доступ до буфера в Системних параметрах", "Allow access to the clipboard in System Settings")
         } else {
@@ -103,22 +165,10 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         }
     }
 
-    private static func save(_ picture: Data) -> URL? {
-        let format = DateFormatter()
-        format.locale = Locale(identifier: "en_US_POSIX")
-        format.dateFormat = "yyyy-MM-dd HH.mm.ss"
-        let url = pastedFolder.appendingPathComponent("\(tr("Зображення", "Picture")) \(format.string(from: Date())).png")
-        do {
-            try FileManager.default.createDirectory(at: pastedFolder, withIntermediateDirectories: true)
-            try picture.write(to: url, options: .atomic)
-            return url
-        } catch { return nil }
-    }
-
-    fileprivate func select(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
-        if modifiers.contains(.shift), let anchor,
-           let a = items.firstIndex(of: anchor), let b = items.firstIndex(of: url) {
-            selected = Set(items[min(a,b)...max(a,b)])
+    func select(_ url: URL, modifiers: NSEvent.ModifierFlags = []) {
+        guard visible.contains(url) else { return }
+        if modifiers.contains(.shift) {
+            selected = SmartShelf.range(in:visible, anchor:anchor, end:url)
         } else {
             anchor = url
             if modifiers.contains(.command) {
@@ -129,9 +179,9 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         }
     }
 
-    fileprivate func toggleAll() {
-        selected = selected.count == count ? [] : Set(items)
-        anchor = items.first
+    func toggleAll() {
+        selected = selected.count == visible.count ? [] : Set(visible)
+        anchor = visible.first
     }
 
     func removeReference(_ url:URL) { removeReferences([url]) }
@@ -152,7 +202,7 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         }
     }
 
-    fileprivate func removeSelected() {
+    func removeSelected() {
         trashPasted(selected)
         downloads.removeAll { path in selected.contains { $0.path == path } }
         items.removeAll(where: selected.contains)
@@ -176,12 +226,63 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
     }
 
     private func message(_ uk: String, _ en: String) {
+        success = false
         dismissal?.cancel()
         notice = (uk, en)
         dismissal = Task { [weak self] in
             try? await Task.sleep(for: .seconds(3))
             if !Task.isCancelled { self?.notice = nil }
         }
+    }
+
+    func copyPaths(_ choice:Set<URL>) {
+        let urls = items.filter(choice.contains)
+        guard !urls.isEmpty else { return }
+        showResult(ShelfActions.copyPaths(urls),
+                   tr("Шляхи скопійовано", "Paths copied", "Пути скопированы"),
+                   tr("Не вдалося скопіювати шляхи", "Couldn’t copy paths", "Не удалось скопировать пути"))
+    }
+
+    func archive(_ choice:Set<URL>) {
+        if let archiveTask { archiveTask.cancel(); return }
+        let urls = items.filter(choice.contains)
+        guard !urls.isEmpty else { return }
+        let dialog = NSOpenPanel()
+        dialog.canChooseDirectories = true
+        dialog.canChooseFiles = false
+        dialog.canCreateDirectories = true
+        dialog.title = tr("Куди зберегти архів?", "Where should the archive go?", "Куда сохранить архив?")
+        dialog.prompt = tr("Створити ZIP", "Create ZIP", "Создать ZIP")
+        shelfHold(true)
+        defer { shelfHold(false) }
+        NSApp.activate(ignoringOtherApps: true)
+        guard dialog.runModal() == .OK, let folder = dialog.url else { return }
+        archiving = true
+        archiveTask = Task { [weak self] in
+            defer { self?.archiving = false; self?.archiveTask = nil }
+            do {
+                let url = try await ShelfActions.archive(urls, in:folder)
+                // A long archive can finish after the user moved to a new selection.
+                guard let self else { return }
+                if selected == choice && filter == SmartShelf() { add([url]) }
+                else {
+                    downloads.removeAll { $0 == url.path }
+                    items = [url] + items.filter { $0.path != url.path }
+                    save()
+                }
+                showResult(true,tr("ZIP на полиці", "ZIP added to shelf", "ZIP на полке"),"")
+            } catch is CancellationError { return }
+            catch {
+                self?.showResult(false,"",tr("Не вдалося створити ZIP", "Couldn’t create ZIP", "Не удалось создать ZIP"))
+            }
+        }
+    }
+
+    @Published private(set) var success = false
+    private func showResult(_ ok:Bool, _ done:String, _ failure:String) {
+        let label = ok ? done:failure
+        message(label,label)
+        success = ok
     }
 
     fileprivate func checkedSelection() -> [URL] {
@@ -246,22 +347,33 @@ struct ShelfPage: View {
     @ObservedObject var shelf: Shelf
     @ObservedObject var downloads: Downloads
     let keys: KeyPilot
+    let smart: Bool
+    let toggle: () -> Void
+    static let smartHeight: CGFloat = 220
 
     var body: some View {
-        Group {
+        let transfers = shelf.filter.showsTransfers ? downloads.items : []
+        VStack(spacing: 6) {
+            if smart { SmartShelfBar(shelf:shelf, toggle:toggle) }
             if shelf.items.isEmpty && downloads.items.isEmpty {
-                empty
+                empty.frame(maxHeight:.infinity)
             } else {
-                VStack(spacing: 6) {
-                    toolbar
-                    let names = downloads.items.map { "download:\($0.id)" } + shelf.items.map { "file:" + $0.path }
-                    KeyScroll(keys: keys, grid: KeyGrid(ids: names, columns: 2), top: shelf.items.first.map { "file:" + $0.path }) {
+                toolbar
+                if shelf.visible.isEmpty && transfers.isEmpty {
+                    VStack(spacing: 8) {
+                        Text(tr("Нічого не знайдено", "No matching files", "Ничего не найдено")).foregroundStyle(.secondary)
+                        Button(tr("Скинути фільтри","Clear filters","Сбросить фильтры")) { shelf.clearFilter() }
+                            .foregroundStyle(shelfTint).keySpot("files.clear") { shelf.clearFilter() }
+                    }.font(.system(size: 12, weight: .medium)).frame(maxHeight:.infinity)
+                } else {
+                    let names = transfers.map { "download:\($0.id)" } + shelf.visible.map { "file:" + $0.path }
+                    KeyScroll(keys: keys, grid: KeyGrid(ids: names, columns: 2), top: shelf.visible.first.map { "file:" + $0.path }) {
                         LazyVGrid(columns: [.init(.flexible(), spacing: 8), .init(.flexible())], spacing: 4) {
-                            ForEach(downloads.items) { item in
+                            ForEach(transfers) { item in
                                 DownloadCell(item: item) { downloads.cancel(item) }
                                     .keySpot("download:\(item.id)", round: 11, drop: { downloads.cancel(item) }) {}.id("download:\(item.id)")
                             }
-                            ForEach(shelf.items, id: \.self) { url in
+                            ForEach(shelf.visible, id: \.self) { url in
                                 ShelfCell(shelf: shelf, url: url)
                                     .keySpot("file:" + url.path, round: 11, mark: { shelf.select(url, modifiers: .command) }, drop: { shelf.select(url); shelf.removeSelected() }) { shelf.select(url); shelf.open() }
                                     .id("file:" + url.path)
@@ -271,13 +383,13 @@ struct ShelfPage: View {
                 }
             }
         }
-        .frame(width: 466, height: SectionID.shelf.contentHeight)
+        .frame(width: 466, height: smart ? Self.smartHeight : SectionID.shelf.contentHeight)
         .buttonStyle(ShelfButton())
         .foregroundStyle(.white)
         .overlay(alignment: .bottom) {
             if let text = shelf.notice {
-                Label(tr(text.uk, text.en), systemImage: "exclamationmark.triangle.fill")
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.orange)
+                Label(tr(text.uk, text.en), systemImage: shelf.success ? "checkmark.circle.fill":"exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(shelf.success ? obGreen : .orange)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.black.opacity(0.94), in: Capsule())
                     .padding(.bottom, 6).allowsHitTesting(false)
@@ -310,26 +422,38 @@ struct ShelfPage: View {
                             .tile(in: Capsule())
                             .contentShape(Capsule())
                     }.help(pasteHint).keySpot("files.paste", round: 15) { shelf.paste() }
+                    if !smart { smartButton }
                 }.padding(.top, 3)
             }
         }
     }
 
+    private var smartButton: some View {
+        Button(action:toggle) {
+            Image(systemName:"sparkles").font(.system(size:14,weight:.semibold))
+                .foregroundStyle(shelfTint).frame(width:30,height:30)
+                .background(shelfTint.opacity(0.14),in:Circle()).contentShape(Circle())
+        }
+        .help("Smart Shelf").accessibilityLabel("Smart Shelf")
+        .keySpot("files.smart",round:15,act:toggle)
+    }
+
     private var toolbar: some View {
-        let all = shelf.count > 0 && shelf.selected.count == shelf.count
+        let all = !shelf.visible.isEmpty && shelf.selected.count == shelf.visible.count
         return HStack(spacing: 6) {
+            if !smart { smartButton }
             Button(action: shelf.toggleAll) {
                 HStack(spacing: 7) {
                     Image(systemName: all ? "checkmark.circle.fill" : "circle")
                         .foregroundStyle(shelfTint).font(.system(size: 16))
                     Text(shelf.selected.isEmpty ? tr("Вибрати всі", "Select all") :
-                            tr("Вибрано \(shelf.selected.count) з \(shelf.count)", "\(shelf.selected.count) of \(shelf.count) selected", "Выбрано \(shelf.selected.count) из \(shelf.count)"))
+                            tr("\(shelf.selected.count) з \(shelf.visible.count)", "\(shelf.selected.count) of \(shelf.visible.count)", "\(shelf.selected.count) из \(shelf.visible.count)"))
                         .font(.system(size: 12.5, weight: .medium)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.9)
                 }.padding(.horizontal, 5).frame(height: 30).contentShape(Rectangle())
             }.help(all ? tr("Зняти вибір", "Deselect all") : tr("Вибрати всі файли", "Select all files"))
                 .keySpot("files.all", round: 15, act: shelf.toggleAll)
-                .disabled(shelf.count == 0).opacity(shelf.count == 0 ? 0.42 : 1)
+                .disabled(shelf.visible.isEmpty).opacity(shelf.visible.isEmpty ? 0.42 : 1)
             Spacer(minLength: 0)
             Group {
                 Button(action: shelf.reveal) { tool("magnifyingglass") }.keySpot("files.reveal", round: 15, act: shelf.reveal)
@@ -453,6 +577,9 @@ private struct ShelfCell: View {
                     .font(.system(size: 11)).foregroundStyle(missing ? Color.orange : .white.opacity(0.56))
             }.lineLimit(1).truncationMode(.middle)
             Spacer(minLength: 0)
+            if shelf.isPinned(url) {
+                Image(systemName: "pin.fill").font(.system(size: 10)).foregroundStyle(shelfTint)
+            }
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: 16)).foregroundStyle(selected ? shelfTint : .white.opacity(hovered ? 0.8 : 0.25))
         }
@@ -561,6 +688,9 @@ private final class ShelfDragView: NSView, NSDraggingSource {
         if shelf.selected.count == 1 { add(tr("Відкрити", "Open"), #selector(openOriginal)) }
         add(tr("Показати у Finder", "Show in Finder"), #selector(revealOriginals))
         add(tr("Надіслати через AirDrop", "Send via AirDrop"), #selector(shareFiles))
+        add(shelf.selected.allSatisfy(shelf.isPinned) ? tr("Відкріпити", "Unpin", "Открепить") : tr("Закріпити", "Pin", "Закрепить"), #selector(pinSelection))
+        add(tr("Копіювати шляхи", "Copy paths", "Скопировать пути"), #selector(copySelectionPaths))
+        add(shelf.archiving ? tr("Скасувати ZIP","Cancel ZIP","Отменить ZIP") : tr("Створити ZIP…","Create ZIP…","Создать ZIP…"), #selector(archiveSelection))
         let sharePicker = NSSharingServicePicker(items: shelf.selection)
         let shareItem = sharePicker.standardShareMenuItem
         shareItem.title = tr("Поділитися…", "Share…")
@@ -572,6 +702,9 @@ private final class ShelfDragView: NSView, NSDraggingSource {
         withExtendedLifetime(sharePicker) { NSMenu.popUpContextMenu(menu, with: event, for: self) }
     }
 
+    @objc private func pinSelection() { if let shelf { shelf.togglePins(shelf.selected) } }
+    @objc private func copySelectionPaths() { if let shelf { shelf.copyPaths(shelf.selected) } }
+    @objc private func archiveSelection() { if let shelf { shelf.archive(shelf.selected) } }
     @objc private func openOriginal() { shelf?.open() }
     @objc private func revealOriginals() { shelf?.reveal() }
     @objc private func shareFiles() { shelf?.airDrop() }

@@ -149,8 +149,8 @@ actor DockRefraction {
     private let device:MTLDevice?
     private var pipeline:MTLComputePipelineState?
     private var queue:MTLCommandQueue?
-    private let cache = NSCache<NSString,CGImage>()
-    private let flyouts = NSCache<NSString,CGImage>()
+    private let cache = NSCache<NSObject,CGImage>()
+    private let flyouts = NSCache<NSObject,CGImage>()
     private var source: (URL,Date,CGImage)?
     init() {
         device = MTLCreateSystemDefaultDevice()
@@ -174,9 +174,46 @@ actor DockRefraction {
         let width = Int((region.width*scale).rounded()), height = Int((region.height*scale).rounded())
         guard width > 0,height > 0,width <= 10000,height <= 10000,width*height <= 3000000 else { return nil }
         let rimOnly = !underlay.sample && (underlay.join != nil || underlay.file == nil)
-        let time = (rimOnly ? nil:underlay.file).flatMap { try? $0.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate } ?? .distantPast
-        let key = "\(theme.id) \(underlay) \(dark) \(time.timeIntervalSinceReferenceDate) \(corner)" as NSString
-        let flyout = underlay.sample ? nil:underlay.join
+        let thickness = Float(min(region.width,region.height))
+        let unit = min(1,thickness/72)
+        let edge = max(4,min(m.rim*unit,thickness/2.1))
+        var args:[SIMD4<Float>] = [
+            SIMD4(Float(width),Float(height),Float(corner*scale),Float(scale)),
+            SIMD4(edge*Float(scale),m.edge,m.exponent,m.split),
+            SIMD4(0,m.saturation,m.contrast,m.brightness),
+            SIMD4(m.dark ? 1:0,0,1,m.catchLight),
+            SIMD4(m.bevel,0,0,rimOnly ? 1:0)
+        ]
+        if let join = underlay.join {
+            // Texture rows run down from the top. Project screen coordinates
+            // onto axes along the tray and out from its contact with the card.
+            let tray = join.tray, card = join.card
+            let overlap = tray.intersection(card)
+            let side = overlap.width < overlap.height
+            let sign:CGFloat = side ? (card.midX > tray.midX ? 1:-1):-1
+            let width = side ? tray.height:tray.width, depth = side ? tray.width:tray.height
+            let span = side ? card.height:card.width, height = side ? card.width:card.height
+            let center = side ? tray.midY-card.midY:card.midX-tray.midX
+            let x = tray.midX-region.minX+(side ? sign*depth/2:0)
+            let y = region.maxY-tray.midY-(side ? 0:depth/2)
+            args[4].y = side ? Float(sign):0
+            args[4].z = underlay.sample ? 1:2
+            args.append(SIMD4<Float>(Float(x*scale),Float(y*scale),Float(width*scale/2),Float(depth*scale)))
+            let rise = height - (side ? overlap.width:overlap.height)
+            args.append(SIMD4<Float>(Float(center*scale),Float(span*scale/2),Float(rise*scale),
+                                     Float(min(26,height*0.49,span*0.45)*scale)))
+        }
+        let key:NSObject
+        let time:Date
+        if rimOnly {
+            time = .distantPast
+            // No wallpaper input. A translated panel with the same uniforms
+            // has exactly the same rim, including its contact with the tray.
+            key = args.withUnsafeBytes { NSData(bytes:$0.baseAddress,length:$0.count) }
+        } else {
+            time = underlay.file.flatMap { try? $0.resourceValues(forKeys:[.contentModificationDateKey]).contentModificationDate } ?? .distantPast
+            key = "\(theme.id) \(underlay) \(dark) \(time.timeIntervalSinceReferenceDate) \(corner)" as NSString
+        }
         let images = rimOnly ? flyouts:cache
         if let result = images.object(forKey:key) { return result }
         let rgb = CGColorSpace(name:CGColorSpace.sRGB)!
@@ -227,7 +264,6 @@ actor DockRefraction {
         if !rimOnly { input.replace(region:box,mipmapLevel:0,withBytes:data,bytesPerRow:width*4) }
         // Blur once before dispersing the channels. A multisample kernel in
         // the rim pass produces aliasing, especially on thin vertical strokes.
-        let thickness = Float(min(region.width,region.height))
         let sigma = rimOnly ? 0:m.blur * Float(scale) * min(1.15, thickness / 41)
         var texture = input
         if sigma >= 0.6, MPSSupportsMTLDevice(device),let blurred = device.makeTexture(descriptor:descriptor) {
@@ -238,34 +274,9 @@ actor DockRefraction {
         }
         guard let encoder = job.makeComputeCommandEncoder() else { return nil }
         let density = rimOnly ? (alpha:Float(0),keep:Float(1)):m.adapt(data.assumingMemoryBound(to:UInt8.self),width,height)
-        let unit = min(1,thickness/72)
-        let edge = max(4,min(m.rim*unit,thickness/2.1))
-        var args:[SIMD4<Float>] = [
-            SIMD4(Float(width),Float(height),Float(corner*scale),Float(scale)),
-            SIMD4(edge*Float(scale),m.edge,m.exponent,m.split),
-            SIMD4(texture === input ? sigma:0,m.saturation,m.contrast,m.brightness),
-            SIMD4(m.dark ? 1:0,density.alpha,density.keep,m.catchLight),
-            SIMD4(m.bevel,0,0,rimOnly ? 1:0)
-        ]
-        if let join = underlay.join {
-            // Texture rows run down from the top. Project screen coordinates
-            // onto axes along the tray and out from its contact with the card.
-            let tray = join.tray, card = join.card
-            let overlap = tray.intersection(card)
-            let side = overlap.width < overlap.height
-            let sign:CGFloat = side ? (card.midX > tray.midX ? 1:-1):-1
-            let width = side ? tray.height:tray.width, depth = side ? tray.width:tray.height
-            let span = side ? card.height:card.width, height = side ? card.width:card.height
-            let center = side ? tray.midY-card.midY:card.midX-tray.midX
-            let x = tray.midX-region.minX+(side ? sign*depth/2:0)
-            let y = region.maxY-tray.midY-(side ? 0:depth/2)
-            args[4].y = side ? Float(sign):0
-            args[4].z = flyout == nil ? 1:2
-            args.append(SIMD4<Float>(Float(x*scale),Float(y*scale),Float(width*scale/2),Float(depth*scale)))
-            let rise = height - (side ? overlap.width:overlap.height)
-            args.append(SIMD4<Float>(Float(center*scale),Float(span*scale/2),Float(rise*scale),
-                                     Float(min(26,height*0.49,span*0.45)*scale)))
-        }
+        args[2].x = texture === input ? sigma:0
+        args[3].y = density.alpha
+        args[3].z = density.keep
         encoder.setComputePipelineState(pipeline)
         encoder.setTexture(texture,index:0);encoder.setTexture(output,index:1)
         args.withUnsafeBytes { encoder.setBytes($0.baseAddress!,length:$0.count,index:0) }
@@ -370,6 +381,11 @@ actor DockRefraction {
         bool rimOnly = p[4].w != 0.0f;
         float sd = r > 0.0f ? lensDistance(px,p) : -1000.0f;
         if(!joined && sd>1.0f){output.write(float4(0),id);return;}
+        // Past 24 points the strongest inner glint rounds to zero in RGBA8.
+        // Skip the four distance samples for the normal in transparent areas.
+        if (rimOnly && (sd < -24.0f*p[0].w || sd > p[0].w)) {
+            output.write(float4(0),id); return;
+        }
         float2 ex = float2(0.5f,0.0f),ey=ex.yx;
         float2 g = float2(lensDistance(px+ex,p)-lensDistance(px-ex,p),
                           lensDistance(px+ey,p)-lensDistance(px-ey,p));

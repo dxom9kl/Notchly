@@ -1,10 +1,17 @@
 import AppKit
 
 @main struct WaveTests {
-    static func main() {
+    @MainActor static func main() {
         for style in MediaOptions.Wave.allCases {
             precondition(style.colors.count == 3)
             for secondary in style == .ribbon ? [false, true] : [false] {
+                let cached = style.keyframes(secondary:secondary)
+                let again = style.keyframes(secondary:secondary)
+                precondition(cached.count == 49)
+                for i in cached.indices {
+                    precondition(cached[i] === again[i])
+                    precondition(cached[i] == style.path(turn:Double(i)/48,secondary:secondary))
+                }
                 var elements: [CGPathElementType] = []
                 for frame in 0...96 {
                     let path = style.path(turn: Double(frame) / 96, secondary: secondary)

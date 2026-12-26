@@ -235,6 +235,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        controller?.bubble.shutdown()
         controller?.hub.inputSafety.stop()
         commandTab.stop()
         controller?.studioOperation.shutdown()

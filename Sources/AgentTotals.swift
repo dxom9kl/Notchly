@@ -200,26 +200,16 @@ struct AgentTotals: Equatable,Sendable {
         result.calculatedMonth = count >= 30
         let windowStart = result.days.suffix(max(1,count)).first?.date ?? now
         let start = result.calculatedMonth ? min(windowStart,result.monthStart):windowStart
-        let files = FileManager.default
         var budget = count == 1 ? 40<<20:256<<20
         for (codex,key) in [(true,".codex/sessions"),(false,".claude/projects")] {
             guard codex ? includeCodex:includeClaude else { continue }
             let root = home.appendingPathComponent(key)
-            let keys:[URLResourceKey] = [.contentModificationDateKey,.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey]
-            guard let iterator = files.enumerator(at:root,includingPropertiesForKeys:keys,
-                                                  options:[.skipsHiddenFiles,.skipsPackageDescendants]) else { continue }
-            var candidates = [(URL,Date,Int)]()
-            for case let path as URL in iterator {
-                if Task.isCancelled { return result }
-                guard path.pathExtension == "jsonl",let props = try? path.resourceValues(forKeys:Set(keys)),
-                      props.isRegularFile == true,props.isSymbolicLink != true,
-                      let stamp = props.contentModificationDate,stamp >= start,let size = props.fileSize,size > 0 else { continue }
-                candidates.append((path,stamp,size))
-            }
+            let candidates = AgentFileIndex.shared.entries(in:root,since:start)
             var counters = Cursor()
-            for (path,_,size) in candidates.sorted(by:{ $0.1 > $1.1 }) {
+            for entry in candidates where entry.size > 0 {
                 if Task.isCancelled { return result }
                 guard budget > 0 else { result.partial = true; break }
+                let path = entry.url, size = entry.size
                 guard let file = try? FileHandle(forReadingFrom:path) else { result.partial = true; continue }
                 defer { try? file.close() }
                 let limit = min(size,budget,24<<20)

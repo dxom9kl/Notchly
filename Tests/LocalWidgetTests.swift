@@ -26,6 +26,20 @@ struct LocalWidgetTests {
         try put("report","#!/bin/sh\nexec /bin/sleep 4\n")
         let slow = try WidgetFiles.read(root)
         do { _ = try await WidgetJob.execute(slow,approved:slow.digest);fatalError() } catch RecipeIssue.timeout {}
+        let cancelled = Task { try await WidgetJob.execute(slow,approved:slow.digest) }
+        try await Task.sleep(for:.milliseconds(100))
+        cancelled.cancel()
+        do { _ = try await cancelled.value;fatalError() } catch is CancellationError {}
+        try put("report","#!/bin/sh\nprintf 'done'; exec 1>&-; exit 3\n")
+        let failed = try WidgetFiles.read(root)
+        do { _ = try await WidgetJob.execute(failed,approved:failed.digest);fatalError() } catch RecipeIssue.command {}
+        try put("report","#!/bin/sh\nprintf '%65536s' 'tail'\n")
+        let full = try WidgetFiles.read(root)
+        let packetAtLimit = try await WidgetJob.execute(full,approved:full.digest)
+        precondition(packetAtLimit.title == "tail")
+        try put("report","#!/bin/sh\nprintf '%65537s' 'overflow'\n")
+        let excess = try WidgetFiles.read(root)
+        do { _ = try await WidgetJob.execute(excess,approved:excess.digest);fatalError() } catch RecipeIssue.invalidOutput {}
         try fm.createSymbolicLink(at:root.appendingPathComponent("outside"),withDestinationURL:directory)
         do { _ = try WidgetFiles.read(root);fatalError() } catch RecipeIssue.invalid {}
         try fm.removeItem(at:root.appendingPathComponent("outside"))

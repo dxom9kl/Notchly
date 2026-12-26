@@ -95,8 +95,10 @@ final class DropSurface: NSView {
         defer { owner?.dragEnded() }
         guard let urls = sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],
             options: [.urlReadingFileURLsOnly:true]) as? [URL], !urls.isEmpty else { return false }
-        owner?.drop(urls)
-        return true
+        guard let owner else { return false }
+        let complete = owner.drop(urls) == Set(urls)
+        if !complete, sender.draggingSource is FileGripView { owner.bubble.tools.shelfFailed() }
+        return complete
     }
 }
 
@@ -303,7 +305,13 @@ final class IslandController: NSObject {
         hub.tray.$allowed.removeDuplicates().sink { [weak input] trusted in
             input?.send(.trusted(trusted))
         }.store(in:&observations)
-        bubble.toShelf = { [weak self] in self?.drop($0) }
+        bubble.toShelf = { [weak self] in self?.drop($0) ?? [] }
+        bubble.theme = { [weak self] in self?.hub.dock.popupTheme(on: $0.dockKey) ?? .glass }
+        bubble.surfaces = { [weak self] screen in
+            guard let self else { return (nil, nil) }
+            let island = panel.screen == screen && panel.isVisible && !hub.open && hub.card == nil ? panel.frame : nil
+            return (island, hub.dock.reservedFrames[screen.dockKey])
+        }
         bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
         bubble.restore()
@@ -316,7 +324,10 @@ final class IslandController: NSObject {
             prior.selected == next.selected && prior.locations == next.locations &&
             prior.profiles.elementsEqual(next.profiles) { $0.id == $1.id && $0.theme == $1.theme }
         }.combineLatest(hub.dock.$previewing.removeDuplicates()).dropFirst().receive(on:DispatchQueue.main)
-            .sink { [weak self] _ in self?.bottom.refresh() }.store(in:&observations)
+            .sink { [weak self] _ in
+                self?.bottom.refresh()
+                if self?.bubble.bubble.shown == true { self?.bubble.refreshTheme() }
+            }.store(in:&observations)
         dock.onLayout = { [weak self] in self?.bottom.refresh() }
         dock.start()
     }
@@ -342,6 +353,7 @@ final class IslandController: NSObject {
         followInputSource(popups.inputSource)
         hub.agentsChanged()
         bubble.options = hub.options.bubble
+        if bubble.bubble.shown { bubble.refreshTheme() }
         hub.shots.options = hub.options.shots
         Haptics.enabled = hub.options.behavior.haptics
     }
@@ -798,6 +810,9 @@ final class IslandController: NSObject {
         let pages = NavPill.pages(hub)
         if key == "," {
             hub.openSettings()
+        } else if key == "f", hub.page == .shelf {
+            if !hub.smartShelf { hub.toggleSmartShelf() }
+            hub.shelf.searchRequested = true
         } else if let number = Int(key), pages.indices.contains(number - 1) {
             hub.go(pages[number - 1])
         } else if event.keyCode == 123 || event.keyCode == 124 {
@@ -979,9 +994,21 @@ final class IslandController: NSObject {
         if !hub.open { expand(nil) }
     }
     func dragEnded() { hub.dropping = false }
-    func drop(_ urls: [URL]) {
-        hub.shelf.add(urls.map { bubble.bubble.isOwn($0) ? hub.shelf.adopt($0) : $0 })
-        expand(.shelf, for: 1.4)
+    func drop(_ urls: [URL]) -> Set<URL> {
+        var accepted = Set<URL>()
+        let items = urls.compactMap { url -> URL? in
+            let needsCopy = bubble.bubble.isOwn(url)
+            let destination = needsCopy ? hub.shelf.adopt(url) : url
+            // adopt returns its input on failure. Never persist a temporary URL.
+            guard !needsCopy || destination.path != url.path else { return nil }
+            accepted.insert(url)
+            return destination
+        }
+        if !items.isEmpty {
+            hub.shelf.add(items)
+            expand(.shelf, for: 1.4)
+        }
+        return accepted
     }
     /// Without a page it opens the last one. A second click on the same place closes the panel.
     func toggle(_ page: SectionID? = nil) {
@@ -1015,7 +1042,6 @@ final class IslandController: NSObject {
             fit(hub.largeSize, swinging: true, opening: true)
             hub.card = nil
             hub.open = true
-            hub.player.visible = true
             hub.apps.prepare(hub.options.home.apps)
             let timer = Timer(timeInterval:0.1,repeats:true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.monitor() }
@@ -1101,7 +1127,6 @@ final class IslandController: NSObject {
             panel.orderFrontRegardless()
         }
         hub.apps.choosing = false
-        hub.player.visible = false
         hub.pinned = false
         hub.dropping = false
         updateSize()

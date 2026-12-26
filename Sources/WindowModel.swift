@@ -127,6 +127,19 @@ struct WindowFilter: Equatable, Sendable {
     }
 }
 
+/// Fold repeats into the first selection while the window list is loading.
+/// The first step has special semantics when the active app is filtered out.
+struct WindowStart {
+    let direction:Int
+    let started:TimeInterval
+    var extra = 0
+    func apply(to nav:inout WindowNavigator,from pid:Int32?) {
+        nav.start(from:pid,direction:direction)
+        if extra != 0 { nav.step(extra) }
+    }
+    func remaining(at now:TimeInterval) -> TimeInterval { max(0,0.105-(now-started)) }
+}
+
 struct WindowNavigator: Equatable {
     var windows: [DesktopWindow]
     private(set) var position = 0

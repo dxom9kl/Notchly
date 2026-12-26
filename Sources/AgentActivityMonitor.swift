@@ -197,6 +197,7 @@ struct AgentActivityScan {
     private let codexRoot, claudeRoot, statusRoot: URL
     private let questions, preview: Bool
     let roots: [URL]
+    var transcripts: [URL] { roots.filter { $0 != statusRoot } }
     private var running: [URL: Turn] = [:]
     private var began = Date.distantFuture
     private var finishedAt: [URL: Date] = [:]
@@ -222,10 +223,7 @@ struct AgentActivityScan {
         self.preview = preview
         // Both the file enumerator and FSEvents return physical paths, even for
         // a symlinked home or session directory. Keep all keys in that form.
-        func physical(_ url: URL) -> URL {
-            guard let path = try? url.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath else { return url }
-            return URL(fileURLWithPath: path, isDirectory: true)
-        }
+        let physical = AgentFileIndex.physical
         let home = physical(home)
         codexRoot = physical(home.appendingPathComponent(".codex/sessions", isDirectory: true))
         claudeRoot = physical(home.appendingPathComponent(".claude/projects", isDirectory: true))
@@ -235,18 +233,19 @@ struct AgentActivityScan {
 
     /// Scan on startup or if filesystem events are lost. Open only recent files.
     private func recent(since: Date) -> [URL] {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey, .isDirectoryKey]
         var files: [(file: URL, time: Date)] = []
-        for root in roots {
-            guard let paths = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else { continue }
-            for case let file as URL in paths {
-                guard let info = try? file.resourceValues(forKeys: keys) else { continue }
-                if info.isDirectory == true {
-                    if root == statusRoot || (root == claudeRoot && paths.level > 1) { paths.skipDescendants() }
-                    continue
-                }
-                guard file.pathExtension == (root == statusRoot ? "json" : "jsonl"), info.isRegularFile == true,
-                      let time = info.contentModificationDate, time > since || root == statusRoot else { continue }
+        for root in transcripts {
+            let entries = AgentFileIndex.shared.entries(in: root, since: since, shallow: root == claudeRoot)
+            files += entries.prefix(128).map { ($0.url, $0.changed) }
+        }
+        // Status probes can outlive idle transcripts. Always check this small
+        // directory and the owning process even when its contents look unchanged.
+        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isRegularFileKey]
+        if roots.contains(statusRoot), let paths = try? FileManager.default.contentsOfDirectory(
+            at: statusRoot, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) {
+            for file in paths where file.pathExtension == "json" {
+                guard let info = try? file.resourceValues(forKeys: keys), info.isRegularFile == true,
+                      let time = info.contentModificationDate else { continue }
                 files.append((file, time))
             }
         }
@@ -500,8 +499,13 @@ private final class AgentSessionWatcher {
                         watcher.reconcile(discover: true)
                         return
                     }
+                    if flags[i] & UInt32(kFSEventStreamEventFlagItemIsDir) != 0,
+                       flags[i] & UInt32(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemRemoved) != 0 {
+                        AgentFileIndex.shared.invalidate(watcher.scan.transcripts)
+                    }
                     changed.append(URL(fileURLWithPath: String(cString: names[i]), isDirectory: false))
                 }
+                AgentFileIndex.shared.changed(changed)
                 watcher.refresh(changed)
             }
             let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagWatchRoot)
@@ -513,6 +517,8 @@ private final class AgentSessionWatcher {
                     FSEventStreamInvalidate(stream)
                     FSEventStreamRelease(stream)
                     self.stream = nil
+                } else {
+                    AgentFileIndex.shared.start(scan.transcripts)
                 }
             }
             timer.setEventHandler { [weak self] in
@@ -533,7 +539,10 @@ private final class AgentSessionWatcher {
     }
 
     private func reconcile(discover: Bool, force: Bool = false) {
-        if discover { nextDiscovery = Date() + 45 }
+        if discover {
+            nextDiscovery = Date() + 45
+            AgentFileIndex.shared.invalidate(scan.transcripts)
+        }
         refresh(scan.rescanPaths(discover: discover, force: force))
     }
 
@@ -551,6 +560,7 @@ private final class AgentSessionWatcher {
         queue.async { [self] in
             timer.cancel()
             guard let stream else { return }
+            AgentFileIndex.shared.stop(scan.transcripts)
             FSEventStreamStop(stream)
             FSEventStreamInvalidate(stream)
             FSEventStreamRelease(stream)

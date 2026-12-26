@@ -107,23 +107,63 @@ struct FilmSource {
         return max(0,lo-1)
     }
     func preview(at t:Double,side:Int = 0) async throws -> CGImage {
-        let time = max(0,min(t,max(0,duration-0.5/max(1,fps))))
+        let reader = try previewReader(side:side)
+        return try await reader(t)
+    }
+
+    /// The timeline owns a single sequential reader. Publish the first frame
+    /// immediately, then update the strip in small groups to limit UI work.
+    func timelinePreviews(_ append:@MainActor ([CGImage])->Void) async {
+        guard !Task.isCancelled,let reader = try? previewReader(side:144) else { return }
+        let n = min(28,max(6,Int(ceil(duration*2))))
+        var batch = [CGImage]()
+        for i in 0..<n {
+            guard !Task.isCancelled else { return }
+            if let image = try? await reader(duration*(Double(i)+0.25)/Double(n)) {
+                batch.append(image)
+            }
+            guard !Task.isCancelled else { return }
+            if !batch.isEmpty && (i == 0 || batch.count == 4 || i == n-1) {
+                await append(batch)
+                batch.removeAll(keepingCapacity:true)
+            }
+        }
+    }
+
+    private func previewReader(side:Int) throws -> (Double) async throws -> CGImage {
+        let end = max(0,duration-0.5/max(1,fps))
         if let movie {
             let generator = AVAssetImageGenerator(asset:movie.asset)
             generator.appliesPreferredTrackTransform = true
             if side > 0 { generator.maximumSize = CGSize(width:side,height:side) }
-            generator.requestedTimeToleranceAfter = .film(0.51/max(1,fps))
-            generator.requestedTimeToleranceBefore = .film(max(0.1,1.1/max(1,fps)))
-            do { return try await generator.image(at:.film(time)).image }
-            catch {
-                try Task.checkCancellation()
-                generator.requestedTimeToleranceBefore = .positiveInfinity
-                generator.requestedTimeToleranceAfter = .positiveInfinity
-                return try await generator.image(at:.film(time)).image
+            let before = CMTime.film(max(0.1,1.1/max(1,fps)))
+            let after = CMTime.film(0.51/max(1,fps))
+            generator.requestedTimeToleranceAfter = after
+            generator.requestedTimeToleranceBefore = before
+            return { t in
+                let requested = CMTime.film(max(0,min(t,end)))
+                do { return try await generator.image(at:requested).image }
+                catch {
+                    try Task.checkCancellation()
+                    generator.requestedTimeToleranceBefore = .positiveInfinity
+                    generator.requestedTimeToleranceAfter = .positiveInfinity
+                    defer {
+                        generator.requestedTimeToleranceBefore = before
+                        generator.requestedTimeToleranceAfter = after
+                    }
+                    return try await generator.image(at:requested).image
+                }
             }
         }
         guard let file = CGImageSourceCreateWithURL(url as CFURL,nil) else { throw FilmError.input }
-        return try image(in:file,index:gifIndex(time),side:side)
+        var previous:(index:Int,image:CGImage)?
+        return { t in
+            let index = gifIndex(max(0,min(t,end)))
+            if let previous,previous.index == index { return previous.image }
+            let photo = try image(in:file,index:index,side:side)
+            previous = (index,photo)
+            return photo
+        }
     }
     func image(in file:CGImageSource,index:Int,side:Int = 0) throws -> CGImage {
         guard (0..<CGImageSourceGetCount(file)).contains(index) else { throw FilmError.empty }

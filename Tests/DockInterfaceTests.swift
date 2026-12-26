@@ -1783,6 +1783,263 @@ struct DockInterfaceTests {
         }
     }
 
+    static func bubbleChecks() throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let folder = base.appendingPathComponent("Notchly", isDirectory: true)
+        let outputFolder = folder.appendingPathComponent("Exports", isDirectory: true)
+        try fm.createDirectory(at: outputFolder, withIntermediateDirectories: true)
+        let suite = "test.bubble." + UUID().uuidString
+        let prefs = UserDefaults(suiteName: suite)!
+        defer { prefs.removePersistentDomain(forName: suite); try? fm.removeItem(at: base) }
+        let routes = BubbleRoutes(defaults: prefs)
+        let bubble = Bubble(folder: base.appendingPathComponent("Owned", isDirectory: true), defaults: prefs)
+        let controller = BubbleController(bubble: bubble, routes: routes)
+        let area = CGRect(x: -900, y: 20, width: 900, height: 680)
+        let dock = CGRect(x: -700, y: 25, width: 500, height: 60)
+        let island = CGRect(x: -540, y: 700, width: 180, height: 32)
+        let low = BubbleController.rest(CGPoint(x: -451, y: 100), in: area, island: island, dock: dock)
+        precondition(low.aboveDock && low.center.y > dock.maxY + BubbleController.side / 2)
+        let high = BubbleController.rest(CGPoint(x: -460, y: 680), in: area, island: island, dock: dock)
+        precondition(!high.aboveDock && high.center.y < island.minY - BubbleController.side / 2)
+        let free = CGPoint(x: -200, y: 310)
+        precondition(BubbleController.rest(free, in: area, island: island, dock: dock).center == free)
+        controller.animated = { false }
+        let tools = controller.tools
+        let names = ["NotchlyMark", "NotchlyFiles", "NotchlyMusic"]
+        let files = try names.map { name in
+            let url = folder.appendingPathComponent(name + ".png", isDirectory: false)
+            let resource = Bundle.main.url(forResource: name, withExtension: "png")!
+            try fm.copyItem(at: resource, to: url)
+            return url
+        }
+        bubble.add(files + files)
+        precondition(bubble.files == files && bubble.selection == files && bubble.drops == 1)
+        bubble.shown = true
+        bubble.hovered = true
+        bubble.theme = .prism
+        func snapshot(_ name: String, _ size: CGSize = CGSize(width: 416, height: 436)) throws {
+            bubble.frame = CGRect(origin: .zero, size: size)
+            bubble.middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            try render(BubbleView(bubble: bubble, owner: controller), "bubble-" + name, size, settle: name == "apps" ? 1.8 : 0.28)
+        }
+        turn(0.48)
+        try snapshot("hover", CGSize(width: 204, height: 204))
+        bubble.listed = true
+        bubble.marked = [files[2], files[0]]
+        precondition(controller.selectedFiles() == [files[0], files[2]])
+        try snapshot("files")
+        controller.tool(.convert)
+        precondition(tools.page == .convert)
+        try snapshot("format")
+        routes.pinFolder(outputFolder)
+        controller.tool(.folders)
+        try snapshot("folders")
+        controller.tool(.apps)
+        try snapshot("apps")
+        // Local placeholders exercise the overflow menu without launching or
+        // sending files to any application on the test machine.
+        let clients = try (1...5).map { index -> URL in
+            let name = "Test Client " + String(index)
+            let app = base.appendingPathComponent(name + ".app", isDirectory: true)
+            let executable = app.appendingPathComponent("Contents/MacOS/" + name)
+            try fm.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = ["CFBundleExecutable": name, "CFBundleIdentifier": "test.client.\(index)", "CFBundlePackageType": "APPL"]
+            try PropertyListEncoder().encode(data).write(to: app.appendingPathComponent("Contents/Info.plist"))
+            try Data().write(to: executable)
+            try fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+            precondition(routes.addTelegram(app))
+            return app
+        }
+        try snapshot("clients")
+        precondition(Set(clients).isSubset(of: routes.telegram))
+        precondition(controller.selectedFiles() == [files[0], files[2]])
+        clients.forEach(routes.removeTelegram)
+        tools.route(controller.selectedFiles(), app: false, to: outputFolder)
+        precondition(tools.busy && tools.page == nil)
+        let limit = Date(timeIntervalSinceNow: 8)
+        while tools.busy && limit > Date() { turn(0.03) }
+        precondition(!tools.busy && !tools.failed && tools.results.count == 2)
+        let copies = tools.results
+        try snapshot("saved")
+        bubble.shown = false
+        controller.collectResults()
+        precondition(bubble.selection == copies && bubble.files.count == 5)
+        try fm.removeItem(at: copies[0])
+        precondition(controller.selectedFiles().isEmpty)
+        precondition(bubble.marked == [copies[1]])
+        bubble.discard([copies[1]])
+        precondition(bubble.selection == files && fm.fileExists(atPath: copies[1].path))
+        bubble.remove([files[1],files[2]])
+        bubble.shown = true
+        try snapshot("single")
+
+        // Name and ZIP editors stay in this panel. No real chats, clipboard,
+        // app launches or save panels are needed to verify the handoff.
+        let originalData = try Data(contentsOf: files[0])
+        func waitForTools() {
+            let end = Date(timeIntervalSinceNow: 10)
+            while tools.busy && end > Date() { turn(0.03) }
+            precondition(!tools.busy && !tools.failed, tools.message)
+        }
+        controller.tool(.rename)
+        precondition(tools.editing && controller.panel.canBecomeKey)
+        var draft = BubbleDraft(files: tools.editingFiles, names: bubble.names, zip: false)
+        draft.text = "../escape"
+        precondition(draft.validText == nil)
+        func editInPanel(_ text: String, command: Selector) {
+            let panel = controller.panel
+            panel.setFrame(bubble.frame, display: true)
+            panel.display()
+            turn(0.12)
+            guard let content = panel.contentView else { preconditionFailure("missing bubble content") }
+            content.layoutSubtreeIfNeeded()
+            var views = [content], index = 0
+            while index < views.count { views += views[index].subviews; index += 1 }
+            let fields = views.compactMap { $0 as? NSTextField }.filter { $0.isEditable && !$0.isHiddenOrHasHiddenAncestor }
+            precondition(fields.count == 1, "Expected one inline name field")
+            let field = fields[0]
+            field.stringValue = text
+            field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+            turn(0.06)
+            let handled = field.delegate?.control?(field, textView: NSTextView(), doCommandBy: command)
+            precondition(handled == true)
+            turn(0.05)
+        }
+        editInPanel("Notchly.png", command: #selector(NSResponder.insertNewline(_:)))
+        precondition(tools.page == nil && !controller.panel.canBecomeKey)
+        precondition(bubble.displayName(files[0]) == "Notchly.png")
+        precondition(!fm.fileExists(atPath: folder.appendingPathComponent("Notchly.png").path))
+        var delivery: [URL] = []
+        tools.deliver(controller.selectedFiles()) { delivery = $0 }
+        waitForTools()
+        precondition(delivery.count == 1 && delivery[0].lastPathComponent == "Notchly.png")
+        let delivered = try Data(contentsOf: delivery[0])
+        precondition(delivered == originalData)
+        bubble.shown = false
+        bubble.add(Array(files.dropFirst()))
+        bubble.shown = true
+        controller.tool(.rename)
+        try snapshot("rename")
+        var batch = BubbleDraft(files: tools.editingFiles, names: bubble.names, zip: false)
+        batch.text = "Notchly"
+        precondition(Set(batch.edits.values).count == 3)
+        editInPanel("Cancelled", command: #selector(NSResponder.cancelOperation(_:)))
+        precondition(tools.page == nil && bubble.names == [files[0]: "Notchly.png"])
+        controller.tool(.zip)
+        try snapshot("zip")
+        editInPanel("Notchly.zip", command: #selector(NSResponder.insertNewline(_:)))
+        waitForTools()
+        let result = bubble.files[0]
+        precondition(result.lastPathComponent == "Notchly.zip" && bubble.workspace.owns(result))
+        precondition(controller.selectedFiles() == [result] && fm.fileExists(atPath: result.path))
+        precondition(prefs.stringArray(forKey: "panel.bubble.files") == files.map(\.path))
+        try snapshot("archive")
+        // A failed shelf copy must keep the temporary ZIP available for retry.
+        controller.toShelf = { _ in [] }
+        controller.shelve()
+        precondition(tools.failed && !tools.message.isEmpty && bubble.shown)
+        precondition(controller.selectedFiles() == [result] && fm.fileExists(atPath: result.path))
+        tools.dismiss()
+        // The renamed file is staged asynchronously. Accept only its sibling.
+        controller.toShelf = { _ in [files[1]] }
+        controller.shelve([files[0], files[1]])
+        let shelfDeadline = Date(timeIntervalSinceNow: 8)
+        while tools.busy && shelfDeadline > Date() { turn(0.03) }
+        precondition(!tools.busy && tools.failed && !tools.message.isEmpty)
+        precondition(controller.selectedFiles() == [files[0]] && !bubble.files.contains(files[1]))
+        tools.dismiss()
+        bubble.marked = [result]
+        controller.closeList()
+        precondition(controller.selectedFiles() == [result] && fm.fileExists(atPath: result.path))
+        controller.clear()
+        precondition(!fm.fileExists(atPath: result.path) && !fm.fileExists(atPath: delivery[0].path))
+        turn(0.34)
+        let after = try Data(contentsOf: files[0])
+        precondition(after == originalData && files.allSatisfy { fm.fileExists(atPath: $0.path) })
+        print("PASS — inline name, actual delivery, batch cancellation, temporary ZIP, collapse, persistence and close")
+    }
+
+    static func proChecks(_ hub:Hub) throws {
+        let fm = FileManager.default
+        let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let folder = base.appendingPathComponent("Design",isDirectory:true)
+        let suite = "test.pro." + UUID().uuidString
+        let prefs = UserDefaults(suiteName:suite)!
+        try fm.createDirectory(at:folder,withIntermediateDirectories:true)
+        defer { prefs.removePersistentDomain(forName:suite); try? fm.removeItem(at:base) }
+        let shelf = Shelf(defaults:prefs)
+        let files = ["Project proposal.pdf","Монтаж видео.mov","Cover.jpg","Notes.txt","Demo.zip","Презентація.key",
+                     "Screenshot long file name 12-31-2019.png","Invoice.png","Clip.mov","Ideas.pages"].map {
+            folder.appendingPathComponent($0,isDirectory:false)
+        }
+        for url in files { try Data(repeating:0,count:1210).write(to:url) }
+        let shelfSize = CGSize(width:466,height:ShelfPage.smartHeight)
+        func page(_ smart:Bool) -> some View {
+            ShelfPage(shelf:shelf,downloads:hub.downloads,keys:hub.keys,smart:smart,toggle:{})
+        }
+        try render(page(false),"pro-empty",.init(width:466,height:114))
+        shelf.add(download:files[0])
+        shelf.togglePins([files[0]])
+        for file in files.dropFirst() { shelf.add(download:file) }
+        precondition(shelf.items.count == 7 && shelf.visible.first == files[0])
+        let restored = Shelf(defaults:prefs)
+        precondition(restored.visible == shelf.visible && restored.isPinned(files[0]))
+        shelf.add(Array(files.dropFirst().prefix(3)))
+        try render(page(false),"pro-compact",.init(width:466,height:114))
+        try render(page(true),"pro-files",shelfSize)
+        try render(WidgetShelfPanel(shelf:shelf,airdrop:false,close:{}).padding(14),"pro-widget",.init(width:444,height:300))
+        shelf.filter.group = .images
+        shelf.filter.query = "png"
+        precondition(shelf.selected.isEmpty)
+        precondition(shelf.ordered(.pinned) == [files[0]] && shelf.ordered(.all).count == 10)
+        shelf.select(files[7])
+        shelf.select(files[6],modifiers:.shift)
+        precondition(shelf.selected == Set([files[6],files[7]]))
+        shelf.toggleAll()
+        precondition(shelf.selected.isEmpty)
+        shelf.toggleAll()
+        precondition(shelf.selected == Set([files[6],files[7]]))
+        try render(page(true),"pro-filter",shelfSize)
+        shelf.removeSelected()
+        precondition(shelf.items.count == 8 && files.allSatisfy { fm.fileExists(atPath:$0.path) })
+        try render(page(true),"pro-none",shelfSize)
+        shelf.clearFilter()
+        shelf.removeReference(files[0])
+        precondition(Shelf(defaults:prefs).pinned.isEmpty)
+        let apps = ["Safari","Music","Notes","Preview","Calculator"]
+        hub.monitor.preview((0..<40).map { n in
+            var sample = SystemLoad()
+            sample.processor = 0.38
+            sample.usedMemory = 10_409_000_000
+            sample.memory = 0.61
+            sample.temperature = 57
+            sample.topCPU = apps.enumerated().map { i,app in
+                let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier:"com.apple." + app)
+                return SystemLoad.App(name:app,processor:0.23 / Double(i+1),
+                                      memory:UInt64(580_000_000*(i+1)),path:url?.path ?? "/System/Applications/\(app).app")
+            }
+            sample.topMemory = Array(sample.topCPU.reversed())
+            sample.busiest = sample.topCPU.first
+            sample.network = .init(download:4.2e6 + 2.5e6 * sin(Double(n)*0.6),upload:528000 + 145000 * sin(Double(n)*0.37))
+            return sample
+        })
+        try render(MonitorPage(monitor:hub.monitor,tray:hub.tray,hub:hub),"pro-monitor-entry",.init(width:466,height:172))
+        try render(MonitorProPage(monitor:hub.monitor,back:{}),"pro-monitor",.init(width:466,height:MonitorProPage.height))
+        hub.monitor.suspended = true
+        hub.open = true
+        hub.go(.monitor)
+        if !hub.monitorPro { hub.toggleMonitorPro() }
+        precondition(hub.monitor.proVisible && hub.contentSize.height == MonitorProPage.height)
+        hub.go(.shelf)
+        if !hub.smartShelf { hub.toggleSmartShelf() }
+        precondition(!hub.monitor.proVisible && hub.contentSize.height == ShelfPage.smartHeight)
+        hub.toggleSmartShelf()
+        precondition(hub.contentSize.height == SectionID.shelf.contentHeight)
+        hub.open = false
+        print("PASS Monitor Pro, shelf pin persistence, selection scope, original files and compact mode")
+    }
+
     static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
@@ -1800,6 +2057,8 @@ struct DockInterfaceTests {
             load.temperature = 58
             return load
         })
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "bubble-" { try bubbleChecks(); return }
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "pro-" { try proChecks(hub);return }
         verifyCovers()
         let store = hub.dock
         store.options = DockOptions(applications:DockStore.apps)

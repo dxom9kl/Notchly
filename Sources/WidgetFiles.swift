@@ -123,18 +123,32 @@ struct WidgetShelfPanel: View {
     @State private var chosen = Set<URL>()
     @State private var target = false
     @State private var failure = false
+    @State private var group = SmartShelf.Group.all
     var body:some View {
+        let listing = shelf.ordered(group)
         VStack(spacing:12) {
             HStack {
                 Button { pick() } label: { Label(tr("Додати","Add"),systemImage:"plus") }
-                Button { shelf.paste() } label: { Label(tr("Вставити","Paste"),systemImage:"doc.on.clipboard") }
+                Button { group = .all; shelf.paste() } label: { Label(tr("Вставити","Paste"),systemImage:"doc.on.clipboard") }
                 Spacer()
+                Menu {
+                    Picker("Smart Shelf",selection:$group) {
+                        ForEach(SmartShelf.Group.allCases,id:\.self) { item in
+                            Label(item.title,systemImage:item.symbol).tag(item)
+                        }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Image(systemName:group.symbol).foregroundStyle(group == .all ? Color.primary:obLilac)
+                }.menuStyle(.borderlessButton).fixedSize().help(group.title).accessibilityLabel(group.title)
                 Button { share() } label: { Label("AirDrop",systemImage:"airplayaudio") }
                     .disabled(chosen.isEmpty)
             }
             if failure { Text(tr("AirDrop недоступний.","AirDrop unavailable.")).foregroundStyle(.orange) }
             ZStack {
-                if shelf.items.isEmpty {
+                if listing.isEmpty && group != .all {
+                    Button(tr("Скинути фільтри","Clear filters","Сбросить фильтры")) { group = .all }
+                        .frame(maxWidth:.infinity,maxHeight:.infinity)
+                } else if shelf.items.isEmpty {
                     VStack(spacing:12) {
                         Image(systemName:"tray.and.arrow.down.fill").font(.system(size:39)).foregroundStyle(Color(dock:0xaeaaff))
                         Text(tr("Перетягни файли сюди","Drop files here")).font(.headline)
@@ -142,18 +156,30 @@ struct WidgetShelfPanel: View {
                 } else {
                     ScrollView {
                         LazyVGrid(columns:[GridItem(.adaptive(minimum:85),spacing:9)],spacing:9) {
-                            ForEach(shelf.items,id:\.self) { url in
+                            ForEach(listing,id:\.self) { url in
                                 Button {
                                     if chosen.contains(url) { chosen.remove(url) }
                                     else { chosen.insert(url) }
                                 } label: {
                                     DockFileCell(url:url,grid:true)
+                                        .overlay(alignment:.topTrailing) {
+                                            if shelf.isPinned(url) {
+                                                Image(systemName:"pin.fill").font(.system(size:10))
+                                                    .foregroundStyle(obLilac).padding(4).background(.black.opacity(0.7),in:Circle())
+                                            }
+                                        }
                                         .background(.blue.opacity(chosen.contains(url) ? 0.27:0.02),in:RoundedRectangle(cornerRadius:11))
                                         .overlay(RoundedRectangle(cornerRadius:11).strokeBorder(.blue.opacity(chosen.contains(url) ? 0.85:0)))
                                 }.buttonStyle(.plain).onDrag { NSItemProvider(object:url as NSURL) }
                                 .contextMenu {
                                     Button(tr("Відкрити","Open")) { close(); NSWorkspace.shared.open(url) }
                                     Button(tr("Показати у Finder","Reveal in Finder")) { close(); NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                                    let selection:Set<URL> = chosen.contains(url) ? chosen:[url]
+                                    Button(selection.allSatisfy(shelf.isPinned) ? tr("Відкріпити","Unpin","Открепить") :
+                                        tr("Закріпити","Pin","Закрепить")) { shelf.togglePins(selection) }
+                                    Button(tr("Копіювати шляхи","Copy paths","Скопировать пути")) { shelf.copyPaths(selection) }
+                                    Button(shelf.archiving ? tr("Скасувати ZIP","Cancel ZIP","Отменить ZIP") :
+                                        tr("Створити ZIP…","Create ZIP…","Создать ZIP…")) { shelf.archive(selection) }
                                     Button(tr("Прибрати з полиці","Remove from Shelf")) { shelf.removeReference(url); chosen.remove(url) }
                                 }
                             }
@@ -164,24 +190,31 @@ struct WidgetShelfPanel: View {
                 .overlay(RoundedRectangle(cornerRadius:15).strokeBorder(.white.opacity(target ? 0.8:0.15),style:StrokeStyle(lineWidth:1,dash:[5])))
                 .background(.blue.opacity(target ? 0.14:0),in:RoundedRectangle(cornerRadius:15))
                 .onDrop(of:[.fileURL],isTargeted:$target) { providers in
-                    DockTransfer.urls(providers) { accepted in shelf.add(accepted); chosen = Set(accepted) }
+                    DockTransfer.urls(providers) { accepted in group = .all; shelf.add(accepted); chosen = Set(accepted) }
                 }
             HStack {
-                Button(tr("Вибрати все","Select all")) { chosen = Set(shelf.items) }
+                Button(tr("Вибрати все","Select all")) { chosen = Set(listing) }
                 Spacer()
-                Text("\(chosen.count) / \(shelf.items.count)").foregroundStyle(.secondary)
-                Button(tr("Прибрати","Remove")) {
+                Text("\(chosen.count) / \(listing.count)").foregroundStyle(.secondary)
+                Button(tr("Прибрати","Remove","Убрать")) {
                     shelf.removeReferences(chosen)
                     chosen.removeAll()
                 }.disabled(chosen.isEmpty)
             }.buttonStyle(.borderless)
+        }.overlay(alignment:.bottom) {
+            if let notice = shelf.notice {
+                Text(tr(notice.uk,notice.en)).font(.system(size:12,weight:.semibold))
+                    .foregroundStyle(shelf.success ? obGreen : .orange).lineLimit(1).minimumScaleFactor(0.85)
+                    .padding(.horizontal,12).padding(.vertical,7).background(.black.opacity(0.92),in:Capsule())
+                    .allowsHitTesting(false)
+            }
         }.onAppear { if airdrop && shelf.items.count == 1 { chosen = Set(shelf.items) } }
-            .onChange(of:shelf.items) { _,items in chosen.formIntersection(items);failure = false }
+            .onChange(of:listing) { _,items in chosen.formIntersection(items);failure = false }
     }
     private func pick() {
         let panel = NSOpenPanel(); panel.allowsMultipleSelection = true; panel.canChooseDirectories = true
         NSApp.activate(ignoringOtherApps:true)
-        if panel.runModal() == .OK { shelf.add(panel.urls); chosen = Set(panel.urls) }
+        if panel.runModal() == .OK { group = .all; shelf.add(panel.urls); chosen = Set(panel.urls) }
     }
     private func share() {
         failure = !shelf.offerAirDrop(chosen)

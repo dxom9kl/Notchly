@@ -30,6 +30,13 @@ struct DockPresenceTests {
         let a = CGRect(x:0,y:0,width:1512,height:982)
         let b = CGRect(x:-2560,y:-222,width:2560,height:1440)
         let screens = ["A":a,"B":b]
+        var probe = DockDisplayProbe()
+        precondition(probe.begin(at:10,click:true))
+        for i in 1...79 { precondition(!probe.begin(at:10+Double(i)*0.01,click:true)) }
+        precondition(probe.begin(at:10.81,click:true))
+        precondition(probe.begin(at:10.82,click:false))
+        precondition(!probe.begin(at:11.61,click:true))
+        precondition(probe.begin(at:11.63,click:true))
         precondition(DockPresence.covered(screens,by:[a.union(b),a.insetBy(dx:0,dy:12)]).isEmpty)
         precondition(DockPresence.covered(screens,by:[b.offsetBy(dx:1,dy:-1)]) == ["B"])
         precondition(DockPresence.covered(screens,by:[a,b,a,b]) == ["A","B"])

@@ -4,7 +4,7 @@ import Security
 /// Reads the limits that Codex and Claude Code leave on this Mac.
 /// Their sessions are looked through only for lines with limits. Nothing is copied or sent.
 final class AgentFiles {
-    private struct Look { let size: Int, usage: AgentUsage? }
+    private struct Look { let size: Int, changed: Date, usage: AgentUsage? }
     private let codexFolder, claudeFolder: URL
     private let link: ClaudeLink
     private var looks: [URL: Look] = [:]
@@ -39,23 +39,16 @@ final class AgentFiles {
     }
 
     /// Session files that have changed lately, the newest first.
-    private func sessions(in folder: URL, since: Date) -> [(url: URL, size: Int)] {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey, .fileSizeKey]
-        guard let files = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles]) else { return [] }
-        var list: [(url: URL, size: Int, changed: Date)] = []
-        for case let url as URL in files where url.pathExtension == "jsonl" {
-            guard let values = try? url.resourceValues(forKeys: keys), let changed = values.contentModificationDate, changed > since else { continue }
-            list.append((url, values.fileSize ?? 0, changed))
-        }
-        return list.sorted { $0.changed > $1.changed }.map { ($0.url, $0.size) }
+    private func sessions(in folder: URL, since: Date) -> [AgentFileIndex.Entry] {
+        AgentFileIndex.shared.entries(in: folder, since: since)
     }
 
     /// Unchanged files are not read again. What was found stays when a session grows far beyond it.
-    private func look(at file: (url: URL, size: Int), for marker: String, reach: Int = 4 << 20, read: (Data) -> AgentUsage?) -> AgentUsage? {
+    private func look(at file: AgentFileIndex.Entry, for marker: String, reach: Int = 4 << 20, read: (Data) -> AgentUsage?) -> AgentUsage? {
         let old = looks[file.url]
-        if let old, old.size == file.size { return old.usage }
+        if let old, old.size == file.size, old.changed == file.changed { return old.usage }
         let usage = LogTail.last(of: file.url, with: marker, reach: reach, read: read) ?? (old.map { $0.size < file.size } == true ? old?.usage : nil)
-        looks[file.url] = Look(size: file.size, usage: usage)
+        looks[file.url] = Look(size: file.size, changed: file.changed, usage: usage)
         return usage
     }
 }

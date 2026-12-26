@@ -1,4 +1,46 @@
 import AppKit
+import ImageIO
+
+/// Snapshot the owner’s bytes while the pasteboard is valid. A single worker
+/// bounds peak bitmap memory and preserves the order of repeated pastes/drops.
+enum ClipboardImage: Sendable {
+    case png(Data), tiff(Data)
+
+    private static let worker = DispatchQueue(label:"Notchly.clipboard.images",qos:.userInitiated,autoreleaseFrequency:.workItem)
+
+    @discardableResult
+    func process<T:Sendable>(_ transform:@escaping @Sendable (Data) -> T?,
+                             completion:@escaping @MainActor @Sendable (T?) -> Void) -> DispatchWorkItem {
+        let work = DispatchWorkItem {
+            let result = pngData().flatMap(transform)
+            DispatchQueue.main.async { completion(result) }
+        }
+        Self.worker.async(execute:work)
+        return work
+    }
+
+    /// Keep a file transfer made just after a picture behind that picture.
+    static func afterPending(_ completion:@escaping @MainActor @Sendable () -> Void) {
+        worker.async { DispatchQueue.main.async { completion() } }
+    }
+
+    private func pngData() -> Data? {
+        switch self {
+        case .png(let data): return data
+        case .tiff(let data):
+            let result = NSMutableData()
+            guard let source = CGImageSourceCreateWithData(data as CFData,nil),
+                  let metadata = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
+                  let width = metadata[kCGImagePropertyPixelWidth] as? Int,let height = metadata[kCGImagePropertyPixelHeight] as? Int,
+                  (1...32_768).contains(width),(1...32_768).contains(height),width*height <= 34_000_000,
+                  let pixels = CGImageSourceCreateImageAtIndex(source,0,[kCGImageSourceShouldCache:false] as CFDictionary),
+                  let output = CGImageDestinationCreateWithData(result,"public.png" as CFString,1,nil) else { return nil }
+            let dpi = metadata.filter { $0.key == kCGImagePropertyDPIWidth || $0.key == kCGImagePropertyDPIHeight }
+            CGImageDestinationAddImage(output,pixels,dpi as CFDictionary)
+            return CGImageDestinationFinalize(output) ? result as Data : nil
+        }
+    }
+}
 
 /// What was copied: a text or a picture.
 struct Clip: Identifiable, Equatable {
@@ -99,7 +141,14 @@ final class Clipboard: ObservableObject {
     @Published private(set) var denied = false
     private let board: NSPasteboard
     private let defaults: UserDefaults
-    private var lastChange = 0
+    private var conversion:DispatchWorkItem?
+    private var lastChange = 0 {
+        didSet { if lastChange != oldValue { cancelConversion() } }
+    }
+    private func cancelConversion() {
+        conversion?.cancel()
+        conversion = nil
+    }
     var copyGeneration:Int { lastChange }
     func stillOwnsCopy(_ generation:Int) -> Bool {
         lastChange == generation && board.changeCount == generation
@@ -119,6 +168,7 @@ final class Clipboard: ObservableObject {
     @Published var policy = Policy() {
         didSet {
             if policy != oldValue {
+                if !policy.images || policy.exclusions != oldValue.exclusions { cancelConversion() }
                 if let data = try? JSONEncoder().encode(policy) { defaults.set(data,forKey:"kit.policy") }
                 if policy.exclusions != oldValue.exclusions { refreshExclusions() }
                 prune()
@@ -215,12 +265,14 @@ final class Clipboard: ObservableObject {
     }
 
     private func stopTimer() {
+        cancelConversion()
         monitor?.invalidate()
         monitor = nil
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
         activation = nil
     }
     deinit {
+        conversion?.cancel()
         monitor?.invalidate()
         if let activation { NSWorkspace.shared.notificationCenter.removeObserver(activation) }
     }
@@ -282,16 +334,33 @@ final class Clipboard: ObservableObject {
         }
         guard board.changeCount == lastChange else { return }
         var clip = Clip(app:path)
+        var image:ClipboardImage?
         if formats.contains(.fileURL) {
             guard let files = board.readObjects(forClasses:[NSURL.self],options:[.urlReadingFileURLsOnly:true]) as? [URL],!files.isEmpty else { return }
             clip.files = Array(files.prefix(100)); clip.text = clip.files.map(\.lastPathComponent).joined(separator:", ")
         } else if formats.contains(.string) {
             clip.text = board.string(forType: .string) ?? ""
         } else if policy.images {
-            clip.picture = Self.picture(on: board)
+            image = Self.picture(on: board)
         }
         if #available(macOS 15.4, *), board.accessBehavior == .alwaysDeny || board.accessBehavior == .ask { return stopDenied() }
-        guard board.changeCount == lastChange, clip.text.utf8.count <= 100_000,
+        guard board.changeCount == lastChange else { return }
+        if let image {
+            switch image {
+            case .png(let png): clip.picture = png
+            case .tiff:
+                let generation = lastChange
+                conversion = image.process({ $0 }) { [weak self] bytes in
+                    guard let self, conversion != nil, lastChange == generation else { return }
+                    conversion = nil
+                    guard let bytes, stillOwnsCopy(generation) else { return }
+                    if #available(macOS 15.4,*),board.accessBehavior == .alwaysDeny || board.accessBehavior == .ask { return stopDenied() }
+                    insert(Clip(picture:bytes,app:path))
+                }
+                return
+            }
+        }
+        guard clip.text.utf8.count <= 100_000,
               clip.picture != nil || !clip.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         insert(clip)
     }
@@ -307,15 +376,11 @@ final class Clipboard: ObservableObject {
         }
     }
 
-    static func picture(on board: NSPasteboard) -> Data? {
+    static func picture(on board: NSPasteboard) -> ClipboardImage? {
         let limit = 25_000_000
-        if let data = board.data(forType: .png), data.count <= limit { return data }
+        if let data = board.data(forType: .png), data.count <= limit { return .png(data) }
         guard let data = board.data(forType: .tiff), data.count <= limit * 6 else { return nil }
-        guard let source = CGImageSourceCreateWithData(data as CFData,nil),
-              let metadata = CGImageSourceCopyPropertiesAtIndex(source,0,nil) as? [CFString:Any],
-              let width = metadata[kCGImagePropertyPixelWidth] as? Int,let height = metadata[kCGImagePropertyPixelHeight] as? Int,
-              (1...32_768).contains(width),(1...32_768).contains(height),width*height <= 34_000_000 else { return nil }
-        return NSBitmapImageRep(data: data)?.representation(using: .png, properties: [:])
+        return .tiff(data)
     }
 
     private func insert(_ clip: Clip) {
@@ -390,8 +455,9 @@ final class Clipboard: ObservableObject {
         if clip.pinned { savePinned() }
     }
 
-    func clear() { clips.removeAll { !$0.pinned };missing = nil }
+    func clear() { cancelConversion(); clips.removeAll { !$0.pinned };missing = nil }
     func eraseAll() {
+        cancelConversion()
         clips.removeAll()
         missing = nil
         recent = nil

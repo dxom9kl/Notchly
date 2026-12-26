@@ -9,18 +9,44 @@ final class Bubble: ObservableObject {
     private static let key = "panel.bubble.files"
     @Published private(set) var files: [URL] = []
     @Published private(set) var pictures: [URL: NSImage] = [:]
+    /// Original URLs remain the identities for selection, drag and persistence.
+    @Published private(set) var names: [URL: String] = [:]
+    let workspace = BubbleWorkspace()
+
+    func displayName(_ file: URL) -> String { names[file] ?? file.lastPathComponent }
+
+    func applyNames(_ edits: [URL: String]) {
+        let current = Set(files)
+        var updated = names
+        for (file, name) in edits where current.contains(file) {
+            updated[file] = name == file.lastPathComponent ? nil : name
+        }
+        names = updated
+    }
+
+    func clearTemporaryFiles() {
+        let archives = files.filter { workspace.owns($0) }
+        if !archives.isEmpty { remove(archives) }
+        names = [:]
+        workspace.clear()
+    }
     /// How many files an app still has to write.
     @Published private(set) var arriving = 0
     /// The app didn't write them after all.
     var disappointed: () -> Void = {}
-    /// A file arrived when nobody waited for it any more.
-    var surprised: () -> Void = {}
+    /// Restore the bubble or resize its list after an asynchronous drop.
+    var received: () -> Void = {}
     /// Changes when the user closes the bubble. What was on its way then isn't wanted.
     private var round = 0
     /// Counts the drops, for the animation.
     @Published private(set) var drops = 0
 
     // What the window shows. The controller changes these.
+    @Published var theme: DockTheme = .glass
+    @Published var pull: CGSize = .zero
+    @Published var aboveDock = false
+    @Published var marked = Set<URL>()
+    var selection: [URL] { marked.isEmpty ? files : files.filter(marked.contains) }
     @Published var shown = false
     @Published var targeted = false
     @Published var hovered = false
@@ -57,10 +83,10 @@ final class Bubble: ObservableObject {
     var isEmpty: Bool { files.isEmpty && arriving == 0 }
 
     /// A picture or a promised file that exists only for the bubble.
-    func isOwn(_ url: URL) -> Bool { url.path.hasPrefix(folder.path + "/") }
-    var hasOwn: Bool { files.contains(where: isOwn) }
+    func isOwn(_ url: URL) -> Bool { workspace.owns(url) || url.path.hasPrefix(folder.path + "/") }
+    var hasOwn: Bool { files.contains { !workspace.owns($0) && isOwn($0) } }
     private func exists(_ url: URL) -> Bool { manager.fileExists(atPath: url.path) }
-    private func save() { defaults.set(files.map(\.path), forKey: Self.key) }
+    private func save() { defaults.set(files.filter { !workspace.owns($0) }.map(\.path), forKey: Self.key) }
 
     /// Own copies that nobody took back for a week. They go to the Trash, because an app may have remembered only their place.
     private func sweep(now: Date = Date()) {
@@ -72,33 +98,60 @@ final class Bubble: ObservableObject {
 
     // MARK: Files come in
 
-    func add(_ urls: [URL]) {
+    func add(_ urls: [URL], first: Bool = false) {
         var seen = Set(files.map(\.path))
         let new = urls.filter(\.isFileURL).map { URL(fileURLWithPath: $0.path) }.filter { exists($0) && seen.insert($0.path).inserted }
-        guard !urls.isEmpty else { return }
-        drops += 1
         guard !new.isEmpty else { return }
-        files += new
+        drops += 1
+        if shown { Haptics.tap(.firm) }
+        if first { files.insert(contentsOf: new, at: 0) } else { files += new }
         new.forEach(picture)
         save()
     }
 
     /// Takes whatever was dropped. Returns false if there was nothing to keep.
     func take(from board: NSPasteboard) -> Bool {
+        let round = round
         let found = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []).filter(exists)
         if !found.isEmpty {
-            add(found)
+            if arriving == 0 { add(found) }
+            else {
+                arriving += 1
+                ClipboardImage.afterPending { [weak self] in
+                    self?.finishDrop(found,round:round)
+                }
+            }
             return true
         }
         if let promises = board.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !promises.isEmpty {
             receive(promises)
             return true
         }
-        guard let data = Clipboard.picture(on: board), let place = place() else { return false }
-        let url = place.appendingPathComponent(tr("Зображення", "Picture") + ".png")
-        guard (try? data.write(to: url)) != nil else { return false }
-        add([url])
+        guard let image = Clipboard.picture(on: board) else { return false }
+        let place = folder.appendingPathComponent(UUID().uuidString,isDirectory:true)
+        let url = place.appendingPathComponent(tr("Зображення","Picture") + ".png")
+        arriving += 1
+        image.process({ data -> URL? in
+            do {
+                try FileManager.default.createDirectory(at:place,withIntermediateDirectories:true)
+                try data.write(to:url,options:.withoutOverwriting)
+                return url
+            } catch { return nil }
+        }) { [weak self] file in
+            if let file, self?.round != round {
+                try? FileManager.default.trashItem(at:file,resultingItemURL:nil)
+            }
+            self?.finishDrop(file.map { [$0] } ?? [],round:round)
+        }
         return true
+    }
+
+    private func finishDrop(_ urls:[URL],round:Int) {
+        arriving -= 1
+        guard round == self.round else { return }
+        add(urls)
+        if isEmpty { disappointed() }
+        else if !urls.isEmpty { received() }
     }
 
     /// Every drop gets a folder of its own, so that files keep their names.
@@ -129,7 +182,7 @@ final class Bubble: ObservableObject {
                     guard let self, whole else { return }
                     guard round == self.round else { try? manager.trashItem(at: url, resultingItemURL: nil); return }
                     add([url])
-                    if !shown { surprised() }
+                    received()
                 }
             }
             // Some apps never keep their promise.
@@ -141,11 +194,16 @@ final class Bubble: ObservableObject {
     }
 
     private func picture(_ url: URL) {
+        if workspace.owns(url) {
+            pictures[url] = NSWorkspace.shared.icon(forFile: url.path)
+            return
+        }
         Task { [weak self] in
             let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 64, height: 64), scale: 2, representationTypes: .thumbnail)
             request.iconMode = true
             let image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
-            self?.pictures[url] = image ?? NSWorkspace.shared.icon(forFile: url.path)
+            guard let self, files.contains(url) else { return }
+            pictures[url] = image ?? NSWorkspace.shared.icon(forFile: url.path)
         }
     }
 
@@ -163,20 +221,23 @@ final class Bubble: ObservableObject {
 
     /// Forgets files. The originals stay where they are.
     func remove(_ urls: [URL]) {
-        files.removeAll(where: urls.contains)
+        let removed = Set(urls)
+        marked.subtract(removed)
+        files.removeAll(where: removed.contains)
+        if !names.isEmpty { names = names.filter { !removed.contains($0.key) } }
         for url in urls { pictures[url] = nil }
         save()
     }
 
-    /// The user closed the bubble.
-    func empty() {
-        round += 1
-        discard(files)
-    }
+    /// Called as the burst starts so a late image can't reopen the bubble.
+    fileprivate func cancelIncoming() { round += 1 }
 
     /// Throws files out of the bubble. Its own copies go to the Trash, because nobody else has them.
     func discard(_ urls: [URL]) {
-        for url in urls where isOwn(url) { try? manager.trashItem(at: url, resultingItemURL: nil) }
+        for url in urls where isOwn(url) {
+            if workspace.owns(url) { workspace.remove(url) }
+            else { try? manager.trashItem(at: url, resultingItemURL: nil) }
+        }
         remove(urls)
     }
 
@@ -191,8 +252,20 @@ final class Bubble: ObservableObject {
 /// A round window near the mouse, above everything else.
 @MainActor
 final class BubblePanel: GlassPanel {
-    // The app in front keeps the keyboard.
-    override var canBecomeKey: Bool { false }
+    // Accept keystrokes only while the user edits an outgoing name.
+    var editingName = false
+    var cancelEdit: () -> Void = {}
+    override var canBecomeKey: Bool { editingName }
+    override func cancelOperation(_ sender: Any?) { if editingName { cancelEdit() } }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if editingName, let editor = firstResponder as? NSTextView, event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+           let key = event.characters(byApplyingModifiers: .command)?.lowercased(),
+           let action = ["a":"selectAll:", "v":"paste:", "x":"cut:", "c":"copy:", "z":"undo:"][key],
+           NSApp.sendAction(NSSelectorFromString(action), to: editor, from: self) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
     override var canBecomeMain: Bool { false }
 }
 
@@ -201,15 +274,23 @@ final class BubblePanel: GlassPanel {
 final class BubbleController: NSObject {
     let bubble: Bubble
     let watcher: DragWatcher
+    let tools: BubbleTools
+    var surfaces: (NSScreen) -> (island: CGRect?, dock: CGRect?) = { _ in (nil, nil) }
+    var theme: (NSScreen) -> DockTheme = { _ in .glass }
+    func refreshTheme() {
+        guard let screen = panel.screen ?? NSScreen.main else { return }
+        let updated = theme(screen)
+        if bubble.theme != updated { bubble.theme = updated }
+    }
     let panel = BubblePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-    /// Puts files on the shelf of the notch.
-    var toShelf: ([URL]) -> Void = { _ in }
+    /// Returns only the outgoing URLs the shelf successfully adopted.
+    var toShelf: ([URL]) -> Set<URL> = { _ in [] }
     var animated: () -> Bool = { true }
     var options = PanelOptions.Bubble() {
         didSet {
             watcher.strength = options.shake
             watcher.enabled = options.enabled
-            if !options.enabled, bubble.shown { hide() }
+            if !options.enabled, bubble.shown { shutdown(); hide() }
         }
     }
     private let surface = BubbleSurface()
@@ -222,12 +303,24 @@ final class BubbleController: NSObject {
     /// Files count as dropped a little beside the circle too.
     static let reach: CGFloat = side / 2 + 20
 
-    init(bubble: Bubble? = nil, watcher: DragWatcher? = nil) {
+    init(bubble: Bubble? = nil, watcher: DragWatcher? = nil, routes: BubbleRoutes? = nil) {
         let bubble = bubble ?? Bubble(), watcher = watcher ?? DragWatcher()
         self.bubble = bubble
         self.watcher = watcher
+        self.tools = BubbleTools(routes: routes ?? BubbleRoutes(), bubble: bubble)
         super.init()
         panel.title = "Notchly"
+        panel.becomesKeyOnlyIfNeeded = true
+        panel.cancelEdit = { [weak self] in self?.tools.page = nil }
+        tools.onEditing = { [weak self] editing in
+            guard let self else { return }
+            self.panel.editingName = editing
+            if !editing, self.panel.isKeyWindow {
+                self.panel.makeFirstResponder(nil)
+                self.panel.orderOut(nil)
+                if bubble.shown { self.panel.orderFrontRegardless() }
+            }
+        }
         panel.isFloatingPanel = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -250,24 +343,27 @@ final class BubbleController: NSObject {
         watcher.shaken = { [weak self] in self?.summon(to: $0) }
         watcher.ended = { [weak self] in self?.dragEnded() }
         bubble.disappointed = { [weak self] in self?.hide() }
-        bubble.surprised = { [weak self] in self?.restore() }
+        bubble.received = { [weak self] in
+            guard let self else { return }
+            if bubble.shown { relist() } else { restore() }
+        }
     }
 
     /// Files that were waiting when Notchly quit are back at the edge of the screen.
     func restore() {
         guard options.enabled, !bubble.files.isEmpty, let area = NSScreen.main?.visibleFrame else { return }
-        show(at: CGPoint(x: area.maxX - Self.side / 2 - 24, y: area.midY), from: CGPoint(x: area.maxX, y: area.midY))
+        show(at: CGPoint(x: area.maxX - Self.side / 2 - 30, y: area.midY), from: CGPoint(x: area.maxX, y: area.midY))
     }
 
     // MARK: Coming and going
 
     func summon(to mouse: CGPoint) {
-        guard options.enabled else { return }
+        guard options.enabled, !tools.choosing, !tools.busy, !tools.editing else { return }
         Haptics.tap(.firm)
         if bubble.shown, hypot(mouse.x - bubble.middle.x, mouse.y - bubble.middle.y) < Self.side * 1.4 { return }
         let area = (NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main)?.visibleFrame ?? .zero
         // Above and to the right of the mouse, where the dragged icon doesn't cover it. Near an edge it takes the other side.
-        let half = Self.side / 2 + 10
+        let half = Self.side / 2 + 30
         let x = mouse.x + 92 + half > area.maxX ? mouse.x - 92 : mouse.x + 92
         let y = mouse.y + 62 + half > area.maxY ? mouse.y - 62 : mouse.y + 62
         let middle = CGPoint(x: min(area.maxX - half, max(area.minX + half, x)), y: min(area.maxY - half, max(area.minY + half, y)))
@@ -291,10 +387,13 @@ final class BubbleController: NSObject {
             bubble.away = false
             bubble.bursts = false
             bubble.targeted = false
+            bubble.pull = .zero
+            bubble.aboveDock = false
             bubble.origin = mouse
             bubble.middle = middle
         }
         place(around(middle))
+        refreshTheme()
         panel.orderFrontRegardless()
         panel.joinDesktops()
         animate(.spring(response: 0.42, dampingFraction: 0.62)) { bubble.shown = true }
@@ -302,6 +401,7 @@ final class BubbleController: NSObject {
 
     func hide(burst: Bool = false) {
         guard bubble.shown else { return }
+        if bubble.isEmpty { bubble.clearTemporaryFiles() }
         closeList()
         bubble.hovered = false
         bubble.bursts = burst
@@ -339,7 +439,7 @@ final class BubbleController: NSObject {
     // MARK: The list
 
     static func listSize(_ count: Int) -> CGSize {
-        CGSize(width: 268, height: 52 + CGFloat(min(5, max(1, count))) * BubbleRow.height + 52)
+        CGSize(width: 366, height: 56 + 96 + CGFloat(min(5, max(3, count))) * BubbleRow.height + 106)
     }
 
     func toggleList() {
@@ -350,6 +450,7 @@ final class BubbleController: NSObject {
         let area = (panel.screen ?? NSScreen.main)?.visibleFrame.insetBy(dx: 10, dy: 10) ?? .zero
         let middle = CGPoint(x: min(area.maxX - size.width / 2, max(area.minX + size.width / 2, old.x)),
                              y: min(area.maxY - size.height / 2, max(area.minY + size.height / 2, old.y)))
+        refreshTheme()
         home = old
         let list = CGRect(x: middle.x - size.width / 2, y: middle.y - size.height / 2, width: size.width, height: size.height).insetBy(dx: -30, dy: -30)
         place(list.union(around(old)).integral)
@@ -358,7 +459,10 @@ final class BubbleController: NSObject {
             bubble.middle = middle
         }
         outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.closeList() }
+            MainActor.assumeIsolated {
+                guard let self, !self.tools.keepsListOpen(in: NSWorkspace.shared.frontmostApplication?.bundleURL) else { return }
+                self.closeList()
+            }
         }
     }
     /// Where the circle was before it became a list.
@@ -368,6 +472,9 @@ final class BubbleController: NSObject {
         guard bubble.listed else { return }
         if let outside { NSEvent.removeMonitor(outside) }
         outside = nil
+        tools.page = nil
+        if tools.dragTarget != nil { tools.dismiss() }
+        // Keep a prepared ZIP selected when collapsing to the draggable orb.
         animate(.spring(response: 0.38, dampingFraction: 0.82)) {
             bubble.listed = false
             bubble.middle = home
@@ -382,15 +489,34 @@ final class BubbleController: NSObject {
 
     func move(by step: CGSize) {
         let middle = CGPoint(x: bubble.middle.x + step.width, y: bubble.middle.y + step.height)
+        if animated() { pull(CGSize(width: -step.width, height: step.height), strength: 0.28) }
         still { bubble.middle = middle }
         place(around(middle))
     }
 
-    /// A bubble that was pushed over the edge comes back.
+    /// Snap only on manual release. A drop target must stay put while
+    /// someone is aiming at it. Leave Dock and island hit areas untouched.
+    static func rest(_ point: CGPoint, in area: CGRect, island: CGRect?, dock: CGRect?) -> (center: CGPoint, aboveDock: Bool) {
+        let half = side / 2 + 30, gap = side / 2 + 4
+        let x = min(area.maxX - half, max(area.minX + half, point.x))
+        var y = min(area.maxY - half, max(area.minY + half, point.y))
+        if let dock, x >= dock.minX, x <= dock.maxX, point.y <= dock.maxY + gap + 22 {
+            y = max(area.minY, dock.maxY) + gap
+            return (CGPoint(x: x, y: y), true)
+        }
+        if let island, x >= island.minX, x <= island.maxX, point.y >= island.minY - gap - 22 {
+            y = min(area.maxY, island.minY) - gap
+        }
+        return (CGPoint(x: x, y: y), false)
+    }
+
     func moved() {
-        guard let area = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
-        let half = Self.side / 2 + 6
-        let middle = CGPoint(x: min(area.maxX - half, max(area.minX + half, bubble.middle.x)), y: min(area.maxY - half, max(area.minY + half, bubble.middle.y)))
+        pull(.zero)
+        refreshTheme()
+        guard let screen = panel.screen ?? NSScreen.main else { return }
+        let anchors = surfaces(screen)
+        let (middle, aboveDock) = Self.rest(bubble.middle, in: screen.visibleFrame, island: anchors.island, dock: anchors.dock)
+        bubble.aboveDock = aboveDock
         guard middle != bubble.middle else { return }
         place(around(bubble.middle).union(around(middle)))
         animate(.spring(response: 0.4, dampingFraction: 0.7)) { bubble.middle = middle }
@@ -402,7 +528,7 @@ final class BubbleController: NSObject {
 
     /// The small drops come out while the mouse is over the bubble or over one of them.
     func hover(_ mouse: CGPoint?) {
-        let near = mouse.map { hypot($0.x - bubble.middle.x, $0.y - bubble.middle.y) < Self.side / 2 + (bubble.hovered ? 32 : 0) } ?? false
+        let near = mouse.map { hypot($0.x - bubble.middle.x, $0.y - bubble.middle.y) < Self.side / 2 + (bubble.hovered ? 36 : 5) } ?? false
         if near != bubble.hovered { bubble.hovered = near }
     }
 
@@ -423,7 +549,17 @@ final class BubbleController: NSObject {
         return hypot(point.x - bubble.middle.x, point.y - bubble.middle.y) <= Self.reach
     }
 
-    func target(_ on: Bool) {
+    private func pull(_ vector: CGSize, strength: CGFloat = 0.1) {
+        let factor = min(strength, 7 / max(1, hypot(vector.width, vector.height)))
+        let next = CGSize(width: (vector.width * factor).rounded(), height: (vector.height * factor).rounded())
+        guard next != bubble.pull else { return }
+        animate(.spring(response: 0.24, dampingFraction: 0.74)) { bubble.pull = next }
+    }
+
+    func target(_ on: Bool, at point: CGPoint? = nil) {
+        if on, let point, !bubble.listed, animated() {
+            pull(CGSize(width: point.x - bubble.middle.x, height: bubble.middle.y - point.y))
+        } else { pull(.zero) }
         guard on != bubble.targeted else { return }
         if on { Haptics.tap() }
         animate(.spring(response: 0.3, dampingFraction: 0.6)) { bubble.targeted = on }
@@ -441,18 +577,23 @@ final class BubbleController: NSObject {
         guard bubble.listed else { return }
         if bubble.files.isEmpty { return hide() }
         let size = Self.listSize(bubble.files.count)
+        if let area = panel.screen?.visibleFrame.insetBy(dx: 10, dy: 10) {
+            bubble.middle.y = min(area.maxY - size.height / 2, max(area.minY + size.height / 2, bubble.middle.y))
+        }
         let list = CGRect(x: bubble.middle.x - size.width / 2, y: bubble.middle.y - size.height / 2, width: size.width, height: size.height)
         place(bubble.frame.union(list.insetBy(dx: -30, dy: -30)).integral)
     }
 
     func dragBegan() {
+        if tools.dragTarget != nil { tools.dismiss() }
         animate(.easeOut(duration: 0.18)) { bubble.away = true }
     }
 
-    func dragFinished(_ files: [URL], _ operation: NSDragOperation) {
+    func dragFinished(_ files: [URL], _ operation: NSDragOperation, temporary: Bool = false) {
         if operation.isEmpty { return animate(.spring(response: 0.35, dampingFraction: 0.6)) { bubble.away = false } }
+        Haptics.tap()
         Task {
-            await bubble.taken(files, operation, keeps: options.keeps)
+            await bubble.taken(files, operation, keeps: temporary || options.keeps)
             if operation.contains(.move) { follow(files) }
             // An empty bubble bursts as it is, without inviting new files.
             if bubble.isEmpty { return hide(burst: true) }
@@ -474,36 +615,86 @@ final class BubbleController: NSObject {
     }
 
     func remove(_ url: URL) {
+        guard !tools.busy else { return }
         animate(.spring(response: 0.34, dampingFraction: 0.85)) { bubble.discard([url]) }
         if bubble.isEmpty { hide(burst: true) } else { relist() }
     }
 
+    func shutdown() {
+        tools.cancel()
+        tools.page = nil
+        bubble.clearTemporaryFiles()
+    }
+
     func clear() {
+        guard !tools.busy else { return }
+        tools.dismiss()
+        bubble.cancelIncoming()
         hide(burst: true)
+        bubble.clearTemporaryFiles()
         // The files are still visible while the bubble bursts.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
             guard let self, !bubble.shown else { return }
-            bubble.empty()
+            bubble.discard(bubble.files)
         }
     }
 
     /// Without a choice these take everything.
     func shelve(_ chosen: [URL]? = nil) {
-        let files = chosen ?? current()
-        guard !files.isEmpty else { return }
-        if files.count == bubble.files.count { hide() }
-        toShelf(files)
-        bubble.remove(files)
-        relist()
+        guard !tools.busy else { return }
+        let files = chosen ?? selectedFiles()
+        tools.deliver(files) { [weak self] outgoing in
+            guard let self else { return }
+            // The shelf adopts temporary files before we release our copies.
+            let accepted = self.toShelf(outgoing)
+            let transferred = zip(files, outgoing).compactMap { accepted.contains($0.1) ? $0.0 : nil }
+            self.bubble.remove(transferred)
+            if transferred.count != files.count {
+                self.bubble.marked = Set(files).subtracting(transferred)
+                self.tools.shelfFailed()
+            }
+            if self.bubble.isEmpty { self.hide() } else { self.relist() }
+        }
     }
 
     func airDrop(_ chosen: [URL]? = nil) {
-        let files = chosen ?? current()
-        guard !files.isEmpty, let sender = NSSharingService(named: .sendViaAirDrop), sender.canPerform(withItems: files) else { return NSSound.beep() }
-        closeList()
-        NSApp.activate(ignoringOtherApps: true)
-        service = sender
-        sender.perform(withItems: files)
+        tools.deliver(chosen ?? selectedFiles()) { [weak self] outgoing in
+            guard let self, let sender = NSSharingService(named: .sendViaAirDrop),
+                  sender.canPerform(withItems: outgoing) else { return NSSound.beep() }
+            self.closeList()
+            NSApp.activate(ignoringOtherApps: true)
+            self.service = sender
+            sender.perform(withItems: outgoing)
+        }
+    }
+
+    func selectedFiles() -> [URL] {
+        let selection = bubble.selection
+        let available = Set(current())
+        // Never silently substitute the entire bubble for a missing selection.
+        return selection.allSatisfy(available.contains) ? selection : []
+    }
+
+    func tool(_ action: BubbleAction, for files: [URL]? = nil) {
+        guard !tools.busy, bubble.arriving == 0 else { return }
+        let urls = files ?? selectedFiles()
+        let available = Set(bubble.files)
+        guard !urls.isEmpty, urls.allSatisfy(available.contains) else { return }
+        if !bubble.listed { toggleList() }
+        guard bubble.listed else { return }
+        if files != nil {
+            bubble.marked = urls.count == bubble.files.count ? [] : Set(urls)
+            tools.page = nil
+        }
+        tools.choose(action, files: urls)
+    }
+
+    func collectResults() {
+        guard !tools.busy else { return }
+        bubble.add(tools.results)
+        bubble.marked = Set(tools.results).intersection(bubble.files)
+        tools.dismiss()
+        relist()
     }
 
     /// Everything that can be done with the files, for a right click.
@@ -515,13 +706,24 @@ final class BubbleController: NSObject {
             item.target = self
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
         }
+        if !tools.busy, bubble.arriving == 0 {
+            for action in BubbleAction.allCases {
+                add(action.label, action.symbol, #selector(menuTool(_:)))
+                menu.items.last?.tag = action.rawValue
+            }
+            menu.addItem(.separator())
+        }
         add(tr("Показати у Finder", "Show in Finder"), "magnifyingglass", #selector(menuReveal))
         add(tr("Надіслати через AirDrop", "Send via AirDrop"), "dot.radiowaves.left.and.right", #selector(menuAirDrop))
-        let picker = NSSharingServicePicker(items: files), share = picker.standardShareMenuItem
-        share.title = tr("Поділитися…", "Share…")
-        // The menu item doesn't keep the picker alive.
-        self.picker = picker
-        menu.addItem(share)
+        if files.contains(where: { bubble.names[$0] != nil }) {
+            add(tr("Поділитися…", "Share…"), "square.and.arrow.up", #selector(menuShare))
+        } else {
+            let picker = NSSharingServicePicker(items: files), share = picker.standardShareMenuItem
+            share.title = tr("Поділитися…", "Share…")
+            // The menu item doesn't keep the picker alive.
+            self.picker = picker
+            menu.addItem(share)
+        }
         add(tr("Перекласти у «Файли»", "Move to Files"), "tray.and.arrow.down", #selector(menuShelve))
         menu.addItem(.separator())
         add(tr("Прибрати бульбашку", "Close the bubble"), "xmark", #selector(menuClear))
@@ -529,7 +731,18 @@ final class BubbleController: NSObject {
     }
     private var chosen: [URL] = []
     private var picker: NSSharingServicePicker?
+    @objc private func menuTool(_ item: NSMenuItem) {
+        if let action = BubbleAction(rawValue: item.tag) { tool(action, for: chosen) }
+    }
     @objc private func menuReveal() { NSWorkspace.shared.activateFileViewerSelecting(chosen) }
+    @objc private func menuShare() {
+        tools.deliver(chosen) { [weak self] outgoing in
+            guard let self else { return }
+            let picker = NSSharingServicePicker(items: outgoing)
+            self.picker = picker
+            picker.show(relativeTo: self.surface.bounds, of: self.surface, preferredEdge: .minY)
+        }
+    }
     @objc private func menuAirDrop() { airDrop(chosen) }
     @objc private func menuShelve() { shelve(chosen) }
     @objc private func menuClear() { clear() }
@@ -559,7 +772,7 @@ final class BubbleSurface: NSView {
             self.owner?.target(false)
             return []
         }
-        owner.target(true)
+        owner.target(true, at: window?.convertPoint(toScreen: sender.draggingLocation))
         // The bubble only points to the files. A source must never think that they were moved.
         return [NSDragOperation.copy, .generic, .link].first { sender.draggingSourceOperationMask.contains($0) } ?? []
     }

@@ -75,7 +75,10 @@ final class Hub: ObservableObject {
     /// What works only for one page. The pages can't tell by themselves: while they change, both are there.
     private func follow() {
         let home = open && page == .overview
+        player.visible = open && page == .music || home && homeBlocks.contains(.music)
         monitor.onPage = open && page == .monitor || home && homeBlocks.contains(.monitor)
+        monitor.proVisible = open && page == .monitor && monitorPro
+        if !open || page != .shelf { shelf.clearFilter() }
         // Somebody has to look for the agents, also while another part stands in for them.
         agents.onPage = open && page == .agents || home && options.home.blocks.contains(.agents)
         if page != .apps { apps.choosing = false }
@@ -128,6 +131,31 @@ final class Hub: ObservableObject {
     var close: () -> Void = {}
     /// Tells the window how big the panel is going to be.
     var beforeResize: (CGSize) -> Void = { _ in }
+    @Published private(set) var monitorPro = UserDefaults.standard.bool(forKey:"panel.monitor.pro")
+    @Published private(set) var smartShelf = UserDefaults.standard.bool(forKey:"panel.shelf.smart")
+
+    func toggleMonitorPro() {
+        let next = !monitorPro
+        if open && page == .monitor { prepareHeight(next ? MonitorProPage.height : SectionID.monitor.contentHeight) }
+        monitorPro = next
+        if liveWidgets { UserDefaults.standard.set(next, forKey:"panel.monitor.pro") }
+        follow()
+        keys.rest()
+    }
+
+    func toggleSmartShelf() {
+        let next = !smartShelf
+        if open && page == .shelf { prepareHeight(next ? ShelfPage.smartHeight : SectionID.shelf.contentHeight) }
+        shelf.clearFilter()
+        smartShelf = next
+        if liveWidgets { UserDefaults.standard.set(next, forKey:"panel.shelf.smart") }
+        keys.rest()
+    }
+
+    private func prepareHeight(_ height:CGFloat) {
+        beforeResize(options.appearance.size(around:CGSize(width:SectionID.contentWidth,height:height)))
+    }
+
     @Published private(set) var music = Hub.savedMusic { didSet { follow() } }
     private static var savedMusic: MusicView { MusicView(rawValue: UserDefaults.standard.string(forKey: "musicView") ?? "") ?? .player }
     /// How many AI agents Home has to show, at most two.
@@ -143,6 +171,8 @@ final class Hub: ObservableObject {
         switch page {
         case .overview: CGSize(width: HomeBlock.width(of: homeBlocks, agents: agentCount), height: page.contentHeight)
         case .music: CGSize(width: SectionID.contentWidth, height: music.height(rows: outputRows))
+        case .monitor where monitorPro: CGSize(width: SectionID.contentWidth,height:MonitorProPage.height)
+        case .shelf where smartShelf: CGSize(width: SectionID.contentWidth,height:ShelfPage.smartHeight)
         default: CGSize(width: SectionID.contentWidth, height: page.contentHeight)
         }
     }
@@ -399,6 +429,8 @@ struct IslandRoot: View {
         }
         .animation(lowMotion ? nil : Motion.page, value: hub.page)
         .animation(lowMotion ? nil : Motion.page, value: hub.music)
+        .animation(lowMotion ? nil : Motion.page, value: hub.smartShelf)
+        .animation(lowMotion ? nil : Motion.page, value: hub.monitorPro)
         .animation(lowMotion ? nil : Motion.page, value: hub.outputRows)
         .animation(lowMotion ? nil : Motion.page, value: hub.homeBlocks)
         .animation(lowMotion ? nil : Motion.page, value: hub.agentCount)
@@ -441,9 +473,11 @@ struct IslandRoot: View {
                     Group {
                         switch hub.page {
                         case .overview: Overview(hub: hub)
-                        case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads, keys: hub.keys)
+                        case .shelf: ShelfPage(shelf: hub.shelf, downloads: hub.downloads, keys: hub.keys, smart: hub.smartShelf, toggle: hub.toggleSmartShelf)
                         case .music: PlayerPage(player: hub.player, hub: hub)
-                        case .monitor: MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub)
+                        case .monitor:
+                            if hub.monitorPro { MonitorProPage(monitor: hub.monitor, back: hub.toggleMonitorPro) }
+                            else { MonitorPage(monitor: hub.monitor, tray: hub.tray, hub: hub) }
                         case .agents: AgentsPage(agents: hub.agents, hub: hub)
                         case .clipboard: ClipboardPage(clipboard: hub.clipboard, keys: hub.keys)
                         case .shots: ShotsPage(shots: hub.shots, hub: hub)

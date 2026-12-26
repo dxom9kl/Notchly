@@ -17,7 +17,14 @@ final class WindowSelection: ObservableObject {
     @Published var hint: String?
     let preferences: WindowPreferences
     let images: WindowImages
-    let icons: [pid_t:NSImage]
+    private var icons: [pid_t:NSImage]
+    var loadIcon: ((pid_t) -> NSImage?)?
+    func icon(_ pid:pid_t) -> NSImage? {
+        if let cached = icons[pid] { return cached }
+        let image = loadIcon?(pid)
+        icons[pid] = image
+        return image
+    }
     var choose: (DesktopWindow) -> Void = { _ in }
     var dismiss: () -> Void = {}
     var settings: () -> Void = {}
@@ -99,6 +106,8 @@ final class WindowSwitcher {
     private var current: WindowSelection?
     private var samples: WindowSelection?
     private var tokens = [Any]()
+    private var pending:WindowStart?
+    private var reading:Task<Void,Never>?
     private var pressing: Task<Void,Never>?
     private var opening: Task<Void,Never>?
     private var clearing: Task<Void,Never>?
@@ -141,23 +150,24 @@ final class WindowSwitcher {
         if !extras { store.includeWindows([]) }
         guard badges || count || extras else { return }
         let apps = store.running
-        let paths = Dictionary(apps.compactMap { app in app.bundleURL.map { ($0.path,app.processIdentifier) } },uniquingKeysWith:{ a,_ in a })
+        let paths = badges ? Dictionary(apps.compactMap { app in app.bundleURL.map { ($0.path,app.processIdentifier) } },uniquingKeysWith:{ a,_ in a }):[:]
         let other = extras ? NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .accessory && $0 != NSRunningApplication.current && $0.bundleURL != nil && !$0.isTerminated
         }:[]
         let saving = store.batterySaver
         refreshTask = Task { [weak self] in
             do { try await Task.sleep(for:.milliseconds(saving ? 930:300)) } catch { return }
-            let values = await Task.detached(priority:.utility) {
+            let read = Task.detached(priority:.utility) {
                 let labels = badges ? WindowSystem.badges(paths):[:]
-                let windows = count || extras ? WindowSystem.read(apps+other).filter { $0.number != nil }:[]
+                let windows = count || extras ? WindowSystem.read(apps+other,inventoryOnly:true):[]
                 let counts = count ? Dictionary(grouping:windows,by:\.pid).mapValues(\.count):[:]
                 let owners = Set(other.map(\.processIdentifier))
                 let visible = Set(windows.filter {
                     owners.contains($0.pid) && $0.current && $0.frame.width >= 150 && $0.frame.height >= 100
                 }.map(\.pid))
                 return (labels,counts,visible)
-            }.value
+            }
+            let values = await withTaskCancellationHandler { await read.value } onCancel:{ read.cancel() }
             guard let self, !Task.isCancelled else { return }
             if extras { store.includeWindows(values.2) }
             if store.appBadges != values.0 { store.appBadges = values.0 }
@@ -173,10 +183,13 @@ final class WindowSwitcher {
     }
     private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil,snapshot:[DesktopWindow]? = nil) -> WindowSelection {
         let rows = snapshot ?? WindowSystem.read(apps), rect = WindowSystem.display(screen)
-        // The same icons as in the Dock, also when an app has another one than its file.
-        let icons = Dictionary(apps.compactMap { app in (app.bundleURL.flatMap { store.tiles.current($0.path) } ?? app.icon).map { (app.processIdentifier,$0) } },
-                               uniquingKeysWith:{ first,_ in first })
-        let selection = WindowSelection(prefs.filter.apply(rows,screen:rect,pid:filter),preferences:prefs,icons:icons)
+        // Quick taps never draw icons. Resolve only the apps used by the view.
+        let owners = Dictionary(apps.map { ($0.processIdentifier,$0) },uniquingKeysWith:{ first,_ in first })
+        let selection = WindowSelection(prefs.filter.apply(rows,screen:rect,pid:filter),preferences:prefs,icons:[:])
+        selection.loadIcon = { [weak store] pid in
+            guard let app = owners[pid] else { return nil }
+            return app.bundleURL.flatMap { store?.tiles.current($0.path) } ?? app.icon
+        }
         selection.theme = store.popupTheme(on:screen.dockKey)
         selection.settings = { [weak self] in self?.end(); self?.store.displaySettings(.windows) }
         if !accessPaused { selection.refreshDetails(rows,in:rect,pid:filter) }
@@ -184,7 +197,7 @@ final class WindowSwitcher {
         return selection
     }
     func preview(_ app:NSRunningApplication,at index:Int,bar:DockBarState,automatic:Bool,snapshot:[DesktopWindow]? = nil) {
-        guard let dock,current == nil,let s = NSScreen.screens.first(where:{ $0.dockKey == bar.layout.screen }) else { return }
+        guard let dock,current == nil,pending == nil,let s = NSScreen.screens.first(where:{ $0.dockKey == bar.layout.screen }) else { return }
         let state = items([app],screen:s,filter:app.processIdentifier,snapshot:snapshot)
         if automatic && state.nav.windows.allSatisfy({ $0.number == nil }) { state.clear(); return }
         state.dismiss = { [weak dock] in dock?.popup.hide() }
@@ -205,7 +218,7 @@ final class WindowSwitcher {
     func clearPreview() { samples?.clear(); samples = nil }
 
     func toggle() {
-        if current != nil { end() }
+        if current != nil || pending != nil { end() }
         else { begin(direction:0,same:false,modifier:nil) }
     }
 
@@ -213,24 +226,40 @@ final class WindowSwitcher {
         guard prefs.enabled else { return }
         let modifier: NSEvent.ModifierFlags = same || !prefs.command ? .option:.command
         if let current { current.acceptsRelease = true; current.nav.step(direction); return }
+        if pending != nil { pending?.extra += direction; return }
         begin(direction:direction,same:same,modifier:modifier)
     }
 
     private func begin(direction:Int,same:Bool,modifier:NSEvent.ModifierFlags?) {
         guard let dock,!dock.capturing,!dock.resting else { return }
+        let started = ProcessInfo.processInfo.systemUptime
         dock.popup.hide(immediate:true)
         let apps = store.options.enabled && !store.running.isEmpty ? store.mostRecent:NSWorkspace.shared.runningApplications.filter {
             $0 != NSRunningApplication.current && $0.activationPolicy == .regular && !$0.isTerminated
         }
         let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
         guard let screen = NSScreen.screens.first(where:{ $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else { return }
-        sourceScreen = screen
-        let state = items(apps,screen:screen,filter:same ? pid:nil)
+        pending = WindowStart(direction:direction,started:started)
+        let targets = same && pid != nil ? apps.filter { $0.processIdentifier == pid }:apps
+        let fetch = Task.detached(priority:.userInitiated) { WindowSystem.read(targets) }
+        reading = Task { [weak self] in
+            let rows = await withTaskCancellationHandler { await fetch.value } onCancel:{ fetch.cancel() }
+            guard !Task.isCancelled,let self,let request = self.pending else { return }
+            self.pending = nil
+            self.reading = nil
+            guard let dock = self.dock,!dock.capturing,!dock.resting else { return }
+            self.ready(request,apps:targets,rows:rows,screen:screen,pid:pid,same:same,modifier:modifier)
+        }
+    }
+    private func ready(_ request:WindowStart,apps:[NSRunningApplication],rows:[DesktopWindow],screen:NSScreen,
+                       pid:pid_t?,same:Bool,modifier:NSEvent.ModifierFlags?) {
+        let state = items(apps,screen:screen,filter:same ? pid:nil,snapshot:rows)
         guard !state.nav.windows.isEmpty else {
             store.notify(tr("За цими фільтрами немає вікон.","No windows match these filters."))
             state.clear(); return
         }
-        state.nav.start(from:pid,direction:direction)
+        sourceScreen = screen
+        request.apply(to:&state.nav,from:pid)
         state.dismiss = { [weak self] in self?.end() }
         state.choose = { [weak self] window in self?.end(activate:window) }
         current = state
@@ -238,15 +267,20 @@ final class WindowSwitcher {
         enabledHold = modifier
         if let modifier {
             // A quick tap uses the exact same selection without flashing a panel.
+            guard NSEvent.modifierFlags.contains(modifier) else { releaseModifier();return }
             pressing = Task { [weak self] in
                 while !Task.isCancelled {
                     if !NSEvent.modifierFlags.contains(modifier) { self?.releaseModifier(); return }
                     do { try await Task.sleep(for:.milliseconds(18)) } catch { return }
                 }
             }
+            let delay = request.remaining(at:ProcessInfo.processInfo.systemUptime)
+            if delay == 0 { show();return }
             opening = Task { [weak self] in
-                do { try await Task.sleep(for:.milliseconds(105)) } catch { return }
-                self?.show()
+                do { try await Task.sleep(for:.seconds(delay)) } catch { return }
+                guard !Task.isCancelled else { return }
+                if NSEvent.modifierFlags.contains(modifier) { self?.show() }
+                else { self?.releaseModifier() }
             }
         } else { show() }
     }
@@ -381,6 +415,7 @@ final class WindowSwitcher {
         clearFlight()
     }
     func end(activate window: DesktopWindow? = nil,immediate:Bool = false) {
+        reading?.cancel();reading = nil;pending = nil
         if immediate { clearFlight() }
         tokens.forEach(NSEvent.removeMonitor); tokens.removeAll()
         opening?.cancel(); pressing?.cancel(); clearing?.cancel()

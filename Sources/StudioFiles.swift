@@ -103,7 +103,20 @@ struct StudioSnapshot {
 struct StudioOutput {
     let image:CGImage
     let scale:CGFloat
+    // Keep the flattened bytes only for a delivery that needs them twice.
+    // A different crop, revision or export scale always starts with new pixels.
+    private(set) var preparedPNG:Data?
+
+    func preparingPNG(if needed:Bool) throws -> Self {
+        guard needed,preparedPNG == nil else { return self }
+        var output = self
+        output.preparedPNG = try encode(.png,quality:1)
+        return output
+    }
+    var pixelsOnly:Self { .init(image:image,scale:scale) }
+
     func encode(_ format:StudioFormat,quality:Double) throws -> Data {
+        if format == .png,let preparedPNG { return preparedPNG }
         guard let data = format.encode(image,scale:scale,quality:quality) else { throw StudioFailure.format }
         return data
     }

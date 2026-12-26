@@ -13,6 +13,7 @@ struct ClipboardTests {
             board.releaseGlobally()
         }
         recognizesKinds()
+        convertsImages(board,defaults)
         keepsHistory(board, defaults)
         movesNotes(board, defaults)
         rules(board,defaults)
@@ -140,6 +141,68 @@ struct ClipboardTests {
     static func picture(_ side: Int) -> Data {
         NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
                          isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.representation(using: .png, properties: [:])!
+    }
+
+    static func convertsImages(_ board:NSPasteboard,_ defaults:UserDefaults) {
+        let history = Clipboard(board:board,defaults:defaults)
+        history.setRecording(true)
+        defer { history.setRecording(false) }
+        let tiff = NSBitmapImageRep(data:picture(24))!.tiffRepresentation!
+        func copyTIFF() {
+            board.clearContents()
+            precondition(board.setData(tiff,forType:.tiff))
+            history.look()
+            precondition(history.clips.isEmpty)
+        }
+        func finish() {
+            var pending = true
+            ClipboardImage.afterPending { pending = false }
+            let deadline = Date()+4
+            while pending && Date() < deadline { RunLoop.current.run(until:Date()+0.01) }
+            precondition(!pending)
+        }
+        copyTIFF()
+        finish()
+        let bytes = history.latest!.picture!
+        precondition(bytes.starts(with:[137,80,78,71]) && Clip.small(bytes)?.width == 24)
+        history.clear()
+        copyTIFF()
+        history.clear()
+        finish()
+        precondition(history.clips.isEmpty)
+        copyTIFF()
+        history.pause(true)
+        history.pause(false)
+        finish()
+        precondition(history.clips.isEmpty)
+        copyTIFF()
+        board.clearContents()
+        board.setString("latest",forType:.string)
+        history.look()
+        finish()
+        precondition(history.clips.map(\.text) == ["latest"])
+
+        // Explicit transfers retain their own bytes when the pasteboard
+        // changes. A subsequent file drop must not overtake the picture.
+        var order:[Int] = []
+        board.clearContents()
+        board.setData(tiff,forType:.tiff)
+        Clipboard.picture(on:board)!.process({ data -> Data? in
+            precondition(!Thread.isMainThread)
+            return data
+        }) { result in
+            precondition(result == bytes)
+            order.append(1)
+        }
+        board.clearContents()
+        ClipboardImage.afterPending { order.append(2) }
+        ClipboardImage.tiff(Data([0])).process({ $0 }) { result in
+            precondition(result == nil)
+            order.append(3)
+        }
+        finish()
+        precondition(order == [1,2,3])
+        print("PASS — background TIFF conversion, stale copy cancellation and ordered transfers")
     }
 
     static func keepsHistory(_ board: NSPasteboard, _ defaults: UserDefaults) {

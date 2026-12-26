@@ -6,6 +6,24 @@ import AppKit
 
 @main
 enum FilmExportTests {
+    @MainActor static func checkStrip(_ source:FilmSource) async {
+        var batches = [[CGImage]]()
+        await source.timelinePreviews { batches.append($0) }
+        let photos = batches.flatMap { $0 }
+        let expected = min(28,max(6,Int(ceil(source.duration*2))))
+        precondition(photos.count == expected && batches.count < expected && batches.first?.count == 1)
+        precondition(photos.allSatisfy { max($0.width,$0.height) <= 144 })
+        var delivered = 0
+        let task = Task {
+            await source.timelinePreviews { _ in
+                delivered += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        await task.value
+        precondition(delivered == 1)
+    }
+
     static func portraits(_ folder:URL) async throws {
         func matches(_ pixel:UInt32,_ expected:UInt32) -> Bool {
             for shift in [0,8,16] {
@@ -97,6 +115,8 @@ enum FilmExportTests {
         let original = folder.appendingPathComponent("Original.mp4")
         try await base.write(to:original)
         let source = try await FilmSource.load(original)
+        await checkStrip(gif)
+        await checkStrip(source)
         precondition(source.size == gif.size && !source.isGIF && source.suggestedRate == 24)
         let head = try FilmReadHead(source)
         let start = try head.picture(at:0)

@@ -114,6 +114,15 @@ struct StudioReading:Codable,Equatable {
     }
 }
 
+/// Results belong to one revision of one open document. An explicit retry
+/// always runs Vision, even if the user chose the same accuracy again.
+struct StudioReadKey:Equatable {
+    let revision:Int
+    let fast:Bool
+    let privateAreas:Bool
+    let languages = Locale.preferredLanguages
+}
+
 enum StudioVision {
     static let flag = "--studio-vision"
     nonisolated static func analyze(_ image:CGImage,privateAreas:Bool,fast:Bool) -> StudioReading {

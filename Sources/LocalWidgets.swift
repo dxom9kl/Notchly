@@ -96,7 +96,9 @@ final class LocalWidgets:ObservableObject {
         readInbox(id)
     }
     static func inspect(_ url:URL) async throws -> WidgetFiles {
-        do { return try await Task.detached(priority:.utility) { try WidgetFiles.read(url) }.value }
+        let work = Task.detached(priority:.utility) { try WidgetFiles.read(url) }
+        do { return try await withTaskCancellationHandler { try await work.value } onCancel:{ work.cancel() } }
+        catch is CancellationError { throw CancellationError() }
         catch let problem as RecipeIssue { throw problem }
         catch { throw RecipeIssue.folder }
     }
@@ -142,7 +144,7 @@ final class LocalWidgets:ObservableObject {
         self.saving = saving
         for id in removed {
             cancel(id)
-            readings[id]?.files = nil
+            if readings[id]?.files != nil { readings[id]?.files = nil }
         }
         for id in added { refresh(id) }
         if paceChanged { for id in now.subtracting(added) { schedule(id) } }
@@ -150,6 +152,8 @@ final class LocalWidgets:ObservableObject {
 
     private func readInbox(_ id:String) {
         let value = inbox.last(id)
+        if let old = readings[id],!old.busy,old.issue == nil,old.files == nil,old.digest == nil,
+           old.changed == value?.1,old.packet == value?.0 { return }
         readings[id] = WidgetReading(packet:value?.0,changed:value?.1)
     }
     private func cancel(_ id:String) {
@@ -217,7 +221,7 @@ final class LocalWidgets:ObservableObject {
         jobs.removeValue(forKey:id)
         if epochs[id] == epoch {
             epochs[id] = nil
-            readings[id]?.busy = false
+            if readings[id]?.busy == true { readings[id]?.busy = false }
             schedule(id)
         }
         if next.remove(id) != nil { refresh(id) }

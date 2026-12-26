@@ -123,6 +123,28 @@ struct MediaTests {
         }
         let video = tab(music: false, playing: true)
         let song = tab(music: true, playing: true)
+        do {
+            var calls = 0
+            var now = video
+            let current = YouTubeBridge.TrackedTab(process: "browser:1", videoID: id, music: false, expires: .now + .seconds(8)) {
+                calls += 1
+                return now
+            }
+            var filters = MediaOptions()
+            filters.youtube = false
+            let expired = YouTubeBridge.TrackedTab(process: "browser:1", videoID: id, music: false,
+                                                   expires: .now - .seconds(1), inspect: current.inspect)
+            precondition(expired.current(process: "browser:1", previous: id, options: .init()) == nil)
+            precondition(current.current(process: "browser:1", previous: id, options: filters) == nil)
+            precondition(current.current(process: "browser:2", previous: id, options: .init()) == nil)
+            precondition(current.current(process: "browser:1", previous: nil, options: .init()) == nil && calls == 0)
+            let fresh = current.current(process: "browser:1", previous: id, options: .init())
+            precondition(fresh?.tracked?.expires == current.expires && calls == 1)
+            for invalid in [tab(music: false, playing: false), song, tab(music: false, playing: nil)] {
+                now = invalid
+                precondition(current.current(process: "browser:1", previous: id, options: .init()) == nil)
+            }
+        }
         var web = MediaOptions()
         web.youtube = false
         func select(_ tabs: [YouTubeTab]) -> YouTubeBridge.Reading {

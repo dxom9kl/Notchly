@@ -11,6 +11,7 @@ struct YouTubeTab {
     var duration: Double
     /// Retain only the active tab reference for a cheap play/pause check on the media queue.
     var probe: (() -> Bool?)?
+    var tracked: YouTubeBridge.TrackedTab?
     /// The browser runs no scripts for Notchly. A page that only has no video yet does answer.
     var silent = false
 }
@@ -22,13 +23,13 @@ enum YouTubeBridge {
         case hidden, other, video(YouTubeTab)
     }
     private typealias AE = NSAppleEventDescriptor
-    // Cache only an unavailable feature flag, never tab content. Avoid
-    // retrying a refused browser command on each playback tick.
+    // Avoid retrying a refused browser command on each playback tick.
     private static let nextScriptCheck = NSCache<NSString, NSDate>()
     private struct Candidate {
         let videoID: String
         let isMusic: Bool
         let tab: AE
+        let window: AE
         let visible: Bool
     }
     private struct Details: Decodable {
@@ -136,7 +137,7 @@ enum YouTubeBridge {
                         let marker = chrome ? property("acTI", of: window) : property("pidx", of: property("cTab", of: window))
                         activeIndex = (try? get(marker)?.int32Value) ?? 0
                     }
-                    result.append(Candidate(videoID: id, isMusic: music, tab: tab, visible: activeIndex == index))
+                    result.append(Candidate(videoID: id, isMusic: music, tab: tab, window: window, visible: activeIndex == index))
                 }
             }
             // Never confuse an inaccessible browser window with a known non-YouTube site.
@@ -221,11 +222,41 @@ enum YouTubeBridge {
         """
     }
 
-    static func read(browserID: String, previousID: String?, options: MediaOptions) throws -> Reading {
+    /// Short lease on one verified player. Refreshing it never extends the
+    /// lease, so newly opened tabs still get a regular chance to take over.
+    struct TrackedTab {
+        let process: String
+        let videoID: String
+        let music: Bool
+        let expires: ContinuousClock.Instant
+        let inspect: () -> YouTubeTab?
+
+        func current(process: String, previous: String?, options: MediaOptions) -> YouTubeTab? {
+            guard ContinuousClock.now < expires, process == self.process, previous == videoID,
+                  options.allows(site: music ? .music : .video),
+                  var tab = inspect(), tab.playing == true, tab.videoID == videoID, tab.isMusic == music else { return nil }
+            tab.tracked = self
+            return tab
+        }
+    }
+
+    static func read(browserID: String, previousID: String?, options: MediaOptions, tracked: TrackedTab? = nil) throws -> Reading {
         guard let browser = Browser(browserID) else { return .hidden }
+        if let tab = tracked?.current(process: browser.process as String, previous: previousID, options: options) {
+            return .video(tab)
+        }
         let candidates = try browser.tabs(previous: previousID, filtering: options.filtersSites)
         return select(candidates, options: options, music: \.isMusic) { candidate in
-            inspect(candidate, in: browser)
+            guard var tab = inspect(candidate, in: browser) else { return nil }
+            if candidates.count == 1, tab.playing == true, tab.probe != nil {
+                tab.tracked = TrackedTab(process: browser.process as String, videoID: candidate.videoID,
+                                         music: candidate.isMusic, expires: .now + .seconds(8)) {
+                    // A positional window reference may now point at another window.
+                    if browser.chrome, (try? browser.get(property("mode", of: candidate.window))?.stringValue) != "normal" { return nil }
+                    return inspect(candidate, in: browser, requireScript: true)
+                }
+            }
+            return tab
         }
     }
 
@@ -250,10 +281,11 @@ enum YouTubeBridge {
         return options.filtersSites ? .hidden : .other
     }
 
-    private static func inspect(_ candidate: Candidate, in browser: Browser) -> YouTubeTab? {
+    private static func inspect(_ candidate: Candidate, in browser: Browser, requireScript: Bool = false) -> YouTubeTab? {
         let id = candidate.videoID
         let raw = try? browser.evaluate(javascript(id, "read", music: candidate.isMusic), in: candidate.tab)
         let details = raw.flatMap { try? JSONDecoder().decode(Details.self, from: Data($0.utf8)) }
+        if requireScript && details == nil { return nil }
         let title: String
         if let details, !details.title.isEmpty {
             title = details.title

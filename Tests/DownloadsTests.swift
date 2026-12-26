@@ -12,7 +12,26 @@ struct DownloadsTests {
         try firstProgress()
         try followsDownloads()
         try separatesCloudTransfers()
+        stopsSamplingHydration()
         print("PASS — immediate browser progress, delayed files, iCloud hydration, rename, cancellation and one message per file")
+    }
+
+    static func stopsSamplingHydration() {
+        let downloads = Downloads(folders: [], pace: 12) { url in
+            url.pathExtension == "crdownload" ? .local : .fetching
+        }
+        downloads.enabled = true
+        defer { downloads.enabled = false }
+        let cloud = progress("hydrating.pdf")
+        let cloudID = downloads.follow(cloud)
+        precondition(wait(1) { !downloads.sampling })
+        precondition(downloads.items.isEmpty && !cloud.isCancelled)
+        let id = downloads.follow(progress("restart.crdownload"))
+        precondition(wait(1) { downloads.items.first?.id == id })
+        downloads.end(cloudID)
+        precondition(downloads.sampling && downloads.items.first?.id == id)
+        downloads.end(id)
+        precondition(!downloads.sampling && downloads.items.isEmpty)
     }
 
     static func wait(_ seconds: Double = 10, until done: () -> Bool = { false }) -> Bool {
