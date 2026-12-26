@@ -5,25 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.3</title>
-            <pubDate>Fri, 25 Dec 2026 18:47:10 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.3</link>
-            <sparkle:version>29</sparkle:version>
-            <sparkle:shortVersionString>2.0.3</sparkle:shortVersionString>
+            <title>2.0.4</title>
+            <pubDate>Fri, 25 Dec 2026 23:15:13 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.4</link>
+            <sparkle:version>30</sparkle:version>
+            <sparkle:shortVersionString>2.0.4</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>The sliders of the Dock do what they say.</strong> Icon size ends where your icons still fit and shows their real size. Before, bigger values made icons smaller again, and a Dock at the side of the screen pushed apps and the Trash into the … menu.</p>
-<p><strong>Every activity in its own place.</strong> Volume, brightness, playback, the keyboard layout, agents and Notchly’s own cards can each appear at the camera or at the bottom, where they take the look of your Dock theme.</p>
-<p><strong>New for you:</strong> the notch now shows the keyboard layout when you switch it, and with System keys turned on also brightness, the keyboard light and playback keys. Each of them can be turned off in Advanced Settings under Live Activities. If you have changed that page before, nothing changes.</p>
-<p><strong>Apps in the background.</strong> Right-click a running app in the Dock to hide its icon or to quit it. To bring an icon back, right-click the Dock and look under Hidden icons.</p>
-<p><strong>Screenshots.</strong> A new one floats over your desktop, with glass tools around it. Drag the six dots to move it.</p>
-<p><strong>Also new:</strong> downloads from the browser appear at once, the ZXC Ghoul theme has over 100 more icons, and icons no longer flash empty while their size changes.</p>
-<p>Coming from 1.9? Notchly 2.0 also brought the Dock itself, a window switcher on ⌥Tab and Studio for screenshots and recordings. The Dock and the switcher stay off until you turn them on in Advanced Settings.</p>
+            <description><![CDATA[<p><strong>Liquid Glass popovers and bottom cards match the Dock.</strong> In Vivid, Lumno, Clear glass, Frosted and Thick slab, window previews, widget popovers and bottom indicators now share the Dock’s neutral glass tint, soft inner bevel and white specular rim instead of a synthetic rainbow wash.</p>
+<p><strong>True contour glass on hover and in Liquid mode.</strong> Attached cards pass their curved shoulder silhouette directly to macOS 26 Liquid Glass instead of clipping a rectangular backdrop, and hover previews and bottom indicators keep their live glass finish while another app stays active.</p>
+<p><strong>Also in 2.0.3–2.0.4:</strong> accurate Dock icon size and length sliders, independent camera or bottom placement for all six live activity groups, hiding or quitting running apps from the Dock, floating glass Studio screenshot controls and over 100 ZXC Ghoul icons.</p>
 <p>Quit Notchly before you change its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.3/Notchly-2.0.3-macOS-universal.zip" length="31670505" type="application/octet-stream" sparkle:edSignature="dyVaXlYzu+RH6VNEBku9VWmB06qRha0WpAkJQccLYWprkI1oxE7Efv2KLj6T/Czg/BliNRmSkjbFQFzXFNR9Dg=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.4/Notchly-2.0.4-macOS-universal.zip" length="31312680" type="application/octet-stream" sparkle:edSignature="lgpvEVR3A5O0GJ6KzDnX5WDFC8RuxsQcJf8AVqAfZuBgSJOxx5aV4FcwkLaeKsv3pBPo7+9NydnFEenYpCjYAA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: ovU5cxiFLnzXyXG3aa9ZPY4Jo6L5+B7qKmaNyc3hSCyFfujvfgobrYxkbk/nJZnRcEt/4easbdBNDeNozH1oDQ==
-length: 2862
+edSignature: 7+8Pm6mcX00HcYZsSisR3x/MpufSZAxYWD0LfCmaGCEJoaXaPhopPndlmsjMnk+HghjD+A06k2zbe4rx4An6AA==
+length: 2227
 -->

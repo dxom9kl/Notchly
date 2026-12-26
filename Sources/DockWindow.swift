@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Nonactivating panels leave the active app in place. Only a text field
 /// inside a popover or the window switcher can claim keyboard focus.
-final class DockPanel: NSPanel {
+final class DockPanel: GlassPanel {
     private let input: Bool
     override var canBecomeKey: Bool { input }
     override var canBecomeMain: Bool { false }
@@ -85,6 +85,7 @@ struct DockFlyout<Content:View>: View {
                                             progress:reveal.open ? 1:0))
             } else {
                 content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                    .clipShape(RoundedRectangle(cornerRadius:corner,style:theme.optical ? .circular:.continuous))
                     .background { DockCardFinish(theme:theme,corner:corner) }
                     .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
                     .padding(14)
@@ -220,10 +221,15 @@ struct DockPopoverTitle: View {
     var subtitle: String?
     var configure: (() -> Void)?
     let close: () -> Void
+    @Environment(\.dockPopupTheme) private var theme
     var body: some View {
+        let glass = theme?.translucent == true && theme?.bright != true
+        let badge = RoundedRectangle(cornerRadius:10,style:.continuous)
         HStack(spacing:10) {
             Image(systemName:symbol).font(.system(size:15,weight:.medium))
-                .frame(width:33,height:33).background(CardInk().opacity(0.10),in:RoundedRectangle(cornerRadius:10))
+                .frame(width:33,height:33)
+                .background(CardInk().opacity(glass ? 0.08:0.10),in:badge)
+                .overlay { if glass { GlassRim(shape:badge,strength:0.32,line:0.8) } }
             VStack(alignment:.leading,spacing:1) {
                 Text(title).font(.system(size:16,weight:.semibold,design:.rounded)).lineLimit(1)
                 if let subtitle { Text(subtitle).foregroundStyle(.secondary).font(.system(size:11)).lineLimit(1) }
@@ -233,8 +239,12 @@ struct DockPopoverTitle: View {
                 Button(action:configure) { Image(systemName:"slider.horizontal.3").frame(width:24,height:25) }
                     .help(tr("Налаштувати", "Configure"))
             }
-            Button(action:close) { Image(systemName:"xmark").font(.system(size:10,weight:.bold))
-                .frame(width:24,height:24).background(CardInk().opacity(0.10),in:Circle()) }.help(tr("Закрити", "Close"))
+            Button(action:close) {
+                Image(systemName:"xmark").font(.system(size:10,weight:.bold))
+                    .frame(width:24,height:24)
+                    .background(CardInk().opacity(glass ? 0.08:0.10),in:Circle())
+                    .overlay { if glass { GlassRim(shape:Circle(),strength:0.32,line:0.8) } }
+            }.help(tr("Закрити", "Close"))
         }.buttonStyle(.plain).foregroundStyle(CardInk())
     }
 }

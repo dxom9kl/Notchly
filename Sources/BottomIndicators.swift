@@ -269,7 +269,7 @@ final class BottomIndicators {
         }
 
         private func makePanel() -> NSPanel {
-            let panel = NSPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+            let panel = GlassPanel(contentRect: .zero, styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
             panel.title = "Notchly · " + tr("Індикатори", "Indicators")
             panel.level = .init(rawValue: NSWindow.Level.mainMenu.rawValue + 2)
             panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .fullScreenAuxiliary, .ignoresCycle]

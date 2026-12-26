@@ -54,15 +54,16 @@ struct WindowSwitcherView: View {
         .padding(17)
     }
     private var separate:some View {
-        surface
-        .background { DockCardFinish(theme:state.theme,corner:state.theme.pixel ? 9:24) }
+        let corner:CGFloat = state.theme.pixel ? 9:24
+        return surface
+        .clipShape(RoundedRectangle(cornerRadius:corner,style:state.theme.optical ? .circular:.continuous))
+        .background { DockCardFinish(theme:state.theme,corner:corner) }
         .overlay {
             if mode == .dock,let tip = state.tip {
                 let arrow = DockCallout(fraction:tip,edge:state.tipEdge)
                 let theme = state.theme
-                arrow.fill(LinearGradient(colors:theme.colors,startPoint:.topLeading,endPoint:.bottomTrailing))
-                    .opacity(theme.translucent && !solid ? 0.68:1)
-                    .overlay(arrow.stroke(theme.frameColor.opacity(0.68),lineWidth:theme.line))
+                DockCardMaterial(theme:theme,shape:arrow,bevel:0.4)
+                    .overlay { DockCardRim(theme:theme,shape:arrow) }
                     .allowsHitTesting(false)
             }
         }
@@ -320,7 +321,11 @@ struct WindowControls: View {
 struct WindowPeek: View {
     @ObservedObject var state: WindowSelection
     let app: NSRunningApplication
+    @Environment(\.dockPopupTheme) private var popupTheme
     var body: some View {
+        let theme = popupTheme ?? state.theme
+        let glass = theme.translucent && !theme.bright
+        let rowShape = RoundedRectangle(cornerRadius:12,style:.continuous)
         VStack(alignment:.leading,spacing:11) {
             DockPopoverTitle(title:app.localizedName ?? "",symbol:"macwindow",subtitle:state.hint ?? "\(state.nav.windows.count)",
                              configure:state.settings,close:state.dismiss)
@@ -350,7 +355,8 @@ struct WindowPeek: View {
                                 }.buttonStyle(.plain)
                                 WindowControls(state:state,item:item)
                             }.padding(.horizontal,8).frame(height:44)
-                                .background(Color.primary.opacity(0.06),in:RoundedRectangle(cornerRadius:12))
+                                .background(Color.primary.opacity(glass ? 0.055:0.06),in:rowShape)
+                                .overlay { if glass { GlassRim(shape:rowShape,strength:0.30,line:0.8) } }
                         }
                     }
                 }
