@@ -4,10 +4,10 @@ import ScreenCaptureKit
 /// Everything kept by the switcher is scoped to a presentation. No thumbnail
 /// is saved, put on the pasteboard or taken before Screen Recording is granted.
 enum WindowSystem {
-    static func read(_ apps: [NSRunningApplication]) -> [DesktopWindow] {
+    static func read(_ apps: [NSRunningApplication],inventoryOnly:Bool = false) -> [DesktopWindow] {
+        guard !apps.isEmpty,!Task.isCancelled else { return [] }
         let byPID = Dictionary(apps.map { ($0.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         let list = CGWindowListCopyWindowInfo([.optionAll,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
-        let recent = Dictionary(apps.enumerated().map { ($1.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         var seen = Set<pid_t>()
         var rows: [DesktopWindow] = []
         for info in list {
@@ -22,6 +22,10 @@ enum WindowSystem {
             rows.append(.init(pid:pid,number:id,title:title,application:app.localizedName ?? "",frame:rect,
                               hidden:app.isHidden,current:shown))
         }
+        // Counts and accessory discovery need neither placeholders nor a
+        // second WindowServer round trip for the front-to-back ordering.
+        if inventoryOnly || Task.isCancelled { return rows }
+        let recent = Dictionary(apps.enumerated().map { ($1.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         let rest = apps.filter { !seen.contains($0.processIdentifier) }.map {
             DesktopWindow(pid:$0.processIdentifier,title:"",application:$0.localizedName ?? "",frame:.zero,hidden:$0.isHidden)
         }
@@ -173,14 +177,16 @@ enum WindowSystem {
     }
 
     static func badges(_ paths:[String:pid_t]) -> [pid_t:String] {
-        guard AXIsProcessTrusted(),let process = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first else { return [:] }
+        guard !paths.isEmpty,!Task.isCancelled,AXIsProcessTrusted(),let process = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first else { return [:] }
         let app = AXUIElementCreateApplication(process.processIdentifier)
         AXUIElementSetMessagingTimeout(app,0.10)
         guard let groups:[AXUIElement] = value(kAXChildrenAttribute,app) else { return [:] }
         var result: [pid_t:String] = [:]
         for group in groups {
+            guard !Task.isCancelled else { return [:] }
             guard let items:[AXUIElement] = value(kAXChildrenAttribute,group) else { continue }
             for item in items.prefix(160) {
+                guard !Task.isCancelled else { return [:] }
                 guard let url:URL = value(kAXURLAttribute,item),let pid = paths[url.path],
                       let text:String = value("AXStatusLabel",item), !text.isEmpty else { continue }
                 result[pid] = DockStatusBadge.display(text)

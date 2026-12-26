@@ -91,6 +91,21 @@ struct WindowTests {
             }
             var nav = WindowNavigator(windows:entries)
             let target = n/2
+            for initial in [-1,0,1] {
+                for front:Int32? in [nil,42,entries[target].pid] {
+                    var pending = WindowStart(direction:initial,started:100)
+                    var actual = nav,expected = nav
+                    expected.start(from:front,direction:initial)
+                    for step in [1,-1,1,1,1] {
+                        pending.extra += step
+                        expected.step(step)
+                    }
+                    pending.apply(to:&actual,from:front)
+                    precondition(actual == expected)
+                    precondition(abs(pending.remaining(at:100.03)-0.075) < 0.0001)
+                    precondition(pending.remaining(at:100.2) == 0)
+                }
+            }
             nav.start(from:entries[target].pid,direction:1)
             precondition(nav.position == (target+1)%n)
             nav.start(from:entries[target].pid,direction:-1)

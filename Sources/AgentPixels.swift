@@ -119,11 +119,19 @@ struct AgentPixels: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
+            if let window {
+                center.addObserver(self, selector: #selector(visibilityChanged),
+                                   name: NSWindow.didChangeOcclusionStateNotification, object: window)
+            }
             animate(force: true)
         }
 
+        @objc private func visibilityChanged() { animate() }
+
         private func animate(force: Bool = false) {
-            let enabled = moving && window != nil
+            let enabled = moving && window?.occlusionState.contains(.visible) == true
             guard force || enabled != animating else { return }
             animating = enabled
             let start = CACurrentMediaTime() - 1.5

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Borderless windows have no standard close button. Keep the editor’s
@@ -23,6 +24,8 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
     /// A new capture: copying it saves the file too if the settings say so, like Done did before.
     var saves = false
     var saved:URL?
+    var lastReading:(key:StudioReadKey,value:StudioReading)?
+    private var invalidateReading:AnyCancellable?
     private var placement:StudioRegionLayout?
     init(owner:StudioCenter,doc:StudioDocument,record:UUID?,capture:Bool = false,placement:StudioRegionLayout? = nil) {
         self.owner = owner; self.doc = doc; self.record = record
@@ -34,6 +37,9 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
         window = StudioCenter.window(title:doc.name,preferred:size,minimum:.init(width:698,height:capture ? 302:514),
                                      capture:capture,sourceFrame:placement?.screen,content:view)
         super.init()
+        invalidateReading = doc.$contentStamp.dropFirst().sink { [weak self] _ in
+            self?.lastReading = nil
+        }
         if !capture {
             window.styleMask.insert(.fullSizeContentView)
             window.titlebarAppearsTransparent = true
@@ -115,6 +121,8 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
     }
     func close() { releasing = true;window.close() }
     func windowWillClose(_ notification:Notification) {
+        lastReading = nil
+        invalidateReading = nil
         endPlacement()
         owner?.closed(self)
         window.delegate = nil

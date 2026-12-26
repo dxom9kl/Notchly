@@ -117,6 +117,7 @@ extension StudioCenter {
             do {
                 let result = try await prepareStudioFile {
                     let output = try scene.render(standard:settings.standard)
+                        .preparingPNG(if:settings.format == .png && settings.limit != 0)
                     let bytes = try output.encode(settings.format,quality:settings.quality)
                     try Task.checkCancellation()
                     try bytes.write(to:url,options:.atomic)
@@ -126,7 +127,7 @@ extension StudioCenter {
                 if !doc.isProject { doc.saved(scene.page) }
                 doc.note(url.lastPathComponent)
                 self.onSave(url)
-                if settings.flag("thumb.show") { self.showPreview(scene,result,url) }
+                if settings.flag("thumb.show") { self.showPreview(scene,result.pixelsOnly,url) }
                 if settings.copyPath { self.copyText(url.path) }
                 await self.remember(scene,result,editor:window,file:url)
                 saved = !doc.dirty
@@ -145,7 +146,7 @@ extension StudioCenter {
             defer { doc.busy = false;self?.fileJobs[doc.id] = nil }
             do {
                 let (output,clip) = try await prepareStudioFile {
-                    let result = try scene.render(standard:settings.standard)
+                    let result = try scene.render(standard:settings.standard).preparingPNG(if:action == .copy)
                     let value = action == .copy ? try result.clipboard(settings.format,quality:settings.quality,compatibility:settings.compatible):nil
                     return (result,value)
                 }
@@ -159,13 +160,14 @@ extension StudioCenter {
                     if target.saves {
                         let dir = self.folder(),base = self.stem(scene),old = target.saved
                         let file = try await prepareStudioFile { () throws -> URL in
-                            let bytes = try output.encode(settings.format,quality:settings.quality)
+                            let bytes = try clip.types.first { $0.0 == settings.format.identifier }?.1
+                                ?? output.encode(settings.format,quality:settings.quality)
                             if let old { try bytes.write(to:old,options:.atomic);return old }
                             return try StudioNaming.write(bytes,folder:dir,stem:base,ext:settings.format.ext)
                         }
                         target.saved = file;doc.saved(scene.page);self.onSave(file)
                     }
-                    if settings.flag("thumb.show") { self.showPreview(scene,output,target.saved) }
+                    if settings.flag("thumb.show") { self.showPreview(scene,output.pixelsOnly,target.saved) }
                     doc.note(tr("Зображення скопійовано","Image copied","Изображение скопировано"))
                     if target.saves || settings.flag("history.copies") { await self.remember(scene,output,editor:target,file:target.saved) }
                     let dismiss = doc.expandCapture != nil && settings.flag("region.close",true)
@@ -212,6 +214,7 @@ extension StudioCenter {
             do {
                 let (result,clip) = try await prepareStudioFile {
                     let result = try scene.render(standard:settings.standard)
+                        .preparingPNG(if:copy || (save && settings.format == .png && settings.limit != 0))
                     let clip = copy ? try result.clipboard(settings.format,quality:settings.quality,compatibility:settings.compatible):nil
                     return (result,clip)
                 }
@@ -227,7 +230,8 @@ extension StudioCenter {
                 var file:URL?
                 if save {
                     file = try await prepareStudioFile {
-                        let data = try result.encode(settings.format,quality:settings.quality)
+                        let data = try clip?.types.first { $0.0 == settings.format.identifier }?.1
+                            ?? result.encode(settings.format,quality:settings.quality)
                         return try StudioNaming.write(data,folder:dir,stem:base,ext:settings.format.ext)
                     }
                     if let file {
@@ -235,7 +239,7 @@ extension StudioCenter {
                         if (settings.copyPath || path) && !copy { self.copyText(file.path) }
                     }
                 }
-                self.showPreview(scene,result,file)
+                self.showPreview(scene,result.pixelsOnly,file)
                 if file != nil || (copied && settings.flag("history.copies")) { await self.remember(scene,result,file:file) }
             } catch { self?.report(error) }
         }

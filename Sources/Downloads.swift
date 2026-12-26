@@ -94,6 +94,7 @@ final class Downloads: ObservableObject {
     private var subscribers: [Any] = []
     private var observer: NSObjectProtocol?
     private var timer: Timer?
+    var sampling: Bool { timer != nil }
     private var lastID = 0
     /// What has just arrived, so that two messages about one file make one card.
     private var recent: [String: TimeInterval] = [:]
@@ -179,8 +180,17 @@ final class Downloads: ObservableObject {
     }
 
     private func look() {
-        for (id, source) in sources { sources[id] = refreshed(source, id: id) }
-        publish()
+        var changed = false
+        for (id, source) in sources {
+            let next = refreshed(source, id: id)
+            if source.item != next.item { changed = true }
+            sources[id] = next
+        }
+        if changed || sources.isEmpty { publish() }
+        stopIfIdle()
+    }
+
+    private func stopIfIdle() {
         if sources.isEmpty {
             timer?.invalidate()
             timer = nil
@@ -199,7 +209,6 @@ final class Downloads: ObservableObject {
         _ = progress.userInfo
         // Copying and unpacking are announced in the same way.
         guard progress.fileOperationKind == .downloading, let url = progress.fileURL else { return source }
-        guard source.origin != .fetching else { return source }
         let target = Self.finalURL(url)
         if target != url { source.browserTarget = target }
         // Do not perform filesystem calls on the main thread or on every timer tick.
@@ -214,6 +223,15 @@ final class Downloads: ObservableObject {
                 let origin = inspect(url)
                 DispatchQueue.main.async { [weak self] in
                     guard let self, var current = self.sources[id], current.checked == url else { return }
+                    // Hydration never becomes a browser transfer. Stop sampling
+                    // this Progress without cancelling or changing the operation.
+                    // Its subscriber's eventual end(id) is now a no-op.
+                    if origin == .fetching {
+                        self.sources[id] = nil
+                        self.stopIfIdle()
+                        if current.item != nil { self.publish() }
+                        return
+                    }
                     current.origin = origin
                     if origin == .missing, current.browserTarget != target {
                         // The advertised final name can be absent until well into a
@@ -248,12 +266,12 @@ final class Downloads: ObservableObject {
     /// The browser has stopped announcing: the file is ready or the download was cancelled.
     func end(_ id: Int) {
         guard let source = sources.removeValue(forKey: id) else { return }
-        look()
+        stopIfIdle()
+        if source.item != nil { publish() }
         let progress = source.progress
         _ = progress.userInfo
         let total = progress.totalUnitCount
-        guard progress.fileOperationKind == .downloading, !progress.isCancelled, let url = progress.fileURL,
-              source.origin != .fetching else { return }
+        guard progress.fileOperationKind == .downloading, !progress.isCancelled, let url = progress.fileURL else { return }
         let target = Self.finalURL(url)
         let browser = target != url || source.browserTarget == target
         if browser {
@@ -273,7 +291,7 @@ final class Downloads: ObservableObject {
         guard enabled, url.isFileURL else { return }
         let generation = generation
         let seen = browserTargets[url.path].map { now - $0 < 10 * pace } ?? false
-        let browser = fromBrowser || seen || sources.values.contains { $0.browserTarget == url && $0.origin != .fetching }
+        let browser = fromBrowser || seen || sources.values.contains { $0.browserTarget == url }
         metadata.async { [weak self, inspect] in
             guard inspect(url).allows(url, fromBrowser: browser),
                   let values = try? url.resourceValues(forKeys: [.fileSizeKey]) else { return }

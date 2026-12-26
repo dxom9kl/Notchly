@@ -9,6 +9,13 @@ struct SystemLoad: Equatable, Sendable {
     struct App: Equatable, Sendable {
         let name: String
         let processor: Double
+        var memory: UInt64 = 0
+        var path = ""
+    }
+    struct Network: Equatable, Sendable {
+        /// Bytes per second across the Mac's physical interfaces.
+        let download: Double
+        let upload: Double
     }
 
     var processor = 0.0
@@ -19,6 +26,9 @@ struct SystemLoad: Equatable, Sendable {
     var temperature: Double?
     /// The app that keeps the processor busiest. Only the page asks for it.
     var busiest: App?
+    var topCPU: [App] = []
+    var topMemory: [App] = []
+    var network: Network?
 }
 
 /// Measures only while the numbers are on the screen: in the menu bar or on the open page.
@@ -28,9 +38,10 @@ final class SystemMonitor: ObservableObject {
 
     @Published private(set) var load: SystemLoad?
     @Published private(set) var history: [SystemLoad] = []
-    struct Plan:Equatable {
+    struct Plan: Equatable, Sendable {
         let period:TimeInterval
         let includeApps:Bool
+        var includePro = false
     }
     private(set) var active:Plan?
     var suspended = false { didSet { if suspended != oldValue { restart() } } }
@@ -38,16 +49,18 @@ final class SystemMonitor: ObservableObject {
     var dockInterval: Double = 3 { didSet { if inDock && dockInterval != oldValue { restart() } } }
     var inMenuBar = false { didSet { if inMenuBar != oldValue { restart() } } }
     var onPage = false { didSet { if onPage != oldValue { restart() } } }
+    var proVisible = false { didSet { if proVisible != oldValue { restart() } } }
 
-    private let measure: @Sendable (_ withApps: Bool) async -> SystemLoad
+    private let sampler = SystemSampler()
+    private let measure: @Sendable (Plan) async -> SystemLoad
     private let pace: Double
     private var loop: Task<Void, Never>?
     private var lastLook = 0.0
 
     /// The tests replace the source and run faster than real time.
     init(measure: (@Sendable (_ withApps: Bool) async -> SystemLoad)? = nil, pace: Double = 1) {
-        let sampler = SystemSampler()
-        self.measure = measure ?? { await sampler.sample(withApps: $0) }
+        if let measure { self.measure = { await measure($0.includeApps) } }
+        else { self.measure = { [sampler] in await sampler.sample(withApps: $0.includeApps, pro: $0.includePro) } }
         self.pace = pace
     }
 
@@ -63,10 +76,11 @@ final class SystemMonitor: ObservableObject {
         else {
             let dock = dockInterval.isFinite ? max(1,min(30,dockInterval)):3
             let period = min(onPage ? 1.5:30,inMenuBar ? 3:30,inDock ? dock:30)
-            plan = Plan(period:period,includeApps:onPage)
+            plan = Plan(period:period,includeApps:onPage,includePro:onPage && proVisible)
         }
         if suspended { lastLook = -.infinity }
         guard active != plan else { return }
+        if active?.includePro == true && plan?.includePro != true { sampler.endPro() }
         active = plan
         loop?.cancel()
         loop = nil
@@ -79,7 +93,7 @@ final class SystemMonitor: ObservableObject {
             var old = true
             if let self { old = ProcessInfo.processInfo.systemUptime-lastLook > 10*pace }
             while !Task.isCancelled {
-                let sample = await measure(plan.includeApps)
+                let sample = await measure(plan)
                 guard !Task.isCancelled else { return }
                 if let self {
                     lastLook = ProcessInfo.processInfo.systemUptime
@@ -100,26 +114,37 @@ final class SystemSampler: @unchecked Sendable {
     private let host = mach_host_self()
     private var ticks: Ticks?
     private var apps = ProcessTimes()
+    private var network: NetworkCounters?
     private var thermometer: Thermometer??
-    private var last = (moment: -Double.infinity, wall:Date.distantPast, withApps: false)
+    private var last = (moment: -Double.infinity, wall:Date.distantPast, withApps: false, pro: false)
 
-    func sample(withApps: Bool) async -> SystemLoad {
+    func sample(withApps: Bool, pro: Bool = false) async -> SystemLoad {
         await withCheckedContinuation { reply in
-            queue.async { [self] in reply.resume(returning: look(withApps: withApps)) }
+            queue.async { [self] in reply.resume(returning: look(withApps: withApps, pro: pro)) }
         }
     }
 
-    private func look(withApps: Bool) -> SystemLoad {
+    /// Forget the baseline even on a quick close and reopen with no intervening readings.
+    func endPro() {
+        queue.async { [self] in
+            network = nil
+            apps.clearPaths()
+            last.pro = false
+        }
+    }
+
+    private func look(withApps: Bool, pro: Bool) -> SystemLoad {
         // A share compares two looks. If the last one is missing or old, both happen now.
         let moment = ProcessInfo.processInfo.systemUptime
         let wall = Date()
         let gap = moment-last.moment
-        if gap > 12 || abs(wall.timeIntervalSince(last.wall)-gap) > 2 || withApps && !last.withApps {
+        if gap > 12 || abs(wall.timeIntervalSince(last.wall)-gap) > 2 || withApps && !last.withApps || pro && !last.pro {
             ticks = Ticks(host: host)
-            if withApps { _ = apps.busiest() }
+            if withApps { apps.begin() }
+            if pro { network = NetworkCounters.read() }
             Thread.sleep(forTimeInterval: 0.2)
         }
-        last = (moment,wall,withApps)
+        last = (moment,wall,withApps,pro)
         var load = SystemLoad()
         if let now = Ticks(host: host) {
             if let ticks { load.processor = now.share(since: ticks) }
@@ -136,7 +161,12 @@ final class SystemSampler: @unchecked Sendable {
         }
         if thermometer == nil { thermometer = .some(Thermometer()) }
         load.temperature = thermometer??.celsius()
-        if withApps { load.busiest = apps.busiest() }
+        if withApps { apps.measure(pro: pro, into: &load) }
+        if pro {
+            let now = NetworkCounters.read()
+            load.network = now?.rate(since: network)
+            network = now
+        }
         return load
     }
 
@@ -184,34 +214,94 @@ struct Ticks {
     }
 }
 
-/// Finds the app that uses the processor most. An app's helper processes count as the app.
+/// One pass over process counters serves both the ordinary page and the rankings.
 struct ProcessTimes {
-    private var last: [pid_t: UInt64] = [:]
-    private var moment: UInt64 = 0
+    struct Usage {
+        let start: UInt64
+        let cpu: UInt64
+        let memory: UInt64
+    }
 
-    mutating func busiest() -> SystemLoad.App? {
+    struct Snapshot {
+        let moment: UInt64
+        let processes: [pid_t: Usage]
+    }
+
+    private var previous: Snapshot?
+    private var paths: [pid_t: String] = [:]
+
+    private static func read() -> Snapshot {
         var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
         let found = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size)))
         let now = mach_absolute_time()
-        var times: [pid_t: UInt64] = [:]
+        var times: [pid_t: Usage] = [:]
+        times.reserveCapacity(max(0, found))
         for pid in pids.prefix(max(0, found)) where pid > 0 {
             var usage = rusage_info_v2()
             let result = withUnsafeMutablePointer(to: &usage) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(pid, RUSAGE_INFO_V2, $0) }
             }
             // Processes of other users stay out of reach, and that is fine.
-            if result == 0 { times[pid] = usage.ri_user_time + usage.ri_system_time }
+            if result == 0 {
+                times[pid] = Usage(start: usage.ri_proc_start_abstime, cpu: usage.ri_user_time + usage.ri_system_time,
+                                   memory: usage.ri_phys_footprint)
+            }
         }
-        defer { last = times; moment = now }
-        guard moment > 0, now > moment else { return nil }
-        // Both values are in the same units, so the share needs no conversion.
-        let whole = Double(now - moment) * Double(ProcessInfo.processInfo.activeProcessorCount)
-        var shares: [String: Double] = [:]
-        for (pid, time) in times {
-            guard let old = last[pid], time > old, let path = Self.path(of: pid) else { continue }
-            shares[Self.app(path), default: 0] += Double(time - old) / whole
+        return Snapshot(moment: now, processes: times)
+    }
+
+    mutating func clearPaths() { paths.removeAll() }
+
+    mutating func begin() {
+        previous = Self.read()
+        clearPaths()
+    }
+
+    mutating func measure(pro: Bool, into load: inout SystemLoad) {
+        record(Self.read(), cores: ProcessInfo.processInfo.activeProcessorCount, pro: pro, into: &load, path: Self.path)
+    }
+
+    mutating func record(_ now: Snapshot, cores: Int, pro: Bool, into load: inout SystemLoad,
+                         path: (pid_t) -> String?) {
+        // Process and wall times share Mach units. Capacity is the time available across all cores.
+        let then = previous?.moment ?? now.moment
+        let capacity = now.moment > then ? Double(now.moment - then) * Double(cores) : 0
+        var totals: [String: (cpu: Double, memory: UInt64)] = [:]
+        var nextPaths: [pid_t: String] = [:]
+        for (pid, usage) in now.processes {
+            let old = previous?.processes[pid]
+            let same = old?.start == usage.start
+            var share = 0.0
+            if same, let old, usage.cpu > old.cpu, capacity > 0 {
+                share = Double(usage.cpu - old.cpu) / capacity
+            }
+            guard pro || share > 0 else { continue }
+            // A PID can be recycled. Cache only for the lifetime of the same process on the Pro page.
+            let cached = same ? paths[pid] : nil
+            guard let key = cached ?? path(pid).map(Self.app) else { continue }
+            if pro { nextPaths[pid] = key }
+            totals[key, default: (0, 0)].cpu += share
+            if pro { totals[key, default: (0, 0)].memory += usage.memory }
         }
-        return shares.max { $0.value < $1.value }.map { .init(name: Self.name($0.key), processor: min(1, $0.value)) }
+        previous = now
+        paths = nextPaths
+
+        func app(_ entry: Dictionary<String, (cpu: Double, memory: UInt64)>.Element) -> SystemLoad.App {
+            .init(name: Self.name(entry.key), processor: min(1, entry.value.cpu),
+                  memory: entry.value.memory, path: entry.key)
+        }
+        // Keep the ordinary page's busiest process, including standalone executables.
+        if let winner = totals.max(by: { $0.value.cpu < $1.value.cpu }), winner.value.cpu > 0 {
+            load.busiest = app(winner)
+        }
+        guard pro else { return }
+        let bundles = totals.filter { $0.key.hasSuffix(".app") }
+        load.topCPU = bundles.filter { $0.value.cpu > 0 }.sorted {
+            $0.value.cpu == $1.value.cpu ? $0.key < $1.key : $0.value.cpu > $1.value.cpu
+        }.prefix(5).map(app)
+        load.topMemory = bundles.filter { $0.value.memory > 0 }.sorted {
+            $0.value.memory == $1.value.memory ? $0.key < $1.key : $0.value.memory > $1.value.memory
+        }.prefix(5).map(app)
     }
 
     private static func path(of pid: pid_t) -> String? {
@@ -229,6 +319,64 @@ struct ProcessTimes {
         guard path.hasSuffix(".app") else { return (path as NSString).lastPathComponent }
         let shown = FileManager.default.displayName(atPath: path)
         return shown.hasSuffix(".app") ? String(shown.dropLast(4)) : shown
+    }
+}
+
+/// Compare adapters individually. A new adapter's lifetime bytes must never appear as a burst.
+struct NetworkCounters {
+    struct Bytes {
+        let received: UInt64
+        let sent: UInt64
+    }
+
+    let moment: TimeInterval
+    let adapters: [UInt16: Bytes]
+
+    func rate(since old: Self?) -> SystemLoad.Network? {
+        guard let old, moment > old.moment else { return nil }
+        var download = 0.0, upload = 0.0
+        var measured = false
+        for (index, bytes) in adapters {
+            guard let before = old.adapters[index],
+                  bytes.received >= before.received, bytes.sent >= before.sent else { continue }
+            measured = true
+            download += Double(bytes.received - before.received)
+            upload += Double(bytes.sent - before.sent)
+        }
+        guard measured else { return nil }
+        let elapsed = moment - old.moment
+        return .init(download: download / elapsed, upload: upload / elapsed)
+    }
+
+    /// Wi-Fi and wired interfaces use enN. Skip bridges, tunnels, loopback and peer-to-peer mirrors.
+    static func isPhysical(_ name: String) -> Bool {
+        name.hasPrefix("en") && name.count > 2 && name.dropFirst(2).allSatisfy(\.isNumber)
+    }
+
+    /// NET_RT_IFLIST2 supplies 64-bit byte counts even on a long-running, busy connection.
+    static func read() -> Self? {
+        var mib = [CTL_NET, PF_ROUTE, 0, 0, NET_RT_IFLIST2, 0]
+        var size = 0
+        guard sysctl(&mib, 6, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 6, &buffer, &size, nil, 0) == 0 else { return nil }
+        var adapters: [UInt16: Bytes] = [:]
+        var name = [CChar](repeating: 0, count: Int(IF_NAMESIZE))
+        buffer.withUnsafeBytes { raw in
+            // Each routing message starts with a two-byte length, a version and a type.
+            var offset = 0
+            while size - offset >= 4 {
+                let length = Int(raw.loadUnaligned(fromByteOffset: offset, as: UInt16.self))
+                guard length >= 4, length <= size - offset else { break }
+                defer { offset += length }
+                guard raw[offset + 3] == RTM_IFINFO2, length >= MemoryLayout<if_msghdr2>.size else { continue }
+                let info = raw.loadUnaligned(fromByteOffset: offset, as: if_msghdr2.self)
+                guard info.ifm_flags & IFF_UP != 0, info.ifm_flags & IFF_LOOPBACK == 0,
+                      if_indextoname(UInt32(info.ifm_index), &name) != nil, isPhysical(String(cString: name)) else { continue }
+                adapters[info.ifm_index] = Bytes(received: info.ifm_data.ifi_ibytes, sent: info.ifm_data.ifi_obytes)
+            }
+        }
+        return Self(moment: ProcessInfo.processInfo.systemUptime, adapters: adapters)
     }
 }
 

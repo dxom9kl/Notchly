@@ -38,7 +38,16 @@ struct MonitorPage: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                processor
+                Button(action:hub.toggleMonitorPro) {
+                    processor.overlay(alignment:.topTrailing) {
+                        Text("Pro").font(.system(size:10,weight:.bold,design:.rounded))
+                            .foregroundStyle(obLilac).padding(.horizontal,6).frame(height:17)
+                            .background(obLilac.opacity(0.16),in:Capsule()).padding(7)
+                    }
+                }
+                .buttonStyle(SoftAction()).accessibilityLabel("Monitor Pro")
+                .help(tr("Навантаження програм і мережа","App usage and network","Нагрузка приложений и сеть"))
+                .keySpot("monitor.pro", first:true, round:14, act:hub.toggleMonitorPro)
                 memory
                 temperature
             }.frame(height: 100)

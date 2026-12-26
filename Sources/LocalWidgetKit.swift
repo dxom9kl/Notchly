@@ -70,13 +70,15 @@ struct WidgetFiles:Sendable {
                                         errorHandler:{ _,_ in issue = true;return false }) else { throw RecipeIssue.folder }
         var blob = [String:Data](),total = 0,visited = 0
         let base = root.path+"/"
+        let resolved = root.resolvingSymlinksInPath().path+"/", fields = Set(keys)
         for case let item as URL in files {
+            try Task.checkCancellation()
             visited += 1
             guard visited <= countLimit else { throw RecipeIssue.large }
-            let info = try item.resourceValues(forKeys:Set(keys))
+            let info = try item.resourceValues(forKeys:fields)
             let path = item.standardizedFileURL.path
             guard path.hasPrefix(base),info.isSymbolicLink != true,
-                  item.resolvingSymlinksInPath().path.hasPrefix(root.resolvingSymlinksInPath().path+"/") else { throw RecipeIssue.invalid }
+                  item.resolvingSymlinksInPath().path.hasPrefix(resolved) else { throw RecipeIssue.invalid }
             let key = String(path.dropFirst(base.count))
             guard validPath(key) else { throw RecipeIssue.invalid }
             if info.isDirectory == true { continue }
@@ -104,6 +106,7 @@ struct WidgetFiles:Sendable {
         } else if manifest.view == "command" { throw RecipeIssue.invalid }
         var digest = SHA256()
         for name in blob.keys.sorted() {
+            try Task.checkCancellation()
             guard let data = blob[name] else { continue }
             let field = Data(name.utf8)
             digest.update(data:Data("\(field.count)/\(data.count)/".utf8))

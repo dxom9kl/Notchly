@@ -87,6 +87,9 @@ struct OpticsTests {
             fatalError("Missing card rim")
         }
         let standalone = NSBitmapImageRep(cgImage:rim)
+        if let dest {
+            try! standalone.representation(using:.png,properties:[:])!.write(to:dest.appendingPathComponent("rim.png"))
+        }
         precondition(standalone.colorAt(x:rim.width/2,y:rim.height/2)!.alphaComponent < 0.01)
         precondition(standalone.colorAt(x:rim.width/2,y:0)!.alphaComponent > 0.1)
         for edge in DockEdge.allCases {
@@ -131,7 +134,20 @@ struct OpticsTests {
             precondition(film.width == Int(region.width*2) && film.height == Int(region.height*2))
             let cached = await DockRefraction.shared.render(.spectrum,underlay:popup,dark:true,corner:15)
             precondition(film === cached)
+            var shifted = popup
+            shifted.region = region.offsetBy(dx:1200,dy:-800)
+            shifted.desktop = shifted.region
+            let shiftedFace = face.offsetBy(dx:1200,dy:-800)
+            shifted.join = .init(tray:rail.offsetBy(dx:1200,dy:-800),card:shiftedFace)
+            let translated = await DockRefraction.shared.render(.spectrum,underlay:shifted,dark:true,corner:15)
+            precondition(translated === film)
+            shifted.join = .init(tray:rail.offsetBy(dx:vertical ? 1200:1208,dy:vertical ? -792:-800),card:shiftedFace)
+            let distinct = await DockRefraction.shared.render(.spectrum,underlay:shifted,dark:true,corner:15)
+            precondition(distinct != nil && distinct !== film)
             let bitmap = NSBitmapImageRep(cgImage:film)
+            if let dest {
+                try! bitmap.representation(using:.png,properties:[:])!.write(to:dest.appendingPathComponent("flyout-\(edge).png"))
+            }
             func sample(_ d:CGFloat,_ along:CGFloat = 0) -> CGFloat {
                 let x = vertical ? (edge == .left ? rail.maxX+d:rail.minX-d):face.midX+along
                 let y = vertical ? face.midY+along:rail.maxY+d

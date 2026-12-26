@@ -56,6 +56,36 @@ struct AgentSessionTests {
         precondition(scan.update(files:[copy],now:now).finished.isEmpty)
         let trimmed = scan.update(files:[],now:now+AgentActivityScan.timeout)
         precondition(trimmed.codex == 0 && trimmed.sessions.isEmpty && trimmed.expires == nil)
+        // A second subscriber reuses the snapshot. Writes, renames, lost
+        // stream events and teardown must never leave metadata stuck.
+        let index = AgentFileIndex()
+        let watched = scan.transcripts
+        index.start(watched)
+        index.start(watched)
+        func entries(_ shallow: Bool = false) -> [URL:Int] {
+            Dictionary(uniqueKeysWithValues:index.entries(in:logs,since:now-120,shallow:shallow).map { ($0.url,$0.size) })
+        }
+        let cached = entries()
+        try save(main,one)
+        precondition(entries() == cached)
+        index.changed([main])
+        precondition(entries()[main] == one.utf8.count)
+        try fm.removeItem(at:main)
+        index.changed([main])
+        precondition(entries()[main] == nil)
+        try save(main,two)
+        index.invalidate(watched)
+        precondition(entries()[main] == two.utf8.count)
+        index.stop(watched)
+        let deep = logs.appendingPathComponent("a/b/nested.jsonl")
+        try fm.createDirectory(at:deep.deletingLastPathComponent(),withIntermediateDirectories:true)
+        try save(deep,one)
+        precondition(entries()[deep] == nil)
+        index.changed([deep])
+        precondition(entries()[deep] == one.utf8.count && entries(true)[deep] == nil)
+        index.stop(watched)
+        try save(main,finish)
+        precondition(entries()[main] == finish.utf8.count)
         print("PASS — One identity across mirrors, stable row, linked child, late finish during a second turn, other session retained")
     }
 }

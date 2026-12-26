@@ -58,7 +58,22 @@ struct LiveHamsterTests {
                 NotificationCenter.default.post(name: NSWindow.didChangeOcclusionStateNotification, object: window)
             }
         }
+        let matrix = AgentPixels.Matrix()
+        window.contentView = matrix
+        matrix.update(agent:.codex, moving:true)
+        func pulses() -> Int {
+            layers(matrix.layer!).filter { $0.animation(forKey:"pulse") != nil }.count
+        }
+        for visible in [true,false,true,false,true] {
+            window.showing = visible
+            NotificationCenter.default.post(name:NSWindow.didChangeOcclusionStateNotification,object:window)
+            precondition(pulses() == (visible ? 6 : 0))
+        }
+        matrix.update(agent:.claude, moving:false)
+        precondition(pulses() == 0)
+        matrix.update(agent:.claude, moving:true)
         window.contentView = nil
+        precondition(pulses() == 0)
         precondition(motions().isEmpty)
         print("PASS — hamster reactions, compact and full sizes, motion preferences and occlusion")
     }

@@ -221,9 +221,10 @@ final class MenuBarIcons: ObservableObject {
         }
         if deviceCheck == nil {
             // Only run the safety check while the user has actually hidden an app.
-            deviceCheck = Task { [weak self] in
+            deviceCheck = Task(priority: .utility) { [weak self] in
+                let monitor = MenuDevices.Monitor()
                 while !Task.isCancelled {
-                    let activity = await Task.detached(priority: .utility) { MenuDevices.activity() }.value
+                    let activity = await monitor.activity()
                     guard !Task.isCancelled, let self else { return }
                     guard AXIsProcessTrusted() else { self.refresh(); return }
                     self.bar?.checkItem()

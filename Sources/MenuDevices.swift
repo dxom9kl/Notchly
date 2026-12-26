@@ -9,8 +9,73 @@ import CoreMediaIO
 enum MenuDevices {
     enum Activity: Equatable { case idle, microphone, camera, unknown }
 
-    static func activity() -> Activity {
-        activity(camera: cameraBusy(), input: inputActivity())
+    /// One background reader per visibility session. Keep the hot (120 ms)
+    /// indicator checks independent of the main actor and the Core Audio queue.
+    actor Monitor {
+        private lazy var changes = ClientChanges()
+        private var inventory = InputInventory()
+
+        func activity() -> Activity {
+            let busy = cameraBusy()
+            guard busy == false else {
+                inventory = InputInventory()
+                return MenuDevices.activity(camera: busy, input: .unknown)
+            }
+            let revision = changes.revision
+            let result = inventory.read(revision: revision, now: .now,
+                clients: { AudioOutputs.objects(kAudioHardwarePropertyProcessObjectList) },
+                sample: MenuDevices.inputActivity)
+            // A client appeared or disappeared during the check. Keep the
+            // system controls until a coherent reading is available.
+            return revision == changes.revision ? result : .unknown
+        }
+    }
+
+    private final class ClientChanges: @unchecked Sendable {
+        private let system = AudioObjectID(kAudioObjectSystemObject)
+        private let queue = DispatchQueue(label: "Notchly.menu-inputs", qos: .utility)
+        private let lock = NSLock()
+        private var generation: UInt64 = 0
+        private var listening = false
+        private lazy var changed: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.lock.withLock { self.generation &+= 1 }
+        }
+        private var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyProcessObjectList,
+                                                        mScope: kAudioObjectPropertyScopeGlobal, mElement: 0)
+        var revision: UInt64? { listening ? lock.withLock { generation } : nil }
+
+        init() {
+            listening = AudioObjectAddPropertyListenerBlock(system, &address, queue, changed) == noErr
+        }
+
+        deinit {
+            if listening { AudioObjectRemovePropertyListenerBlock(system, &address, queue, changed) }
+        }
+    }
+
+    // Cache IDs only during a confirmed call. Camera discovery, all live
+    // input flags, device attachments and indicator visibility stay fresh.
+    struct InputInventory {
+        private var last: (revision: UInt64, until: ContinuousClock.Instant, ids: [AudioObjectID])?
+
+        mutating func read(revision: UInt64?, now: ContinuousClock.Instant,
+                           clients: () -> [AudioObjectID], sample: ([AudioObjectID]) -> Activity) -> Activity {
+            if let last, last.revision == revision, now < last.until {
+                let latest = sample(last.ids)
+                if latest == .microphone { return latest }
+                self.last = nil
+                if latest == .unknown { return latest }
+                // Before returning idle, check for a new client even if its
+                // property change has yet to reach the listener.
+            }
+            let ids = clients()
+            let result = sample(ids)
+            if let revision, result == .microphone {
+                last = (revision, now + .seconds(3), ids)
+            } else { last = nil }
+            return result
+        }
     }
 
     static func activity(camera: Bool?, input: @autoclosure () -> Activity) -> Activity {
@@ -44,8 +109,8 @@ enum MenuDevices {
     // On macOS 27 CoreSpeech can report an input stream for hours without
     // any attached input device. Only discount that exact case, and only if
     // every input device independently confirms that it is idle.
-    private static func inputActivity() -> Activity {
-        inputActivity(AudioOutputs.objects(kAudioHardwarePropertyProcessObjectList),
+    private static func inputActivity(_ clients: [AudioObjectID]) -> Activity {
+        inputActivity(clients,
                       running: { flag($0, kAudioProcessPropertyIsRunningInput) },
                       attached: { inputSize($0, kAudioProcessPropertyDevices) }, bundle: bundleID) {
             inputsIdle(AudioOutputs.objects(kAudioHardwarePropertyDevices),

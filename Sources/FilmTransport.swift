@@ -107,14 +107,11 @@ final class FilmTransport:ObservableObject {
             }
         }
         background = Task { @MainActor [weak self,source,waveformTask] in
-            let n = min(28,max(6,Int(ceil(source.duration*2))))
-            for i in 0..<n {
-                if Task.isCancelled { return }
-                let t = source.duration*(Double(i)+0.25)/Double(n)
-                if let image = try? await source.preview(at:t,side:144),!Task.isCancelled {
-                    self?.strips.append(image)
-                }
+            await source.timelinePreviews { images in
+                guard !Task.isCancelled else { return }
+                self?.strips.append(contentsOf:images)
             }
+            if Task.isCancelled { return }
             if let values = await waveformTask?.value,!Task.isCancelled { self?.waveform = values }
         }
     }

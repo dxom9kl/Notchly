@@ -7,10 +7,13 @@ struct MonitorTests {
         countsTicks()
         readsTemperature()
         namesApps()
+        ranksApps()
+        measuresTraffic()
         looksOnlyWhenNeeded()
         sharedReadings()
+        proOnlyOnVisiblePage()
         looksAtThisMac()
-        print("PASS — processor share, temperature, app names, pauses of the monitor and a look at this Mac")
+        print("PASS — processor share, temperature, app rankings, network rates, monitor lifecycle and a look at this Mac")
     }
 
     @discardableResult
@@ -48,6 +51,85 @@ struct MonitorTests {
         precondition(ProcessTimes.app(helper) == "/Applications/Some Browser.app")
         precondition(ProcessTimes.name(ProcessTimes.app(helper)) == "Some Browser")
         precondition(ProcessTimes.name(ProcessTimes.app("/usr/bin/yes")) == "yes")
+    }
+
+    static func ranksApps() {
+        typealias Usage = ProcessTimes.Usage
+        var sampler = ProcessTimes()
+        var paths: [pid_t: String] = [
+            1: "/Apps/Browser.app/Contents/MacOS/Browser",
+            2: "/Apps/Browser.app/Contents/Frameworks/Helper.app/Contents/MacOS/Helper",
+            3: "/Apps/Editor.app/Contents/MacOS/Editor",
+            4: "/usr/bin/yes"
+        ]
+        var requests: [pid_t] = []
+        func look(_ moment: UInt64, _ readings: [pid_t: Usage], pro: Bool = true) -> SystemLoad {
+            var sample = SystemLoad()
+            requests = []
+            sampler.record(.init(moment: moment, processes: readings), cores: 2, pro: pro, into: &sample) {
+                requests.append($0)
+                return paths[$0]
+            }
+            return sample
+        }
+        let initial = [pid_t(1): Usage(start: 1, cpu: 100, memory: 200),
+                       2: Usage(start: 2, cpu: 100, memory: 100),
+                       3: Usage(start: 3, cpu: 100, memory: 400),
+                       4: Usage(start: 4, cpu: 100, memory: 900)]
+        let first = look(10, initial)
+        precondition(first.topCPU.isEmpty && first.busiest == nil)
+        precondition(first.topMemory.map(\.name) == ["Editor", "Browser"])
+        precondition(first.topMemory.last?.memory == 300)
+
+        var next = initial
+        next[1] = Usage(start: 1, cpu: 130, memory: 200)
+        next[2] = Usage(start: 2, cpu: 120, memory: 100)
+        next[3] = Usage(start: 3, cpu: 140, memory: 400)
+        next[4] = Usage(start: 4, cpu: 160, memory: 900)
+        let ranked = look(110, next)
+        precondition(requests.isEmpty && ranked.busiest?.name == "yes")
+        precondition(ranked.topCPU.map(\.name) == ["Browser", "Editor"])
+        precondition(ranked.topCPU.first?.processor == 0.25 && ranked.topCPU.first?.path == "/Apps/Browser.app")
+        precondition(ranked.topMemory.map(\.processor) == [0.2, 0.25])
+
+        // A reused PID, reset counter, missing process and newly observed apps must not invent CPU.
+        paths[1] = "/Apps/Music.app/Contents/MacOS/Music"
+        next[1] = Usage(start: 10, cpu: 9999, memory: 999)
+        next[2] = nil
+        next[3] = Usage(start: 3, cpu: 1, memory: 200)
+        for pid in pid_t(5)...12 {
+            paths[pid] = "/Apps/Extra\(pid).app/Contents/MacOS/Extra"
+            next[pid] = Usage(start: 4, cpu: 900, memory: 100)
+        }
+        let reset = look(210, next)
+        precondition(reset.topCPU.isEmpty && reset.topMemory.count == 5)
+        precondition(reset.topMemory.map(\.name) == ["Music", "Editor", "Extra10", "Extra11", "Extra12"])
+        sampler.clearPaths()
+        let plain = look(310, next, pro: false)
+        precondition(requests.isEmpty && plain.topCPU.isEmpty && plain.topMemory.isEmpty)
+    }
+
+    static func measuresTraffic() {
+        typealias Bytes = NetworkCounters.Bytes
+        precondition(["en0", "en13"].allSatisfy(NetworkCounters.isPhysical))
+        for name in ["lo0", "utun0", "bridge0", "awdl0", "llw0", "vmenet0", "en", "en0x"] {
+            precondition(!NetworkCounters.isPhysical(name))
+        }
+        let big = UInt64(UInt32.max) + 100
+        let first = NetworkCounters(moment: 10, adapters: [
+            1: Bytes(received: big, sent: 100), 2: Bytes(received: 200, sent: 100),
+            3: Bytes(received: 300, sent: 900), 4: Bytes(received: 10, sent: 500)
+        ])
+        let next = NetworkCounters(moment: 12, adapters: [
+            1: Bytes(received: big + 80, sent: 120), 2: Bytes(received: 220, sent: 140),
+            3: Bytes(received: 0, sent: 0), 5: Bytes(received: big, sent: big)
+        ])
+        precondition(first.rate(since: nil) == nil && next.rate(since: next) == nil && first.rate(since: next) == nil)
+        precondition(next.rate(since: first) == .init(download: 50, upload: 30))
+        let reset = NetworkCounters(moment: 14, adapters: [1: Bytes(received: 0, sent: 0)])
+        precondition(reset.rate(since: next) == nil)
+        precondition(NetworkCounters(moment: 16, adapters: [:]).rate(since: reset) == nil)
+        precondition(NetworkCounters(moment: 16, adapters: reset.adapters).rate(since: reset) == .init(download: 0, upload: 0))
     }
 
     private final class Looks: @unchecked Sendable {
@@ -172,6 +254,31 @@ struct MonitorTests {
         precondition(monitor.load?.processor == Double(mark+1) && monitor.history.count == 1)
     }
 
+    static func proOnlyOnVisiblePage() {
+        let probe = Probe()
+        let monitor = SystemMonitor(measure: { await probe.measure($0) })
+        monitor.proVisible = true
+        precondition(monitor.active == nil)
+        monitor.inMenuBar = true
+        precondition(monitor.active == .init(period: 3, includeApps: false))
+        monitor.onPage = true
+        let pro = SystemMonitor.Plan(period: 1.5, includeApps: true, includePro: true)
+        precondition(monitor.active == pro && wait { probe.pending })
+        monitor.suspended = true
+        probe.deliver()
+        wait(0.05)
+        precondition(monitor.load == nil && monitor.active == nil && probe.requests.count == 1)
+        monitor.suspended = false
+        precondition(monitor.active == pro)
+        monitor.proVisible = false
+        precondition(monitor.active == .init(period: 1.5, includeApps: true))
+        monitor.onPage = false
+        monitor.proVisible = true
+        precondition(monitor.active == .init(period: 3, includeApps: false))
+        monitor.inMenuBar = false
+        precondition(monitor.active == nil)
+    }
+
     static func looksAtThisMac() {
         let monitor = SystemMonitor()
         monitor.onPage = true
@@ -181,5 +288,19 @@ struct MonitorTests {
         // Virtual Macs have no thermometer.
         precondition(load.temperature == nil || (5...125).contains(load.temperature!))
         precondition(load.busiest.map { !$0.name.isEmpty && (0...1).contains($0.processor) } ?? true)
+        precondition(load.topCPU.isEmpty && load.topMemory.isEmpty && load.network == nil)
+
+        monitor.proVisible = true
+        monitor.onPage = true
+        precondition(wait { monitor.history.count > 1 })
+        monitor.onPage = false
+        guard let pro = monitor.load else { fatalError("Missing Pro reading") }
+        precondition(pro.topCPU.count <= 5 && pro.topMemory.count <= 5)
+        for app in pro.topCPU + pro.topMemory {
+            precondition(!app.name.isEmpty && app.path.hasSuffix(".app") && (0...1).contains(app.processor))
+        }
+        if let network = pro.network {
+            precondition(network.download.isFinite && network.upload.isFinite && network.download >= 0 && network.upload >= 0)
+        }
     }
 }

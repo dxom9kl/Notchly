@@ -20,6 +20,21 @@ extension MediaOptions.Wave {
                                   blue: CGFloat($0 & 255) / 255, alpha: 1) }
     }
 
+    // The keyframes are in a fixed 24 × 18 coordinate system. Reuse them
+    // across windows and pause/resume; each layer still owns its timing.
+    @MainActor private static var frames: [WaveKey: [CGPath]] = [:]
+    private struct WaveKey: Hashable {
+        let style: MediaOptions.Wave
+        let echo: Bool
+    }
+    @MainActor func keyframes(secondary: Bool) -> [CGPath] {
+        let key = WaveKey(style:self, echo:secondary && self == .ribbon)
+        if let cached = Self.frames[key] { return cached }
+        let paths = (0...48).map { path(turn:Double($0)/48, secondary:key.echo) }
+        Self.frames[key] = paths
+        return paths
+    }
+
     /// Precompute a periodic path. Each frame has the same number of path elements,
     /// so the compositor can interpolate smoothly at the display's refresh rate.
     func path(turn: Double, secondary: Bool = false) -> CGPath {
@@ -137,7 +152,7 @@ struct SoundWave: NSViewRepresentable {
                 shape.path = style.path(turn: 0.14, secondary: secondary)
                 guard animate else { continue }
                 let animation = CAKeyframeAnimation(keyPath: "path")
-                animation.values = (0...48).map { style.path(turn: Double($0) / 48, secondary: secondary) }
+                animation.values = style.keyframes(secondary: secondary)
                 animation.duration = style == .aurora ? 2.16 : 2.8
                 animation.beginTime = shape.convertTime(now, from: nil)
                 animation.calculationMode = .linear

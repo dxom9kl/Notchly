@@ -28,6 +28,17 @@ struct StudioFilesTests {
         let output = try roundTrip.render()
         let standard = try roundTrip.render(standard:true)
         precondition(standard.image.width == 320 && standard.image.height == 240 && standard.scale == 1)
+        // Repeated pastes use the same timestamp down to the second. Preserve
+        // every image, including repeated copies of the same pixels.
+        let pasted = root.appendingPathComponent("Pasted",isDirectory:true)
+        let pasteStem = StudioNaming.base(StudioNaming.photo,name:"Picture",date:Date(timeIntervalSince1970:42))
+        let originals = try [output,standard,output].map { try $0.encode(.png,quality:1) }
+        let copies = try originals.map { try StudioNaming.write($0,folder:pasted,stem:pasteStem,ext:"png") }
+        let restored = try copies.map { try Data(contentsOf:$0) }
+        let names = try fm.contentsOfDirectory(atPath:pasted.path)
+        precondition(names.count == 3 && restored == originals)
+        precondition(copies.map(\.lastPathComponent) == [""," 2"," 3"].map { pasteStem+$0+".png" })
+        print("PASS — same-second picture pastes preserve all originals")
         let stem = StudioNaming.base("{name}/{date} {unknown}: {app}",name:"../bad\nname",app:"omit-this",includeApp:false)
         precondition(!stem.contains("/") && !stem.contains(":") && !stem.contains("omit-this") && !stem.contains("unknown"))
         let url = try StudioNaming.write(archive,folder:root,stem:stem,ext:StudioSnapshot.ext)
@@ -97,8 +108,11 @@ struct StudioFilesTests {
         let cover = StudioLayer(.redact,.init(x:10,y:10,width:152,height:140))
         doc.mutate { $0.layers.append(cover) }
         let censored = StudioSnapshot(doc)
-        let flat = try censored.render()
+        let flat = try censored.render().preparingPNG(if:true)
         let clip = try flat.clipboard(.jpeg,quality:0.88)
+        precondition(flat.preparedPNG == clip.png && flat.pixelsOnly.preparedPNG == nil)
+        let png = try flat.encode(.png,quality:0.2)
+        precondition(png == clip.png)
         precondition(clip.place(on:board))
         precondition(board.types?.contains(.png) == true && board.types?.contains(.tiff) == true)
         for (key,data) in clip.types {
@@ -108,6 +122,8 @@ struct StudioFilesTests {
             precondition(rgb >> 16 < 68)
         }
         let revised = try await vault.store(censored,output:flat,limit:10,editable:true,replacing:initial.id)!
+        let preview = try Data(contentsOf:paths.preview(revised))
+        precondition(preview == clip.png)
         precondition(!fm.fileExists(atPath:older.path) && !revised.editable && revised.id == initial.id)
         let again = try await vault.open(initial)
         precondition(again.page.layers.isEmpty && again.source.assets.isEmpty)

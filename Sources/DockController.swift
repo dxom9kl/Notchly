@@ -73,7 +73,8 @@ struct DockLayout {
 @MainActor
 final class DockBarState: ObservableObject {
     let panel = DockPanel()
-    @Published var layout: DockLayout { didSet { glide() } }
+    @Published var layout: DockLayout { didSet { if shown { glide() } else { deferredGlide = true } } }
+    private var deferredGlide = false
     @Published var pointer: CGFloat? {
         didSet {
             guard pointer != oldValue else { return }
@@ -81,7 +82,7 @@ final class DockBarState: ObservableObject {
             glide()
         }
     }
-    @Published var keyboardApp:pid_t? { didSet { glide() } }
+    @Published var keyboardApp:pid_t? { didSet { if keyboardApp != oldValue { glide() } } }
     /// Icons are on their way to another size. Only then the row is drawn all the time.
     @Published var gliding = false
     private var moved: TimeInterval = 0
@@ -173,11 +174,21 @@ final class DockBarState: ObservableObject {
         conceal?.cancel(); conceal = nil
         hiding?.cancel(); hiding = nil
         guard let owner else { return }
+        if deferredGlide { deferredGlide = false; glide() }
         if !panel.isVisible {
             panel.ignoresMouseEvents = true
             panel.present(DockBarView(state:self,store:owner.store,hub:owner.hub),at:layout.frame)
         } else if panel.frame != layout.frame { panel.setFrame(layout.frame,display:true) }
         if !shown { shown = true; owner.reserve() }
+    }
+    private func clearPanel() {
+        panel.clear()
+        if gliding {
+            // The closing transition can end before the last icon settles.
+            // Finish it when this bar is shown again, not while offscreen.
+            deferredGlide = true
+            gliding = false
+        }
     }
     func hide(immediate: Bool) {
         conceal?.cancel(); conceal = nil
@@ -193,11 +204,11 @@ final class DockBarState: ObservableObject {
         owner?.reserve()
         hiding?.cancel()
         if immediate {
-            isAtEdge = false; panel.clear()
+            isAtEdge = false; clearPanel()
         } else {
             hiding = Task { [weak self] in
                 do { try await Task.sleep(for:.milliseconds(235)) } catch { return }
-                self?.panel.clear()
+                self?.clearPanel()
             }
         }
     }
@@ -359,6 +370,7 @@ final class DockController {
     private var monitors = [Any]()
     private var pendingLayout: Task<Void,Never>?
     private var leave: Task<Void,Never>?
+    private var displayProbe = DockDisplayProbe()
     private var screenCheck:Task<Void,Never>?
     private var covered = Set<String>()
     /// Displays where an app has the whole Space, seen at the last look.
@@ -447,6 +459,7 @@ final class DockController {
                 self?.popup.hide(immediate:true)
                 self?.switcher.end(immediate:true)
                 self?.joinDesktops()
+                self?.refreshSpaces()
                 self?.update()
                 self?.checkDisplays()
             }.store(in:&updates)
@@ -553,9 +566,17 @@ final class DockController {
             bars[key] = nil
         }
     }
-    private func checkDisplays() {
+    private func refreshSpaces() {
+        alone = checksFullScreen ? DockPresence.alone(DockPresence.spaces(),on:Set(NSScreen.screens.map(\.dockKey))):[]
+    }
+    private func checkDisplays(click:Bool = false) {
+        guard serving,checksFullScreen else {
+            screenCheck?.cancel();screenCheck = nil
+            covered.removeAll();alone.removeAll()
+            return
+        }
+        guard displayProbe.begin(at:ProcessInfo.processInfo.systemUptime,click:click) else { return }
         screenCheck?.cancel()
-        guard serving,checksFullScreen else { covered.removeAll();return }
         // Wait for the Space transition. Ordinary icon updates, pointer
         // movement and animation frames never query the window server.
         // Some players and browsers fill the display without a Space of
@@ -573,7 +594,7 @@ final class DockController {
                 }.value
                 guard !Task.isCancelled,let self,self.serving else { return }
                 if next != (covered,alone) {
-                    covered = next.0
+                    (covered,alone) = next
                     update()
                 }
                 for bar in bars.values { bar.panel.joinDesktops() }
@@ -600,11 +621,11 @@ final class DockController {
         if !serving { serving = true; store.start(); listen() }
         if checksFullScreen != options.hideInFullScreen {
             checksFullScreen = options.hideInFullScreen
+            refreshSpaces()
             checkDisplays()
         }
         store.updateEnergy()
         switcher.refreshBadges()
-        alone = options.hideInFullScreen ? DockPresence.alone(DockPresence.spaces(),on:Set(screens.map(\.dockKey))):[]
         var rendered = Set<String>()
         var reserved:[String:WindowClearance] = [:]
         for screen in targets {
@@ -738,7 +759,7 @@ final class DockController {
     func track(_ event:NSEvent? = nil) {
         guard serving,!capturing else { return }
         // The click may have been the one that fills the display.
-        if event?.type == .leftMouseUp { checkDisplays() }
+        if checksFullScreen,event?.type == .leftMouseUp { checkDisplays(click:true) }
         let point = NSEvent.mouseLocation
         for bar in bars.values {
             if event?.type == .leftMouseUp { bar.endDrag() }

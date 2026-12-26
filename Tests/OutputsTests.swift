@@ -59,6 +59,25 @@ struct OutputsTests {
             precondition(MenuDevices.activity(camera: nil, input: input) == .unknown)
             precondition(MenuDevices.activity(camera: false, input: input) == input)
         }
+        // Only the process list may be shared across polls, and only as long
+        // as a working listener and live input flags confirm the same call.
+        var inventory = MenuDevices.InputInventory()
+        let start = ContinuousClock.now
+        var reads = 0, samples = 0
+        func poll(_ rev: UInt64?, _ value: MenuDevices.Activity, _ after: Int = 0) -> MenuDevices.Activity {
+            inventory.read(revision: rev, now: start + .seconds(after),
+                clients: { reads += 1; return [1] },
+                sample: { ids in precondition(ids == [1]); samples += 1; return value })
+        }
+        precondition(poll(1, .microphone) == .microphone)
+        precondition(poll(1, .microphone) == .microphone && reads == 1 && samples == 2)
+        precondition(poll(2, .microphone) == .microphone && reads == 2)
+        precondition(poll(2, .microphone, 3) == .microphone && reads == 3)
+        precondition(poll(2, .unknown, 3) == .unknown)
+        precondition(poll(2, .microphone, 3) == .microphone && reads == 4)
+        precondition(poll(2, .idle, 3) == .idle && reads == 5)
+        precondition(poll(nil, .microphone, 4) == .microphone)
+        precondition(poll(nil, .microphone, 4) == .microphone && reads == 7)
         print("PASS — devices of this Mac, microphone activity and idle input verification")
     }
 }

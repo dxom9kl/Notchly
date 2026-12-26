@@ -217,7 +217,7 @@ struct WindowIcon: View {
     let item: DesktopWindow
     let side: CGFloat
     var body: some View {
-        DockAppArt(name:item.application,image:state.icons[item.pid],glyph:"macwindow",style:.original,side:side)
+        DockAppArt(name:item.application,image:state.icon(item.pid),glyph:"macwindow",style:.original,side:side)
     }
 }
 

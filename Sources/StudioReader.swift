@@ -13,11 +13,16 @@ extension StudioCenter {
         cancelRead(id)
         let stamp = doc.contentStamp
         let scene = StudioSnapshot(doc)
+        let key = StudioReadKey(revision:stamp,fast:(fast ?? options.fast) && !markers,privateAreas:!markers)
+        if fast == nil,let previous = editor.lastReading,previous.key == key {
+            showReading(previous.value,editor:editor,scene:scene,mode:mode,markers:markers,stamp:stamp)
+            return
+        }
+        editor.lastReading = nil
         let token = UUID()
         activeReadTokens[id] = token
         doc.busy = true
         doc.cancel = { [weak self] in self?.cancelRead(id) }
-        let quick = fast ?? options.fast
         activeReads[id] = Task { @MainActor [weak self,weak doc] in
             defer {
                 if self?.activeReadTokens[id] == token {
@@ -29,15 +34,23 @@ extension StudioCenter {
             do {
                 let photo = try await Task.detached(priority:.userInitiated) { try scene.render() }.value
                 try Task.checkCancellation()
-                let result = try await StudioVision.scan(photo.image,privateAreas:!markers,fast:quick && !markers)
-                guard !Task.isCancelled,let self,let doc,doc.contentStamp == stamp else { return }
-                if markers {
-                    doc.lines = result.markers(scene.page)
-                    if doc.lines.isEmpty { doc.note(tr("Тексту немає. Можна малювати вручну.","No text detected. Freehand drawing is available.","Текст не найден. Можно выделять вручную.")) }
-                    return
-                }
-                self.present(result,scene:scene,mode:mode,editor:editor,stamp:stamp)
+                let result = try await StudioVision.scan(photo.image,privateAreas:key.privateAreas,fast:key.fast)
+                guard !Task.isCancelled,let self,let doc,doc.contentStamp == stamp,
+                      self.activeReadTokens[id] == token else { return }
+                editor.lastReading = (key,result)
+                self.showReading(result,editor:editor,scene:scene,mode:mode,markers:markers,stamp:stamp)
             } catch { if !Task.isCancelled { self?.report(error,to:doc) } }
+        }
+    }
+
+    private func showReading(_ result:StudioReading,editor:StudioEditorWindow,scene:StudioSnapshot,
+                             mode:StudioReadMode,markers:Bool,stamp:Int) {
+        if markers {
+            let doc = editor.doc
+            doc.lines = result.markers(scene.page)
+            if doc.lines.isEmpty { doc.note(tr("Тексту немає. Можна малювати вручну.","No text detected. Freehand drawing is available.","Текст не найден. Можно выделять вручную.")) }
+        } else {
+            present(result,scene:scene,mode:mode,editor:editor,stamp:stamp)
         }
     }
 

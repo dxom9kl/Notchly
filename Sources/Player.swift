@@ -30,6 +30,7 @@ private struct BrowserSnapshot {
     let denied: Bool
     var song: RemoteSong
     var probe: (() -> Bool?)?
+    var tracked: YouTubeBridge.TrackedTab?
     var checked = Date()
 
     init(_ result: Result<YouTubeBridge.Reading, Error>, options: MediaOptions) {
@@ -49,6 +50,7 @@ private struct BrowserSnapshot {
                               length: tab.duration, elapsed: tab.elapsed, coverURL: tab.thumbnail,
                               videoID: tab.videoID, musicSite: tab.isMusic)
             probe = tab.probe
+            tracked = tab.tracked
         case .failure(let error):
             allowed = options.allows(site: .unknown)
             denied = [-1743, -1744].contains((error as NSError).code)
@@ -560,8 +562,9 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         let token = UUID(), options = options
         checks[id] = token
         let video = snapshots[id]?.song.videoID ?? (bundle == id ? videoID : nil)
+        let tracked = snapshots[id].flatMap { $0.song.playing && $0.checked != .distantPast ? $0.tracked : nil }
         events.async { [weak self] in
-            let reading = Result { try YouTubeBridge.read(browserID: id, previousID: video, options: options) }
+            let reading = Result { try YouTubeBridge.read(browserID: id, previousID: video, options: options, tracked: tracked) }
             let snapshot = BrowserSnapshot(reading, options: options)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.checks[id] == token else { return }

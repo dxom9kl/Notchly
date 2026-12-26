@@ -44,6 +44,11 @@ struct DockSceneClock<Content:View>: View {
         !vertical && decor.visible && theme == .winter && decor.snow ? decor.cleared:0
     }
 
+    // While a scene is moving, the frame timestamp already advances the
+    // snow cap. Wake a separate timer only for a static, visible scene.
+    private var snowTimer:TimeInterval { running ? 0:snow }
+    private var flashing:Bool { decor.animateBadges && !reduce && flashTime != nil }
+
     var body:some View {
         Group {
             if theme == .sunset,decor.visible,decor.localTime {
@@ -61,13 +66,16 @@ struct DockSceneClock<Content:View>: View {
             flashes = changed
             flashTime = ProcessInfo.processInfo.systemUptime
         }
-        .task(id:flashTime) {
-            guard flashTime != nil else { return }
+        .task(id:flashing ? flashTime:nil) {
+            guard flashing else {
+                if flashTime != nil { flashTime = nil; flashes.removeAll() }
+                return
+            }
             do { try await Task.sleep(for:.milliseconds(1100)) } catch { return }
             flashTime = nil; flashes.removeAll()
         }
-        .task(id:snow) {
-            guard snow > 0 else { return }
+        .task(id:snowTimer) {
+            guard snowTimer > 0 else { return }
             // After clearing a static scene, grow the cap in small steps.
             // Stop after one minute, or as soon as this panel is hidden.
             while !Task.isCancelled {
@@ -79,7 +87,7 @@ struct DockSceneClock<Content:View>: View {
     }
 
     @ViewBuilder private func scene(sky:DockTwilight) -> some View {
-        if running || (flashTime != nil && !reduce && decor.animateBadges) {
+        if running || flashing {
             TimelineView(.animation(minimumInterval:1.0/24)) { tick in
                 content(frame(date:tick.date.timeIntervalSinceReferenceDate,sky:sky))
             }

@@ -130,7 +130,15 @@ struct AgentsTests {
         }
         try write(older.replacingOccurrences(of: "21:51", with: "20:00") + "\n", ".codex/sessions/2026/12/20/rollout-a.jsonl", age: 10)
         try write(codex + "\n" + quiet + "\n", ".codex/sessions/2026/12/21/rollout-b.jsonl", age: 500)
+        let watched = AgentFileIndex.physical(home.appendingPathComponent(".codex/sessions"))
+        AgentFileIndex.shared.start([watched])
         precondition(files.found == [.codex] && files.usage(of: .codex, at: now) == plan)
+        // A replacement can have the same byte count but different limits.
+        let replaced = codex.replacingOccurrences(of: "11.0", with: "24.0")
+        try write(replaced + "\n" + quiet + "\n", ".codex/sessions/2026/12/21/rollout-b.jsonl", age: 2)
+        AgentFileIndex.shared.changed([watched.appendingPathComponent("2026/12/21/rollout-b.jsonl")])
+        precondition(files.usage(of: .codex, at: now)?.windows.first?.share == 0.24)
+        AgentFileIndex.shared.stop([watched])
         let note = String(decoding: stop("five_hour"), as: UTF8.self)
         try write(note + "\n", ".claude/projects/x/session.jsonl", age: 5)
         precondition(files.found == [.claude, .codex] && files.usage(of: .claude, at: now) == stopped)
