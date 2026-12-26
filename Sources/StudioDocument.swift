@@ -84,6 +84,8 @@ struct StudioSkin:Equatable {
 final class StudioDocument:ObservableObject,Identifiable {
     let id = UUID()
     var name:String
+    /// Only set while a fresh region is being edited on its source display.
+    @Published var expandCapture:(()->Void)?
     var command:(StudioAction)->Void = { _ in }
     var checkpoint:((StudioPage,StudioCanvas)->Void)?
     var zoomBy:((CGFloat)->Void)?

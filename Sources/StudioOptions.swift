@@ -206,7 +206,7 @@ struct StudioOptions:Codable,Equatable {
     var undoIndex:Int { StudioSkin.undoLetters.firstIndex(of:options["undo"] ?? "") ?? 0 }
 
     static let portable:Set<String> = ["upload.hidden","shortcuts","undo","target","quick.action","quick.edit","confirm","aspect","width","height","dim","crosshair","cursor","noDesktop","noDock","loupe",
-        "snap","guide","shade","thumb.corner","thumb.size","thumb.seconds","thumb.stack","thumb.fit","thumb.show",
+        "snap","guide","shade","region.inline","region.close","thumb.corner","thumb.size","thumb.seconds","thumb.stack","thumb.fit","thumb.show",
         "scroll.auto","scroll.speed","scroll.maximum","film.fps","film.count","film.cursor","film.click","film.scale",
         "film.keystrokeStyle","film.codec","film.quality","film.start","skin","skin.accent","skin.canvas","skin.panel"]
     func backup() throws -> Data {

@@ -172,7 +172,8 @@ struct DockRiseExample: View {
     var body:some View {
         let frame = CGRect(x:0,y:22,width:96,height:60)
         let source = CGRect(x:32,y:0,width:32,height:22)
-        let opening = DockOpening(style:style,edge:.bottom,source:source,frame:frame)
+        let rail = CGRect(x:-17.5,y:0,width:131,height:23)
+        let opening = DockOpening(style:style,edge:.bottom,source:source,frame:frame,tray:rail)
         let corner:CGFloat = theme.pixel ? 7:12
         ZStack {
             if theme.translucent { DockSampleBackground(stripes:false) }
@@ -181,10 +182,10 @@ struct DockRiseExample: View {
                 Spacer(minLength:0)
                 if style == .liquid {
                     lines.frame(width:96,height:60)
-                        .modifier(DockExtrusion(opening:opening,theme:theme,reduced:reduce,closing:false,progress:active ? 1:0))
+                        .modifier(DockExtrusion(opening:opening,theme:theme,reduced:reduce,closing:false,progress:active ? 1:0,previewTray:rail))
                 } else {
                     lines.frame(width:96,height:60)
-                        .background { DockCardFinish(theme:theme,corner:corner) }
+                        .background { DockCardFinish(theme:theme,corner:corner,source:opening.lensSource(previewTray:rail)) }
                         .modifier(DockFlyMotion(opening:opening,reduced:reduce,corner:corner,progress:active ? 1:0)).padding(.bottom,6)
                 }
                 HStack(spacing:5) {
@@ -193,9 +194,15 @@ struct DockRiseExample: View {
                             .fill(i == 3 ? theme.accent:theme.plateInk.opacity(0.42))
                             .frame(width:13,height:13)
                     }
-                }.padding(5).background { DockSurface(theme:theme,backdrop:false,glass:.swatch).equatable().clipped() }
+                }.padding(5).background {
+                    if theme.translucent,let join = DockJoin(opening,DockRise(active ? 1:0,reduced:reduce)) {
+                        DockJoinedGlass(join:join,theme:theme,card:false,preview:true)
+                    } else {
+                        DockSurface(theme:theme,backdrop:false,glass:.preview(rail,above:rail)).equatable().clipped()
+                    }
+                }
             }.padding(.bottom,2).scaleEffect(0.93)
-                .environment(\.colorScheme,theme.bright ? .light:.dark)
+                .environment(\.dockPopupTheme,theme)
         }
         .task(id:hover) {
             guard hover && !reduce else { active = true;return }
@@ -214,5 +221,6 @@ struct DockRiseExample: View {
                 }
             }
         }.padding(.horizontal,14)
+            .environment(\.colorScheme,theme.bright ? .light:.dark)
     }
 }

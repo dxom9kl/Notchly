@@ -160,8 +160,15 @@ extension IslandController {
         let last = center.defaults.data(forKey:StudioLastArea.key).flatMap { try? JSONDecoder().decode(StudioLastArea.self,from:$0) }
         session.prepare(command,options:center.options,previous:last)
         session.failed = { [weak center] in center?.note($0) }
-        session.selected = { [weak self] choice in
-            Task { @MainActor in self?.received(choice,target:target) }
+        session.selected = { [weak self,weak session] choice in
+            if choice.isRegion,center.options.captureEditor,center.options.flag("region.inline",true) {
+                // The picker still owns its panels here. Keep just the chosen
+                // display's original pixels, even for an isolated window crop.
+                let frozen = session?.views.first { $0.screen.display == choice.display }?.screen.image
+                self?.received(choice,target:target,frozen:frozen)
+            } else {
+                Task { @MainActor in self?.received(choice,target:target) }
+            }
         }
         session.onSizing = { [weak center] size in
             guard let center else { return }
@@ -171,7 +178,7 @@ extension IslandController {
         }
     }
 
-    private func received(_ selection:StudioSelection,target:String?) {
+    private func received(_ selection:StudioSelection,target:String?,frozen:CGImage? = nil) {
         let center = hub.studio,prefs = center.options,shots = hub.options.shots
         let command = selection.command
         if !selection.multiple,command != .recordScreen,command != .display,selection.area != selection.display.local {
@@ -218,8 +225,20 @@ extension IslandController {
             default:center.finish(scene,save:true,copy:true)
             }
             if prefs.flag("quick.edit") || prefs.options["quick.action"] == "none" { center.edit(scene,capture:true) }
-        } else if shots.draws && prefs.captureEditor && command != .display { center.edit(scene,capture:true).saves = shots.saves }
-        else { center.finish(scene,save:shots.saves,copy:shots.copies) }
+        } else if shots.draws && prefs.captureEditor && command != .display {
+            var placement:StudioRegionLayout?
+            if let frozen,selection.isRegion,prefs.flag("region.inline",true),
+               let screen = NSScreen.screens.first(where:{
+                   ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == selection.display.number
+               }),screen.frame == selection.display.frame {
+                placement = StudioRegionLayout(screen:screen.frame,visible:StudioCenter.usableFrame(screen),
+                                            selection:selection.screenFrame,dim:prefs.number("dim",0.42,0...0.92),
+                                            frozen:frozen)
+            }
+            let editor = center.edit(scene,capture:true,placement:placement)
+            editor.saves = shots.saves
+            if placement != nil { editor.window.displayIfNeeded() }
+        } else { center.finish(scene,save:shots.saves,copy:shots.copies) }
     }
 
     func acceptStudio(_ route:StudioRoute) {

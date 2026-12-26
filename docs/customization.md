@@ -83,7 +83,9 @@ The magnifier shows single pixels and their color. Press **C** to copy the color
 
 ### Draw on it
 
-The screenshot floats over your desktop, with the tools below it and the actions above. Drag the six dots to move it.
+With **Edit after capture** and **Studio** selected under **Advanced Settings → Screenshots → Afterwards**, the area stays where you selected it. The rest of the display stays frozen and dimmed. Draw on the selection and press **⌘C**. Only the annotated area goes to the clipboard.
+
+Choose **Open in Studio** to continue in a window with the same layers and undo history. To start in a floating window every time, turn off **Annotate in place**. To keep drawing after a copy, turn off **Dismiss selection after copying**. If you enabled the editor’s general close-on-copy option, turn that off first.
 
 | Key | Tool | Key | Tool |
 | --- | --- | --- | --- |
@@ -95,7 +97,7 @@ The screenshot floats over your desktop, with the tools below it and the actions
 
 Press **Return** to copy and save the picture. **⌘S** asks where to save it, **⌘P** keeps it above all windows, **⌘Z** takes a step back, and **⌘0** shows the whole picture again. The other tools are in the [Studio guide (RU)](studio.ru.md).
 
-To draw right on the frozen screen instead, choose **Afterwards → Editor → Full screen** in the settings of the screenshots. There the oval is **E**, **Tab** changes the color, and **[** and **]** the size.
+For the full-screen tools, choose **Afterwards → Editor → Full screen** in the screenshot settings. There the oval is **E**, **Tab** changes the color, and **[** and **]** the size.
 
 ### Find it again
 

@@ -347,7 +347,11 @@ struct DockInterfaceTests {
             session.presentsWindows = false
             var result = [StudioSelection](),done = 0
             session.ended = { done += 1 }
-            session.selected = { result.append($0) }
+            session.selected = { [weak session] choice in
+                precondition(choice.isRegion == (command == .region || command == .previous))
+                precondition(session?.panels.isEmpty == !choice.isRegion)
+                result.append(choice)
+            }
             session.prepare(command,options:.init(),previous:last)
             let start:CaptureKind = command == .recognition ? .words:command == .display || command == .recordScreen ? .screen:.area
             session.begin([screen],start:start,mouse:CGPoint(x:218,y:139))
@@ -1034,7 +1038,246 @@ struct DockInterfaceTests {
         print("✓ Two different cities, drag from catalog, reorder and remove without affecting the second instance")
     }
 
+    /// Keep magnification constant so only the popup can change the tray.
+    /// Sample the exposed rim, both rounded ends, and the row behind the icons.
+    static func fixedTrayChecks(_ opening:DockOpening,ground:CGRect,before:CGFloat) {
+        let edge = opening.edge, vertical = edge.vertical, tray = opening.tray!
+        let anchor = DockTrayAnchor(tray:tray,edge:edge,start:-before)
+        let length = Int(vertical ? ground.height:ground.width)
+        let depth = Int(vertical ? ground.width:ground.height)
+        let phases:[DockJoin?] = [nil,DockJoin(opening,DockRise(0.025)),DockJoin(opening,DockRise(1)),
+                                  DockJoin(opening,DockRise(0.1,closing:true)),nil]
+        let token = UUID()
+        defer { DockJoins.shared.set(nil,for:token) }
+        // The WindowServer adds a glint even when the SwiftUI rim is open.
+        // Check the native lens mask directly at both backing scales.
+        for scale:CGFloat in [1,2] {
+            for phase in phases {
+                DockJoins.shared.set(phase,for:token)
+                let renderer = ImageRenderer(content:DockContactMask(anchor:anchor)
+                    .frame(width:ground.width,height:ground.height))
+                renderer.scale = scale
+                let image = NSBitmapImageRep(cgImage:renderer.cgImage!)
+                func opacity(_ along:Int,_ inset:Int) -> CGFloat {
+                    let across = edge == .left ? image.pixelsWide-1-inset:inset
+                    return image.colorAt(x:vertical ? across:along,y:vertical ? along:across)!.alphaComponent
+                }
+                let center = Int(CGFloat(length)*scale/2)
+                precondition(opacity(2,0) == 1 && opacity(center,Int(7*scale)) == 1)
+                if let phase,let gap = anchor.gap(phase,in:ground.size) {
+                    let contact = Int((vertical ? gap.midY:gap.midX)*scale)
+                    precondition(opacity(contact,0) < 0.6 && opacity(contact,0) < opacity(contact,1))
+                } else {
+                    precondition(opacity(center,0) == 1)
+                }
+            }
+        }
+        for theme in DockTheme.allCases where theme.translucent {
+            let view = DockSurface(theme:theme,vertical:vertical,backdrop:false,glass:.preview(tray,above:tray),
+                                   orientation:edge,attachment:anchor)
+                .frame(width:ground.width,height:ground.height).padding(8).environment(\.colorScheme,.dark)
+            var reference:[CGFloat] = []
+            for phase in phases {
+                DockJoins.shared.set(phase,for:token)
+                guard let image = ImageRenderer(content:view).cgImage else { fatalError("No tray") }
+                let pixels = NSBitmapImageRep(cgImage:image)
+                var values:[CGFloat] = []
+                for along in [2,48,length/2,length-48,length-3] {
+                    for inset in [0,8,depth/2,depth-1] where inset >= depth/2 || along != length/2 {
+                        let across = edge == .left ? depth-1-inset:inset
+                        let x = vertical ? across:along, y = vertical ? along:across
+                        let c = pixels.colorAt(x:x+8,y:y+8)!.usingColorSpace(.sRGB)!
+                        let a = c.alphaComponent
+                        if inset == depth/2 { precondition(a > 0.08,"Clipped tray at \(along) on \(edge)") }
+                        values += [a,a*c.redComponent,a*c.greenComponent,a*c.blueComponent]
+                    }
+                }
+                if reference.isEmpty { reference = values }
+                precondition(zip(reference,values).allSatisfy { abs($0.0-$0.1) < 0.012 },
+                             "Tray light changed outside the opening for \(theme) on \(edge)")
+            }
+        }
+
+        // ImageRenderer omits the native material. Keep the same hidden AppKit
+        // host throughout a real join cycle and check the backing view itself.
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency else { return }
+        func material(_ root:NSView) -> NSView? {
+            if root is NSVisualEffectView { return root }
+            if #available(macOS 26,*),root is NSGlassEffectView { return root }
+            for child in root.subviews { if let result = material(child) { return result } }
+            return nil
+        }
+        for theme in [DockTheme.filament,.spectrum] {
+            let view = DockSurface(theme:theme,vertical:vertical,orientation:edge,attachment:anchor)
+                .frame(width:ground.width,height:ground.height)
+            let host = NSHostingView(rootView:view)
+            let win = NSWindow(contentRect:CGRect(origin:.zero,size:ground.size),styleMask:.borderless,
+                               backing:.buffered,defer:false)
+            win.isReleasedWhenClosed = false
+            win.contentView = host
+            defer { win.contentView = nil;win.close() }
+            win.display();turn(0.04);host.layoutSubtreeIfNeeded()
+            guard let initial = material(host) else {
+                // SwiftUI can draw native glass without exposing an NSGlassEffectView.
+                precondition(theme != .filament,"Missing fallback blur")
+                continue
+            }
+            for phase in phases.dropFirst() {
+                DockJoins.shared.set(phase,for:token)
+                turn(0.025);host.layoutSubtreeIfNeeded()
+                precondition(material(host) === initial,"Replaced \(theme) material on \(edge)")
+            }
+        }
+    }
+
+    // Check the optical surface independently of the animated outer clip.
+    static func popupRefractionChecks() {
+        let area = CGRect(x:-1024,y:-1024,width:2048,height:2048)
+        precondition(DockPopupOptics(card:area,edge:.bottom) == nil)
+        for edge in DockEdge.allCases {
+            let side = edge.vertical
+            let tray = side ? CGRect(x:0,y:0,width:63,height:652):CGRect(x:0,y:0,width:652,height:63)
+            for depth:CGFloat in [72,108,376,720] {
+                let size = side ? CGSize(width:depth,height:520):CGSize(width:520,height:depth)
+                let frame = DockGeometry.popover(size:size,from:tray,edge:edge,area:area,gap:-1,tray:tray)
+                let opening = DockOpening(style:.liquid,edge:edge,source:tray,frame:frame,tray:tray)
+                let optics = DockPopupOptics(card:frame,edge:edge)
+                precondition((optics != nil) == (depth >= 100))
+                if let lens = optics {
+                    let axis = CGPoint(x:lens.circle.midX,y:lens.circle.midY)
+                    precondition(frame.contains(axis) && lens.amount < 0)
+                    // The centre of the card must not lie on the flat optical axis.
+                    precondition(hypot(axis.x-frame.midX,axis.y-frame.midY) > depth * 0.1)
+                    precondition(lens.circle.width == lens.circle.height)
+                    let padded = frame.insetBy(dx:-20,dy:-20)
+                    for x in [padded.minX,padded.maxX] {
+                        for y in [padded.minY,padded.maxY] {
+                            precondition(hypot(x-axis.x,y-axis.y) < lens.radius,
+                                         "Lens edge inside popup at \(edge), depth \(depth)")
+                        }
+                    }
+                }
+                for t:CGFloat in [0.105,0.21,0.62,1] {
+                    let shoulder = DockJoin(opening,DockRise(t))!.shoulder
+                    let path = DockFlyoutLens(theme:.spectrum,shoulder:shoulder).material.shape
+                    var starts = 0, ends = 0
+                    path.forEach { element in
+                        switch element {
+                        case .move: starts += 1
+                        case .closeSubpath: ends += 1
+                        default: break
+                        }
+                    }
+                    precondition(starts == 1 && ends == 1,
+                                 "Split popup lens at \(edge), depth \(depth), progress \(t)")
+                    let box = path.boundingRect
+                    precondition(path.contains(CGPoint(x:box.midX,y:box.midY)))
+                }
+            }
+        }
+        print("✓ Continuous popup refraction on three edges, single-contour fallback for compact and oversized cards")
+    }
+
+    /// Compose the two independent window slices on a transparent test canvas.
+    /// A rim through their shared interior produces an abrupt alpha spike.
+    static func joinedGlassChecks() {
+        for edge in DockEdge.allCases {
+            let vertical = edge.vertical
+            let tray = vertical ? CGRect(x:-440,y:100,width:48,height:480):CGRect(x:-440,y:100,width:480,height:48)
+            let size = vertical ? CGSize(width:72,height:244):CGSize(width:244,height:72)
+            let area = CGRect(x:-800,y:-300,width:1200,height:1200)
+            let box = DockGeometry.popover(size:size,from:tray,edge:edge,area:area,gap:-1,tray:tray)
+            let opening = DockOpening(style:.liquid,edge:edge,source:tray,frame:box,tray:tray)
+            let token = UUID()
+            let joins = DockJoins()
+            for t:CGFloat in [0.24,0.53,1] {
+                let join = DockJoin(opening,DockRise(t))!
+                joins.set(join,for:token)
+                precondition(joins.current(tray,edge:edge) == join)
+                precondition(joins.current(tray.offsetBy(dx:960,dy:0),edge:edge) == nil)
+                // Both concave returns must be inside the native lens. A
+                // rectangular lens stops at the card and leaves a seam here.
+                let bounds = CGRect(origin:.zero,size:opening.outer.size)
+                let shoulder = join.shoulder
+                let outline = shoulder.path(in:bounds)
+                let lens = shoulder.path(in:bounds,extensionDepth:52)
+                let g = shoulder.geometry!
+                for along in [g.box.minX-4,g.box.maxX+4] {
+                    let point:CGPoint
+                    switch edge {
+                    case .bottom: point = CGPoint(x:along,y:bounds.maxY-3)
+                    case .left: point = CGPoint(x:3,y:along)
+                    case .right: point = CGPoint(x:bounds.maxX-3,y:along)
+                    }
+                    precondition(outline.contains(point) && lens.contains(point),
+                                 "Uncovered popup bend on \(edge) at \(t)")
+                }
+                let frame = join.local(opening.outer),base = join.local(tray)
+                let stage = ZStack(alignment:.topLeading) {
+                    DockJoinedGlass(join:join,theme:.spectrum,card:false,preview:true)
+                        .position(x:base.midX,y:base.midY)
+                    DockJoinedGlass(join:join,theme:.spectrum,card:true,preview:true)
+                        .position(x:frame.midX,y:frame.midY)
+                }.frame(width:join.canvas.width,height:join.canvas.height).environment(\.colorScheme,.dark)
+                let renderer = ImageRenderer(content:stage)
+                renderer.scale = 2
+                guard let image = renderer.cgImage else { fatalError("No joined surface") }
+                let bitmap = NSBitmapImageRep(cgImage:image)
+                let x = Int((edge == .left ? base.maxX:edge == .right ? base.minX:base.midX)*2)
+                let y = Int((vertical ? base.midY:base.minY)*2)
+                let values = (-14...14).map { i in
+                    bitmap.colorAt(x:vertical ? x+i:x,y:vertical ? y:y+i)!.alphaComponent
+                }
+                precondition(values.min()! > 0.08 && values.max()!-values.min()! < 0.035,
+                             "Gap or duplicate rim in \(edge) at \(t): \(values)")
+            }
+            joins.set(nil,for:token)
+            precondition(joins.current(tray,edge:edge) == nil)
+
+            // Magnification expands the painted ground beyond the tray used
+            // to place a popup. Give the renderer room to see both rounded ends.
+            let span = vertical ? tray.height:tray.width
+            let positions:[(CGFloat,CGFloat)] = [(24,32),(span/2,28),(span-24,8)]
+            for (center,before) in positions {
+                let after = 40-before
+                let anchor = vertical
+                    ? CGRect(x:tray.minX,y:tray.maxY-center-24,width:tray.width,height:48)
+                    : CGRect(x:tray.minX+center-24,y:tray.minY,width:48,height:tray.height)
+                let ground = vertical
+                    ? CGRect(x:tray.minX,y:tray.minY-after,width:tray.width,height:span+before+after)
+                    : CGRect(x:tray.minX-before,y:tray.minY,width:span+before+after,height:tray.height)
+                let popup = DockGeometry.popover(size:size,from:anchor,edge:edge,area:area,gap:-1,tray:tray)
+                let active = DockOpening(style:.liquid,edge:edge,source:anchor,frame:popup,tray:tray)
+                if center == span/2 { fixedTrayChecks(active,ground:ground,before:before) }
+                let join = DockJoin(active,DockRise(1))!
+                let margin:CGFloat = 8
+                let stage = DockJoinedGlass(join:join,theme:.spectrum,card:false,preview:true,ground:ground)
+                    .frame(width:ground.width+2*margin,height:ground.height+2*margin)
+                    .environment(\.colorScheme,.dark)
+                let renderer = ImageRenderer(content:stage)
+                renderer.scale = 2
+                guard let image = renderer.cgImage else { fatalError("No magnified surface") }
+                let bitmap = NSBitmapImageRep(cgImage:image)
+                func alpha(_ along:CGFloat,_ across:CGFloat) -> CGFloat {
+                    let x = margin+(vertical ? across:along), y = margin+(vertical ? along:across)
+                    return bitmap.colorAt(x:Int(x*2),y:Int(y*2))!.alphaComponent
+                }
+                let length = vertical ? ground.height:ground.width
+                let depth = vertical ? ground.width:ground.height
+                for end in [CGFloat(2),length-2] {
+                    precondition(alpha(end,depth/2) > 0.08,
+                                 "Clipped Dock end at \(end) on \(edge), popup at \(center)")
+                    precondition(alpha(end,1) < 0.06 && alpha(end,depth-1) < 0.06,
+                                 "Square Dock corners at \(end) on \(edge), popup at \(center)")
+                }
+            }
+        }
+        print("✓ Continuous glass and rounded magnified ends across three edges and popup positions")
+    }
+
     static func themeChecks(_ hub:Hub) throws {
+        popupRefractionChecks()
+        joinedGlassChecks()
         let store = hub.dock
         let saved = store.options,language = hub.language,preview = store.previewing
         defer { store.options = saved;store.previewing = preview;hub.language = language }
@@ -1082,10 +1325,53 @@ struct DockInterfaceTests {
         let scenes:[(DockTheme,DockPopupStyle,NotchCard.Kind)] = [
             (.spectrum,.liquid,.display),(.spectrum,.floating,.input),(.spectrum,.spring,.media),
             (.railway,.liquid,.keyboard),(.stereo,.spring,.download),(.ghoul,.floating,.volume),
-            (.pixelNight,.liquid,.agent),(.clear,.liquid,.question)
+            (.pixelNight,.liquid,.agent),(.clear,.liquid,.question),
+            (.aurora,.liquid,.display),(.frost,.liquid,.display),(.prism,.liquid,.display),
+            (.mist,.liquid,.display),(.dew,.liquid,.display),(.filament,.floating,.volume)
         ]
+        for style in DockPopupStyle.allCases {
+            for edge in DockEdge.allCases {
+                let box = CGRect(x:-410,y:75,width:260,height:70)
+                let tray = CGRect(x:-560,y:8,width:440,height:68)
+                let opening = DockOpening(style:style,edge:edge,source:tray,frame:box)
+                let region = style == .liquid ? opening.outer:box
+                precondition(opening.lensSource() == .panel(region))
+                precondition(opening.lensSource(previewTray:tray) == .backdrop(.preview(region,above:tray)))
+                let live = DockOpening(style:style,edge:edge,source:tray,frame:box,tray:tray)
+                precondition(live.lensSource() == .panel(region,tray:tray))
+                guard let lens = live.lensSource().resolve() else { fatalError("Missing live panel") }
+                precondition(lens.file == nil && !lens.sample,"Wallpaper in \(style) popup")
+            }
+        }
+        // Scan the tint separately from the thin outer rim and the wallpaper.
+        // A thick clipped stroke used to leave a second edge 7.25 pt inside
+        // the notification, including a straight line across its open base.
+        for theme in [DockTheme.spectrum,.clear,.prism,.aurora,.frost,.dew] {
+            let tint = DockCardTint(theme:theme,shape:RoundedRectangle(cornerRadius:17))
+                .frame(width:260,height:36).environment(\.colorScheme,.dark)
+            let renderer = ImageRenderer(content:tint)
+            renderer.scale = 2
+            guard let image = renderer.cgImage else { fatalError("Missing notification tint") }
+            let rep = NSBitmapImageRep(cgImage:image)
+            for x in [80,260,440] {
+                var last = rep.colorAt(x:x,y:1)!.alphaComponent
+                for y in 2..<(rep.pixelsHigh-1) {
+                    let alpha = rep.colorAt(x:x,y:y)!.alphaComponent
+                    precondition(abs(alpha-last) <= 0.015,"Inner glass rim in \(theme) at \(x),\(y)")
+                    last = alpha
+                }
+            }
+        }
         precondition(DockPanel().looksActive(),"Dock panels must preserve active glass appearance when non-key")
         for optical in [DockTheme.spectrum,.aurora,.clear,.prism,.frost] {
+            for transparent in [true,false] {
+                let finish = DockSurfaceCoating(theme:optical,transparent:transparent,source:nil,radius:24)
+                    .frame(width:240,height:110).environment(\.colorScheme,.dark)
+                guard let image = ImageRenderer(content:finish).cgImage else { fatalError("Coating failed") }
+                let fill = NSBitmapImageRep(cgImage:image)
+                let a = fill.colorAt(x:fill.pixelsWide/2,y:fill.pixelsHigh/2)!.alphaComponent
+                precondition(transparent ? a < 0.95:a == 1)
+            }
             let swatch = ZStack {
                 Color(dock:0x08080b)
                 DockCardFinish(theme:optical,corner:21).frame(width:240,height:130)
@@ -1107,7 +1393,14 @@ struct DockInterfaceTests {
                 DockHorizon()
                 sample.padding(.bottom,15).padding(.horizontal,40)
             }
-            try render(stage,"hud-theme-"+theme.id+"-"+style.rawValue,.init(width:660,height:245))
+            let key = "hud-theme-"+theme.id+"-"+style.rawValue
+            // Give the first scene time to compile the Metal pipeline on a cold launch.
+            try render(stage,key,.init(width:660,height:245),settle:theme == .spectrum && style == .liquid ? 0.9:0.18)
+            if theme == .spectrum && style == .liquid {
+                try render(stage,key+"-light",.init(width:660,height:245),settle:0.2,dark:false)
+                let partial = IndicatorSample(hub:hub,store:store,card:kind.example,options:options,progress:0.53)
+                try render(partial.padding(.horizontal,40),key+"-opening",.init(width:660,height:245),settle:0.2)
+            }
         }
         let peekSelection = WindowSelection([
             DesktopWindow(pid:NSRunningApplication.current.processIdentifier,number:42,
@@ -1121,17 +1414,57 @@ struct DockInterfaceTests {
                                       frame:peekFrame,tray:peekTray)
         let peekStage = ZStack(alignment:.topLeading) {
             Color(dock:0x08080b)
-            DockSurface(theme:.spectrum,animate:false,backdrop:true,glass:.stripSample)
+            DockJoinedGlass(join:DockJoin(peekOpening,DockRise(1))!,theme:.spectrum,card:false,preview:true)
                 .frame(width:peekTray.width,height:peekTray.height)
                 .position(x:peekTray.midX,y:245-peekTray.midY)
             WindowPeek(state:peekSelection,app:NSRunningApplication.current)
                 .frame(width:peekFrame.width,height:peekFrame.height,alignment:.topLeading)
-                .modifier(DockExtrusion(opening:peekOpening,theme:.spectrum,reduced:false,closing:false,progress:1))
+                .modifier(DockExtrusion(opening:peekOpening,theme:.spectrum,reduced:false,closing:false,progress:1,previewTray:peekTray))
                 .environment(\.dockPopupTheme,.spectrum)
                 .environment(\.colorScheme,.dark)
                 .position(x:peekOpening.outer.midX,y:245-peekOpening.outer.midY)
         }.frame(width:660,height:245)
-        try render(peekStage,"hud-theme-peek-T13",.init(width:660,height:245))
+        try render(peekStage,"hud-theme-peek-T13",.init(width:660,height:245),settle:0.2)
+        // The system's compositor is not captured by NSHostingView. Exercise
+        // the live film and rim over a controlled, uniform backing image.
+        let source = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+".png")
+        defer { try? FileManager.default.removeItem(at:source) }
+        let pixel = NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:16,pixelsHigh:16,
+            bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,
+            bytesPerRow:0,bitsPerPixel:0)!
+        for x in 0..<16 { for y in 0..<16 { pixel.setColor(.black,atX:x,y:y) } }
+        try pixel.representation(using:.png,properties:[:])!.write(to:source)
+        let background = DockBackdrop(file:source,desktop:CGRect(x:0,y:0,width:660,height:245),region:peekTray,scale:2)
+        let anchor = DockTrayAnchor(tray:peekTray,edge:.bottom,start:0)
+        for progress:CGFloat in [0,0.38,1] {
+            let stage = ZStack(alignment:.topLeading) {
+                Color(dock:0x141419)
+                DockSurface(theme:.spectrum,glass:background,attachment:anchor)
+                    .frame(width:peekTray.width,height:peekTray.height)
+                    .position(x:peekTray.midX,y:245-peekTray.midY)
+                Color.clear.frame(width:peekFrame.width,height:peekFrame.height)
+                    .modifier(DockExtrusion(opening:peekOpening,theme:.spectrum,reduced:false,closing:false,progress:progress))
+                    .position(x:peekOpening.outer.midX,y:245-peekOpening.outer.midY)
+            }
+            let name = "hud-theme-live-\(Int(progress*100))"
+            let previous = count
+            try render(stage,name,.init(width:660,height:245),settle:0.3)
+            guard count > previous,progress == 1,!NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency,
+                  !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast else { continue }
+            let bytes = try Data(contentsOf:output.appendingPathComponent(name+".png"))
+            let image = NSBitmapImageRep(data:bytes)!
+            let scale = CGFloat(image.pixelsHigh)/245
+            let contact = Int(((245-peekTray.maxY)*scale).rounded())
+            func rgb(_ y:Int) -> SIMD3<Double> {
+                let p = image.colorAt(x:image.pixelsWide/2,y:y)!.usingColorSpace(.sRGB)!
+                return SIMD3(Double(p.redComponent),Double(p.greenComponent),Double(p.blueComponent))
+            }
+            let base = rgb(Int((245-peekTray.midY)*scale))
+            for row in contact-Int(8*scale)...contact+Int(8*scale) {
+                let delta = rgb(row)-base
+                precondition(max(delta.max(),-delta.min()) < 0.025,"Light seam at row \(row)")
+            }
+        }
         peekSelection.clear()
         print("✓ GitHub transparency, per-display themes and compact media and language cards")
     }
@@ -1483,6 +1816,7 @@ struct DockInterfaceTests {
         let views = ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"]
         if views == nil || views?.hasPrefix("hud-") == true { try themeChecks(hub) }
         if views == "hud-theme-" { return }
+        if views == "capture-" { try studioChecks(hub);return }
         if views == "hud-" { try indicatorChecks(hub,owner:owner);return }
         try ghoulChecks(hub,owner:owner)
         try ghoulTileChecks(hub,owner:owner)

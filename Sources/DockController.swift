@@ -325,10 +325,17 @@ final class DockBarState: ObservableObject {
             let delay = strange ? min(0.16,options.hoverDelay):options.hoverDelay
             hover = Task { [weak self] in
                 do { try await Task.sleep(for:.seconds(delay)) } catch { return }
-                guard let self, let owner = self.owner, !interacting, !owner.popup.showing || owner.popup.hover,
+                // WindowServer can take several frames to enumerate windows.
+                // Keep magnification responsive and discard a stale hover.
+                let rows: [DesktopWindow]
+                if let app {
+                    rows = await Task.detached(priority:.userInitiated) { WindowSystem.read([app]) }.value
+                } else { rows = [] }
+                guard !Task.isCancelled,let self,let owner = self.owner,shown,hoverIndex == index,
+                      !interacting, !owner.popup.showing || owner.popup.hover,
                       layout.slots.indices.contains(index),layout.slots[index].id == id else { return }
-                if let app,layout.slots[index].app == app,owner.store.options.flag("windows.hover",true) {
-                    owner.applicationWindows(self, index, app, true)
+                if let app,!app.isTerminated,layout.slots[index].app == app,owner.store.options.flag("windows.hover",true) {
+                    owner.switcher.preview(app,at:index,bar:self,automatic:true,snapshot:rows)
                 }
                 if owner.popup.hover,owner.popup.display == layout.screen,owner.popup.key != id { owner.popup.hide() }
             }

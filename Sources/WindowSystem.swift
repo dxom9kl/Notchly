@@ -7,9 +7,6 @@ enum WindowSystem {
     static func read(_ apps: [NSRunningApplication]) -> [DesktopWindow] {
         let byPID = Dictionary(apps.map { ($0.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         let list = CGWindowListCopyWindowInfo([.optionAll,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
-        // Only the list of visible windows is ordered from front to back.
-        let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
-        let depth = Dictionary(front.enumerated().compactMap { i,info in (info[kCGWindowNumber as String] as? CGWindowID).map { ($0,i) } },uniquingKeysWith:{ a,_ in a })
         let recent = Dictionary(apps.enumerated().map { ($1.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         var seen = Set<pid_t>()
         var rows: [DesktopWindow] = []
@@ -28,7 +25,13 @@ enum WindowSystem {
         let rest = apps.filter { !seen.contains($0.processIdentifier) }.map {
             DesktopWindow(pid:$0.processIdentifier,title:"",application:$0.localizedName ?? "",frame:.zero,hidden:$0.isHidden)
         }
-        let visible = rows.filter(\.current).sorted { (depth[$0.number ?? 0] ?? .max) < (depth[$1.number ?? 0] ?? .max) }
+        var visible = rows.filter(\.current)
+        // Only request a second, depth-ordered list when there is something to sort.
+        if visible.count > 1 {
+            let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
+            let depth = Dictionary(front.enumerated().compactMap { i,info in (info[kCGWindowNumber as String] as? CGWindowID).map { ($0,i) } },uniquingKeysWith:{ a,_ in a })
+            visible.sort { (depth[$0.number ?? 0] ?? .max) < (depth[$1.number ?? 0] ?? .max) }
+        }
         let others = rows.filter { !$0.current }.enumerated().sorted {
             let a = recent[$0.element.pid] ?? .max,b = recent[$1.element.pid] ?? .max
             return a == b ? $0.offset < $1.offset:a < b

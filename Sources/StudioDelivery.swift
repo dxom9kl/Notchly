@@ -168,7 +168,8 @@ extension StudioCenter {
                     if settings.flag("thumb.show") { self.showPreview(scene,output,target.saved) }
                     doc.note(tr("Зображення скопійовано","Image copied","Изображение скопировано"))
                     if target.saves || settings.flag("history.copies") { await self.remember(scene,output,editor:target,file:target.saved) }
-                    if settings.closeOnCopy,doc.page == scene.page { target.close() }
+                    let dismiss = doc.expandCapture != nil && settings.flag("region.close",true)
+                    if (settings.closeOnCopy || dismiss),doc.page == scene.page { target.close() }
                 } else if action == .pin { self.pin(output.image) }
                 else if action == .share {
                     self.share([NSImage(cgImage:output.image,size:output.image.studioSize)],id:doc.id,window:target.window)
