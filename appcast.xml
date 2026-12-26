@@ -5,21 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.4</title>
-            <pubDate>Fri, 25 Dec 2026 23:15:13 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.4</link>
-            <sparkle:version>30</sparkle:version>
-            <sparkle:shortVersionString>2.0.4</sparkle:shortVersionString>
+            <title>2.0.5</title>
+            <pubDate>Sat, 26 Dec 2026 14:11:13 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.5</link>
+            <sparkle:version>31</sparkle:version>
+            <sparkle:shortVersionString>2.0.5</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Liquid Glass popovers and bottom cards match the Dock.</strong> In Vivid, Lumno, Clear glass, Frosted and Thick slab, window previews, widget popovers and bottom indicators now share the Dock’s neutral glass tint, soft inner bevel and white specular rim instead of a synthetic rainbow wash.</p>
-<p><strong>True contour glass on hover and in Liquid mode.</strong> Attached cards pass their curved shoulder silhouette directly to macOS 26 Liquid Glass instead of clipping a rectangular backdrop, and hover previews and bottom indicators keep their live glass finish while another app stays active.</p>
-<p><strong>Also in 2.0.3–2.0.4:</strong> accurate Dock icon size and length sliders, independent camera or bottom placement for all six live activity groups, hiding or quitting running apps from the Dock, floating glass Studio screenshot controls and over 100 ZXC Ghoul icons.</p>
-<p>Quit Notchly before you change its Accessibility permission.</p>
+            <description><![CDATA[<p><strong>Annotate screenshots in place.</strong> Select an area with ⇧⌘S. The screen stays frozen and dimmed as you draw. Press ⌘C to copy the marked area or choose Open in Studio to continue with the same layers and undo history.</p>
+<p><strong>Steadier Dock glass.</strong> Open a widget or hover over an app. The Dock keeps its material while the panel opens. On supported systems, clear glass bends the background across the whole card. This effect does not capture the screen.</p>
+<p><strong>Window previews.</strong> Moving between icons no longer waits for a list of windows on the main thread. Previews that arrive after you move on are discarded.</p>
+<p>Quit Notchly before changing its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.4/Notchly-2.0.4-macOS-universal.zip" length="31312680" type="application/octet-stream" sparkle:edSignature="lgpvEVR3A5O0GJ6KzDnX5WDFC8RuxsQcJf8AVqAfZuBgSJOxx5aV4FcwkLaeKsv3pBPo7+9NydnFEenYpCjYAA=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.5/Notchly-2.0.5-macOS-universal.zip" length="32068338" type="application/octet-stream" sparkle:edSignature="H6USlfnzZZ+FIrBwmpa6C2OhYhlbSPG39Cab8ttz0CKBjvsUbfcI/+eUI2K+L1ivhTRv407pjJvt5w/N6qygBg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: 7+8Pm6mcX00HcYZsSisR3x/MpufSZAxYWD0LfCmaGCEJoaXaPhopPndlmsjMnk+HghjD+A06k2zbe4rx4An6AA==
-length: 2227
+edSignature: y+BR3JwBftXMddnvzqv7ZR3zEgLyRoWIc2bsqTarmKzoML6pT0uM8nfA2GsFTnTDan16Fk/IUVp2xhx8xDiTCw==
+length: 1997
 -->

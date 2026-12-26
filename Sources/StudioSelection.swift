@@ -16,6 +16,7 @@ struct StudioSelection {
     var scale:CGFloat { CGFloat(image.width)/max(1,area.width) }
     var screenFrame:CGRect { display.desktop(area) }
     var multiple = false
+    var isRegion:Bool { !multiple && (command == .region || command == .previous) }
     var sourceName:String? { window?.app ?? owner?.app }
 }
 

@@ -84,9 +84,61 @@ struct StudioInterfaceTests {
             }
             precondition(rep.colorAt(x:w/2,y:h/2)!.alphaComponent > 0.99,"Missing screenshot")
         }
+        if key == "region" {
+            // The real desktop has turned green since the picker froze the purple one.
+            for y in [10,rep.pixelsHigh-11] {
+                for x in [10,rep.pixelsWide-11] {
+                    let pixel = rep.colorAt(x:x,y:y)!.usingColorSpace(.sRGB)!
+                    precondition(pixel.blueComponent > 0.16 && pixel.blueComponent < 0.44 &&
+                                 pixel.greenComponent < pixel.blueComponent,"Missing dimmed frozen display")
+                }
+            }
+        }
         try data.write(to:dest.appendingPathComponent(key+".png"))
         count += 1
         win.contentView = nil;win.close()
+    }
+    static func region(_ source:CGImage) throws {
+        let screen = CGRect(x:-1100,y:135,width:1050,height:620)
+        let visible = screen.insetBy(dx:20,dy:40)
+        let selection = CGRect(x:screen.minX+400,y:screen.maxY-135-270,width:414,height:270)
+        let desktop = ZStack(alignment:.topLeading) {
+            LinearGradient(colors:[Color(red:0.26,green:0.27,blue:0.48),Color(red:0.57,green:0.33,blue:0.49)],
+                           startPoint:.topLeading,endPoint:.bottomTrailing)
+            Image(decorative:source,scale:2).clipShape(.rect(cornerRadius:27))
+                .shadow(radius:24,y:12).offset(x:68,y:95)
+        }.frame(width:screen.width,height:screen.height)
+        let renderer = ImageRenderer(content:desktop)
+        renderer.scale = 2
+        let frozen = renderer.cgImage!
+        let layout = StudioRegionLayout(screen:screen,visible:visible,selection:selection,dim:0.42,frozen:frozen)!
+        precondition(layout.area == CGRect(x:400,y:135,width:414,height:270))
+        precondition(StudioRegionLayout(screen:screen,visible:visible,selection:.zero,dim:0.42) == nil)
+        for x:CGFloat in [0,410.5,1000] {
+            for y:CGFloat in [0,296,580] {
+                let region = CGRect(x:screen.minX+x,y:screen.minY+y,width:48,height:32)
+                let l = StudioRegionLayout(screen:screen,visible:visible,selection:region,dim:0.42)!
+                let bars = l.palettes(width:449,height:162)
+                precondition(l.safe.contains(bars.tools) && l.safe.contains(bars.actions))
+                precondition(!bars.tools.intersects(bars.actions) && !bars.tools.intersects(l.area) && !bars.actions.intersects(l.area))
+            }
+        }
+        let crop = frozen.cropping(to:layout.area.applying(.init(scaleX:2,y:2)))!
+        let doc = StudioDocument(image:crop,name:"Night Drive",scale:2)
+        doc.expandCapture = {}
+        doc.skin = StudioSkin.presets[2]
+        doc.mutate { value in
+            var arrow = StudioLayer(.arrow,.zero)
+            arrow.style.color = 0xb499ff;arrow.style.width = 9
+            arrow.points = [.init(x:498,y:113),.init(x:729,y:65)]
+            arrow.updateBounds()
+            value.layers = [arrow]
+        }
+        let sample = ZStack(alignment:.topLeading) {
+            Color.green
+            StudioEditor(doc:doc,floating:true,placement:layout)
+        }
+        try render(sample,key:"region",width:screen.width,height:screen.height)
     }
     static func integration(_ scene:StudioSnapshot) throws {
         let suite = "test.studio."+UUID().uuidString
@@ -146,6 +198,73 @@ struct StudioInterfaceTests {
             }
             precondition(ready())
         }
+        // A fresh selection must stay exactly under its original display pixels.
+        // Exercise both default copy-and-dismiss and the explicit keep-open option.
+        if let screen = NSScreen.main {
+            let image = scene.source.image.cropping(to:CGRect(x:0,y:0,width:308,height:128))!
+            let shot = StudioSnapshot(page:.init(image.studioSize,scale:2),source:.init(image:image),name:"Region")
+            center.options.setFlag("history.copies",false)
+            center.options.setFlag("thumb.show",false)
+            for keep in [true,false] {
+                center.options.setFlag("region.close",!keep)
+                let box = CGRect(x:screen.frame.minX+29,y:screen.frame.maxY-191,width:154,height:64)
+                let location = StudioRegionLayout(screen:screen.frame,visible:screen.visibleFrame,selection:box,
+                                                  dim:0.42,frozen:scene.source.image)!
+                let editor = center.edit(shot,show:false,capture:true,placement:location)
+                let win = editor.window
+                editor.windowDidBecomeKey(.init(name:NSWindow.didBecomeKeyNotification,object:win))
+                precondition(win.level.rawValue > NSWindow.Level.mainMenu.rawValue &&
+                             win.level.rawValue < NSWindow.Level.popUpMenu.rawValue)
+                editor.windowDidResignKey(.init(name:NSWindow.didResignKeyNotification,object:win))
+                precondition(win.level == .normal)
+                editor.windowDidBecomeKey(.init(name:NSWindow.didBecomeKeyNotification,object:win))
+                win.display()
+                let host = win.contentView!
+                host.layoutSubtreeIfNeeded()
+                var pending = [host]
+                var found:StudioBoardView?
+                while let view = pending.popLast() {
+                    if let board = view as? StudioBoardView { found = board;break }
+                    pending.append(contentsOf:view.subviews)
+                }
+                guard let surface = found else { fatalError("Missing region canvas") }
+                let real = win.convertToScreen(surface.convert(surface.viewport.image,to:nil))
+                precondition(real == box,"Moved capture: \(real) instead of \(box)")
+                precondition(win.makeFirstResponder(surface))
+                let ink = editor.doc
+                ink.choose(.arrow)
+                func mouse(_ kind:NSEvent.EventType,_ point:CGPoint) -> NSEvent {
+                    let location = surface.convert(surface.viewport.point(point),to:nil)
+                    return NSEvent.mouseEvent(with:kind,location:location,modifierFlags:[],timestamp:0,
+                                              windowNumber:win.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1)!
+                }
+                surface.mouseDown(with:mouse(.leftMouseDown,.init(x:12,y:12)))
+                surface.mouseDragged(with:mouse(.leftMouseDragged,.init(x:270,y:104)))
+                surface.mouseUp(with:mouse(.leftMouseUp,.init(x:270,y:104)))
+                precondition(ink.page.layers.count == 1)
+                let event = NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:.command,timestamp:1,
+                                            windowNumber:win.windowNumber,context:nil,characters:"c",
+                                            charactersIgnoringModifiers:"c",isARepeat:false,keyCode:8)!
+                board.clearContents()
+                precondition(surface.performKeyEquivalent(with:event))
+                settle { center.fileJobs.isEmpty }
+                let copy = StudioRaster.image(board.data(forType:.png)!)!
+                precondition(copy.width == image.width && copy.height == image.height)
+                precondition(StudioFormat.png.encode(copy) != StudioFormat.png.encode(image))
+                precondition((center.documents[ink.id] != nil) == keep)
+                if keep {
+                    precondition(location.frozen === scene.source.image)
+                    ink.expandCapture?()
+                    host.layoutSubtreeIfNeeded()
+                    precondition(ink.expandCapture == nil && win.styleMask.contains(.resizable))
+                    precondition(surface.window === win && ink.page.layers.count == 1)
+                    ink.undo()
+                    precondition(ink.page.layers.isEmpty)
+                    editor.close()
+                }
+                precondition(location.frozen == nil && ink.expandCapture == nil && win.level == .normal)
+            }
+        }
         var submitted = 0
         center.onCopy = { bytes in submitted += 1;precondition(!bytes.isEmpty) }
         center.deliver(left,action:.copy)
@@ -199,6 +318,7 @@ struct StudioInterfaceTests {
         let renderer = ImageRenderer(content:PlaybackFixture(cover:logo))
         renderer.scale = 2
         let source = renderer.cgImage!
+        try region(source)
         let doc = StudioDocument(image:source,name:"Night Drive",scale:2)
         doc.choose(.arrow)
         try render(StudioEditor(doc:doc,floating:true),key:"capture-glass",width:870,height:532)

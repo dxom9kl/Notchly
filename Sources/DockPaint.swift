@@ -118,6 +118,59 @@ struct DockBlur: NSViewRepresentable {
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
+/// The Dock and every floating surface share a single optical stack. Only
+/// the underlying native glass and the clipping path depend on the shape.
+struct DockSurfaceCoating:View {
+    let theme:DockTheme
+    let transparent:Bool
+    let source:DockLensSource?
+    let radius:CGFloat
+    var lensFrame:CGRect?
+    var span:DockLensSpan?
+    var attachment:DockTrayAnchor?
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.colorScheme) private var scheme
+
+    var body:some View {
+        ZStack {
+            if source?.swatch == true && transparent && (theme == .dew || theme == .mist || theme == .filament) {
+                DockSmokedGlass(theme:theme)
+            }
+            LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
+                .opacity(transparent ? theme.density:1)
+            if transparent,theme.optical,let source {
+                ZStack {
+                    if let lensFrame {
+                        DockLensView(theme:theme,source:source,radius:radius,span:span)
+                            .frame(width:lensFrame.width,height:lensFrame.height)
+                            .position(x:lensFrame.midX,y:lensFrame.midY)
+                    } else {
+                        DockLensView(theme:theme,source:source,radius:radius)
+                    }
+                    if let attachment,!source.sample {
+                        DockTrayBevel(theme:theme,anchor:attachment)
+                    }
+                }
+                .compositingGroup()
+                .opacity(source.sample ? 1:DockLensView.coverage)
+            }
+            if transparent {
+                // Keep light marks legible when the material sits over white
+                // windows. The refraction is still visible through this tint.
+                let clear = theme == .clear || theme == .prism || theme == .spectrum
+                let amount = contrast == .increased ? 0.56:scheme == .light ? (clear ? 0.31:0.39):(clear ? 0.15:0.21)
+                Color(dock:0x111124).opacity(amount)
+            }
+            if theme == .glass || theme == .dew || theme == .mist || theme == .filament {
+                LinearGradient(stops:[.init(color:.white.opacity(0.08),location:0),
+                                      .init(color:.clear,location:0.4),
+                                      .init(color:.white.opacity(0.03),location:1)],
+                               startPoint:.topLeading,endPoint:.bottomTrailing)
+            }
+        }
+    }
+}
+
 /// Decorative layers are isolated from the app row. Only the scene has a
 /// timeline. Inactive previews, hidden docks and Reduce Motion use one frame.
 struct DockSurface: View {
@@ -133,10 +186,10 @@ struct DockSurface: View {
     var detached: CGFloat = 0
     var decor = DockDecor()
     var ghoulRoom: CGFloat?
+    var attachment:DockTrayAnchor?
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.accessibilityReduceTransparency) private var solid
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         if theme == .ghoul {
@@ -165,13 +218,10 @@ struct DockSurface: View {
             .frame(width:max(0,w+(vertical ? rise:-cut)),height:max(0,h+(vertical ? -cut:rise)))
             .clipShape(shape)
             .overlay {
-                if contrast == .increased {
-                    shape.stroke(.black.opacity(0.88),lineWidth:3)
-                    shape.stroke(.white.opacity(0.93),lineWidth:1.4)
-                } else if theme.optical || theme == .dew || theme == .mist {
-                    shape.stroke(.black.opacity(0.22),lineWidth:0.6)
-                    shape.stroke(LinearGradient(colors:[tone.opacity(0.11),tone.opacity(0.87),tone.opacity(0.19),tone.opacity(0.03)],
-                                                startPoint:.topLeading,endPoint:.bottomTrailing),lineWidth:theme.line)
+                if let attachment {
+                    DockTrayRim(theme:theme,shape:shape,anchor:attachment)
+                } else if contrast == .increased || theme.translucent {
+                    DockCardRim(theme:theme,shape:shape)
                 } else if theme.scenic {
                     shape.stroke(tone.opacity(0.91),lineWidth:theme.line)
                 } else {
@@ -193,28 +243,16 @@ struct DockSurface: View {
         let radius = theme.radius(short)
         let sample = glass?.sample == true
         let transparent = theme.translucent && !solid && (backdrop || sample)
-        if transparent && backdrop && !sample { DockMaterial(theme:theme,radius:radius) }
-        if sample && (theme == .dew || theme == .mist || theme == .filament) && !solid {
-            DockSmokedGlass(theme:theme)
+        if transparent && backdrop && !sample {
+            if #available(macOS 26,*), theme.optical, let attachment {
+                // Keep the same lens and mask mounted throughout a join.
+                DockMaterial(theme:theme,radius:radius)
+                    .mask { DockContactMask(anchor:attachment) }
+            } else {
+                DockMaterial(theme:theme,radius:radius)
+            }
         }
-        LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
-            .opacity(transparent ? theme.density:1)
-        if let glass,theme.optical && !solid {
-            DockLensView(theme:theme,backdrop:glass,radius:radius,opacity:sample ? 1:0.72)
-        }
-        if transparent {
-            // Keep light marks legible when the material sits over white
-            // windows. The refraction is still visible through this tint.
-            let clear = theme == .clear || theme == .prism || theme == .spectrum
-            let amount = contrast == .increased ? 0.56:scheme == .light ? (clear ? 0.31:0.39):(clear ? 0.15:0.21)
-            Color(dock:0x111124).opacity(amount)
-        }
-        if theme == .glass || theme == .dew || theme == .mist || theme == .filament {
-            LinearGradient(stops:[.init(color:.white.opacity(0.08),location:0),
-                                  .init(color:.clear,location:0.4),
-                                  .init(color:.white.opacity(0.03),location:1)],
-                           startPoint:.topLeading,endPoint:.bottomTrailing)
-        }
+        DockSurfaceCoating(theme:theme,transparent:transparent,source:glass.map(DockLensSource.backdrop),radius:radius,attachment:attachment)
     }
 
     private func scene(_ frame:DockSceneFrame) -> some View {

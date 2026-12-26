@@ -54,12 +54,16 @@ struct DockMaterial<S: Shape>: View {
         self.theme = theme
         self.shape = RoundedRectangle(cornerRadius: radius, style: theme.optical ? .circular : .continuous)
     }
+    static func clearVariant(_ theme: DockTheme) -> Bool {
+        theme == .clear || theme == .spectrum || theme == .aurora || theme == .dew
+    }
+    static func usesNativeGlass(_ theme: DockTheme) -> Bool {
+        theme == .glass || theme.optical || theme == .dew || theme == .mist
+    }
     var body: some View {
-        if #available(macOS 26, *), theme == .glass || theme.optical || theme == .dew || theme == .mist {
-            let variant: Glass = theme == .clear || theme == .spectrum || theme == .aurora || theme == .dew || theme == .mist ? .clear : .regular
+        if #available(macOS 26, *), Self.usesNativeGlass(theme) {
+            let variant: Glass = Self.clearVariant(theme) ? .clear : .regular
             #if NOTCHLY_TEST_FIXTURES
-            // Offscreen NSView.cacheDisplay renders CASDFElementLayer's raw RGB101010
-            // SDF normal-map buffer for custom Path shapes instead of WindowServer glass.
             if let rounded = shape as? RoundedRectangle {
                 rounded.fill(.clear).glassEffect(variant, in: rounded)
             } else {
@@ -86,16 +90,17 @@ extension EnvironmentValues {
 }
 
 extension DockTheme {
-    var popupCorner:CGFloat { pixel ? 10:21 }
-    var popupRim:LinearGradient {
+    var popupCorner:CGFloat { pixel ? 10:24 }
+    func popupRim(in plate:CGRect) -> LinearGradient {
         if optical || self == .dew {
-            let peak = self == .prism ? 0.90:0.82
+            let peak = self == .prism ? 0.94:0.86
             return LinearGradient(stops:[
                 .init(color:.white.opacity(peak),location:0),
-                .init(color:.white.opacity(0.24),location:0.44),
-                .init(color:.white.opacity(0.10),location:0.72),
-                .init(color:.white.opacity(0.26),location:1)
-            ],startPoint:.init(x:0.35,y:0),endPoint:.init(x:0.65,y:1))
+                .init(color:.white.opacity(0.32),location:0.36),
+                .init(color:.white.opacity(0.12),location:0.72),
+                .init(color:.white.opacity(0.24),location:1)
+            ],startPoint:.init(x:plate.minX+0.34*plate.width,y:plate.minY),
+              endPoint:.init(x:plate.minX+0.66*plate.width,y:plate.maxY))
         }
         if self == .ghoul {
             return LinearGradient(colors:[.white.opacity(0.48),Color(white:0.18),accent.opacity(0.75)],
@@ -113,6 +118,7 @@ extension DockTheme {
 struct DockCardRim<S: Shape>: View {
     let theme:DockTheme
     let shape:S
+    var plate = CGRect(x:0,y:0,width:1,height:1)
     @Environment(\.colorSchemeContrast) private var contrast
     var body:some View {
         ZStack {
@@ -121,11 +127,36 @@ struct DockCardRim<S: Shape>: View {
                 shape.stroke(.white.opacity(0.93),lineWidth:1.4)
             } else {
                 if theme.optical || theme == .dew || theme == .mist {
-                    shape.stroke(.black.opacity(0.22),lineWidth:0.6)
+                    shape.stroke(.black.opacity(0.26),lineWidth:0.6)
                 }
-                shape.stroke(theme.popupRim,lineWidth:theme.line)
+                shape.stroke(theme.popupRim(in:plate),lineWidth:theme.line)
             }
         }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Clip the fill once. Only DockCardRim draws an outline. A wide stroke
+/// here also outlines the closed base where the notification meets the Dock.
+struct DockCardTint<S: Shape>: View {
+    let theme: DockTheme
+    let shape: S
+    var source:DockLensSource?
+    var radius:CGFloat = 0
+    @Environment(\.accessibilityReduceTransparency) private var solid
+
+    var body: some View {
+        let glass = theme.translucent && !solid
+        ZStack {
+            DockSurfaceCoating(theme:theme,transparent:glass,source:source,radius:radius)
+            if !glass && theme.scenic && !theme.bright && theme != .ghoul {
+                Color.black.opacity(0.42)
+            } else if !theme.bright && !theme.translucent {
+                LinearGradient(colors:[theme.frameColor.opacity(0.09),.clear,.clear],
+                               startPoint:.topLeading,endPoint:.bottomTrailing)
+            }
+        }
+        .clipShape(shape)
         .allowsHitTesting(false)
     }
 }
@@ -135,57 +166,36 @@ struct DockCardRim<S: Shape>: View {
 struct DockCardMaterial<S: Shape>:View {
     let theme:DockTheme
     let shape:S
-    var bevel:CGFloat = 1
+    var source:DockLensSource?
+    var radius:CGFloat = 0
     @Environment(\.accessibilityReduceTransparency) private var solid
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.colorScheme) private var scheme
 
-    init(theme:DockTheme,shape:S,bevel:CGFloat = 1) {
+    init(theme:DockTheme,shape:S) {
         self.theme = theme
         self.shape = shape
-        self.bevel = bevel
     }
-    init(theme:DockTheme,corner:CGFloat) where S == RoundedRectangle {
+    init(theme:DockTheme,corner:CGFloat,source:DockLensSource? = nil) where S == RoundedRectangle {
         self.theme = theme
+        self.source = source
+        self.radius = corner
         self.shape = RoundedRectangle(cornerRadius:corner,style:theme.optical ? .circular:.continuous)
-        self.bevel = min(1,max(0.35,corner/21))
     }
 
     var body:some View {
         let glass = theme.translucent && !solid
         ZStack {
-            if glass { DockMaterial(theme:theme,shape:shape) }
-            ZStack {
-                LinearGradient(colors:theme.colors,startPoint:.top,endPoint:.bottom)
-                    .opacity(glass ? theme.density:1)
-                if glass {
-                    let clear = theme == .clear || theme == .prism || theme == .spectrum
-                    let amount = contrast == .increased ? 0.56:scheme == .light ? (clear ? 0.31:0.39):(clear ? 0.15:0.21)
-                    Color(dock:0x111124).opacity(amount)
-                    if theme.optical || theme == .dew {
-                        let strength = (theme == .prism ? 1.55:theme == .frost ? 0.45:1.0)*Double(bevel)
-                        let width = (theme == .prism ? 6.4:4.4)*bevel
-                        shape.stroke(LinearGradient(stops:[
-                            .init(color:.white.opacity(0.28*strength),location:0),
-                            .init(color:.white.opacity(0.07*strength),location:0.45),
-                            .init(color:.white.opacity(0.13*strength),location:1)
-                        ],startPoint:.init(x:0.32,y:0),endPoint:.init(x:0.68,y:1)),lineWidth:width)
-                            .blur(radius:width*0.52)
-                    } else {
-                        LinearGradient(stops:[
-                            .init(color:.white.opacity(0.08),location:0),
-                            .init(color:.clear,location:0.4),
-                            .init(color:.white.opacity(0.03),location:1)
-                        ],startPoint:.topLeading,endPoint:.bottomTrailing)
-                    }
-                } else if theme.scenic && !theme.bright && theme != .ghoul {
-                    Color.black.opacity(0.42)
-                } else if !theme.bright {
-                    LinearGradient(colors:[theme.frameColor.opacity(0.09),.clear,.clear],
-                                   startPoint:.topLeading,endPoint:.bottomTrailing)
+            if glass && source?.sample != true {
+                let material = DockMaterial(theme:theme,shape:shape)
+                if case let .panel(frame,tray?) = source {
+                    let edge:DockEdge = tray.height > tray.width ? (tray.midX < frame.midX ? .left:.right):.bottom
+                    DockPopupLens(card:CGRect(origin:.zero,size:frame.size),edge:edge,material:material)
+                        .frame(width:frame.width,height:frame.height)
+                        .clipShape(shape)
+                } else {
+                    material
                 }
             }
-            .clipShape(shape)
+            DockCardTint(theme:theme,shape:shape,source:source,radius:radius)
         }
         .allowsHitTesting(false)
     }
@@ -194,9 +204,10 @@ struct DockCardMaterial<S: Shape>:View {
 struct DockCardFinish: View {
     let theme:DockTheme
     let corner:CGFloat
+    var source:DockLensSource?
     var body:some View {
         let shape = RoundedRectangle(cornerRadius:corner,style:theme.optical ? .circular:.continuous)
-        DockCardMaterial(theme:theme,shape:shape,bevel:min(1,max(0.35,corner/21)))
+        DockCardMaterial(theme:theme,corner:corner,source:source)
             .overlay { DockCardRim(theme:theme,shape:shape) }
             .allowsHitTesting(false)
     }
@@ -257,17 +268,16 @@ struct DockFlyMotion: AnimatableModifier {
     let reduced:Bool
     let corner:CGFloat
     var progress:CGFloat
+    @Environment(\.dockPopupTheme) private var theme
+    @Environment(\.accessibilityReduceTransparency) private var solid
     var animatableData:CGFloat { get { progress } set { progress = newValue } }
     func body(content:Content) -> some View {
         let sample = DockMotionSample(progress,opening,reduce:reduced)
-        Group {
-            if sample.rounding > 0.001 {
-                content.clipShape(RoundedRectangle(cornerRadius:corner+sample.rounding,style:.continuous))
-            } else {
-                content
-            }
-        }
-        .shadow(color:.black.opacity(0.26),radius:10,y:4)
+        let nativeGlass = !solid && (theme.map(DockMaterial<RoundedRectangle>.usesNativeGlass) ?? false)
+        // Keep one view identity from takeoff to landing; swapping branches
+        // would discard the lens texture and restart its task twice per flight.
+        content.clipShape(RoundedRectangle(cornerRadius:corner+sample.rounding,style:theme?.optical == true ? .circular:.continuous))
+        .shadow(color:.black.opacity(nativeGlass ? 0:0.26),radius:nativeGlass ? 0:10,y:nativeGlass ? 0:4)
         .scaleEffect(x:sample.x,y:sample.y,anchor:opening.origin)
         .offset(x:sample.dx,y:sample.dy).opacity(sample.opacity)
     }

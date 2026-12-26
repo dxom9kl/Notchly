@@ -23,22 +23,69 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
     /// A new capture: copying it saves the file too if the settings say so, like Done did before.
     var saves = false
     var saved:URL?
-    init(owner:StudioCenter,doc:StudioDocument,record:UUID?,capture:Bool = false) {
+    private var placement:StudioRegionLayout?
+    init(owner:StudioCenter,doc:StudioDocument,record:UUID?,capture:Bool = false,placement:StudioRegionLayout? = nil) {
         self.owner = owner; self.doc = doc; self.record = record
+        self.placement = placement
         let image = doc.page.map.size
         let size = CGSize(width:min(1530,max(capture ? 870:940,image.width/doc.page.scale+(capture ? 56:128))),
                           height:min(1080,max(capture ? 354:640,image.height/doc.page.scale+182)))
-        let view = StudioEditor(doc:doc,floating:capture).ignoresSafeArea(.container,edges:.top)
+        let view = StudioEditor(doc:doc,floating:capture,placement:placement).ignoresSafeArea(.container)
         window = StudioCenter.window(title:doc.name,preferred:size,minimum:.init(width:698,height:capture ? 302:514),
-                                     capture:capture,content:view)
+                                     capture:capture,sourceFrame:placement?.screen,content:view)
         super.init()
         if !capture {
             window.styleMask.insert(.fullSizeContentView)
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
         }
-        window.appearance = NSAppearance(named:.darkAqua)
+        if let placement {
+            doc.expandCapture = { [weak self] in
+                guard let self else { return }
+                self.doc.finishText()
+                self.endPlacement()
+                self.window.styleMask.insert(.resizable)
+                self.window.collectionBehavior = []
+                self.window.setFrame(StudioCenter.editorFrame(size,on:self.window.screen ?? NSScreen.main),display:true)
+                self.doc.onFocus()
+            }
+            // A rearranged display must not strand the selection or its controls.
+            let original = placement.screen
+            let display = window.screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+            let scale = window.backingScaleFactor
+            screenChange = NotificationCenter.default.addObserver(forName:NSApplication.didChangeScreenParametersNotification,
+                                                                   object:nil,queue:.main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let current = self.window.screen
+                    let number = current?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+                    guard current?.frame != original || number != display || self.window.backingScaleFactor != scale else { return }
+                    self.doc.expandCapture?()
+                }
+            }
+        }
+        if !capture { window.appearance = NSAppearance(named:.darkAqua) }
         window.delegate = self
+    }
+    private var screenChange:NSObjectProtocol?
+    // Cover the live menu bar and floating controls while drawing. Give key
+    // panels (including the system file picker) the usual window ordering.
+    func windowDidBecomeKey(_ notification:Notification) {
+        if placement != nil { window.level = .init(rawValue:NSWindow.Level.mainMenu.rawValue+3) }
+    }
+    func windowDidResignKey(_ notification:Notification) {
+        if placement != nil { window.level = .normal }
+    }
+    private func endPlacement() {
+        guard let placement else { return }
+        placement.frozen = nil
+        self.placement = nil
+        window.level = .normal
+        doc.expandCapture = nil
+        if let screenChange { NotificationCenter.default.removeObserver(screenChange);self.screenChange = nil }
+    }
+    deinit {
+        if let screenChange { NotificationCenter.default.removeObserver(screenChange) }
     }
     func windowShouldClose(_ sender:NSWindow) -> Bool {
         doc.finishText()
@@ -68,6 +115,7 @@ final class StudioEditorWindow:NSObject,NSWindowDelegate {
     }
     func close() { releasing = true;window.close() }
     func windowWillClose(_ notification:Notification) {
+        endPlacement()
         owner?.closed(self)
         window.delegate = nil
         window.contentView = nil
@@ -94,7 +142,8 @@ extension StudioCenter {
         edit(.init(page:.init(image.studioSize,scale:scale),source:.init(image:image),name:name,wasWindow:window),capture:capture)
     }
     @discardableResult
-    func edit(_ scene:StudioSnapshot,url:URL? = nil,record:UUID? = nil,show:Bool = true,capture:Bool = false) -> StudioEditorWindow {
+    func edit(_ scene:StudioSnapshot,url:URL? = nil,record:UUID? = nil,show:Bool = true,capture:Bool = false,
+              placement:StudioRegionLayout? = nil) -> StudioEditorWindow {
         if let record,let other = documents.values.first(where:{ $0.record == record }) {
             if show { bring(other.window) }
             return other
@@ -106,7 +155,7 @@ extension StudioCenter {
         configure(doc)
         if let colors = options.colors { doc.palette = colors }
         for (key,value) in options.styles { if let tool = StudioTool(rawValue:key) { doc.styles[tool] = value } }
-        let window = StudioEditorWindow(owner:self,doc:doc,record:record,capture:capture)
+        let window = StudioEditorWindow(owner:self,doc:doc,record:record,capture:capture,placement:capture ? placement:nil)
         doc.command = { [weak self,weak window] kind in
             guard let window else { return }
             self?.act(kind,on:window)
@@ -120,7 +169,7 @@ extension StudioCenter {
             if on { self?.scan(window,mode:.text,markers:true) }
             else { self?.cancelRead(window.doc.id) }
         }
-        if let last = documents.values.first(where:{ $0.window.isVisible })?.window {
+        if doc.expandCapture == nil,let last = documents.values.first(where:{ $0.window.isVisible && $0.doc.expandCapture == nil })?.window {
             _ = window.window.cascadeTopLeft(from:.init(x:last.frame.minX+20,y:last.frame.maxY-24))
         }
         documents[doc.id] = window

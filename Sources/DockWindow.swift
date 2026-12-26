@@ -47,7 +47,7 @@ final class DockPanel: GlassPanel {
     }
 }
 
-struct DockOpening {
+struct DockOpening:Equatable {
     let style: DockPopupStyle
     let edge: DockEdge
     let origin: UnitPoint
@@ -78,21 +78,24 @@ struct DockFlyout<Content:View>: View {
     var body: some View {
         let theme = reveal.theme ?? self.theme
         let corner = theme.popupCorner
+        // Only the text follows the card's ink scheme. The glass follows the
+        // same system appearance as the Dock, even over light wallpaper.
+        let face = content.environment(\.colorScheme,theme.bright ? .light:.dark)
+            .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
         Group {
             if opening.style == .liquid {
-                content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                face
                     .modifier(DockExtrusion(opening:opening,theme:theme,reduced:reveal.reduced,closing:reveal.closing,
                                             progress:reveal.open ? 1:0))
             } else {
-                content.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
+                face
                     .clipShape(RoundedRectangle(cornerRadius:corner,style:theme.optical ? .circular:.continuous))
-                    .background { DockCardFinish(theme:theme,corner:corner) }
+                    .background { DockCardFinish(theme:theme,corner:corner,source:opening.lensSource()) }
                     .modifier(DockFlyMotion(opening:opening,reduced:reveal.reduced,corner:corner,progress:reveal.open ? 1:0))
                     .padding(14)
             }
         }
         .environment(\.dockPopupTheme,theme)
-        .environment(\.colorScheme,theme.bright ? .light:.dark)
         .environment(\.locale,AppLanguage.current.locale)
         .tint(theme.bright ? Color(dock:0x4343be):theme.accent)
         .animation(reveal.reduced ? nil:.smooth(duration:0.2),value:theme)
@@ -141,7 +144,10 @@ final class DockPopupHost {
             if hover { return false }
             if !self.hover { hide(); return false }
         }
-        hide(immediate:true)
+        // Moving between adjacent previews replaces the root in the existing
+        // panel. Ordering it out between two icons flashes the desktop.
+        let replaceHover = hover && self.hover && self.display == display && panel.isVisible
+        dismiss(immediate:true,replacing:replaceHover)
         self.key = key
         self.display = display
         self.hover = hover
@@ -191,6 +197,10 @@ final class DockPopupHost {
     }
 
     func hide(immediate: Bool = false) {
+        dismiss(immediate:immediate,replacing:false)
+    }
+
+    private func dismiss(immediate:Bool,replacing:Bool) {
         let wasOpen = showing
         if !wasOpen && !immediate { return }
         closeJob?.cancel()
@@ -201,7 +211,7 @@ final class DockPopupHost {
         for token in handlers { NSEvent.removeMonitor(token) }
         handlers.removeAll()
         if immediate || !panel.isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            panel.clear()
+            if !replacing { panel.clear() }
         } else {
             phase?.set(false)
             let ms = phase?.reduced == true ? 90:phase?.style == .liquid ? 220:157

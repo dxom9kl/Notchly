@@ -146,6 +146,7 @@ struct IndicatorSample:View {
     var activity:AgentActivity?
     var progress:CGFloat = 1
     var closing = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
     private var screen:String {
         let kind:NotchCard.Kind = activity == nil ? card.kind:.agent
         return kind.display(in:options,agent:store.options.agentDisplay,connected:Set(NSScreen.screens.map(\.dockKey)),
@@ -166,32 +167,32 @@ struct IndicatorSample:View {
                       style:store.options.popover,theme:theme,alignment:options.bottomAlignment)
             let entry = layout.opening
             ZStack(alignment:.topLeading) {
-                row(rail).position(x:rail.midX,y:canvas.height-rail.midY)
+                row(rail,opening:entry).position(x:rail.midX,y:canvas.height-rail.midY)
                 if joined {
                     face(layout)
-                        .modifier(DockExtrusion(opening:entry,theme:theme,reduced:false,closing:closing,progress:progress))
+                        .modifier(DockExtrusion(opening:entry,theme:theme,reduced:reduce,closing:closing,progress:progress,previewTray:rail))
                         .position(x:entry.outer.midX,y:canvas.height-entry.outer.midY)
                 } else {
                     face(layout)
-                        .background { DockCardFinish(theme:theme,corner:theme.popupCorner) }
-                        .modifier(DockFlyMotion(opening:entry,reduced:false,corner:theme.popupCorner,progress:progress))
+                        .background { DockCardFinish(theme:theme,corner:theme.popupCorner,source:entry.lensSource(previewTray:rail)) }
+                        .modifier(DockFlyMotion(opening:entry,reduced:reduce,corner:theme.popupCorner,progress:progress))
                         .position(x:entry.frame.midX,y:canvas.height-entry.frame.midY)
                 }
             }.frame(width:canvas.width,height:canvas.height)
         }
         .frame(height:size.height+90)
-        .environment(\.colorScheme,theme.bright ? .light:.dark)
         .environment(\.dockPopupTheme,theme)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
     private func face(_ layout:DockIndicatorLayout) -> some View {
         Group { if let strip { strip } else { notice } }
+            .environment(\.colorScheme,theme.bright ? .light:.dark)
             .scaleEffect(layout.factor)
             .frame(width:layout.opening.frame.width,height:layout.opening.frame.height)
             .animation(nil,value:closing)
     }
-    private func row(_ rail:CGRect) -> some View {
+    private func row(_ rail:CGRect,opening:DockOpening) -> some View {
         let profile = store.options.profile(on:screen)
         let list = store.slots(profile,catalog:hub.apps).filter { !$0.divider && $0.role != .add }
         // Wide widgets keep their width, so there is room for fewer of them.
@@ -212,7 +213,14 @@ struct IndicatorSample:View {
         .padding(.horizontal,7)
         .frame(width:rail.width,height:rail.height)
         .foregroundStyle(theme.plateInk)
-        .background { DockSurface(theme:theme,animate:false,backdrop:false,glass:.stripSample) }
+        .environment(\.colorScheme,theme.bright ? .light:.dark)
         .shadow(color:.black.opacity(0.22),radius:7,y:3)
+        .background {
+            if theme.translucent,let join = DockJoin(opening,DockRise(progress,reduced:reduce,closing:closing)) {
+                DockJoinedGlass(join:join,theme:theme,card:false,preview:true)
+            } else {
+                DockSurface(theme:theme,animate:false,backdrop:false,glass:.preview(rail,above:rail))
+            }
+        }
     }
 }

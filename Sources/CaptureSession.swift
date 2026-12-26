@@ -257,7 +257,9 @@ final class CaptureSession {
             let choice = StudioSelection(command:model.reads || act == .words ? .recognition:command,image:image,
                                          display:view.screen.display,area:area,
                                          window:selectedWindow?.frame == area ? selectedWindow:nil,owner:target)
-            finish { self.selected(choice) }
+            // An in-place editor can paint under the frozen panels before they
+            // go away. Scroll and recording still need those panels gone first.
+            finish(beforeDismiss:choice.isRegion) { self.selected(choice) }
             return
         }
         switch act {
@@ -293,15 +295,16 @@ final class CaptureSession {
     /// Somebody wants the next picture while this one still flies.
     func hurry() { if model.phase == .leaving { finish {} } }
 
-    private func finish(_ result: () -> Void) {
+    private func finish(beforeDismiss:Bool = false,_ result: () -> Void) {
         guard !over else { return }
         over = true
         model.phase = .leaving
+        if beforeDismiss { result() }
         for view in views { view.clear() }
         for panel in panels { panel.orderOut(nil); panel.contentView = nil; panel.close() }
         panels = []
         views = []
-        result()
+        if !beforeDismiss { result() }
         ended()
     }
 }

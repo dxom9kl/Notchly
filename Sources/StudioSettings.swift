@@ -200,6 +200,14 @@ struct StudioSettings:SettingsPart {
                         Text(tr("На весь екран","Full screen","Во весь экран")).tag(false)
                     }.pickerStyle(.segmented).labelsHidden().frame(width:228)
                 }
+                if center.options.captureEditor {
+                    divider
+                    toggle(tr("Розмітка на місці виділення","Annotate in place","Разметка на месте выделения"),flag("region.inline",true))
+                    if center.options.flag("region.inline",true) && !center.options.closeOnCopy {
+                        divider
+                        toggle(tr("Закривати виділення після копіювання","Dismiss selection after copying","Закрывать выделение после копирования"),flag("region.close",true))
+                    }
+                }
             }
             divider
             toggle(tr("Копіювати в буфер","Copy to the clipboard"),$hub.options.shots.copies).disabled(!hub.options.shots.saves)

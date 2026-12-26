@@ -140,7 +140,7 @@ extension StudioBoardView {
         case 53:
             if gesture != nil { gesture = nil;working = nil;needsDisplay = true }
             else if !doc.selection.isEmpty { doc.clear() }
-            else if doc.tool != .select { doc.choose(.select) }
+            else if doc.tool != .select && doc.expandCapture == nil { doc.choose(.select) }
             else { doc.command(.close) }
         case 49: space = true;window?.invalidateCursorRects(for:self)
         case 51,117:doc.delete()

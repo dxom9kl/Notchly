@@ -98,7 +98,9 @@ final class StudioBoardView:NSView {
         }
         let box = area.image
         c.saveGState()
-        c.setShadow(offset:.init(width:0,height:-3),blur:11,color:CGColor(gray:0,alpha:0.36))
+        if doc.expandCapture == nil {
+            c.setShadow(offset:.init(width:0,height:-3),blur:11,color:CGColor(gray:0,alpha:0.36))
+        }
         c.setFillColor(CGColor(gray:0.16,alpha:1));c.fill(box)
         c.restoreGState()
         if page.frame.transparent || page.correction.cutout || !doc.canvas.image.studioBounds.contains(page.crop) {
@@ -120,6 +122,10 @@ final class StudioBoardView:NSView {
         doc.prepared.draw(page,in:c)
         c.restoreGState()
         let blue = StudioRaster.color(doc.skin.accent)
+        if doc.expandCapture != nil {
+            c.setStrokeColor(blue)
+            c.stroke(box.insetBy(dx:-0.5,dy:-0.5),width:1)
+        }
         let chosen = gesture?.selection ?? doc.selection
         if writing == nil && (gesture?.mode != .create || doc.tool == .select) {
             for layer in page.layers where chosen.contains(layer.id) && !layer.hidden {

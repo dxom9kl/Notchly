@@ -18,15 +18,15 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.4
+## Notchly 2.0.5
 
-[Download 2.0.4](https://github.com/dxom9kl/Notchly/releases/download/v2.0.4/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.4) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.5](https://github.com/dxom9kl/Notchly/releases/download/v2.0.5/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.5) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
 - **Dock** can sit at the bottom or on either side, also in the place of the one from macOS. Icons grow the same way, you pull them to another place, and apps that let you choose their icon show it here too. Right-click a running app to hide its icon or quit it. Pick a layout per display, choose from 22 themes and 80 widget variants, and add a pet. Enable **Window switcher** to use ⌥Tab in one of six layouts.
 - **Live Activities → Placement** gives volume, brightness, playback, the keyboard layout, coding agents and Notchly’s own cards a place each. Keep questions at the camera and send volume to the bottom, or choose the reverse.
-- **Studio** opens local images and movies. Annotate a screenshot, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF. A new screenshot floats over your desktop with its tools around it.
+- **Studio** opens local images and movies. Annotate a screenshot right where you selected it, recognize text, stitch a scrolling capture or edit a recording and export it as MP4 or GIF.
 
 > [!IMPORTANT]
 > System key handling and hiding the macOS Dock start **off** each time, unless you turn on **Always on** or **Hide it again after a restart**. To replace volume or brightness keys or ⌘Tab, enable **Permissions → System keys** for this session. Opening System Settings turns it off again. ⌥Tab works independently.
@@ -35,7 +35,16 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-New in 2.0.4 · [Liquid Glass popovers and bottom cards match the Dock](#live-activities-in-the-dock) · [Hide or quit running apps](docs/customization.md#apps-running-in-the-background) · [Over 100 more icons for ZXC Ghoul](#custom-dock-themes)
+### New in 2.0.5
+
+**Draw where you took the screenshot.** Press **⇧⌘S** and select an area. The background stays frozen while you mark it up. Press **⌘C** to copy the result, or choose **Open in Studio** to keep editing with your layers and undo history. [Choose how Studio opens and closes](docs/customization.md#draw-on-it).
+
+**Glass that stays steady.** Open a widget or hover over a running app. The Dock keeps its material as the card opens. On supported Macs, clear glass bends the background smoothly through the centre of the card. The glass effect uses no screen capture.
+
+<p align="center">
+  <img src="docs/demos/v2/region-studio.png" width="52%" alt="Studio tools beside a selected area on a frozen music player demo">
+  <img src="docs/demos/v2/popup-glass.png" width="44%" alt="GitHub widget above the Dock with curved background lettering and sharp controls">
+</p>
 
 ### Watch the four new demos
 

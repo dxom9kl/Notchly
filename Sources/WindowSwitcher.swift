@@ -8,6 +8,7 @@ final class WindowSelection: ObservableObject {
         didSet { if oldValue.selection?.pid != nav.selection?.pid { moved() } }
     }
     @Published var opening:DockOpening?
+    @Published var panelFrame:CGRect?
     @Published var tip:CGFloat?
     @Published var tipEdge = DockEdge.bottom
     @Published var leaving = false
@@ -170,8 +171,8 @@ final class WindowSwitcher {
             }
         }
     }
-    private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil) -> WindowSelection {
-        let rows = WindowSystem.read(apps), rect = WindowSystem.display(screen)
+    private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil,snapshot:[DesktopWindow]? = nil) -> WindowSelection {
+        let rows = snapshot ?? WindowSystem.read(apps), rect = WindowSystem.display(screen)
         // The same icons as in the Dock, also when an app has another one than its file.
         let icons = Dictionary(apps.compactMap { app in (app.bundleURL.flatMap { store.tiles.current($0.path) } ?? app.icon).map { (app.processIdentifier,$0) } },
                                uniquingKeysWith:{ first,_ in first })
@@ -182,9 +183,9 @@ final class WindowSwitcher {
         selection.minimize = { [weak self] item,image in self?.animateMinimize(item,image:image) }
         return selection
     }
-    func preview(_ app:NSRunningApplication,at index:Int,bar:DockBarState,automatic:Bool) {
+    func preview(_ app:NSRunningApplication,at index:Int,bar:DockBarState,automatic:Bool,snapshot:[DesktopWindow]? = nil) {
         guard let dock,current == nil,let s = NSScreen.screens.first(where:{ $0.dockKey == bar.layout.screen }) else { return }
-        let state = items([app],screen:s,filter:app.processIdentifier)
+        let state = items([app],screen:s,filter:app.processIdentifier,snapshot:snapshot)
         if automatic && state.nav.windows.allSatisfy({ $0.number == nil }) { state.clear(); return }
         state.dismiss = { [weak dock] in dock?.popup.hide() }
         state.choose = { [weak self,weak dock,weak state] window in
@@ -270,6 +271,7 @@ final class WindowSwitcher {
         guard state === current,let screen = sourceScreen,state.preferences.presentation == .dock,panel.isVisible else { return }
         let (frame,_) = dockFrame(state,screen,state.opening?.frame.size ?? panel.frame.size)
         guard frame.origin != panel.frame.origin else { return }
+        state.panelFrame = frame
         if prefs.motion == .instant || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.setFrameOrigin(frame.origin)
         } else {
@@ -294,6 +296,7 @@ final class WindowSwitcher {
         panel.alphaValue = 1
         panel.ignoresMouseEvents = false
         panel.becomesKeyOnlyIfNeeded = false
+        state.panelFrame = frame.integral
         panel.present(WindowSwitcherView(state:state,origin:origin).id(ObjectIdentifier(state)),at:frame.integral)
         panel.makeKey()
         let click: NSEvent.EventTypeMask = [.leftMouseDown,.rightMouseDown,.otherMouseDown]

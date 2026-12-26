@@ -160,9 +160,64 @@ struct StudioButton:View {
     }
 }
 
+/// Only the in-place editor uses this frame. Keep the full screen out of
+/// the document, project and clipboard, and release it when leaving the display.
+/// AppKit uses a bottom-left origin, SwiftUI and the drawing board use top-left.
+final class StudioRegionLayout {
+    let screen:CGRect
+    let area:CGRect
+    let safe:CGRect
+    let dim:Double
+    var frozen:CGImage?
+
+    init?(screen:CGRect,visible:CGRect,selection:CGRect,dim:Double,frozen:CGImage? = nil) {
+        let usable = visible.intersection(screen).insetBy(dx:9,dy:9)
+        guard screen.contains(selection),!selection.isEmpty,usable.width >= 320,usable.height >= 240 else { return nil }
+        func local(_ r:CGRect) -> CGRect {
+            CGRect(x:r.minX-screen.minX,y:screen.maxY-r.maxY,width:r.width,height:r.height)
+        }
+        self.screen = screen
+        area = local(selection)
+        safe = local(usable)
+        self.dim = dim
+        self.frozen = frozen
+    }
+
+    /// Keep controls outside the image whenever possible, including at screen corners.
+    func palettes(width:CGFloat,height:CGFloat) -> (tools:CGRect,actions:CGRect) {
+        let w = min(width,safe.width),h = min(height,safe.height-48)
+        let x = min(max(area.midX-w/2,safe.minX),safe.maxX-w)
+        let above = area.minY-50 >= safe.minY || area.maxY+50 > safe.maxY && area.midY > safe.midY
+        let y = min(safe.maxY-40,max(safe.minY,above ? area.minY-50:area.maxY+10))
+        var tools = CGRect(x:x,y:y,width:w,height:40)
+        let right = area.maxX+50 <= safe.maxX || area.minX-50 < safe.minX && area.midX < safe.midX
+        let side = min(safe.maxX-40,max(safe.minX,right ? area.maxX+10:area.minX-50))
+        let top = min(safe.maxY-h,max(safe.minY,area.midY-h/2))
+        var actions = CGRect(x:side,y:top,width:40,height:h)
+        if tools.insetBy(dx:-8,dy:-8).intersects(actions) {
+            // Very short selections can also be right up against a screen edge.
+            // Keep the closest available gap, then try the opposite end of the rail.
+            let below = tools.maxY+8,over = tools.minY-8-h
+            if above && below+h <= safe.maxY { actions.origin.y = below }
+            else if !above && over >= safe.minY { actions.origin.y = over }
+            else if right && tools.maxX+48 <= safe.maxX { actions.origin.x = tools.maxX+8 }
+            else if !right && tools.minX-48 >= safe.minX { actions.origin.x = tools.minX-48 }
+            else if over >= safe.minY { actions.origin.y = over }
+            else if below+h <= safe.maxY { actions.origin.y = below }
+            else {
+                tools.origin.y = safe.minY
+                actions.origin.y = safe.minY+48
+            }
+        }
+        return (tools,actions)
+    }
+}
+
 struct StudioEditor:View {
     @ObservedObject var doc:StudioDocument
     var floating = false
+    var placement:StudioRegionLayout?
+    @State private var styleOpen = false
     @State private var frameOpen = false
     @State private var adjustmentOpen = false
     @State private var layersOpen = false
@@ -223,8 +278,7 @@ struct StudioEditor:View {
             }
     }
 
-    /// Fit the board to the image and keep both tool rows next to it. When
-    /// zoomed, the board uses all available space for panning instead.
+    /// Keep a single board alive when detaching so typed text, layers and undo survive.
     private var capture:some View {
         GeometryReader { geo in
             let width = max(1,geo.size.width-20)
@@ -234,22 +288,74 @@ struct StudioEditor:View {
             let height = max(1,geo.size.height-header-footer-20)
             let bounds = CGRect(x:0,y:0,width:width,height:height)
             let fit = StudioViewport(bounds:bounds,page:doc.page).image
-            VStack(spacing:0) {
-                captureActions(width:width)
-                    .frame(height:header)
-                board
-                    .frame(width:doc.fit ? min(width,fit.width+40):width,
-                           height:doc.fit ? min(height,fit.height+40):height)
-                VStack(spacing:8) {
-                    fitting { drawing(edge:edge) }
-                        .frame(height:edge+8)
-                    fitting {
-                        StudioProperties(doc:doc).padding(.horizontal,7).modifier(StudioPlate())
-                    }.frame(height:38)
-                }.frame(height:footer)
+            let inline = doc.expandCapture == nil ? nil:placement
+            let area = inline?.area ?? CGRect(x:(geo.size.width-width)/2,y:header+10,width:width,height:height)
+            let w = inline != nil ? area.width+40:doc.fit ? min(width,fit.width+40):width
+            let h = inline != nil ? area.height+40:doc.fit ? min(height,fit.height+40):height
+            ZStack(alignment:.topLeading) {
+                if let inline {
+                    Color.black.opacity(inline.dim).contentShape(Rectangle())
+                        .background {
+                            if let frame = inline.frozen {
+                                Image(decorative:frame,scale:CGFloat(frame.width)/inline.screen.width)
+                                    .resizable().interpolation(.none)
+                                    .background(Color.black)
+                            }
+                        }
+                        .onTapGesture { execute(.close) }
+                }
+                board.frame(width:w,height:h).position(x:area.midX,y:area.midY)
+                if let inline {
+                    regionControls(inline)
+                } else {
+                    captureActions(width:width)
+                        .frame(height:header)
+                        .position(x:area.midX,y:area.midY-h/2-header/2)
+                    VStack(spacing:8) {
+                        fitting { drawing(edge:edge) }.frame(height:edge+8)
+                        fitting { StudioProperties(doc:doc).padding(.horizontal,7).modifier(StudioPlate()) }
+                            .frame(height:38)
+                    }
+                    .frame(width:width,height:footer)
+                    .position(x:area.midX,y:area.midY+h/2+footer/2)
+                }
             }
-            .frame(width:width)
-            .position(x:geo.size.width/2,y:geo.size.height/2)
+        }
+    }
+
+    private func regionControls(_ layout:StudioRegionLayout) -> some View {
+        let tools = doc.tools.filter { [.select,.crop,.pen,.arrow,.rectangle,.oval,.marker,.text,.number,.redact].contains($0) }
+        let actions = [StudioAction.close,.copy,.save,.pin].filter { $0 == .close || doc.actions.contains($0) }
+        let frames = layout.palettes(width:CGFloat(tools.count+4)*31+15,height:CGFloat(actions.count+1)*31+7)
+        return Group {
+            fitting {
+                HStack(spacing:1) {
+                    ForEach(tools) { tool in toolButton(tool,edge:30) }
+                    thinLine
+                    colorButton(edge:30)
+                    StudioButton(symbol:"slider.horizontal.3",title:tr("Стиль","Style","Стиль"),chosen:styleOpen,edge:30) {
+                        doc.finishText()
+                        styleOpen.toggle()
+                    }
+                    .popover(isPresented:$styleOpen) { StudioProperties(doc:doc).padding(12) }
+                    historyButtons(edge:30)
+                }.modifier(StudioPlate())
+            }
+            .frame(width:frames.tools.width,height:40)
+            .position(x:frames.tools.midX,y:frames.tools.midY)
+            VStack(spacing:1) {
+                ForEach(actions) { action in
+                    if action == .copy {
+                        StudioButton(symbol:action.symbol,title:action.title+"   ⌘C",chosen:true,edge:30) { execute(.copy) }
+                            .disabled(doc.busy)
+                    } else { actionButton(action,edge:30) }
+                }
+                StudioButton(symbol:"arrow.up.left.and.arrow.down.right",title:tr("Відкрити в Студії","Open in Studio","Открыть в Студии"),edge:30) {
+                    doc.expandCapture?()
+                }
+            }
+            .modifier(StudioPlate())
+            .position(x:frames.actions.midX,y:frames.actions.midY)
         }
     }
 
@@ -374,25 +480,32 @@ struct StudioEditor:View {
             ForEach(visibleActions) { action in actionButton(action,edge:edge) }
         }.modifier(StudioPlate())
     }
+    @ViewBuilder private func toolButton(_ tool:StudioTool,edge:CGFloat) -> some View {
+        StudioButton(symbol:tool.symbol,title:tool.title+"   "+(doc.keys[tool] ?? tool.key).uppercased(),
+                     chosen:doc.tool == tool,edge:edge,size:min(15,edge*0.51)) {
+            doc.finishText();doc.choose(tool)
+        }
+    }
+    @ViewBuilder private func colorButton(edge:CGFloat) -> some View {
+        Button { colorOpen.toggle() } label:{
+            RoundedRectangle(cornerRadius:floating ? edge/2:5).fill(StudioInk.rgb(doc.style.color))
+                .overlay(RoundedRectangle(cornerRadius:floating ? edge/2:5).strokeBorder(.white.opacity(0.3)))
+                .frame(width:edge-10,height:edge-10).frame(width:edge,height:edge).contentShape(Rectangle())
+        }.buttonStyle(.plain).help(tr("Колір","Color"))
+            .popover(isPresented:$colorOpen) { StudioColorPanel(doc:doc) }
+    }
+    @ViewBuilder private func historyButtons(edge:CGFloat) -> some View {
+        StudioButton(symbol:"arrow.uturn.backward",title:tr("Скасувати дію","Undo","Отменить действие")+"   ⌘Z",edge:edge) { doc.undo() }
+            .disabled(doc.edits.past.isEmpty)
+        StudioButton(symbol:"arrow.uturn.forward",title:tr("Повторити","Redo","Повторить")+"   ⇧⌘Z",edge:edge) { doc.redo() }
+            .disabled(doc.edits.future.isEmpty)
+    }
     @ViewBuilder private func drawing(edge:CGFloat) -> some View {
         HStack(spacing:1) {
-            ForEach(doc.tools) { tool in
-                StudioButton(symbol:tool.symbol,title:tool.title+"   "+(doc.keys[tool] ?? tool.key).uppercased(),
-                             chosen:doc.tool == tool,edge:edge,size:min(15,edge*0.51)) {
-                    doc.finishText();doc.choose(tool)
-                }
-            }
-            Button { colorOpen.toggle() } label:{
-                RoundedRectangle(cornerRadius:floating ? edge/2:5).fill(StudioInk.rgb(doc.style.color))
-                    .overlay(RoundedRectangle(cornerRadius:floating ? edge/2:5).strokeBorder(.white.opacity(0.3)))
-                    .frame(width:edge-10,height:edge-10).frame(width:edge,height:edge).contentShape(Rectangle())
-            }.buttonStyle(.plain).help(tr("Колір","Color"))
-                .popover(isPresented:$colorOpen) { StudioColorPanel(doc:doc) }
+            ForEach(doc.tools) { tool in toolButton(tool,edge:edge) }
+            colorButton(edge:edge)
             thinLine
-            StudioButton(symbol:"arrow.uturn.backward",title:tr("Скасувати дію","Undo","Отменить действие")+"   ⌘Z",edge:edge) { doc.undo() }
-                .disabled(doc.edits.past.isEmpty)
-            StudioButton(symbol:"arrow.uturn.forward",title:tr("Повторити","Redo","Повторить")+"   ⇧⌘Z",edge:edge) { doc.redo() }
-                .disabled(doc.edits.future.isEmpty)
+            historyButtons(edge:edge)
             thinLine
             StudioButton(symbol:"circle.righthalf.filled",title:tr("Інверсія","Invert","Инверсия"),
                          chosen:doc.page.correction.invert,edge:edge) { doc.mutate { $0.correction.invert.toggle() } }

@@ -27,7 +27,8 @@ struct WindowSwitcherView: View {
                 separate
             }
         }
-        .environment(\.colorScheme,state.theme.bright ? .light:.dark).tint(state.theme.windowAccent)
+        .environment(\.dockPopupTheme,state.theme)
+        .tint(state.theme.windowAccent)
         .onAppear {
             let entrance:Animation = state.opening == nil ? .spring(response:0.31,dampingFraction:0.83):.linear(duration:DockRise.duration)
             withAnimation(animated ? entrance:nil) { shown = true }
@@ -52,22 +53,25 @@ struct WindowSwitcherView: View {
             footer
         }
         .padding(17)
+        .environment(\.colorScheme,state.theme.bright ? .light:.dark)
     }
     private var separate:some View {
         let corner:CGFloat = state.theme.pixel ? 9:24
+        let inset:CGFloat = mode == .dock ? 10:3
+        let source = state.panelFrame.map { DockLensSource.panel($0.insetBy(dx:inset,dy:inset)) }
         return surface
         .clipShape(RoundedRectangle(cornerRadius:corner,style:state.theme.optical ? .circular:.continuous))
-        .background { DockCardFinish(theme:state.theme,corner:corner) }
+        .background { DockCardFinish(theme:state.theme,corner:corner,source:source) }
         .overlay {
             if mode == .dock,let tip = state.tip {
                 let arrow = DockCallout(fraction:tip,edge:state.tipEdge)
                 let theme = state.theme
-                DockCardMaterial(theme:theme,shape:arrow,bevel:0.4)
+                DockCardMaterial(theme:theme,shape:arrow)
                     .overlay { DockCardRim(theme:theme,shape:arrow) }
                     .allowsHitTesting(false)
             }
         }
-        .padding(mode == .dock ? 10:3)
+        .padding(inset)
         .scaleEffect(animated && !shown ? (mode == .dock ? 0.45:prefs.motion == .focus ? 0.88:1):state.leaving && prefs.fly ? 0.78:1,anchor:origin)
         .offset(y:animated && !shown && prefs.motion == .rise ? 38:0)
         .opacity(shown && !state.leaving ? 1:0)

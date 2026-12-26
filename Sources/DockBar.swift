@@ -40,7 +40,9 @@ struct DockBarView: View {
             DockSurface(theme:theme,animate:animating,vertical:v,reaction:state.reaction,point:state.impact,
                         glass:spec.wallpaper,focus:scenic ? 0.5:position,orientation:g.edge,detached:scenic ? 0:tail,
                         decor:scenic ? DockDecor(spec.slots,state,store,animateBadges:motion):DockDecor(),
-                        ghoulRoom:spec.ghoulRoom).equatable()
+                        ghoulRoom:spec.ghoulRoom,
+                        attachment:theme.translucent ? DockTrayAnchor(tray:box,edge:g.edge,start:ground.start):nil)
+                .equatable()
                 // A drawn scene is stretched, because drawing it for every width would make its trees and houses jump.
                 .frame(width:v || scenic ? box.width:ground.length,height:v && !scenic ? ground.length:box.height)
                 .scaleEffect(x:scenic && !v ? ground.length/box.width:1,y:scenic && v ? ground.length/box.height:1,anchor:.topLeading)
@@ -106,8 +108,8 @@ struct DockBarView: View {
             .lineLimit(lines > 1 && v ? 4:lines).truncationMode(.middle).multilineTextAlignment(.center)
             .padding(.horizontal,8).padding(.vertical,5)
             .fixedSize(horizontal:false,vertical:true)
-            .background { DockCardFinish(theme:theme,corner:theme.pixel ? 5:9) }
             .environment(\.colorScheme,theme.bright ? .light:.dark)
+            .background { DockCardFinish(theme:theme,corner:theme.pixel ? 5:9) }
             .frame(width:maxWidth,alignment:v ? (g.edge == .left ? .leading:.trailing):.center)
             .position(x:x,y:max(14,y)).allowsHitTesting(false).zIndex(4)
     }
