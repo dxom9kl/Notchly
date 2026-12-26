@@ -5,21 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.5</title>
-            <pubDate>Sat, 26 Dec 2026 14:11:13 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.5</link>
-            <sparkle:version>31</sparkle:version>
-            <sparkle:shortVersionString>2.0.5</sparkle:shortVersionString>
+            <title>2.0.6</title>
+            <pubDate>Sat, 26 Dec 2026 17:53:28 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.6</link>
+            <sparkle:version>32</sparkle:version>
+            <sparkle:shortVersionString>2.0.6</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Annotate screenshots in place.</strong> Select an area with ⇧⌘S. The screen stays frozen and dimmed as you draw. Press ⌘C to copy the marked area or choose Open in Studio to continue with the same layers and undo history.</p>
-<p><strong>Steadier Dock glass.</strong> Open a widget or hover over an app. The Dock keeps its material while the panel opens. On supported systems, clear glass bends the background across the whole card. This effect does not capture the screen.</p>
-<p><strong>Window previews.</strong> Moving between icons no longer waits for a list of windows on the main thread. Previews that arrive after you move on are discarded.</p>
-<p>Quit Notchly before changing its Accessibility permission.</p>
+            <description><![CDATA[<p><strong>Share files from the bubble.</strong> Choose an installed messenger, preview names or make a temporary ZIP without opening another window. Originals keep their names. Finish sending before closing the bubble, which removes temporary copies.</p>
+<p><strong>Smart Shelf.</strong> Click the sparkles in Files to search, filter and pin items. Pinned files stay available in the notch and Dock.</p>
+<p><strong>Monitor Pro.</strong> Click the CPU tile in Monitor to see the top five apps by CPU or memory, plus live upload and download rates.</p>
+<p>Less background work in the Dock, widgets, agent tracking, media and Studio. Quit Notchly before changing its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.5/Notchly-2.0.5-macOS-universal.zip" length="32068338" type="application/octet-stream" sparkle:edSignature="H6USlfnzZZ+FIrBwmpa6C2OhYhlbSPG39Cab8ttz0CKBjvsUbfcI/+eUI2K+L1ivhTRv407pjJvt5w/N6qygBg=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.6/Notchly-2.0.6-macOS-universal.zip" length="32558159" type="application/octet-stream" sparkle:edSignature="2VwzF3rrSkm8uiiK6LkyCdp+PpMaGkg7fTW0gS+VEZyghpRp9TBZidEVD7bPdSz096ddFWbsAE8I/MxDHwFnDA=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: y+BR3JwBftXMddnvzqv7ZR3zEgLyRoWIc2bsqTarmKzoML6pT0uM8nfA2GsFTnTDan16Fk/IUVp2xhx8xDiTCw==
-length: 1997
+edSignature: mAMz1mSeRFd6DAqa1P9dIPA0Yd3HZHl5XD501i/h+/Ju76Cdq6eqx5I437EcLQRNjgN4Uj4aBekK2Kj+0z8oBQ==
+length: 1958
 -->
