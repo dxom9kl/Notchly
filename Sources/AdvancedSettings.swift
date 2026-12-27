@@ -466,6 +466,7 @@ struct SettingsView: SettingsPart {
         case .agents: hub.options.agents = .init()
         case .menuBar:
             tray.resetPins()
+            hub.quick.reset()
             hub.options.menuBar = .init()
         case .about: break
         }
@@ -643,6 +644,16 @@ struct SettingsView: SettingsPart {
             MenuBarPreview(monitor: hub.monitor, tray: tray, options: hub.options.menuBar, animated: animated)
                 .onAppear(perform: tray.refresh)
             MenuBarDesign(options: $hub.options.menuBar)
+            group {
+                row(tr("Сон і швидкі дії","Awake and quick controls","Сон и быстрые действия"),
+                    tr("Правий клік по значку відкриває панель. ⌥-клік повторює останній таймер або зупиняє режим.",
+                       "Right-click the icon to open controls. Option-click to repeat the last timer or stop.",
+                       "Правый клик по значку открывает панель. ⌥-клик повторяет последний таймер или выключает режим.")) {
+                    Button(action: hub.showAwake) {
+                        Label(tr("Налаштувати","Configure","Настроить"),systemImage:"cup.and.saucer.fill")
+                    }
+                }
+            }
             group {
                 toggle(tr("Сховати значки", "Hide menu bar icons"), $hub.options.menuBar.hidesIcons,
                        tray.modern

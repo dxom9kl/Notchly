@@ -163,6 +163,12 @@ struct LiveHamster: View {
                 motion(head, "position.y", 0.8, [72, 75, 70, 72])
             } else if mood == .happy {
                 motion(head, "position.y", 2.2, [72, 75, 65, 73, 70, 72, 72], at: [0, 0.08, 0.19, 0.29, 0.4, 0.55, 1])
+                motion(head, "transform.rotation.z", 2.2, [0, -0.08, 0.13, -0.05, 0, 0],
+                       at: [0, 0.09, 0.22, 0.36, 0.52, 1])
+            } else if mood == .idle {
+                // A slow stretch with both paws, then back to quiet breathing.
+                motion(head, "position.y", 12, [72, 70, 73, 72, 70, 73, 75, 65, 66, 73, 72],
+                       at: [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.62, 0.67, 0.72, 0.78, 1])
             } else {
                 motion(head, "position.y", mood == .asleep ? 4.2 : 3.6, [72, 70, 73, 72])
             }
@@ -180,7 +186,11 @@ struct LiveHamster: View {
                 let ear = group(head, around: .init(x: x, y: 40))
                 draw(ear, oval(x, 31, 22, 27), fill: dark, stroke: pearl)
                 draw(ear, oval(x, 31, 11, 16), fill: mood == .music ? lilac : peach.copy(alpha: 0.74))
-                if x < 60 && mood != .asleep {
+                if mood == .happy {
+                    let direction = x < 60 ? -1.0 : 1.0
+                    motion(ear, "transform.rotation.z", 2.2, [0, 0.35 * direction, -0.13 * direction, 0.16 * direction, 0, 0],
+                           at: [0, 0.13, 0.24, 0.32, 0.45, 1])
+                } else if x < 60 && mood != .asleep {
                     motion(ear, "transform.rotation.z", 6.4, [0, 0, -0.26, 0.08, -0.13, 0, 0],
                            at: [0, 0.49, 0.51, 0.54, 0.56, 0.58, 1])
                 }
@@ -291,6 +301,12 @@ struct LiveHamster: View {
                     let up = x < 60 ? 99.0 : 104.0
                     let down = x < 60 ? 104.0 : 99.0
                     motion(paw, "position.y", 1.9, [up, down, up, down, up, down, up, up], at: [0, 0.12, 0.22, 0.31, 0.49, 0.63, 0.74, 1])
+                } else if mood == .idle {
+                    let direction = x < 60 ? -1.0 : 1.0
+                    motion(paw, "position.y", 12, [104, 104, 85, 86, 105, 104, 104],
+                           at: [0, 0.62, 0.67, 0.72, 0.78, 0.8, 1])
+                    motion(paw, "position.x", 12, [Double(x), Double(x), Double(x) + 9 * direction, Double(x), Double(x)],
+                           at: [0, 0.62, 0.7, 0.78, 1])
                 } else if mood == .happy && x > 60 {
                     motion(paw, "position.y", 2.2, [104, 88, 92, 87, 94, 104, 104], at: [0, 0.14, 0.24, 0.34, 0.46, 0.62, 1])
                     motion(paw, "transform.rotation.z", 2.2, [0, 0.39, -0.26, 0.46, -0.4, 0, 0], at: [0, 0.14, 0.24, 0.34, 0.46, 0.62, 1])

@@ -46,6 +46,11 @@ struct LiveHamsterTests {
                 if !ProcessInfo.processInfo.isLowPowerModeEnabled {
                     let active = motions()
                     precondition(!active.isEmpty && active.count < 16)
+                    let paths = active.compactMap { ($0 as? CAPropertyAnimation)?.keyPath }
+                    if mood == .happy { precondition(paths.filter { $0 == "transform.rotation.z" }.count >= 3) }
+                    if mood == .idle && side >= 34 {
+                        precondition(paths.filter { $0 == "position.x" }.count == 4)
+                    }
                     for case let animation as CAKeyframeAnimation in active {
                         precondition(animation.duration >= 0.5 && animation.repeatCount == .infinity)
                         if let times = animation.keyTimes { precondition(times.count == animation.values?.count) }

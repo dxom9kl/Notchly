@@ -2,6 +2,20 @@ import Foundation
 import AVFoundation
 import UniformTypeIdentifiers
 import ImageIO
+import Combine
+
+/// Multiple Studio windows can encode at once. Start and finish are posted
+/// in order from the same job, including cancellation and error exits.
+@MainActor
+enum FilmEncoding {
+    static let active = CurrentValueSubject<Bool, Never>(false)
+    private static var jobs = 0
+
+    static func change(_ delta: Int) {
+        jobs += delta
+        if active.value != (jobs > 0) { active.send(jobs > 0) }
+    }
+}
 
 struct FilmJob {
     let source:FilmSource
@@ -45,6 +59,8 @@ struct FilmJob {
         if allowPassThrough && canCopy {
             try fm.copyItem(at:source.url,to:temp)
         } else {
+            DispatchQueue.main.async { FilmEncoding.change(1) }
+            defer { DispatchQueue.main.async { FilmEncoding.change(-1) } }
             let frames = try FilmFrameStream(self)
             if profile.format == .gif { try frames.gif(to:temp,progress:progress) }
             else {

@@ -28,6 +28,16 @@ struct HamsterSpriteTests {
         }
         var walks = Set<Data>(),reactions = Set<Data>()
         for clothing in wardrobe {
+            var greetings = Set<Data>()
+            for tick in 0..<12 {
+                let time = Double(tick)/12
+                let pose = Pose(time:time,walking:true,asleep:false,curious:true,gesture:nil,outfit:clothing)
+                precondition(!pose.walking && (0...8).contains(pose.pawLift))
+                greetings.insert(raster(pose))
+                let nap = Pose(time:time,walking:false,asleep:true,curious:true,gesture:nil,outfit:clothing)
+                precondition(nap.pawLift == 0)
+            }
+            precondition(greetings.count >= 6)
             for frame in 0..<8 {
                 let time = Double(frame)/12
                 let pose = Pose(time:time,walking:true,asleep:false,curious:false,gesture:nil,outfit:clothing)
@@ -37,6 +47,7 @@ struct HamsterSpriteTests {
                 for action in ["play","pet","treat","walk"] {
                     let reaction = Pose(time:time,walking:true,asleep:false,curious:false,gesture:action,outfit:clothing)
                     if action == "treat" || action == "pet" { precondition(!reaction.walking) }
+                    precondition((reaction.pawLift > 0) == (action == "pet"))
                     reactions.insert(raster(reaction))
                 }
                 let asleep = Pose(time:time,walking:true,asleep:true,curious:true,gesture:nil,outfit:clothing)

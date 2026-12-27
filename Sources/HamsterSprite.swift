@@ -15,6 +15,7 @@ struct HamsterSprite:View {
         var bob:Int
         var blink:Bool
         var twitch:Bool
+        var pawLift:Int
         var curious:Bool
         var sleeping:Bool
         var gesture:String?
@@ -31,6 +32,16 @@ struct HamsterSprite:View {
             gait = moving ? frame%8 : -1
             blink = asleep || frame%53 == 38 || gesture == "pet"
             twitch = !asleep && (frame%41 == 16 || frame%41 == 17 || (curious && frame%7 < 2))
+            // A small greeting on hover. Petting brings both paws up to the cheeks.
+            // Keep this in the raster pose so the pointer mask follows each frame.
+            if !asleep && gesture == "pet" {
+                pawLift = [2,3,5,6,6,5,3,2][frame%8]
+            } else if !asleep && curious && gesture == nil {
+                let wave = [0,2,4,7,8,6,5,7,8,6,3,1]
+                pawLift = frame%24 < wave.count ? wave[frame%24] : 0
+            } else {
+                pawLift = 0
+            }
             if moving { bob = [0,1,2,1,0,1,2,1][frame%8] }
             else if gesture == "treat" { bob = frame%4 < 2 ? 1:0 }
             else if gesture == "play" { bob = [0,1,2,3,2,1][frame%6] }
@@ -262,8 +273,10 @@ extension HamsterSprite {
                     else { dot(x,y+12,copper);dot(x+2,y+10,copper);dot(x-1,y+14,copper) }
                 }
                 for near in [false,true] {
-                    let px = (near ? 7+reach:22-reach)+(walking ? (near ? -step:step)/2:0)
-                    let py = y+11+(walking ? (near ? step:-step)/2:0)-(p.curious ? 1:0)
+                    let raised = !near || p.gesture == "pet" ? p.pawLift : 0
+                    let swing = p.gesture == "pet" ? 0 : raised / 2
+                    let px = (near ? 7+reach:22-reach)+(walking ? (near ? -step:step)/2:0)+swing
+                    let py = y+11+(walking ? (near ? step:-step)/2:0)-(p.curious ? 1:0)-raised
                     shape(px,py,5,4,warm)
                     box(px+1,py,3,2,pale)
                     dot(px+2,py+3,copper)

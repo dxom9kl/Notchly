@@ -156,7 +156,7 @@ struct IndicatorSample:View {
     private var strip:DockAgentIndicator? {
         activity.map { DockAgentIndicator(activity:$0,moves:false,hamster:true) }
     }
-    private var notice:DockIndicator { DockIndicator(card:card,options:options,still:true,hamster:true) }
+    private var notice:DockIndicator { DockIndicator(card:card,options:options,still:true,hamster:hub.options.compact.liveHamster) }
     private var size:CGSize { strip?.size ?? notice.size }
     var body:some View {
         GeometryReader { proxy in

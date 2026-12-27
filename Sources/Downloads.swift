@@ -67,7 +67,23 @@ final class Downloads: ObservableObject {
     var enabled = false {
         didSet {
             guard enabled != oldValue else { return }
-            enabled ? listen() : stop()
+            if onTransfer == nil { enabled ? listen() : stop() }
+            else { publish() }
+        }
+    }
+    /// Share the existing Progress subscriptions with Awake. A disabled shelf
+    /// stays empty and never receives completion cards or new file references.
+    var onTransfer: (([Int:Int64]) -> Void)? {
+        didSet {
+            if !enabled && oldValue == nil && onTransfer != nil { listen() }
+            if !enabled && oldValue != nil && onTransfer == nil { stop() }
+            else if onTransfer != nil {
+                for id in sources.keys {
+                    guard let source = sources[id] else { continue }
+                    sources[id]?.paused = source.progress.isPaused || source.progress.isCancelled
+                }
+                publish()
+            }
         }
     }
 
@@ -81,6 +97,7 @@ final class Downloads: ObservableObject {
         var browserTarget: URL?
         var began: TimeInterval = 0
         var seen: TimeInterval = 0
+        var paused = false
     }
 
     private let folders: [URL]
@@ -183,7 +200,7 @@ final class Downloads: ObservableObject {
         var changed = false
         for (id, source) in sources {
             let next = refreshed(source, id: id)
-            if source.item != next.item { changed = true }
+            if source.item != next.item || source.paused != next.paused { changed = true }
             sources[id] = next
         }
         if changed || sources.isEmpty { publish() }
@@ -198,8 +215,13 @@ final class Downloads: ObservableObject {
     }
 
     private func publish() {
-        let next = sources.sorted { $0.key < $1.key }.compactMap(\.value.item)
+        let next = enabled ? sources.sorted { $0.key < $1.key }.compactMap(\.value.item) : []
         if next != items { items = next }
+        onTransfer?(sources.compactMapValues { source in
+            guard let item = source.item, !source.paused,
+                  item.total == 0 || item.done < item.total else { return nil }
+            return item.done
+        })
     }
 
     private func refreshed(_ old: Source, id: Int) -> Source {
@@ -259,6 +281,7 @@ final class Downloads: ObservableObject {
         item.done = done
         item.total = max(0, progress.totalUnitCount)
         source.item = item
+        if onTransfer != nil { source.paused = progress.isPaused || progress.isCancelled }
         source.seen = now
         return source
     }

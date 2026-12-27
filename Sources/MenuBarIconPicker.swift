@@ -172,6 +172,21 @@ struct MenuBarIconPicker: SettingsPart {
             Text(verbatim: icon.name).font(.system(size: 13, weight: .medium))
                 .lineLimit(1).truncationMode(.middle).help(icon.name)
             Spacer(minLength: 0)
+            if hidden {
+                Menu {
+                    Picker(tr("Показувати тимчасово","Show temporarily","Показывать временно"),
+                           selection:Binding(get:{tray.rule(icon)},set:{tray.setRule($0,for:icon)})) {
+                        ForEach(MenuVisibilitySelection.ShowWhen.allCases,id:\.self) { rule in
+                            Text(rule.title).tag(rule)
+                        }
+                    }.pickerStyle(.inline)
+                } label: {
+                    let rule = tray.rule(icon)
+                    Label(rule == .never ? tr("Коли…","When…","Когда…"):rule.title,
+                          systemImage:rule == .never ? "clock":"clock.fill")
+                }.fixedSize().controlSize(.small)
+                    .help(tr("Показувати значок тимчасово","Temporarily show this icon","Временно показывать значок"))
+            }
             Picker(icon.name, selection: Binding(get: { tray.isHidden(icon) }, set: { tray.setHidden(icon, $0) })) {
                 Text(tr("Рядок меню", "Menu bar")).tag(false)
                 Text(tr("Сховано", "Hidden")).tag(true)

@@ -21,6 +21,7 @@ struct DockGallery: SettingsPart {
     var body:some View {
         VStack(alignment:.leading,spacing:18) {
             DockAvailability(store:store,hub:hub)
+            DesktopWidgetSettings(profile:profile)
             if !store.options.enabled {
                 group { toggle(tr("Показувати Dock","Show Dock"),$store.options.enabled,
                                tr("Вибір збережеться навіть із прихованою панеллю.","Your choices are saved even when the panel is off.","Настройки сохраняются, даже если Dock выключен.")) }
@@ -275,6 +276,7 @@ struct DockGallery: SettingsPart {
                 }
             }
             .contextMenu {
+                PinWidgetAction(entry:tile,profile:profile)
                 if let saved {
                     if several {
                         Button(hint) { select(listing) }

@@ -16,6 +16,8 @@ final class MenuBar {
     private var left: [MenuBarIcons.Icon] = []
     private var right: [MenuBarIcons.Icon] = []
     private var layout: MenuBarLayout?
+    private var awakeMark = AwakeMark.State()
+    private var awakeDetail: String?
     private(set) var microphone = false
     var hideDuringMicrophone: Bool { options.hidesIcons && options.hideDuringMicrophone }
     private var open: (MenuBarIcons.Icon) -> Void = { _ in }
@@ -124,6 +126,17 @@ final class MenuBar {
         if options.monitor { draw() }
     }
 
+    /// A timer changes only the mark and its description, never the status item or its hit regions.
+    func setAwakeMark(active: Bool, remainingFraction: Double?, detail: String? = nil) {
+        let next = AwakeMark.State(active: active, remainingFraction: remainingFraction)
+        let description = active ? detail : nil
+        let changed = next.active != awakeMark.active || description != awakeDetail ||
+            (options.icon && options.symbol == AwakeMark.orbit.rawValue && next.percent != awakeMark.percent)
+        awakeMark = next
+        awakeDetail = description
+        if changed { draw(force: true) }
+    }
+
     func showMicrophone(_ requested: Bool) {
         let show = requested && hideDuringMicrophone
         guard microphone != show else { return }
@@ -131,12 +144,25 @@ final class MenuBar {
         draw(force: true)
     }
 
+    // The button may be hosted by the system without a local window.
+    private var buttonFrame: NSRect? {
+        guard let item, item.isVisible, let button = item.button, !button.isHiddenOrHasHiddenAncestor else { return nil }
+        return button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? button.accessibilityFrame()
+    }
+
+    /// The mark shares its button with pins and meters, so the button's centre can be far away.
+    var awakeAnchor: NSRect? {
+        guard let layout, let frame = buttonFrame, !frame.isEmpty else { return nil }
+        guard layout.icon else { return frame }
+        return NSRect(x: frame.midX - layout.width / 2 + layout.markX, y: frame.minY,
+                      width: MenuBarLayout.mark, height: frame.height)
+    }
+
     /// AppKit coordinates originate at the bottom of the main screen. AX starts at the top.
     var microphonePosition: MenuMicrophone.Position? {
         guard microphone, hideDuringMicrophone, let layout, layout.microphone,
-              let item, item.isVisible, let button = item.button, !button.isHiddenOrHasHiddenAncestor,
-              button.image?.size.width == layout.width, let top = NSScreen.screens.first?.frame.maxY else { return nil }
-        let frame = button.window?.convertToScreen(button.convert(button.bounds, to: nil)) ?? button.accessibilityFrame()
+              item?.button?.image?.size.width == layout.width, let frame = buttonFrame,
+              let top = NSScreen.screens.first?.frame.maxY else { return nil }
         let bars = NSScreen.screens.map { screen in
             let right = screen.auxiliaryTopRightArea ?? screen.frame
             return CGRect(x: right.minX, y: top - screen.frame.maxY, width: right.width,
@@ -229,14 +255,20 @@ final class MenuBar {
         let capacity = min(10, max(2, Int((budget - fixed) / MenuBarPins.pitch)))
         let fit = MenuBarLayout.fit(left: left.count, right: right.count, capacity: capacity)
         let image = MenuBarFace.image(options: options, load: load, left: Array(left.prefix(fit.left)),
-                                      right: Array(right.prefix(fit.right)), microphone: microphone)
+                                      right: Array(right.prefix(fit.right)), microphone: microphone,
+                                      awakeMark: awakeMark, awakeDetail: awakeDetail)
         layout = MenuBarFace.layout(options: options, load: load, left: fit.left, right: fit.right, microphone: microphone)
-        // The description contains every number, so the same one means the same picture.
+        // Metrics are part of the description. Mark changes explicitly force an update.
         if force || button.image?.accessibilityDescription != image.accessibilityDescription || button.image?.size != image.size {
             button.image = image
             button.setAccessibilityIdentifier(microphone ? MenuMicrophone.identifier : "Notchly.MenuBar")
             button.setAccessibilityLabel(image.accessibilityDescription)
-            button.toolTip = [image.accessibilityDescription, tr("Правий клік для меню", "Right-click for menu")]
+            let actions = options.icon
+                ? tr("Правий клік по значку — Awake · ⌃-клік — меню",
+                     "Right-click the icon for Awake · ⌃-click for the menu",
+                     "Правый клик по значку — Awake · ⌃-клик — меню")
+                : tr("Правий клік для меню", "Right-click for menu")
+            button.toolTip = [image.accessibilityDescription, actions]
                 .compactMap { $0 }.joined(separator: "\n")
         }
     }
@@ -309,7 +341,11 @@ enum MenuBarFace {
               let image = NSImage(systemSymbolName:name,accessibilityDescription:"Notchly") else { return nil }
         return image.withSymbolConfiguration(.init(pointSize:14,weight:.semibold))
     }
-    private static func drawMark(_ name:String?,in area:CGRect) {
+    private static func drawMark(_ name:String?, state: AwakeMark.State, in area:CGRect) {
+        if let name, let mark = AwakeMark(rawValue: name), let context = NSGraphicsContext.current?.cgContext {
+            mark.draw(in: area, context: context, state: state, color: NSColor.labelColor.cgColor)
+            return
+        }
         guard let image = mark(name),image.size.width>0,image.size.height>0 else {
             NotchlyMark.artwork.draw(in:area)
             return
@@ -325,7 +361,8 @@ enum MenuBarFace {
     }
 
     static func image(options: Options, load: SystemLoad?, left: [MenuBarIcons.Icon] = [],
-                      right: [MenuBarIcons.Icon] = [], microphone: Bool = false) -> NSImage {
+                      right: [MenuBarIcons.Icon] = [], microphone: Bool = false,
+                      awakeMark: AwakeMark.State = .init(), awakeDetail: String? = nil) -> NSImage {
         let layout = layout(options: options, load: load, left: left.count, right: right.count, microphone: microphone)
         let columns = load.map { sample in metrics(options, sample).map { Reading($0, sample) } } ?? []
         let image = NSImage(size: NSSize(width: layout.width, height: height), flipped: false) { _ in
@@ -338,7 +375,7 @@ enum MenuBarFace {
             if layout.microphone { MenuMicrophone.draw(x: layout.microphoneX) }
             if options.hidesIcons { drawTrigger(options.trigger, x: layout.drawerX + MenuBarLayout.button / 2) }
             if options.icon {
-                drawMark(options.symbol,in:NSRect(x:layout.markX,y:(height-side)/2,width:side,height:side))
+                drawMark(options.symbol, state: awakeMark, in:NSRect(x:layout.markX,y:(height-side)/2,width:side,height:side))
             }
             for (index, value) in columns.enumerated() {
                 let column = layout.columnWidth
@@ -349,6 +386,10 @@ enum MenuBarFace {
         }
         image.cacheMode = .never
         var center = options.hidesIcons ? [tr("Приховані значки", "Hidden icons"), "Notchly"] : ["Notchly"]
+        if awakeMark.active {
+            center.append(tr("Mac не засинає", "Keeping Mac awake", "Mac не засыпает"))
+            if let awakeDetail, !awakeDetail.isEmpty { center.append(awakeDetail) }
+        }
         if layout.microphone { center.insert(MenuMicrophone.title, at: 0) }
         let stats = columns.map { "\($0.title) \($0.value)" }
         image.accessibilityDescription = (left.map(\.name) + center + stats + right.map(\.name)).joined(separator: ", ")

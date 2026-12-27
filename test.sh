@@ -131,6 +131,10 @@ run MixerTests -I Sources/Realtime Sources/MixerPlan.swift Sources/MixerHardware
 run AgendaTests Sources/Language.swift Sources/WidgetTime.swift Sources/AgendaModel.swift Sources/AgendaStore.swift
 run MeterTests Sources/MeterVolume.swift Sources/InterfaceBytes.swift
 run HamsterSpriteTests Sources/HamsterSprite.swift
+run AwakeMarkTests Sources/AwakeMark.swift Sources/Language.swift Sources/MenuBarPlaces.swift
+run AwakePolicyTests Sources/AwakePolicy.swift Sources/AwakeController.swift
+run AwakeDetectionTests Sources/AwakeDetection.swift
+run DesktopLayoutTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DesktopLayout.swift
 run VoiceLibraryTests Sources/VoiceLibrary.swift
 run DockUtilitiesTests Sources/DockUtilities.swift
 run ClockPulseTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/ClockPulse.swift

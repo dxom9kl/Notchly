@@ -27,13 +27,14 @@ final class WidgetServices {
     private var choices = [Bool]()
     private(set) var visible = Set<DockWidget>()
 
-    func update(_ entries:[DockEntry],hub:Hub,expanded:Bool = false) {
+    func update(_ entries:[DockEntry],hub:Hub,expanded:Bool = false,switchesOpen:Bool = false) {
         let options = hub.dock.options
         let saver = hub.dock.batterySaver
         let pace = max(saver && !expanded ? 8:1,min(10,Double(options.preferences["metrics.pace"] ?? "") ?? 2))
         let sources = [hub.options.agents.codexActivity,hub.options.agents.claudeActivity]
-        if current == entries,detailed == expanded,lastPace == pace, choices == sources+[saver] { return }
-        current = entries; lastPace = pace; detailed = expanded; choices = sources+[saver]
+        let settings = sources + [saver,switchesOpen]
+        if current == entries,detailed == expanded,lastPace == pace, choices == settings { return }
+        current = entries; lastPace = pace; detailed = expanded; choices = settings
         let set = Set(entries.compactMap(\.widget))
         visible = set
         clocks.use(set)
@@ -46,20 +47,30 @@ final class WidgetServices {
         else { ledger.use(false,options:hub.options.agents) }
         let volumes = Set(entries.filter { $0.widget == .disk }.map { $0.options["volume"] ?? "" })
         metrics.use(demand,pace:pace,volumes:volumes,all:expanded)
-        audio.use(set,volume:hub.volume)
+        // Quick controls have a static tile. Only the open card displays
+        // microphone state. A dedicated mute tile remains live independently.
+        audio.use(switchesOpen ? set.union([.switches]) : set.subtracting([.switches]),volume:hub.volume)
         online.savingEnergy = saver
         online.use(entries)
         people.use(entries)
         calendar.use(set)
     }
-    func sync(_ hub:Hub) {
+    func sync(_ hub:Hub, desktop:[DesktopPin] = []) {
         let options = hub.dock.options
-        if terminal.view != nil,(!options.enabled || !options.profiles.contains(where:{ $0.items.contains(where:{ $0.widget == .terminal }) })) {
+        if terminal.view != nil,!desktop.contains(where:{ $0.entry.widget == .terminal }),
+           (!options.enabled || !options.profiles.contains(where:{ $0.items.contains(where:{ $0.widget == .terminal }) })) {
             terminal.stop()
         }
-        if !options.enabled { day.stop(); return }
+        if !options.enabled && desktop.isEmpty { day.stop(); return }
         day.start(hub.dock)
-        day.tidy(options.profiles)
+        // A timer or note pinned only on the desktop still owns its diary.
+        var profiles = options.profiles
+        for pin in desktop {
+            guard let i = profiles.firstIndex(where: { $0.id == pin.profile }),
+                  !profiles[i].items.contains(where: { $0.id == pin.entry.id }) else { continue }
+            profiles[i].items.append(pin.entry)
+        }
+        day.tidy(profiles)
         if terminal.running { terminal.apply(options.preferences) }
     }
     func dismiss() { voice.stop() }

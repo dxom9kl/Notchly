@@ -217,7 +217,22 @@ struct DockInterfaceTests {
         try render(VStack(spacing:12) {
             Image(nsImage:sample)
             MenuMarkPicker(options:.constant(options))
-        }.padding(14),"support-icons",.init(width:408,height:128))
+        }.padding(14),"support-icons",.init(width:408,height:176))
+        options.icon = true
+        options.hidesIcons = true
+        let load = SystemLoad(processor: 0.4, memory: 0.6, temperature: 56)
+        let base = MenuBarFace.image(options: options, load: load, microphone: true)
+        for mark in AwakeMark.allCases {
+            options.symbol = mark.rawValue
+            let data = try JSONEncoder().encode(options)
+            let saved = try JSONDecoder().decode(PanelOptions.MenuBar.self, from: data)
+            precondition(saved.symbol == mark.rawValue)
+            let image = MenuBarFace.image(options: saved, load: load, microphone: true,
+                                          awakeMark: .init(active: true, remainingFraction: 0.55), awakeDetail: "30 min")
+            precondition(image.size == base.size && image.tiffRepresentation != nil)
+            precondition(image.accessibilityDescription?.contains("30 min") == true)
+            precondition(image.accessibilityDescription?.contains(MenuMicrophone.title) == true)
+        }
         print("Local-only report, consent for status, supported symbols, unknown-symbol fallback and stable status width passed")
     }
     static func iconChecks(_ hub:Hub,_ store:DockStore) throws {
@@ -1487,6 +1502,19 @@ struct DockInterfaceTests {
         store.options.active.theme = .spectrum
         hub.settingsPage = .popups
         try render(SettingsView(hub:hub,tray:hub.tray),"hud-settings",.init(width:1180,height:800),settle:0.23)
+        let power = NotchCard.Kind.power.example
+        for detailed in [false, true] {
+            var settings = prefs
+            settings.illustrations = detailed
+            let dock = DockIndicator(card: power, options: settings, still: true, hamster: true)
+            let notch = NotchCardView(card: power, still: true, options: settings, liveHamster: true)
+            let size = detailed ? ChargeCard.size : NotchCard.compactSize
+            precondition(power.size(settings) == size && dock.size == size)
+            try render(VStack(spacing: 16) {
+                notch.background(.black)
+                dock.environment(\.dockPopupTheme, .stereo).background(.white)
+            }, "hud-power-" + (detailed ? "full" : "compact"), CGSize(width: size.width, height: 2 * size.height + 16))
+        }
         let active = AgentActivity(codex:.init(count:2,windows:[.init(minutes:300,share:0.24,resets:nil)]))
         let asking = AgentActivity(claude:.init(questions:[.example]))
         let done = AgentActivity(claude:.init(finished:true,windows:[.init(minutes:300,share:0.29,resets:nil)]))
@@ -2145,6 +2173,87 @@ struct DockInterfaceTests {
         })
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "bubble-" { try bubbleChecks(); return }
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "pro-" { try proChecks(hub);return }
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "awake-" {
+            try reportChecks(hub)
+            hub.language = .ru
+            hub.options.menuBar.symbol = AwakeMark.orbit.rawValue
+            let themeKey = "notchly.awake.look"
+            let oldTheme = UserDefaults.standard.string(forKey:themeKey)
+            defer { UserDefaults.standard.set(oldTheme,forKey:themeKey) }
+            let clock = AwakeController.shared
+            for theme in AwakeLook.allCases {
+                UserDefaults.standard.set(theme.rawValue,forKey:themeKey)
+                clock.stopAll()
+                clock.updateInputs([],onAC:true,percent:84)
+                for tab in 0...2 {
+                    if tab == 1 { clock.updateActive([.agent,.build,.download]);clock.select(.agent,enabled:true) }
+                    let awake = AwakePanel(hub:hub,quick:hub.quick,more:{},close:{},overWindow:true,initialTab:tab)
+                    try render(awake,"awake-\(theme.rawValue)-\(tab)",AwakePanel.size,dark:theme != .dark)
+                    if theme == .glass && tab == 0 {
+                        try render(awake,"awake-glass-light",AwakePanel.size,dark:false)
+                    }
+                }
+                clock.stopAll()
+                clock.start(minutes:30)
+                try render(AwakePanel(hub:hub,quick:hub.quick,more:{},close:{}),"awake-\(theme.rawValue)-timer",
+                           AwakePanel.size,dark:theme != .dark)
+                let edit = QuickControlsBar(hub:hub,quick:hub.quick,desktop:DesktopWidgets.shared,
+                                            sound:hub.sound,close:{},previewEditing:true)
+                try render(edit.awakeSurface(theme, hub: hub),"awake-\(theme.rawValue)-edit",
+                           .init(width:242,height:126),dark:theme != .dark)
+                try render(edit.previewAudio,"awake-\(theme.rawValue)-audio",
+                           .init(width:242,height:126),dark:theme != .dark)
+            }
+            clock.stopAll()
+            // Linking the accessory must preserve the notch's own material and tab style.
+            UserDefaults.standard.removeObject(forKey: themeKey)
+            let originalAppearance = hub.options.appearance, originalTabs = hub.options.tabs
+            for style in PanelOptions.Tabs.Style.allCases {
+                hub.options.tabs.style = style
+                hub.options.appearance.glass = style != .pearl
+                hub.options.tabs.labels = style != .line
+                let panel = AwakePanel(hub: hub, quick: hub.quick, more: {}, close: {}, overWindow: true)
+                try render(panel, "awake-linked-\(style.rawValue)", AwakePanel.size, dark: false)
+                precondition(UserDefaults.standard.string(forKey: themeKey) == nil)
+            }
+            hub.options.appearance = originalAppearance
+            hub.options.tabs = originalTabs
+            for language in [AppLanguage.en,.uk,.ru] {
+                hub.language = language
+                clock.updateInputs(Set(AwakeReason.allCases),onAC:true,percent:84)
+                let panel = AwakePanel(hub:hub,quick:hub.quick,more:{},close:{},initialTab:1)
+                try render(panel,"awake-\(language.rawValue)-full",AwakePanel.size)
+                clock.updateInputs([],onAC:false,percent:13)
+                precondition(clock.lowBattery)
+                try render(panel,"awake-\(language.rawValue)-empty",AwakePanel.size)
+                clock.updateInputs([],onAC:true,percent:84)
+            }
+            try render(DesktopWidgetSettings(profile:hub.dock.options.active).padding(15),
+                       "awake-desktop",.init(width:605,height:118),dark:false)
+            hub.quick.setFocus(minutes:25)
+            precondition(!hub.quick.allows(NotchCard.Kind.download.example))
+            precondition(hub.quick.allows(NotchCard.Kind.volume.example))
+            precondition(hub.quick.allows(NotchCard.Kind.power.example))
+            hub.quick.togglePresentation()
+            precondition(DesktopWidgets.shared.presentationHidden && !hub.quick.allows(NotchCard.Kind.question.example))
+            let connected = NotchCard.power(PowerState(level:54,isCharging:false))
+            precondition(hub.quick.allows(connected) && !connected.isIndicator)
+            hub.quick.setFocus(minutes:0)
+            precondition(hub.quick.allows(connected) && !hub.quick.allows(NotchCard.Kind.download.example))
+            hub.quick.setFocus(minutes:25)
+            hub.quick.togglePresentation()
+            precondition(!DesktopWidgets.shared.presentationHidden && hub.quick.quiet)
+            hub.quick.setFocus(minutes:0)
+            precondition(!hub.quick.quiet)
+            clock.enabledRules = [.agent]
+            clock.start(minutes:30)
+            let previous = UserDefaults.standard.stringArray(forKey:"notchly.quick.pins")
+            hub.quick.reset()
+            precondition(!clock.active && clock.enabledRules.isEmpty && !clock.manualActive)
+            precondition(hub.quick.pins == [.awake,.presentation,.sound,.focus])
+            UserDefaults.standard.set(previous,forKey:"notchly.quick.pins")
+            return
+        }
         verifyCovers()
         let store = hub.dock
         store.options = DockOptions(applications:DockStore.apps)

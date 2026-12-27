@@ -453,6 +453,10 @@ final class DockStore: ObservableObject {
     }
 
     func edit(_ entry: UUID, profile: UUID? = nil, _ mutate: (inout DockEntry) -> Void) {
+        guard options.profiles.first(where: { $0.id == (profile ?? options.selected) })?.items.contains(where: { $0.id == entry }) == true else {
+            DesktopWidgets.shared.edit(entry,profile:profile,in:self,mutate)
+            return
+        }
         changeProfile(profile) { p in
             if let i = p.items.firstIndex(where:{ $0.id == entry }) { mutate(&p.items[i]) }
         }

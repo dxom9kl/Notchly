@@ -95,7 +95,8 @@ final class Hub: ObservableObject {
     @Published var collapsedWidth: CGFloat = 281
     /// The monitor updates one snapshot, even when the notch has no badges.
     var questionPolicyChanged:(()->Void)?
-    var canPreviewQuestions:Bool { options.agents.questions == .preview }
+    let quick = QuickControls()
+    var canPreviewQuestions:Bool { !quick.presenting && options.agents.questions == .preview }
     @Published var liveActivity = AgentActivity()
     var activity: AgentActivity { options.popups.agentEdge == .top ? liveActivity : AgentActivity() }
     var bottomActivity: AgentActivity { options.popups.agentEdge == .bottom ? liveActivity : AgentActivity() }
@@ -165,6 +166,7 @@ final class Hub: ObservableObject {
     @Published private(set) var outputRows = 2
     var openSettings: () -> Void = {}
     var showAppPopup: () -> Void = {}
+    var showAwake: () -> Void = {}
     var showCard: (NotchCard) -> Void = { _ in }
     var largeSize: CGSize { options.appearance.size(around: contentSize) }
     var contentSize: CGSize { contentSize(of: page) }
@@ -688,7 +690,6 @@ struct NavPill: View {
     @ObservedObject var downloads: Downloads
     @ObservedObject var keys: KeyPilot
     var preview = false
-    @State private var hovered: String?
     @Namespace private var space
 
     /// Whoever has no AI agents doesn't need their page, unless it is the only one.
@@ -713,18 +714,7 @@ struct NavPill: View {
             }
             if tabs.hidden.contains(.prefs) && tabs.showPin { pinButton }
         }
-        .padding(4)
-        .background {
-            if style == .line {
-                RoundedRectangle(cornerRadius: 13).fill(Color(white: 0.065))
-                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(.white.opacity(0.13), lineWidth: 0.7))
-            } else {
-                Capsule().fill(.black.opacity(!glass ? 0.94 : hub.overWindow ? 0.66 : 0.5))
-                    .overlay(Capsule().strokeBorder(.white.opacity(glass ? 0 : 0.16), lineWidth: 0.8))
-            }
-        }
-        .modifier(PillGlass(on: glass))
-        .fixedSize()
+        .modifier(NotchPill(style: style, glass: glass, overWindow: hub.overWindow))
         .contextMenu {
             Menu(tr("Видимі вкладки", "Visible tabs")) {
                 ForEach(tabs.order, id: \.self) { item in
@@ -752,10 +742,59 @@ struct NavPill: View {
     }
 
     private func button(_ symbol: String, _ title: String, on: Bool, named: Bool = false, marked: Bool = false, action: @escaping () -> Void) -> some View {
+        NotchTab(symbol: symbol, title: title, on: on, named: named, style: style, space: space,
+                 marked: marked, focused: keys.active && keys.spot == nil && !preview,
+                 showsDownload: symbol == SectionID.shelf.glyph && !preview && hub.showsDownloads,
+                 share: symbol == SectionID.shelf.glyph ? downloads.share : nil,
+                 action: action)
+    }
+}
+
+/// The notch and its menu-bar accessory share the same material and selection geometry.
+struct NotchPill: ViewModifier {
+    let style: PanelOptions.Tabs.Style
+    let glass: Bool
+    let overWindow: Bool
+    var light = false
+    func body(content: Content) -> some View {
+        content
+        .padding(4)
+        .background {
+            if style == .line {
+                RoundedRectangle(cornerRadius: 13).fill(Color(white: light ? 0.96 : 0.065))
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder((light ? Color.black : Color.white).opacity(0.13), lineWidth: 0.7))
+            } else {
+                Capsule().fill((light ? Color.white : Color.black).opacity(!glass ? 0.94 : overWindow ? 0.66 : 0.5))
+                    .overlay(Capsule().strokeBorder((light ? Color.black : Color.white).opacity(glass ? 0 : 0.16), lineWidth: 0.8))
+            }
+        }
+        .modifier(PillGlass(on: glass))
+        .fixedSize()
+    }
+}
+
+struct NotchTab: View {
+    let symbol: String
+    let title: String
+    let on: Bool
+    let named: Bool
+    let style: PanelOptions.Tabs.Style
+    let space: Namespace.ID
+    var light = false
+    var marked = false
+    var focused = false
+    var showsDownload = false
+    var share: Double?
+    let action: () -> Void
+    @State private var hovered = false
+
+    var body: some View {
+        let ink: Color = light ? .black : .white
+        let accent: Color = light ? .indigo : obLilac
         Button(action: action) {
             HStack(spacing: 6) {
-                if symbol == SectionID.shelf.glyph, !preview, hub.showsDownloads {
-                    DownloadRing(share: downloads.share, side: 15, line: 2.3, arrow: false)
+                if showsDownload {
+                    DownloadRing(share: share, side: 15, line: 2.3, arrow: false)
                 } else {
                     Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                         .overlay(alignment: .topTrailing) {
@@ -764,28 +803,28 @@ struct NavPill: View {
                 }
                 if named { Text(title).font(.system(size: 12.5, weight: .semibold)).lineLimit(1).fixedSize().transition(.opacity.combined(with: .scale(scale: 0.8, anchor: .leading))) }
             }
-            .foregroundStyle(on && style == .pearl ? Color.black :
-                                on && style == .line ? obLilac : Color.white.opacity(on || hovered == symbol ? 1 : 0.8))
+            .foregroundStyle(on && style == .pearl ? (light ? Color.white : Color.black) :
+                                on && style == .line ? accent : ink.opacity(on || hovered ? 1 : 0.8))
             .padding(.horizontal, named ? 13 : 0).frame(minWidth: 34).frame(height: 29)
             .background {
                 // The mark of the open page glides from button to button.
                 if on && symbol != "pin.fill" {
                     if style == .line {
-                        Capsule().fill(obLilac).frame(width: 18, height: 2.5)
+                        Capsule().fill(accent).frame(width: 18, height: 2.5)
                             .matchedGeometryEffect(id: "line", in: space)
                             .frame(maxHeight: .infinity, alignment: .bottom)
                     } else {
-                        Capsule().fill(.white.opacity(style == .pearl ? 1 : 0.2))
+                        Capsule().fill(ink.opacity(style == .pearl ? 1 : 0.2))
                             .matchedGeometryEffect(id: "page", in: space)
                     }
-                    if keys.active, keys.spot == nil, !preview { Capsule().strokeBorder(obLilac, lineWidth: 2) }
-                } else if on || hovered == symbol {
-                    Capsule().fill(.white.opacity(on && style == .pearl ? 1 : on ? 0.2 : 0.1))
+                    if focused { Capsule().strokeBorder(obLilac, lineWidth: 2) }
+                } else if on || hovered {
+                    Capsule().fill(ink.opacity(on && style == .pearl ? 1 : on ? 0.2 : 0.1))
                 }
             }
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .onHover { hovered = $0 ? symbol : nil }.help(title).accessibilityLabel(title)
+            .onHover { hovered = $0 }.help(title).accessibilityLabel(title)
             .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

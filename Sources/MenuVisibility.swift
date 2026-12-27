@@ -4,6 +4,20 @@ import ObjectiveC
 /// macOS 27 arranges a whole app's status items as one unit. New apps stay visible.
 /// Only an explicit choice from the real menu-bar inventory ever enters this set.
 struct MenuVisibilitySelection {
+    enum ShowWhen: String, CaseIterable {
+        case never, foreground, battery, display, call
+        var title: String {
+            switch self {
+            case .never: tr("Без правила","No rule","Без правила")
+            case .foreground: tr("Програма активна","App is active","Окно активно")
+            case .battery: tr("Від батареї","On battery","От батареи")
+            case .display: tr("Інший дисплей","External display","Внешний экран")
+            case .call: tr("Під час дзвінка","During calls","Во время звонка")
+            }
+        }
+    }
+    private static let ruleKey = "panel.menuBar.visibleWhen"
+    private(set) var rules: [String:ShowWhen] = [:]
     private static let preference = "panel.menuBar.hiddenOwners"
     private static let previousPreference = "panel.menuBar.previousOwners"
     private let defaults: UserDefaults?
@@ -12,8 +26,30 @@ struct MenuVisibilitySelection {
 
     init(_ defaults: UserDefaults? = .standard) {
         self.defaults = defaults
+        let saved = defaults?.dictionary(forKey:Self.ruleKey) as? [String:String] ?? [:]
+        rules = saved.filter { Self.isUserApp($0.key) }.compactMapValues(ShowWhen.init(rawValue:))
         hidden = Set((defaults?.stringArray(forKey: Self.preference) ?? []).filter(Self.isUserApp))
         previous = defaults?.stringArray(forKey: Self.previousPreference).map { Set($0.filter(Self.isUserApp)) }
+    }
+
+    mutating func setRule(_ rule:ShowWhen, for key:String) {
+        guard Self.isUserApp(key), hidden.contains(key) else { return }
+        rules[key] = rule == .never ? nil:rule
+        defaults?.set(rules.mapValues(\.rawValue),forKey:Self.ruleKey)
+    }
+
+    /// The stored choice never changes when the active application or a device changes.
+    func exceptions(active:String?, onBattery:Bool, external:Bool, call:Bool) -> Set<String> {
+        Set(rules.compactMap { owner, rule -> String? in
+            guard hidden.contains(owner) else { return nil }
+            switch rule {
+            case .never: return nil
+            case .foreground: return active == owner ? owner:nil
+            case .battery: return onBattery ? owner:nil
+            case .display: return external ? owner:nil
+            case .call: return call ? owner:nil
+            }
+        })
     }
 
     // Neither build may hide the other's stop control, even during the
@@ -76,8 +112,8 @@ struct MenuVisibilitySelection {
     }
 
     func policy(running: Set<String>, inventory: Set<String>, aliases: [String: Set<String>] = [:],
-                revealing: String? = nil) -> Policy? {
-        var owners = hidden.intersection(inventory)
+                revealing: String? = nil, exceptions: Set<String> = []) -> Policy? {
+        var owners = hidden.intersection(inventory).subtracting(exceptions)
         if let revealing { owners.remove(revealing) }
         var excluded = owners
         for owner in owners {
