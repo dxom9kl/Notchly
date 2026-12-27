@@ -45,6 +45,20 @@ struct CloudHTTP:Sendable {
     }
 }
 
+/// Called on the upload session's serial delegate queue. Throttle before
+/// enqueuing UI work. Send the last sample immediately even on fast uploads.
+struct CloudProgressPace {
+    private var last: Int64 = -1
+    private var next = 0.0
+
+    mutating func sample(_ perMille:Int64, at now:TimeInterval) -> Double? {
+        guard perMille > last, perMille == 1000 || now >= next else { return nil }
+        next = now + 1.0/12
+        last = perMille
+        return Double(perMille)/1000
+    }
+}
+
 /// Dedicated upload session. No cookies, shared credentials, URL cache or
 /// redirects. A custom host cannot redirect a file or tokens to another site.
 private final class CloudConnection:NSObject,URLSessionDataDelegate,@unchecked Sendable {
@@ -53,7 +67,7 @@ private final class CloudConnection:NSObject,URLSessionDataDelegate,@unchecked S
     private var blocked = false
     private var reply:CheckedContinuation<CloudResponse,Error>?
     private var bytes = Data()
-    private var last:Int64 = -1
+    private var pace = CloudProgressPace()
     private var bad = false
     private let progress:CloudProgress
     init(_ progress:@escaping CloudProgress) { self.progress = progress }
@@ -93,9 +107,7 @@ private final class CloudConnection:NSObject,URLSessionDataDelegate,@unchecked S
                     totalBytesSent:Int64,totalBytesExpectedToSend:Int64) {
         guard totalBytesExpectedToSend>0 else { return }
         let perMille = Int64(min(1000,max(0,1000*Double(totalBytesSent)/Double(totalBytesExpectedToSend))))
-        guard perMille != last else { return }
-        last = perMille
-        progress(Double(perMille)/1000)
+        if let sample = pace.sample(perMille, at:ProcessInfo.processInfo.systemUptime) { progress(sample) }
     }
     func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive data:Data) {
         guard bytes.count+data.count <= 2_000_000 else {

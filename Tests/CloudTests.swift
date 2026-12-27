@@ -119,6 +119,14 @@ enum CloudTests {
         await check(.setup) { _ = try CloudS3(options,file:file) }
     }
     static func main() async throws {
+        var pace = CloudProgressPace()
+        let samples = (0...1000).compactMap { pace.sample(Int64($0),at:Double($0)/1000) }
+        precondition(samples.first == 0 && samples.last == 1 && (11...14).contains(samples.count))
+        precondition(pace.sample(1000,at:2) == nil)
+        var instant = CloudProgressPace()
+        precondition(instant.sample(23,at:1) == 0.023)
+        precondition(instant.sample(650,at:1.001) == nil)
+        precondition(instant.sample(1000,at:1.002) == 1)
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension("png")
         try Data("fixture".utf8).write(to:path)
         defer { try? FileManager.default.removeItem(at:path) }

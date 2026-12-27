@@ -18,9 +18,9 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.5
+## Notchly 2.0.7
 
-[Download 2.0.5](https://github.com/dxom9kl/Notchly/releases/download/v2.0.5/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.5) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.7](https://github.com/dxom9kl/Notchly/releases/download/v2.0.7/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.7) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
@@ -35,7 +35,24 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-### New in 2.0.5
+### New in 2.0.7
+
+**Jump back to your project.** Enable **Codex** or **Claude Code** in Agents, then hover over the pixels in the notch or Dock. The card shows the project folder and the app that launched the session. Click to return to the task. When several sessions are running, choose one from the list. [How session matching works](docs/customization.md#agent-activity)
+
+<p align="center">
+  <img src="docs/demos/v2/agent-glass.png" width="328" alt="Compact Notchly project card for Codex running from ChatGPT">
+  <img src="docs/demos/v2/agent-projects.png" width="312" alt="Choose between two Codex sessions launched from different apps">
+</p>
+
+Choose **Badge only** before sharing your screen to hide project names, launch apps and questions. Turn off **Project and launch app** to keep the previous shortcut to Agents.
+
+**Less work during interactions.** Window lookups, temporary file transfers and local track preparation move off the main thread. The bubble loads visible thumbnails first. Home skips the per-app process scan. Studio reuses work when stitching long captures and exporting freeze frames. [Performance audit and test notes (RU)](docs/performance-audit-2.0.6.ru.md)
+
+### In 2.0.6
+
+Share files from the bubble, preview a new name or make a temporary ZIP. Use Smart Shelf to search and pin files, and open Monitor Pro from the CPU tile to see app usage and network activity.
+
+### In 2.0.5
 
 **Draw where you took the screenshot.** Press **⇧⌘S** and select an area. The background stays frozen while you mark it up. Press **⌘C** to copy the result, or choose **Open in Studio** to keep editing with your layers and undo history. [Choose how Studio opens and closes](docs/customization.md#draw-on-it).
 
@@ -46,7 +63,7 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
   <img src="docs/demos/v2/popup-glass.png" width="44%" alt="GitHub widget above the Dock with curved background lettering and sharp controls">
 </p>
 
-### Watch the four new demos
+### Dock and Studio demos
 
 These silent clips use sample data. The first three show the Dock. The fourth is a short export from Studio.
 
@@ -290,7 +307,7 @@ If Notchly says that it can’t be updated where it was downloaded, or if it is 
 
 - **Local data.** Settings, file references, pasted or dropped pictures, pinned clips and the clock photo stay on your Mac. Clipboard history lives in memory and skips items marked private. Battery, system load and download progress come from macOS.
 - **Screenshots and recordings.** Screen capture uses the macOS Screen Recording permission. Studio can also open local files. Text recognition runs on your Mac. Choosing Google translation sends the selected text to Google. An optional upload sends the chosen file to your configured service after confirmation. Layered projects can retain the original image under a mask. Review an exported copy before sharing it.
-- **Agents.** Activity is opt-in. When enabled, Notchly reads local session events and keeps pending question previews in memory. Choose **Badge only** before sharing your screen. Notchly does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
+- **Agents.** Activity is opt-in. When enabled, Notchly reads local session events and keeps pending question previews in memory. Project previews show the folder name and launching app. Choose **Badge only** before sharing your screen. Notchly does not save or send conversation text. Codex limits come from local files. For Claude limits, **Connect Claude** installs a small plugin that records percentages and reset times. API keys stay in Keychain and go only to the selected provider.
 - **Permissions.** Accessibility supports menu bar items, window actions, optional media keys and optional ⌘Tab handling. ⌥Tab uses a registered shortcut. Recording shortcut labels is a separate option that checks key codes and modifiers. Camera and microphone access depend on the chosen recording inputs. The input source indicator reads the layout name and identifier when the keyboard layout changes. Browser integration can read tab URLs and may need Automation permission.
 - **Network use.** Preview skips update checks. Stable update checks contact GitHub. Weather widgets use Open-Meteo for the specified location, and the contributions widget requests the chosen public GitHub profile. Artwork may come from YouTube or Spotify. Balance checks contact the relevant provider. While lyrics are open, [LRCLIB](https://lrclib.net) receives the song title, artist and duration.
 

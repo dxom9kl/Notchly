@@ -28,6 +28,7 @@ struct BubbleWorkspaceTests {
         let original = try Data(contentsOf: second)
         precondition(original == Data([1]))
         workspace.remove(outputs[1])
+        await BubbleWorkspace.finishHandoffs()
         precondition(!workspace.owns(outputs[1]) && !fm.fileExists(atPath: outputs[1].path))
         precondition(workspace.owns(outputs[2]) && fm.fileExists(atPath: outputs[2].path))
         workspace.remove(first)
@@ -60,10 +61,12 @@ struct BubbleWorkspaceTests {
         workspace.remove(independent)
         workspace.clear()
         workspace.clear()
+        await BubbleWorkspace.finishHandoffs()
         precondition(!workspace.owns(archive) && !fm.fileExists(atPath: archive.path))
         precondition(!fm.fileExists(atPath: outputs[2].path))
         precondition(fm.fileExists(atPath: kept.path) && fm.fileExists(atPath: independent.path))
         other.clear()
+        await BubbleWorkspace.finishHandoffs()
         precondition(!fm.fileExists(atPath: independent.path))
 
         for name in ["../outside.txt", ".", "", "A\0B.txt", "file:sub.txt", "wrong.png"] {
@@ -96,14 +99,26 @@ struct BubbleWorkspaceTests {
         try fm.moveItem(at: literal, to: base.appendingPathComponent("dragged.txt"))
         try Data([99]).write(to: literal)
         workspace.clear()
+        await BubbleWorkspace.finishHandoffs()
         let replacement = try Data(contentsOf: literal)
         precondition(replacement == Data([99]))
 
+        // Queue close immediately after initiating a mixed handoff. Only published
+        // copies may be acknowledged and an existing shelf item must survive.
+        let temp = try await workspace.prepare([first], names: [first: "Б.txt"])[0]
+        let gone = root.appendingPathComponent("missing")
+        var adopted: [URL:URL] = [:]
+        BubbleWorkspace.adopt([temp, gone], in: base) { adopted = $0 }
+        workspace.clear()
+        await BubbleWorkspace.finishHandoffs()
+        precondition(adopted.count == 1 && adopted[temp]?.lastPathComponent == "Б 2.txt")
+        let content = try Data(contentsOf: adopted[temp]!)
+        precondition(content == Data([0]) && !fm.fileExists(atPath: temp.path))
         let cancel = Task { try await workspace.zip(inputs, names: names, title: "cancel") }
         cancel.cancel()
         do { _ = try await cancel.value; preconditionFailure("cancelled") } catch is CancellationError {}
         let before = try fm.contentsOfDirectory(atPath: root.path).sorted()
-        let running = Task { try await workspace.zip(Array(repeating: first, count: 32), names: [:], title: "closing") }
+        let running = Task { try await workspace.zip(Array(repeating: first, count: 512), names: [:], title: "closing") }
         try await Task.sleep(for: .milliseconds(12))
         workspace.clear()
         do { _ = try await running.value; preconditionFailure("late zip") } catch {}

@@ -109,19 +109,15 @@ final class Shelf: NSObject, ObservableObject, NSSharingServiceDelegate {
         save()
     }
 
-    /// A copy that belongs to the shelf, for files that would disappear together with somebody else.
-    func adopt(_ url: URL) -> URL {
-        let name = url.deletingPathExtension().lastPathComponent, kind = url.pathExtension.isEmpty ? "" : "." + url.pathExtension
-        var copy = Self.pastedFolder.appendingPathComponent(name + kind), number = 2
-        while FileManager.default.fileExists(atPath: copy.path) {
-            copy = Self.pastedFolder.appendingPathComponent("\(name) \(number)\(kind)")
-            number += 1
+    /// Keep successful files in drop order. Never persist a path into temporary storage.
+    func adopt(_ urls: [URL], copying temporary: [URL], completion: @escaping @MainActor (Set<URL>) -> Void) {
+        guard !temporary.isEmpty else { add(urls); completion(Set(urls)); return }
+        let copies = Set(temporary)
+        BubbleWorkspace.adopt(temporary, in: Self.pastedFolder) { [self] adopted in
+            let items = urls.compactMap { copies.contains($0) ? adopted[$0] : $0 }
+            if !items.isEmpty { add(items) }
+            completion(Set(urls).subtracting(copies).union(adopted.keys))
         }
-        do {
-            try FileManager.default.createDirectory(at: Self.pastedFolder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: url, to: copy)
-            return copy
-        } catch { return url }
     }
 
     /// Keeps the last few downloads at hand. Older ones leave the shelf, their files stay where they are.

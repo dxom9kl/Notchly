@@ -37,6 +37,10 @@ struct AppsTests {
             precondition(done())
         }
 
+        let shortcuts = AppCatalog { _ in NSImage(size: NSSize(width: 48, height: 48)) }
+        shortcuts.prepareHome([notes,notes,missing])
+        wait { shortcuts.icons[notes] != nil }
+        precondition(!shortcuts.scanned && shortcuts.entries.isEmpty && shortcuts.icons.count == 1)
         catalog.prepare([notes, elsewhere, missing])
         wait { catalog.scanned }
         let paths = catalog.entries.map(\.id)

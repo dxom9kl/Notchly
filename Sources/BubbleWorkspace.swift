@@ -32,18 +32,17 @@ final class BubbleWorkspace {
         let name = stem + ".zip"
         try Self.validate(name)
         let result = try await perform { directory in
-            var inputs = urls
             let indexes = urls.indices.filter { names[urls[$0]] != nil && names[urls[$0]] != urls[$0].lastPathComponent }
             let staging = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
             defer { Self.clean(staging) }
-            if !indexes.isEmpty {
-                let copies = try await Self.materialize(urls, indexes: indexes, names: names, in: staging)
-                for (index, copy) in Swift.zip(indexes, copies) { inputs[index] = copy }
-            }
+            // Resolve collisions the same way as a direct send. Stage each source
+            // just once under its final name, even when the user renamed it.
+            let targets = try Self.targets(urls, indexes: indexes, names: names, in: staging)
+            let aliases = Dictionary(uniqueKeysWithValues: Swift.zip(indexes, targets.map(\.lastPathComponent)))
             // Publish across directories, even for a case-only change such as
             // Archive.zip -> archive.zip on a case-insensitive APFS volume.
-            let archive = try await ShelfActions.archive(inputs, in: staging)
+            let archive = try await ShelfActions.archive(urls, in: staging, aliases: aliases)
             let output = directory.appendingPathComponent(name, isDirectory: false)
             try StudioCommit.publish(archive, at: output)
             return [output]
@@ -53,20 +52,92 @@ final class BubbleWorkspace {
 
     func owns(_ url: URL) -> Bool { url.isFileURL && owned[url.path] != nil }
 
+    // Enqueue synchronously before returning to AppKit. Closing the bubble or
+    // discarding its files can then only clean them up AFTER a pending handoff.
+    private static let handoff = DispatchQueue(label: "Notchly.bubble.handoff", qos: .userInitiated, autoreleaseFrequency: .workItem)
+
+    static func adopt(_ urls: [URL], in folder: URL, completion: @escaping @MainActor ([URL: URL]) -> Void) {
+        handoff.async {
+            let result = copies(urls, in: folder)
+            DispatchQueue.main.async { completion(result) }
+        }
+    }
+
+    private nonisolated static func copies(_ urls: [URL], in folder: URL) -> [URL: URL] {
+        let fm = FileManager.default
+        let staging = folder.appendingPathComponent(".handoff-" + UUID().uuidString, isDirectory: true)
+        do {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            try fm.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+        } catch { return [:] }
+        defer { clean(staging) }
+        var result = [URL: URL](), next = [String: Int]()
+        for (index, url) in urls.enumerated() where result[url] == nil {
+            let name = url.lastPathComponent
+            guard url.isFileURL, !name.isEmpty, name != ".", name != "..", !name.contains("/") else { continue }
+            let source = staging.appendingPathComponent(String(index), isDirectory: url.hasDirectoryPath)
+            do {
+                try fm.copyItem(at: url, to: source)
+                let ext = url.hasDirectoryPath || url.pathExtension.isEmpty ? "" : "." + url.pathExtension
+                let stem = String(name.dropLast(ext.count))
+                var n = next[name] ?? 1
+                while true {
+                    let candidate = n == 1 ? name : "\(stem) \(n)\(ext)"
+                    let destination = folder.appendingPathComponent(candidate, isDirectory: url.hasDirectoryPath)
+                    do {
+                        try StudioCommit.publish(source, at: destination)
+                        result[url] = destination
+                        next[name] = n + 1
+                        break
+                    } catch CocoaError.fileWriteFileExists { n += 1 }
+                }
+            } catch { continue } // Keep failed sources in the bubble for retry.
+        }
+        return result
+    }
+
+    static func discard(_ url: URL) {
+        // A large shelf copy can occupy the queue long enough for another
+        // file to take the old path. Only trash the file the user dismissed.
+        let entry = Entry(url)
+        handoff.async {
+            guard entry.isOriginal else { return }
+            try? FileManager.default.trashItem(at: url, resultingItemURL: nil)
+        }
+    }
+
+    private static let preparing = DispatchGroup()
+
+    static func finishHandoffs() async {
+        // A cancelled preparation still owns its staging directory. Once
+        // those tasks return, drain copies, main-thread shelf publication
+        // and any cleanup queued by the completion handler, in that order.
+        await withCheckedContinuation { done in
+            preparing.notify(queue: handoff) {
+                DispatchQueue.main.async {
+                    handoff.async { done.resume() }
+                }
+            }
+        }
+    }
+
     func remove(_ url: URL) {
-        guard url.isFileURL else { return }
-        owned.removeValue(forKey: url.path)?.remove()
+        guard url.isFileURL, let entry = owned.removeValue(forKey: url.path) else { return }
+        Self.handoff.async { entry.remove() }
     }
 
     func clear() {
         for job in jobs.values { job.cancel() }
         jobs.removeAll()
-        for entry in owned.values { entry.remove() }
+        let entries = owned.values
         owned.removeAll()
+        if !entries.isEmpty { Self.handoff.async { for entry in entries { entry.remove() } } }
     }
 
     private func perform(_ work: @escaping @Sendable (URL) async throws -> [URL]) async throws -> [URL] {
         try Task.checkCancellation()
+        Self.preparing.enter()
+        defer { Self.preparing.leave() }
         let id = UUID()
         let folder = root.appendingPathComponent("Notchly-Bubble-" + id.uuidString, isDirectory: true)
         let job = Task.detached(priority: .userInitiated) {
@@ -87,7 +158,7 @@ final class BubbleWorkspace {
         let files = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
         // clear() may have won after the worker published but before this continuation.
         guard jobs[id] != nil, !Task.isCancelled else {
-            Self.clean(folder)
+            await Task.detached { Self.clean(folder) }.value
             throw CancellationError()
         }
         for file in files { owned[file.path] = Entry(file) }
@@ -100,12 +171,12 @@ final class BubbleWorkspace {
         else { throw CocoaError(.fileWriteInvalidFileName) }
     }
 
-    private nonisolated static func materialize(_ urls: [URL], indexes: [Int], names: [URL: String], in folder: URL) async throws -> [URL] {
+    private nonisolated static func targets(_ urls: [URL], indexes: [Int], names: [URL: String], in folder: URL) throws -> [URL] {
         // Preserve exact aliases, even names containing literal template tokens.
         let renamed = Set(indexes)
         var taken = Set(urls.indices.filter { !renamed.contains($0) }.map { urls[$0].lastPathComponent.lowercased() })
         var next = [String: Int]()
-        let targets = try indexes.map { index -> URL in
+        return try indexes.map { index -> URL in
             let file = urls[index]
             guard let alias = names[file] else { throw CocoaError(.fileWriteInvalidFileName) }
             try validate(alias)
@@ -125,6 +196,10 @@ final class BubbleWorkspace {
             next[key] = number
             return folder.appendingPathComponent(candidate, isDirectory: file.hasDirectoryPath)
         }
+    }
+
+    private nonisolated static func materialize(_ urls: [URL], indexes: [Int], names: [URL: String], in folder: URL) async throws -> [URL] {
+        let targets = try targets(urls, indexes: indexes, names: names, in: folder)
         let staging = folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
         defer { clean(staging) }
@@ -139,19 +214,20 @@ final class BubbleWorkspace {
     /// containing directory after handoff: the receiving app might put files there.
     private struct Entry {
         let url: URL
-        let identity: stat
+        let identity: stat?
         init(_ url: URL) {
             self.url = url
             var info = stat()
-            lstat(url.path, &info)
-            identity = info
+            identity = lstat(url.path, &info) == 0 ? info : nil
+        }
+        var isOriginal: Bool {
+            guard let identity else { return false }
+            var info = stat()
+            return lstat(url.path, &info) == 0 && identity.st_dev == info.st_dev &&
+                   identity.st_ino == info.st_ino && identity.st_gen == info.st_gen
         }
         func remove() {
-            var info = stat()
-            if lstat(url.path, &info) == 0, identity.st_dev == info.st_dev,
-               identity.st_ino == info.st_ino, identity.st_gen == info.st_gen {
-                BubbleWorkspace.clean(url)
-            }
+            if isOriginal { BubbleWorkspace.clean(url) }
             rmdir(url.deletingLastPathComponent().path)
         }
     }

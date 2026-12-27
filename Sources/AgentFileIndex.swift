@@ -54,10 +54,10 @@ final class AgentFileIndex: @unchecked Sendable {
         }
     }
 
-    func entries(in directory: URL, since: Date, shallow: Bool = false) -> [Entry] {
+    func entries(in directory: URL, since: Date, shallow: Bool = false, now: Date? = nil) -> [Entry] {
         let root = Self.physical(directory)
         let folder = lock.withLock { observed[root.path] } ?? Folder()
-        return folder.read(root, since: since, shallow: shallow)
+        return folder.read(root, since: since, shallow: shallow, now: now)
     }
 
     static func physical(_ url: URL) -> URL {
@@ -84,6 +84,9 @@ final class AgentFileIndex: @unchecked Sendable {
         private var records: [URL: Entry] = [:]
         private var nested = false
         private var earliest = Date.distantFuture
+        // A missed individual event must eventually heal, even when FSEvents
+        // did not signal a gap. Normal metadata checks reuse the same tree.
+        private var rebuiltAt = Date.distantPast
         private let keys: Set<URLResourceKey> = [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey,
                                                   .contentModificationDateKey, .fileSizeKey]
 
@@ -96,19 +99,21 @@ final class AgentFileIndex: @unchecked Sendable {
             records[url] = Entry(url: url, changed: stamp, size: info.fileSize ?? 0)
         }
 
-        func read(_ root: URL, since: Date, shallow: Bool) -> [Entry] {
+        func read(_ root: URL, since: Date, shallow: Bool, now clock: Date?) -> [Entry] {
             reading.lock()
             defer { reading.unlock() }
+            let now = clock ?? Date()
             let (reset, pending) = events.withLock {
                 defer { dirty = []; rebuild = false }
                 return (rebuild, dirty)
             }
             let depth = root.pathComponents.count + 2
-            if reset || (!shallow && !nested) || since < earliest {
+            if reset || (!shallow && !nested) || since < earliest || now < rebuiltAt || now.timeIntervalSince(rebuiltAt) >= 300 {
+                rebuiltAt = now
                 records.removeAll(keepingCapacity: true)
                 nested = nested || !shallow
                 // Keep enough metadata for the widest consumer (monthly limits).
-                earliest = min(since, Date() - 32 * 86_400)
+                earliest = min(since, now - 32 * 86_400)
                 guard let paths = FileManager.default.enumerator(at: root, includingPropertiesForKeys: Array(keys),
                                                                   options: [.skipsHiddenFiles, .skipsPackageDescendants])
                     else { invalidate(); return [] }

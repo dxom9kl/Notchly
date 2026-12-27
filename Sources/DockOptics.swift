@@ -152,6 +152,15 @@ actor DockRefraction {
     private let cache = NSCache<NSObject,CGImage>()
     private let flyouts = NSCache<NSObject,CGImage>()
     private var source: (URL,Date,CGImage)?
+    // The actor can run another request while Metal works. Admit only one
+    // cache miss at a time to bound texture memory and share the result.
+    private var drawing = false
+    private var waiting: [CheckedContinuation<Void,Never>] = []
+    private var generation: UInt = 0
+    private func finished() {
+        if waiting.isEmpty { drawing = false }
+        else { waiting.removeFirst().resume() }
+    }
     init() {
         device = MTLCreateSystemDefaultDevice()
         cache.totalCostLimit = 14*1024*1024
@@ -167,7 +176,7 @@ actor DockRefraction {
         pipeline = p;queue = q
         return true
     }
-    func render(_ theme:DockTheme,underlay:DockBackdrop,dark:Bool,corner:CGFloat) -> CGImage? {
+    func render(_ theme:DockTheme,underlay:DockBackdrop,dark:Bool,corner:CGFloat) async -> CGImage? {
         guard let m = DockOptics(theme,dark:dark),!Task.isCancelled,setup(),let device,let pipeline,let queue else { return nil }
         let region = underlay.region
         let scale = min(2,max(1,underlay.scale))
@@ -215,6 +224,14 @@ actor DockRefraction {
             key = "\(theme.id) \(underlay) \(dark) \(time.timeIntervalSinceReferenceDate) \(corner)" as NSString
         }
         let images = rimOnly ? flyouts:cache
+        if let result = images.object(forKey:key) { return result }
+        let epoch = generation
+        if drawing {
+            await withCheckedContinuation { waiting.append($0) }
+        }
+        drawing = true
+        defer { finished() }
+        guard !Task.isCancelled,epoch == generation else { return nil }
         if let result = images.object(forKey:key) { return result }
         let rgb = CGColorSpace(name:CGColorSpace.sRGB)!
         guard let c = CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:4*width,
@@ -287,8 +304,13 @@ actor DockRefraction {
         if !device.hasUnifiedMemory,let sync = job.makeBlitCommandEncoder() {
             sync.synchronize(resource:output);sync.endEncoding()
         }
-        job.commit();job.waitUntilCompleted()
-        guard job.status == .completed,!Task.isCancelled else { return nil }
+        // A completion handler also runs for failed buffers. Keep the context
+        // and output alive here, and do the readback back on this actor.
+        await withCheckedContinuation { (done:CheckedContinuation<Void,Never>) in
+            job.addCompletedHandler { _ in done.resume() }
+            job.commit()
+        }
+        guard job.status == .completed,!Task.isCancelled,epoch == generation else { return nil }
         output.getBytes(data,bytesPerRow:width*4,from:box,mipmapLevel:0)
         guard let image = c.makeImage() else { return nil }
         images.setObject(image,forKey:key,cost:width*height*4)
@@ -304,7 +326,7 @@ actor DockRefraction {
         source = (url,time,img)
         return img
     }
-    func clear() { source = nil;cache.removeAllObjects();flyouts.removeAllObjects() }
+    func clear() { generation &+= 1;source = nil;cache.removeAllObjects();flyouts.removeAllObjects() }
 
     private static let metal = """
     #include <metal_stdlib>

@@ -53,7 +53,17 @@ struct DockGeometry: Equatable {
         func room(_ size: CGFloat) -> CGFloat { Self.room(side, length: length, size: size, zoom: gain, hover: hover) }
         let sizes = DockOptions.sizes
         var largest = sizes.upperBound
-        while largest > sizes.lowerBound, Self.row(units, size: largest) > room(largest) { largest -= 1 }
+        if Self.row(units,size:largest) > room(largest) {
+            // As the unit grows the row never gets shorter and the available
+            // room never grows. Preserve the exact integer fit, including overflow.
+            var lower = sizes.lowerBound, upper = largest
+            while lower+1 < upper {
+                let middle = ((lower+upper)/2).rounded(.down)
+                if Self.row(units,size:middle) <= room(middle) { lower = middle }
+                else { upper = middle }
+            }
+            largest = lower
+        }
         self.largest = largest
         let fit = min(size, largest).rounded(.down)
         let limit = room(fit), complete = Self.row(units, size: fit) <= limit

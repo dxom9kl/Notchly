@@ -161,6 +161,11 @@ struct OpticsTests {
             }
         }
         await DockRefraction.shared.clear()
+        async let one = DockRefraction.shared.render(.spectrum,underlay:card,dark:true,corner:0)
+        async let two = DockRefraction.shared.render(.spectrum,underlay:card,dark:true,corner:0)
+        let (first,second) = await (one,two)
+        precondition(first != nil && first === second && first !== liquid,"Concurrent cold renders share one fresh image")
+        await DockRefraction.shared.clear()
         print("PASS Metal renders, joined and popup optics on three edges, presets and warm texture cache")
     }
 }

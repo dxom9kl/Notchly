@@ -136,6 +136,9 @@ final class StudioScrollBook {
     private var tail:CGImage
     private var start = 0
     private var pieces = [CGImage]()
+    // Committed rows never change. Keep one oversampled preview per strip.
+    private var miniatures = [Int:CGImage]()
+    private var miniatureBytes = 0
     private var committed = 0
     private var knownLeft:Int,knownRight:Int
     private var pinnedSides:(CGImage,Int,Int)?
@@ -192,6 +195,21 @@ final class StudioScrollBook {
                   space:rgb,bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue)
     }
 
+    private func miniature(_ piece: CGImage, index: Int, scale: CGFloat) -> CGImage {
+        guard scale <= 0.25 else { return piece }
+        let width = max(1, Int(ceil(CGFloat(w) * scale * 2)))
+        let rows = max(1, Int(ceil(CGFloat(piece.height) * scale * 2)))
+        if let cached = miniatures[index], cached.width >= width && cached.height >= rows { return cached }
+        let bytes = width * rows * 4
+        guard miniatureBytes + bytes <= 6 << 20, let ctx = Self.context(width,rows) else { return piece }
+        ctx.interpolationQuality = .high
+        ctx.draw(piece,in:CGRect(x:0,y:0,width:width,height:rows))
+        guard let reduced = ctx.makeImage() else { return piece }
+        if let old = miniatures.updateValue(reduced, forKey:index) { miniatureBytes -= old.bytesPerRow * old.height }
+        miniatureBytes += bytes
+        return reduced
+    }
+
     func image(maxSide:Int? = nil) -> CGImage? {
         let scale = maxSide.map { min(1,CGFloat(max(1,$0))/CGFloat(max(w,height))) } ?? 1
         let px = max(1,Int((CGFloat(w)*scale).rounded())),py = max(1,Int((CGFloat(height)*scale).rounded()))
@@ -199,9 +217,10 @@ final class StudioScrollBook {
         ctx.scaleBy(x:CGFloat(px)/CGFloat(w),y:CGFloat(py)/CGFloat(height))
         ctx.interpolationQuality = scale < 1 ? .medium:.none
         var y = height
-        for piece in pieces where y > 0 {
+        for (index,piece) in pieces.enumerated() where y > 0 {
             y -= piece.height
-            ctx.draw(piece,in:CGRect(x:0,y:y,width:w,height:piece.height))
+            let source = maxSide == nil ? piece : miniature(piece,index:index,scale:scale)
+            ctx.draw(source,in:CGRect(x:0,y:y,width:w,height:piece.height))
         }
         let extra = max(0,h-start-y)
         if y > 0,let part = tail.cropping(to:CGRect(x:0,y:start,width:w,height:h-start-extra)) {

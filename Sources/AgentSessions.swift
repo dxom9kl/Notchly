@@ -115,11 +115,15 @@ struct AgentSessions:View {
                 }
                 VStack(alignment:.leading,spacing:4) {
                     HStack(spacing:7) {
-                        Text(row.agent == .claude ? "Claude Code":row.agent.name)
+                        Text(verbatim: row.origin == nil ? row.provider : row.projectLabel).truncationMode(.middle)
                             .font(.system(size:13.5,weight:.semibold,design:.rounded))
                         Text("#"+String(row.id)).monospacedDigit().foregroundStyle(.secondary)
                     }
                     HStack(spacing:5) {
+                        if row.origin != nil {
+                            Text(verbatim: row.provider + " · " + row.launchName).foregroundStyle(.secondary)
+                                .truncationMode(.middle)
+                        }
                         Text(title(row.state)).foregroundStyle(asking ? .orange:.mint)
                         Text("·").foregroundStyle(.secondary)
                         Text(row.updated,style:.time).foregroundStyle(.secondary).monospacedDigit()
@@ -136,21 +140,12 @@ struct AgentSessions:View {
     }
     private func open(_ row:AgentLiveSession) {
         guard opening == nil,rows.contains(row) else { return }
-        let finder = NSWorkspace.shared
-        let id = row.agent == .codex ? "com.openai.codex":"com.anthropic.claudefordesktop"
-        guard let app = finder.urlForApplication(withBundleIdentifier:id) else { failed = row.id;return }
         opening = row.id
         failed = nil
         Task { @MainActor in
             defer { opening = nil }
-            do {
-                if let url = row.threadURL {
-                    _ = try await finder.open([url],withApplicationAt:app,configuration:.init())
-                } else {
-                    _ = try await finder.openApplication(at:app,configuration:.init())
-                }
-                close()
-            } catch { failed = row.id }
+            if await AgentNavigator.open(row) { close() }
+            else { failed = row.id }
         }
     }
 }

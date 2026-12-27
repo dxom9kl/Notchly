@@ -41,7 +41,7 @@ final class Hub: ObservableObject {
                 if !options.tabs.showPin { pinned = false }
                 if options.tabs.hidden.contains(page) { go(options.tabs.start(page)) }
             }
-            if options.agents.questions != oldValue.agents.questions {
+            if options.agents.questions != oldValue.agents.questions || options.agents.showsOrigins != oldValue.agents.showsOrigins {
                 if !canPreviewQuestions {
                     liveActivity.protect(enabled:options.agents.questions != .off,preview:false)
                 }
@@ -76,7 +76,8 @@ final class Hub: ObservableObject {
     private func follow() {
         let home = open && page == .overview
         player.visible = open && page == .music || home && homeBlocks.contains(.music)
-        monitor.onPage = open && page == .monitor || home && homeBlocks.contains(.monitor)
+        monitor.homeVisible = home && homeBlocks.contains(.monitor)
+        monitor.onPage = open && page == .monitor
         monitor.proVisible = open && page == .monitor && monitorPro
         if !open || page != .shelf { shelf.clearFilter() }
         // Somebody has to look for the agents, also while another part stands in for them.
@@ -188,7 +189,7 @@ final class Hub: ObservableObject {
     var showsDownloads: Bool { options.compact.downloads && !downloads.items.isEmpty }
     var smallSize: CGSize { .init(width: collapsedWidth, height: cameraHeight) }
     var cardSize: CGSize { size(of: card) }
-    var extendedCard: Bool { options.popups.illustrations && card?.isIndicator == false }
+    var extendedCard: Bool { card?.usesPanelSurface(options.popups) == true }
     /// The volume stays on both sides of the camera, unless an agent is there or somebody chose another look.
     func isSlim(_ card: NotchCard?, beside badges: AgentActivity? = nil) -> Bool {
         card?.kind == .volume && options.popups.illustrations && !open && !(badges ?? activity).visible
@@ -348,10 +349,13 @@ struct PanelFill: View {
         }
     }
 
+    static func shadeFloor(_ appearance: PanelOptions.Appearance, overWindow: Bool) -> Double {
+        min(0.85, (appearance.shade + (overWindow && appearance.shade > 0 ? 25 : 0)) / 100)
+    }
+
     /// Black where the camera is, almost nothing at the lower edge and no visible border in between.
     private var shade: Gradient {
-        // Whoever wants no shade at all gets none.
-        let floor = min(0.85, (appearance.shade + (overWindow && appearance.shade > 0 ? 25 : 0)) / 100)
+        let floor = Self.shadeFloor(appearance, overWindow: overWindow)
         return Gradient(stops: (0...8).map { step in
             let way = Double(step) / 8, soft = way * way * (3 - 2 * way)
             return .init(color: .black.opacity(1 - (1 - floor) * soft), location: 0.2 + 0.8 * way)
@@ -389,6 +393,32 @@ private struct SwipeShift: ViewModifier {
     func body(content: Content) -> some View { content.offset(x: swipe.shift.page == page ? swipe.shift.x : 0) }
 }
 
+/// When the notch is expanded the preview sits below the tabs, outside
+/// PanelFill. Supply one glass surface here, never inside the Dock's lens.
+struct AgentAccessorySurface: ViewModifier {
+    let appearance: PanelOptions.Appearance
+    let overWindow: Bool
+    let enabled: Bool
+    @Environment(\.accessibilityReduceTransparency) private var plain
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        if enabled && appearance.isGlass && !plain {
+            let shade = PanelFill.shadeFloor(appearance, overWindow: overWindow)
+            content.legible(on: true)
+                .background {
+                    Color.clear.liquidGlass(in: shape, clear: true)
+                        .overlay { shape.fill(.black.opacity(shade)) }
+                        .overlay { GlassRim(shape: shape, strength: 0.55) }
+                        .allowsHitTesting(false)
+                }
+                .clipShape(shape)
+        } else {
+            content.background(.black, in: shape).clipShape(shape)
+        }
+    }
+}
+
 struct IslandRoot: View {
     @ObservedObject var hub: Hub
     @Environment(\.accessibilityReduceMotion) var systemLowMotion
@@ -421,7 +451,8 @@ struct IslandRoot: View {
                         .scaleEffect(scale)
                         .frame(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
                         .padding(.top, 9)
-                        .background(.black, in: .rect(cornerRadius: 22)).clipShape(.rect(cornerRadius: 22))
+                        .modifier(AgentAccessorySurface(appearance: hub.options.appearance, overWindow: hub.overWindow,
+                                                        enabled: card.kind == .question))
                         .onTapGesture { if card.kind != .question, let page = hub.cardPage { hub.visit(page) } }
                         .padding(.top, 9).transition(contentFade)
                 }
@@ -507,14 +538,15 @@ struct IslandRoot: View {
                 .transition(contentFade)
                 if hub.activity.visible {
                     let side = min(100, (size.width - hub.cameraWidth) / 2 - 16)
-                    Button {
-                        if !hub.canPreviewQuestions || hub.activity.questions.isEmpty { hub.showActivity() }
-                        else { hub.showCard(.question(hub.activity.questions)) }
-                    } label: {
-                        AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion,
-                                   liveHamster: hub.options.compact.liveHamster)
-                            .frame(height: SectionID.topHeight * hub.options.appearance.scale)
-                    }.buttonStyle(.plain).transition(.opacity)
+                    AgentStrip(activity: hub.activity, camera: hub.cameraWidth, side: side, moves: !lowMotion,
+                               liveHamster: hub.options.compact.liveHamster)
+                        .frame(height: SectionID.topHeight * hub.options.appearance.scale)
+                        .overlay {
+                            HStack(spacing: hub.cameraWidth) {
+                                AgentStripTarget(hub: hub, left: true).frame(width: side)
+                                AgentStripTarget(hub: hub, left: false).frame(width: side)
+                            }
+                        }.transition(.opacity)
                 }
             } else if case .volume(let level) = hub.card, hub.isSlim(hub.card) {
                 VolumeStrip(level: level, camera: hub.cameraWidth)

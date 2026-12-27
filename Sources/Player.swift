@@ -261,6 +261,15 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     private var queue: [URL] = []
     private var index = 0
     private var audio: AVAudioPlayer?
+    private let localLoader: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "ua.obriy.local-track"
+        queue.qualityOfService = .userInitiated
+        queue.maxConcurrentOperationCount = 1
+        return queue
+    }()
+    private var loadingTrack: UUID?
+    private var playWhenReady = false
     private var timer: Timer?
     private var metadataTask: Task<Void, Never>?
     private let events = DispatchQueue(label: "obriy.player", qos: .userInitiated)
@@ -484,7 +493,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
                                       front: front, current: bundle)
         let candidate = chosen ?? automatic
         if bundle == local {
-            if audio?.isPlaying == true && fresh.intersection(SourceSelection.supported).isEmpty { return }
+            if (loadingTrack != nil || audio?.isPlaying == true) && fresh.intersection(SourceSelection.supported).isEmpty { return }
             if candidate == nil { return }
         }
 
@@ -677,6 +686,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
     }
 
     func toggle() {
+        if loadingTrack != nil { playWhenReady.toggle(); return }
         if let audio {
             if audio.isPlaying { audio.pause() } else { audio.play() }
             isPlaying = audio.isPlaying
@@ -813,6 +823,9 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         if pauseVisible { pauseVisible = false }
         audio?.stop()
         audio = nil
+        localLoader.cancelAllOperations()
+        loadingTrack = nil
+        playWhenReady = false
         queue = []
         metadataTask?.cancel()
         version += 1
@@ -878,7 +891,24 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         elapsed = 0
         length = 0
         title = url.deletingPathExtension().lastPathComponent
-        guard let track = try? AVAudioPlayer(contentsOf: url), track.play() else {
+        let ticket = UUID()
+        loadingTrack = ticket
+        playWhenReady = true
+        localLoader.cancelAllOperations()
+        localLoader.addOperation { [weak self] in
+            let player = try? AVAudioPlayer(contentsOf:url)
+            let prepared = player?.prepareToPlay() == true ? player : nil
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loadingTrack == ticket, self.bundle == self.local else { return }
+                self.loadingTrack = nil
+                self.startPrepared(prepared,url:url)
+            }
+        }
+    }
+
+    // A slow file must never start playing after pause, Next or a source switch.
+    private func startPrepared(_ prepared:AVAudioPlayer?,url:URL) {
+        guard let track = prepared, !playWhenReady || track.play() else {
             notice = .playbackFailed
             commandMessageUntil = Date(timeIntervalSinceNow:4)
             return
@@ -887,7 +917,7 @@ final class Player: NSObject, ObservableObject, AVAudioPlayerDelegate {
         audio = track
         track.delegate = self
         length = track.duration
-        isPlaying = true
+        isPlaying = playWhenReady
         metadataTask = Task { [weak self] in
             guard let items = try? await AVURLAsset(url: url).load(.commonMetadata) else { return }
             for item in items {

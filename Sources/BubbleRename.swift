@@ -116,6 +116,8 @@ struct BubbleNameEditor: View {
                     let file = draft.files[index]
                     HStack(spacing: 9) {
                         FilePicture(image: tools.bubble.pictures[file], side: 29)
+                            .onAppear { tools.bubble.row(file, visible: true) }
+                            .onDisappear { tools.bubble.row(file, visible: false) }
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: draft.zip ? tools.bubble.displayName(file) : draft.preview(index))
                                 .font(.system(size: 12.5, weight: .medium))

@@ -18,7 +18,7 @@ struct PopupContent {
 
     private static func base(_ card: NotchCard) -> Self {
         switch card {
-        case .question:
+        case .question, .sessions:
             return .init(title: tr("Запитання", "Question"), symbol: "questionmark", tint: obLilac)
         case .volume(let level):
             return .init(title: level.muted ? tr("Без звуку", "Muted") : tr("Гучність", "Volume"),

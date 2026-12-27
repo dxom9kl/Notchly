@@ -47,6 +47,18 @@ final class BottomIndicators {
         refresh()
     }
 
+    func updateSessions(_ rows: [AgentLiveSession]) {
+        guard case .sessions(let agent, _) = card else { return }
+        guard let next = NotchCard.projectPreview(agent, in: rows) else {
+            dismiss(immediate: true)
+            return
+        }
+        if card != next {
+            card = next
+            refresh()
+        }
+    }
+
     func dismiss(immediate:Bool = false) {
         let privateText = card?.kind == .question
         clearCard()
@@ -102,6 +114,10 @@ final class BottomIndicators {
             badge.hide(immediate:true)
         }
         badgeDisplay = screen.dockKey
+        if case .sessions(let agent, _) = card,
+           !hub.options.agents.showsOrigins || (agent == .codex ? activity.codex.count : activity.claude.count) == 0 {
+            dismiss(immediate: true)
+        }
         if case .question(let shown) = card {
             let pending = activity.pending(shown,showText:hub.canPreviewQuestions)
             if pending.isEmpty { dismiss(immediate:true) }
@@ -146,20 +162,22 @@ final class BottomIndicators {
         notice.present(body,layout:layout(destination,indicator.size),interactive:!card.isIndicator,still:still)
     }
 
-    private func activate() {
-        let questions = hub.bottomActivity.questions
-        if questions.isEmpty || !hub.canPreviewQuestions { openAgents() }
-        else { show(.question(questions), untilExit: true) }
+    private func activate(hovering: Bool = false) {
+        let handled = AgentNavigator.interact(hub.bottomActivity, left: NSEvent.mouseLocation.x < badge.frame.midX,
+                                              hover: hovering, options: hub.options.agents) {
+            show($0, untilExit: true)
+        }
+        if !handled && !hovering { openAgents() }
     }
 
     private func overBadge(_ inside: Bool) {
         hover?.cancel()
         overCard(inside)
-        guard inside, hub.options.behavior.hover, !hub.bottomActivity.questions.isEmpty, card?.kind != .question else { return }
+        guard inside, hub.options.behavior.hover, card?.kind != .question,
+              hub.options.agents.showsOrigins || !hub.bottomActivity.questions.isEmpty else { return }
         let work = DispatchWorkItem { [weak self] in
-            guard let self, badge.frame.contains(NSEvent.mouseLocation),
-                  hub.canPreviewQuestions, !hub.bottomActivity.questions.isEmpty, hub.options.behavior.hover else { return }
-            activate()
+            guard let self, badge.frame.contains(NSEvent.mouseLocation), hub.options.behavior.hover else { return }
+            activate(hovering: true)
         }
         hover = work
         DispatchQueue.main.asyncAfter(deadline: .now() + hub.options.behavior.openMS / 1000, execute: work)

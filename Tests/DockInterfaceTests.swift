@@ -1813,7 +1813,16 @@ struct DockInterfaceTests {
             try fm.copyItem(at: resource, to: url)
             return url
         }
-        bubble.add(files + files)
+        // Hidden bubbles should not eagerly fetch Quick Look previews.
+        let offscreen = folder.appendingPathComponent("offscreen.png")
+        try fm.copyItem(at: files[0], to: offscreen)
+        bubble.add([offscreen] + files + files)
+        turn(0.10)
+        precondition(bubble.pictures.isEmpty)
+        bubble.shown = true
+        turn(0.10)
+        precondition(bubble.pictures[offscreen] == nil)
+        bubble.remove([offscreen])
         precondition(bubble.files == files && bubble.selection == files && bubble.drops == 1)
         bubble.shown = true
         bubble.hovered = true
@@ -1936,13 +1945,13 @@ struct DockInterfaceTests {
         precondition(prefs.stringArray(forKey: "panel.bubble.files") == files.map(\.path))
         try snapshot("archive")
         // A failed shelf copy must keep the temporary ZIP available for retry.
-        controller.toShelf = { _ in [] }
+        controller.toShelf = { _, done in done([]) }
         controller.shelve()
         precondition(tools.failed && !tools.message.isEmpty && bubble.shown)
         precondition(controller.selectedFiles() == [result] && fm.fileExists(atPath: result.path))
         tools.dismiss()
         // The renamed file is staged asynchronously. Accept only its sibling.
-        controller.toShelf = { _ in [files[1]] }
+        controller.toShelf = { _, done in done([files[1]]) }
         controller.shelve([files[0], files[1]])
         let shelfDeadline = Date(timeIntervalSinceNow: 8)
         while tools.busy && shelfDeadline > Date() { turn(0.03) }
@@ -1953,6 +1962,8 @@ struct DockInterfaceTests {
         controller.closeList()
         precondition(controller.selectedFiles() == [result] && fm.fileExists(atPath: result.path))
         controller.clear()
+        let cleared = Date(timeIntervalSinceNow: 3)
+        while (fm.fileExists(atPath: result.path) || fm.fileExists(atPath: delivery[0].path)), Date() < cleared { turn(0.02) }
         precondition(!fm.fileExists(atPath: result.path) && !fm.fileExists(atPath: delivery[0].path))
         turn(0.34)
         let after = try Data(contentsOf: files[0])
@@ -2040,9 +2051,84 @@ struct DockInterfaceTests {
         print("PASS Monitor Pro, shelf pin persistence, selection scope, original files and compact mode")
     }
 
+    static func projectCardChecks() throws {
+        let warp = AgentOrigin.Host(pid: 0, started: 0, name: "Warp", viaClaude: true)
+        let desktop = AgentOrigin.Host(pid: 0, started: 0, name: "ChatGPT", viaClaude: false)
+        let first = AgentLiveSession(id: 1, agent: .codex, thread: UUID(), updated: .now, state: .running,
+                                     origin: .init(project: "notchly", client: .desktop, host: desktop))
+        let second = AgentLiveSession(id: 2, agent: .codex, thread: UUID(), updated: .now, state: .running,
+                                      origin: .init(project: "website", client: .terminal, host: warp))
+        let activity = AgentActivity(codex: .init(count: 2), claude: .init(count: 1))
+        precondition(activity.provider(left: true) == .codex && activity.provider(left: false) == .claude)
+        precondition(AgentActivity(claude: .init(count: 1)).provider(left: true) == .claude)
+        precondition(AgentActivity().provider(left: false) == nil)
+        precondition(second.launchName == "Warp → Claude Code")
+        precondition(first.isProject(for: .codex) && !first.isProject(for: .claude))
+        var child = first
+        child.parent = second.id
+        precondition(!child.isProject(for: .codex))
+        func action(_ sessions: [AgentLiveSession], hover: Bool = false, left: Bool = true,
+                    options: PanelOptions.Agents = .init(), badges: AgentActivity? = nil) -> AgentNavigator.Action {
+            AgentNavigator.action(badges ?? activity, left: left, hover: hover, options: options, sessions: sessions)
+        }
+        precondition(action([first, child]) == .open(first))
+        precondition(action([first], hover: true) == .preview(.sessions(.codex, multiple: false)))
+        precondition(action([first, second]) == .preview(.sessions(.codex, multiple: true)))
+        precondition(action([first], left: false) == .page)
+        precondition(action([first], options: .init(questions: .badge)) == .page)
+        precondition(action([first], options: .init(showProjects: false)) == .page)
+        let question = AgentQuestion(agent: .codex, session: first.thread!.uuidString, call: "test", index: 0, text: "Continue?")
+        var asking = activity
+        asking.codex.questions = [question]
+        precondition(action([first], hover: true, badges: asking) == .preview(.question([question])))
+        precondition(action([first], badges: asking) == .open(first))
+        precondition(action([first, second], badges: asking) == .preview(.sessions(.codex, multiple: true)))
+        precondition(action([first], hover: true, options: .init(questions: .badge), badges: asking) == .page)
+        let one = NotchCard.sessions(.codex, multiple: false)
+        let two = NotchCard.sessions(.codex, multiple: true)
+        precondition(NotchCard.projectPreview(.codex, in: [child]) == nil)
+        precondition(NotchCard.projectPreview(.codex, in: [first, child]) == one)
+        precondition(NotchCard.projectPreview(.codex, in: [child, second, first]) == two)
+        var options = PanelOptions.Popups()
+        options.illustrations = false
+        precondition(one.usesPanelSurface(options) && two.usesPanelSurface(options))
+        precondition(!NotchCard.input("en").usesPanelSurface(options))
+        let size = one.size(options), list = two.size(options)
+        precondition(size.height <= 66 && size.width == list.width && list.height > size.height)
+        precondition(DockIndicator(card: one, options: options, still: true).size == size)
+        precondition(DockIndicator(card: two, options: options, still: true).size == list)
+        let single = AgentProjectCard(rows: [first], multiple: false)
+        try render(single, "agent-project-single", size)
+        try render(AgentProjectCard(rows: [first, second], multiple: true), "agent-project-multiple", list)
+        let long = AgentLiveSession(id: 3, agent: .claude, thread: nil, updated: .now, state: .permission,
+                                    origin: .init(project: String(repeating: "Product Design ", count: 6),
+                                                  client: .editor, host: nil))
+        try render(AgentProjectCard(rows: [long], multiple: false), "agent-project-long", size)
+        let twin = AgentLiveSession(id: 4, agent: .codex, thread: UUID(), updated: .now, state: .question,
+                                    origin: first.origin)
+        try render(AgentProjectCard(rows: [first, twin, second], multiple: true), "agent-project-scroll", list)
+        var look = PanelOptions.Appearance()
+        for glass in [true, false] {
+            look.glass = glass
+            try render(single.modifier(AgentAccessorySurface(appearance: look, overWindow: true, enabled: true))
+                       .padding(8), glass ? "agent-project-glass" : "agent-project-black",
+                       CGSize(width: size.width + 16, height: size.height + 16))
+        }
+        for theme in DockTheme.allCases {
+            let sample = single
+                .background { DockCardFinish(theme: theme, corner: theme.popupCorner) }
+                .environment(\.dockPopupTheme, theme)
+                .padding(8)
+            try render(sample, "agent-project-theme-" + theme.id,
+                       CGSize(width: size.width + 16, height: size.height + 16), dark: !theme.bright)
+        }
+    }
+
     static func main() throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        try projectCardChecks()
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "agent-project-" { return }
         let clipboard = NSPasteboard.withUniqueName()
         defer { clipboard.releaseGlobally() }
         UserDefaults.standard.register(defaults:["interfaceLanguage":"en","kit.history":false])

@@ -37,6 +37,21 @@ struct DockCarry: Equatable {
         let place: Place
         let middle: CGFloat
     }
+    /// With no overflow or automatic separators between items, the tray
+    /// stays centered and the carried slot just trades places with each
+    /// neighbor. The existing rounded widths are the exact distances.
+    static func stops(in g:DockGeometry,items:Range<Int>,carrying index:Int) -> [Stop] {
+        guard items.contains(index),g.missing == 0,items.lowerBound >= 0,items.upperBound <= g.count else { return [] }
+        var middle = g.starts[items.lowerBound]+g.widths[index]/2
+        var result:[Stop] = []
+        for i in items where i != index {
+            result.append(.init(place:.at(result.count),middle:g.edge.vertical ? g.box.maxY-middle:g.box.minX+middle))
+            middle += g.widths[i]+g.gap
+        }
+        result.append(.init(place:.at(result.count),middle:g.edge.vertical ? g.box.maxY-middle:g.box.minX+middle))
+        return result
+    }
+
     /// The nearest stop. The last one counts a little longer, so that nothing trembles in the middle between two of them.
     static func nearest(_ stops:[Stop],to middle:CGFloat,last:Place) -> Place? {
         stops.min { a,b in

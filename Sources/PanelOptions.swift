@@ -281,6 +281,8 @@ struct PanelOptions: Equatable {
         var showCompletion = true
         var questions = Questions.preview
         var sessionDetails = false
+        var showProjects = true
+        var showsOrigins:Bool { showProjects && questions != .badge }
         var clients = Set<String>()
         var claudeFirst = false
         var questionSound = false
@@ -510,6 +512,8 @@ extension PanelOptions.Agents {
         if let saved = try? values.decode(Bool.self, forKey: .claudeActivity) { claudeActivity = saved }
         if let saved = try? values.decode(Bool.self, forKey: .showCompletion) { showCompletion = saved }
         if let saved = try? values.decode(Questions.self, forKey: .questions) { questions = saved }
+        // Before project previews existed, Off and Badge only both kept hover text private.
+        showProjects = (try? values.decode(Bool.self, forKey: .showProjects)) ?? (questions == .preview)
         sessionDetails = (try? values.decode(Bool.self,forKey:.sessionDetails)) ?? false
         clients = (try? values.decode(Set<String>.self,forKey:.clients)) ?? []
         claudeFirst = (try? values.decode(Bool.self,forKey:.claudeFirst)) ?? false

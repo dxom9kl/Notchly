@@ -98,6 +98,9 @@ struct Clip: Identifiable, Equatable {
 final class Clipboard: ObservableObject {
     nonisolated static let limit = 30, pictureLimit = 8
 
+    nonisolated static let imageBudget = 64_000_000
+    private var pressure: DispatchSourceMemoryPressure?
+
     static let previews:NSCache<NSUUID,CGImage> = {
         let store = NSCache<NSUUID,CGImage>()
         store.countLimit = Clipboard.pictureLimit
@@ -220,6 +223,15 @@ final class Clipboard: ObservableObject {
                 if groups.contains(where:{ $0.id == info[i].category }) { clips[i].category = info[i].category }
             }
         }
+        let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        pressure.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.releaseImages(critical: self.pressure?.data.contains(.critical) == true)
+            }
+        }
+        self.pressure = pressure
+        pressure.resume()
         refreshExclusions()
         if defaults.bool(forKey: "kit.history") {
             recording = true
@@ -396,14 +408,28 @@ final class Clipboard: ObservableObject {
         recent = clip.id
         let pinned = clips.filter(\.pinned)
         var rest = [clip] + clips.filter { !$0.pinned && $0 != clip }.prefix(max(1,min(500,policy.limit)) - 1)
-        // Pictures are big, so fewer of them stay.
-        var pictures = 0
-        rest.removeAll { item in
-            guard item.picture != nil else { return false }
-            pictures += 1
-            return pictures > Self.pictureLimit
-        }
+        Self.trimImages(&rest, budget: Self.imageBudget)
         clips = pinned + rest
+    }
+
+    /// Keep the newest pictures first. Text, file references and pins have their own policy.
+    nonisolated static func trimImages(_ history: inout [Clip], budget: Int) {
+        var remaining = budget, slots = pictureLimit
+        history.removeAll { clip in
+            guard !clip.pinned, let bytes = clip.picture?.count else { return false }
+            guard slots > 0, bytes <= remaining else { return true }
+            remaining -= bytes
+            slots -= 1
+            return false
+        }
+    }
+
+    func releaseImages(critical: Bool) {
+        Self.previews.removeAllObjects()
+        guard critical else { return }
+        var kept = clips
+        Self.trimImages(&kept, budget: 25_000_000)
+        if kept.count != clips.count { clips = kept }
     }
 
     @discardableResult

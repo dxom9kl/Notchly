@@ -112,7 +112,8 @@ Under **Afterwards** you decide whether Notchly opens the drawing tools, copies 
 1. Open **Agents → Preview activity** to see a sample without starting a session.
 2. Enable **Codex**, **Claude Code** or both. Start a local coding task in a desktop app or terminal.
 3. Look for blue pixels on the left for Codex and orange on the right for Claude Code. A count means several sessions are active. A percentage shows the smallest remaining allowance across known limits.
-4. Click a working badge to open the Agents page. If you hid that tab, the badge opens its settings. **Show when a task finishes** keeps a green check visible for three seconds.
+4. With **Project and launch app** enabled, hover over a working badge to see the project folder name and the app that started it. Click to switch to the session. If several sessions are active for that agent, choose a row. This works both at the camera and above the Dock.
+5. Turn off **Project and launch app** to use the badge as a shortcut to Agents or its settings. **Show when a task finishes** keeps a green check visible for three seconds.
 
 Activity works independently of usage limits. Codex reports limits through its local files. For Claude limits, click **Connect Claude** on the Agents page and start a new session on the Code tab or in a terminal.
 
@@ -128,13 +129,13 @@ For real questions, enable **Codex** or **Claude Code**. The badge responds to e
 
 | Agent questions | What you see |
 | --- | --- |
-| **Show text** (default) | Hover or click to read up to 400 characters. Use the arrows to switch between pending questions. |
+| **Show text** (default) | Hover to read up to 400 characters. Use the arrows to switch between pending questions. |
 | **Badge only** | The pixel mark stays visible. The card omits the question text. |
 | **Off** | Activity, remaining limits and completion checks still work. |
 
-**Open session** asks Codex to open the thread when its ID is available. **Open Claude** brings up the Claude app. If you started a terminal session, return to that terminal to answer. Notchly never answers or approves an action for you.
+**Open session** can open a Codex desktop thread by ID. For a terminal or editor session Notchly uses the launching app. With existing Accessibility permission, it can select a window or native tab when its title uniquely matches the project. If no specific match is available, it brings the identified app to the front. Use **Refresh sessions** if Notchly could not identify the source. Notchly never answers or approves an action for you.
 
-Notchly keeps previews in memory and excludes an open question card from its own screenshots. Other screen recorders and video calls may still show it. Choose **Badge only** or **Off** before sharing.
+Notchly keeps previews in memory and excludes an open question card from its own screenshots. Other screen recorders and video calls may still show it. Choose **Badge only** to hide question text, project names and launch apps before sharing. **Off** hides questions but leaves the project setting unchanged. If you upgrade from a version without this setting and had **Off** or **Badge only** selected, project previews start disabled.
 
 ### If a task disappears
 

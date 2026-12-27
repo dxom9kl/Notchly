@@ -22,20 +22,15 @@ enum WindowSystem {
             rows.append(.init(pid:pid,number:id,title:title,application:app.localizedName ?? "",frame:rect,
                               hidden:app.isHidden,current:shown))
         }
-        // Counts and accessory discovery need neither placeholders nor a
-        // second WindowServer round trip for the front-to-back ordering.
+        // Counts and accessory discovery need no placeholders.
         if inventoryOnly || Task.isCancelled { return rows }
         let recent = Dictionary(apps.enumerated().map { ($1.processIdentifier,$0) },uniquingKeysWith:{ a,_ in a })
         let rest = apps.filter { !seen.contains($0.processIdentifier) }.map {
             DesktopWindow(pid:$0.processIdentifier,title:"",application:$0.localizedName ?? "",frame:.zero,hidden:$0.isHidden)
         }
-        var visible = rows.filter(\.current)
-        // Only request a second, depth-ordered list when there is something to sort.
-        if visible.count > 1 {
-            let front = CGWindowListCopyWindowInfo([.optionOnScreenOnly,.excludeDesktopElements],kCGNullWindowID) as? [[String:Any]] ?? []
-            let depth = Dictionary(front.enumerated().compactMap { i,info in (info[kCGWindowNumber as String] as? CGWindowID).map { ($0,i) } },uniquingKeysWith:{ a,_ in a })
-            visible.sort { (depth[$0.number ?? 0] ?? .max) < (depth[$1.number ?? 0] ?? .max) }
-        }
+        // Filtering preserves the front-to-back ordering of the on-screen
+        // windows from this snapshot. A second read can mix two Spaces.
+        let visible = rows.filter(\.current)
         let others = rows.filter { !$0.current }.enumerated().sorted {
             let a = recent[$0.element.pid] ?? .max,b = recent[$1.element.pid] ?? .max
             return a == b ? $0.offset < $1.offset:a < b
@@ -58,19 +53,22 @@ enum WindowSystem {
         var id = CGWindowID(0)
         return windowNumber?(element,&id) == .success && id != 0 ? id:nil
     }
-    static func entries(_ pid:pid_t) -> [(AXUIElement,DesktopWindow.Candidate)] {
-        guard AXIsProcessTrusted() else { return [] }
+    static func entries(_ pid:pid_t,deadline:TimeInterval = .infinity) -> [(AXUIElement,DesktopWindow.Candidate)] {
+        guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime < deadline,AXIsProcessTrusted() else { return [] }
         let app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app,0.11)
         guard let rows:[AXUIElement] = value(kAXWindowsAttribute,app) else { return [] }
-        return rows.prefix(80).compactMap { elem in
+        var result: [(AXUIElement,DesktopWindow.Candidate)] = []
+        for elem in rows.prefix(80) {
+            guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime < deadline else { break }
             AXUIElementSetMessagingTimeout(elem,0.10)
-            guard let position: AXValue = value(kAXPositionAttribute,elem), let size:AXValue = value(kAXSizeAttribute,elem) else { return nil }
+            guard let position: AXValue = value(kAXPositionAttribute,elem), let size:AXValue = value(kAXSizeAttribute,elem) else { continue }
             var p = CGPoint.zero, s = CGSize.zero
-            guard AXValueGetValue(position,.cgPoint,&p),AXValueGetValue(size,.cgSize,&s) else { return nil }
-            return (elem,.init(title:value(kAXTitleAttribute,elem) ?? "",frame:.init(origin:p,size:s),
-                               minimized:value(kAXMinimizedAttribute,elem) ?? false,number:number(elem)))
+            guard AXValueGetValue(position,.cgPoint,&p),AXValueGetValue(size,.cgSize,&s) else { continue }
+            result.append((elem,.init(title:value(kAXTitleAttribute,elem) ?? "",frame:.init(origin:p,size:s),
+                               minimized:value(kAXMinimizedAttribute,elem) ?? false,number:number(elem))))
         }
+        return result
     }
     private typealias SpacesOf = @convention(c) (UInt32,Int32,CFArray) -> Unmanaged<CFArray>?
     private static let spacesOf = dlsym(UnsafeMutableRawPointer(bitPattern:-2),"CGSCopySpacesForWindows").map { unsafeBitCast($0,to:SpacesOf.self) }
@@ -90,7 +88,12 @@ enum WindowSystem {
             guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime-start < 1.3 else { break }
             let w = rows[i]
             guard let id = w.number else { continue }
-            if infos[w.pid] == nil { infos[w.pid] = entries(w.pid).map(\.1) }
+            if infos[w.pid] == nil {
+                let details = entries(w.pid,deadline:start+1.3)
+                // An incomplete read is not evidence that a window closed.
+                guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime-start < 1.3 else { break }
+                infos[w.pid] = details.map(\.1)
+            }
             guard let candidates = infos[w.pid],let j = w.match(candidates,allowSingle:false) else {
                 // Unknown to Accessibility and on no other desktop: closed, but the app keeps it.
                 if !w.current,!w.hidden,!elsewhere(id) { closed.insert(w.id) }
@@ -109,9 +112,16 @@ enum WindowSystem {
         return rows
     }
 
+    // Forward cancellation into slow WindowServer / AX reads. A superseded
+    // activation must not bring its app back after a newer selection.
+    private static func background<T:Sendable>(_ body:@escaping @Sendable () -> T) async -> T {
+        let task = Task.detached(priority:.userInitiated,operation:body)
+        return await withTaskCancellationHandler { await task.value } onCancel:{ task.cancel() }
+    }
+
     enum Operation { case raise, close, minimize, quit }
-    @MainActor static func perform(_ command:Operation,_ item:DesktopWindow,changed:((DesktopWindow) -> Void)? = nil) async -> Bool {
-        guard let app = NSRunningApplication(processIdentifier:item.pid),app != NSRunningApplication.current,!app.isTerminated else { return false }
+    @MainActor static func perform(_ command:Operation,_ item:DesktopWindow,allowAX:Bool = true,changed:((DesktopWindow) -> Void)? = nil) async -> Bool {
+        guard !Task.isCancelled,let app = NSRunningApplication(processIdentifier:item.pid),app != NSRunningApplication.current,!app.isTerminated else { return false }
         if command == .quit { return app.bundleIdentifier != "com.apple.finder" && app.terminate() }
         if item.number == nil {
             guard command == .raise,forward(app) else { return false }
@@ -122,18 +132,20 @@ enum WindowSystem {
         // A delayed AX result or a closed preview must never make a
         // neighboring window the target. Resolve the window server identity
         // again before activation as well as close and minimize.
-        let rows = await Task.detached(priority:.userInitiated) { read([app]) }.value
+        let rows = await background { read([app]) }
         guard var live = rows.first(where:{ $0.id == item.id }),!app.isTerminated,!Task.isCancelled else { return false }
         if live.title.isEmpty { live.title = item.title }
         live.minimized = item.minimized
-        guard AXIsProcessTrusted() else {
+        guard allowAX,AXIsProcessTrusted() else {
             // Without access macOS brings the last window of the app forward.
             return command == .raise && forward(app)
         }
         let target = live
-        let outcome = await Task.detached(priority:.userInitiated) { () -> (success:Bool,changed:Bool) in
-            let pairs = entries(target.pid)
-            guard let i = target.match(pairs.map(\.1),allowSingle:false),
+        let deadline = ProcessInfo.processInfo.systemUptime + 1.3
+        let outcome = await background { () -> (success:Bool,changed:Bool) in
+            let pairs = entries(target.pid,deadline:deadline)
+            guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime < deadline,
+                  let i = target.match(pairs.map(\.1),allowSingle:false),
                   !app.isTerminated,!Task.isCancelled else { return (false,false) }
             let (window,meta) = pairs[i]
             switch command {
@@ -141,7 +153,9 @@ enum WindowSystem {
                 if meta.minimized {
                     guard AXUIElementSetAttributeValue(window,kAXMinimizedAttribute as CFString,kCFBooleanFalse) == .success else { return (false,false) }
                 }
+                guard !Task.isCancelled else { return (false,false) }
                 let main = AXUIElementSetAttributeValue(window,kAXMainAttribute as CFString,kCFBooleanTrue)
+                guard !Task.isCancelled else { return (false,false) }
                 let raised = AXUIElementPerformAction(window,kAXRaiseAction as CFString) == .success || main == .success
                 return (raised,raised && meta.minimized && target.minimized)
             case .minimize:
@@ -154,19 +168,24 @@ enum WindowSystem {
                 return (AXUIElementPerformAction(b,kAXPressAction as CFString) == .success,false)
             case .quit: return (false,false)
             }
-        }.value
+        }
+        guard !Task.isCancelled,!app.isTerminated else { return false }
         let success = outcome.success
         if outcome.changed && !Task.isCancelled { changed?(target) }
         guard command == .raise else { return success }
-        guard forward(app) else { return false }
+        guard !Task.isCancelled,forward(app) else { return false }
         // Accessibility lists only windows of this desktop. Going to the app brings its desktop, and there the window can be found.
+        let retryDeadline = ProcessInfo.processInfo.systemUptime + 1.3
         for _ in 0..<12 where !success {
-            do { try await Task.sleep(for:.milliseconds(90)) } catch { return true }
-            let raised = await Task.detached(priority:.userInitiated) { () -> Bool in
-                let pairs = entries(target.pid)
-                guard let i = target.match(pairs.map(\.1),allowSingle:false) else { return false }
+            do { try await Task.sleep(for:.milliseconds(90)) } catch { return false }
+            guard !Task.isCancelled,!app.isTerminated,ProcessInfo.processInfo.systemUptime < retryDeadline else { break }
+            guard app.isActive else { continue }
+            let raised = await background { () -> Bool in
+                let pairs = entries(target.pid,deadline:retryDeadline)
+                guard !Task.isCancelled,ProcessInfo.processInfo.systemUptime < retryDeadline,
+                      let i = target.match(pairs.map(\.1),allowSingle:false),app.isActive,!Task.isCancelled else { return false }
                 return AXUIElementPerformAction(pairs[i].0,kAXRaiseAction as CFString) == .success
-            }.value
+            }
             if raised { break }
         }
         return true

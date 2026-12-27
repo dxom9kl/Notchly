@@ -25,10 +25,10 @@ enum ShelfActions {
         return total
     }
 
-    static func archive(_ urls: [URL], in directory: URL) async throws -> URL {
+    static func archive(_ urls: [URL], in directory: URL, aliases: [Int: String] = [:]) async throws -> URL {
         try Task.checkCancellation()
         let worker = Task.detached(priority: .userInitiated) {
-            try await ShelfArchive.create(urls, in: directory)
+            try await ShelfArchive.create(urls, in: directory, aliases: aliases)
         }
         return try await withTaskCancellationHandler {
             try await worker.value
@@ -37,7 +37,7 @@ enum ShelfActions {
 }
 
 private enum ShelfArchive {
-    static func create(_ urls: [URL], in directory: URL) async throws -> URL {
+    static func create(_ urls: [URL], in directory: URL, aliases: [Int: String]) async throws -> URL {
         guard let first = urls.first, directory.isFileURL, !directory.path.utf8.contains(0),
               urls.allSatisfy(\.isFileURL) else {
             throw CocoaError(.fileReadInvalidFileName)
@@ -49,11 +49,12 @@ private enum ShelfArchive {
         defer { cleanUp(work) }
         let contents = work.appendingPathComponent("Contents", isDirectory: true)
         try files.createDirectory(at: contents, withIntermediateDirectories: false)
-        for source in urls {
+        var next = [String: Int]()
+        for (index, source) in urls.enumerated() {
             try Task.checkCancellation()
-            let name = source.lastPathComponent
+            let name = aliases[index] ?? source.lastPathComponent
             guard !name.isEmpty, name != ".", name != "..", !name.contains("/"),
-                  !source.path.utf8.contains(0) else { throw CocoaError(.fileReadInvalidFileName) }
+                  !name.utf8.contains(0), !source.path.utf8.contains(0) else { throw CocoaError(.fileReadInvalidFileName) }
             let type = try files.attributesOfItem(atPath: source.path)[.type] as? FileAttributeType
             if type == .typeDirectory {
                 var relation: FileManager.URLRelationship = .other
@@ -62,10 +63,17 @@ private enum ShelfArchive {
             } else if type != .typeRegular && type != .typeSymbolicLink {
                 throw CocoaError(.fileReadUnsupportedScheme)
             }
-            // Clone on APFS where possible. -P preserves even top-level symlinks,
-            // which ditto would otherwise dereference when passed as a source.
-            let entry = try availableEntry(for: source, in: contents)
-            try await run("/bin/cp", ["-cRP", source.path, entry.path])
+            let entry = try availableEntry(name, in: contents, next: &next)
+            // Keep links intact, clone locally and check cancellation inside large trees.
+            do { try stage(source, at: entry) }
+            catch let error as POSIXError where error.code == .EACCES && type == .typeDirectory {
+                // Some systems apply read-only directory modes before copying children.
+                // Retry with cp's deferred mode restoration only for those trees.
+                cleanUp(entry)
+                var leftover = stat()
+                guard lstat(entry.path, &leftover) != 0, errno == ENOENT else { throw error }
+                try await run("/bin/cp", ["-cRP", source.path, entry.path])
+            }
         }
         let zip = work.appendingPathComponent("Result.zip", isDirectory: false)
         try await run("/usr/bin/ditto", ["-c", "-k", "--norsrc", contents.path, zip.path])
@@ -101,21 +109,41 @@ private enum ShelfArchive {
         }
     }
 
-    private static func availableEntry(for source: URL, in contents: URL) throws -> URL {
-        var name = source.lastPathComponent, number = 1
-        let stem = source.deletingPathExtension().lastPathComponent
-        let suffix = source.pathExtension.isEmpty ? "" : "." + source.pathExtension
+    private static func stage(_ source: URL, at target: URL) throws {
+        // Preserve links as links, clone on APFS and stop inside large
+        // directory trees or streamed copies when the task is cancelled.
+        guard let state = copyfile_state_alloc() else { throw POSIXError(.ENOMEM) }
+        defer { copyfile_state_free(state) }
+        let callback: copyfile_callback_t = { _, stage, _, _, _, _ in
+            stage == COPYFILE_ERR || Task.isCancelled ? COPYFILE_QUIT : COPYFILE_CONTINUE
+        }
+        let flags = COPYFILE_ALL | COPYFILE_CLONE | COPYFILE_NOFOLLOW | COPYFILE_RECURSIVE
+        guard copyfile_state_set(state, UInt32(COPYFILE_STATE_STATUS_CB),
+                                unsafeBitCast(callback, to: UnsafeRawPointer.self)) == 0,
+              copyfile(source.path, target.path, state, UInt32(flags)) == 0 else {
+            let code = errno
+            try Task.checkCancellation()
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
+    }
+
+    private static func availableEntry(_ original: String, in contents: URL, next: inout [String: Int]) throws -> URL {
+        let path = original as NSString
+        let stem = path.deletingPathExtension
+        let suffix = path.pathExtension.isEmpty ? "" : "." + path.pathExtension
+        var number = next[original] ?? 1
         while true {
             try Task.checkCancellation()
+            let name = number == 1 ? original : "\(stem) \(number)\(suffix)"
             let candidate = contents.appendingPathComponent(name, isDirectory: false)
             var info = stat()
             // Even a dangling link occupies its name. Never copy through one.
             if lstat(candidate.path, &info) != 0 {
                 guard errno == ENOENT else { throw CocoaError(.fileWriteInvalidFileName) }
+                next[original] = number + 1
                 return candidate
             }
             number += 1
-            name = "\(stem) \(number)\(suffix)"
         }
     }
 
