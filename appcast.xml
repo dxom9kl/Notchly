@@ -5,21 +5,21 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.7</title>
-            <pubDate>Sun, 27 Dec 2026 11:44:40 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.7</link>
-            <sparkle:version>33</sparkle:version>
-            <sparkle:shortVersionString>2.0.7</sparkle:shortVersionString>
+            <title>2.0.8</title>
+            <pubDate>Sun, 27 Dec 2026 15:42:51 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.8</link>
+            <sparkle:version>34</sparkle:version>
+            <sparkle:shortVersionString>2.0.8</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Return to a coding session.</strong> Hover over a Codex or Claude Code badge to see the project and the app that started it. Click to switch back. Choose a row when several sessions are active.</p>
-<p><strong>Compact cards.</strong> Agent previews follow the notch or Dock theme, including Liquid Glass on supported Macs. Choose <strong>Badge only</strong> before sharing your screen to hide questions, project names and launch apps.</p>
-<p><strong>Less background work.</strong> Window lookups and file transfers run in the background. The bubble loads visible previews first, Home skips per-app sampling and Studio reuses repeated frames.</p>
-<p>Large unpinned clipboard images may leave history sooner. Quit Notchly before changing Accessibility permission.</p>
+            <description><![CDATA[<p><strong>Awake.</strong> Right-click the Notchly menu bar icon to start a timer, stay awake until a task finishes or set automatic rules for builds, calls and downloads. Choose a battery cutoff and keep the lid open.</p>
+<p><strong>Quick controls.</strong> Choose from six menu bar icons, switch audio outputs and use Focus or Present. The chain button matches the notch, including Liquid Glass on supported Macs.</p>
+<p><strong>Desktop widgets.</strong> Right-click a Dock widget to pin a copy to the desktop. On macOS 27, set conditions for hidden menu bar icons to reappear.</p>
+<p>The hamster and charging card can appear during Focus and Present. Quit Notchly before changing its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.7/Notchly-2.0.7-macOS-universal.zip" length="33401051" type="application/octet-stream" sparkle:edSignature="NYl6YqvcVuXArYxCT0rb8A/lq0k++5vCnFAJPWOHI5YwtntyBI7BVGL0Fo0R5X2weH/aljq/XC7eTNKERESoCg=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.8/Notchly-2.0.8-macOS-universal.zip" length="33715596" type="application/octet-stream" sparkle:edSignature="C8NW8b9oxpdXcLmHN8m0AZQUjiwXWKjne2KWMzeZCQ5AELeUgteOqHp4AgRIFoS5frGjfkEJprjQxntzzonSBw=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: cf+TcGuxaoFfszzLRa5Z+qrAU0h5K2i4IJoFHwnSf0uOKFo2jLKyrzCwIr9TK3Dc8sMCxgXzMmM8ssUVrp6hDA==
-length: 2039
+edSignature: emLD34tHc3rKxAvau7NK9MoZ4S+k4IpSmchLCPzsm7p+GVZ+bSHrkEAG+1AwZIyaGK1Ho1o/1KQPmTYND4aoDQ==
+length: 1980
 -->
