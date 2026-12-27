@@ -37,17 +37,20 @@ final class WidgetMetrics: ObservableObject {
         self.gpu = gpu
     }
     @Published private(set) var gpu:Double?
-    private var task:Task<Void,Never>?
+    private var fastTask:Task<Void,Never>?
+    private var diskTask:Task<Void,Never>?
     private var visible = Set<DockWidget>()
     private var seconds = 0.0
 
     func use(_ widgets:Set<DockWidget>,pace:Double,volumes:Set<String> = [],all:Bool = false) {
         let needed = widgets.intersection([.network,.disk,.rings])
         guard live,needed != visible || pace != seconds || selected != volumes || all != details else { return }
+        let fastChanged = needed.subtracting([.disk]) != visible.subtracting([.disk]) || pace != seconds
+        let diskChanged = needed.contains(.disk) != visible.contains(.disk) || selected != volumes || all != details
         visible = needed;seconds = pace
         selected = volumes;details = all
-        if !needed.contains(.network) { network = nil }
-        if !needed.contains(.rings) { gpu = nil }
+        if !needed.contains(.network), network != nil { network = nil }
+        if !needed.contains(.rings), gpu != nil { gpu = nil }
         if !needed.contains(.disk) {
             observing = nil
             if !self.volumes.isEmpty { self.volumes = [] }
@@ -56,41 +59,55 @@ final class WidgetMetrics: ObservableObject {
             observing = Publishers.MergeMany([NSWorkspace.didMountNotification,NSWorkspace.didUnmountNotification,
                 NSWorkspace.didRenameVolumeNotification].map { center.publisher(for:$0) })
                 .debounce(for:.milliseconds(240),scheduler:DispatchQueue.main)
-                .sink { [weak self] _ in self?.restart() }
+                .sink { [weak self] _ in self?.restartDisks() }
         }
-        restart()
+        if diskChanged { restartDisks() }
+        if fastChanged { restartFast() }
     }
-    private func restart() {
-        task?.cancel()
-        task = nil
-        let needed = visible,ids = selected,all = details,pace = seconds
-        if network != nil { network = nil }
-        guard !needed.isEmpty else { return }
-        let fast = !needed.isDisjoint(with:[.network,.rings])
-        task = Task { [weak self] in
-            var previous = [String:InterfaceBytes](),then = 0.0,coarse = -60.0
+
+    // A slow volume or a mount notification must not interrupt traffic deltas.
+    private func restartDisks() {
+        diskTask?.cancel()
+        diskTask = nil
+        guard visible.contains(.disk) else { return }
+        let ids = selected, all = details
+        diskTask = Task { [weak self] in
             while !Task.isCancelled {
-                let refreshDisks = needed.contains(.disk) && ProcessInfo.processInfo.systemUptime-coarse >= 29.5
-                let values = await Task.detached(priority:.utility) {
-                    let bytes = needed.contains(.network) ? InterfaceBytes.read():[:]
-                    let now = ProcessInfo.processInfo.systemUptime
-                    let graphics = needed.contains(.rings) ? DockStorage.gpu():nil
-                    let disk = refreshDisks ? MeterVolume.read(selected:ids,all:all):[]
-                    return (bytes,disk,graphics,now)
+                let disks = await Task.detached(priority:.utility) {
+                    MeterVolume.read(selected:ids,all:all)
                 }.value
                 guard self != nil,!Task.isCancelled else { return }
-                let now = values.3
-                if refreshDisks {
-                    coarse = now
-                    if self?.volumes != values.1 { self?.volumes = values.1 }
-                }
-                if self?.gpu != values.2 { self?.gpu = values.2 }
-                let next = InterfaceBytes.rate(from:previous,to:values.0,seconds:now-then)
-                if self?.network != next { self?.network = next }
-                previous = values.0;then = now
-                do { try await Task.sleep(for:.seconds(fast ? max(1,pace):30),tolerance:.milliseconds(300)) } catch { return }
+                if self?.volumes != disks { self?.volumes = disks }
+                do { try await Task.sleep(for:.seconds(30),tolerance:.milliseconds(300)) } catch { return }
             }
         }
     }
-    deinit { task?.cancel() }
+
+    private func restartFast() {
+        fastTask?.cancel()
+        fastTask = nil
+        let traffic = visible.contains(.network), graphics = visible.contains(.rings), pace = max(1,seconds)
+        guard traffic || graphics else { return }
+        fastTask = Task { [weak self] in
+            var previous = [String:InterfaceBytes](), then = 0.0
+            while !Task.isCancelled {
+                let (bytes,now,load) = await Task.detached(priority:.utility) {
+                    let bytes = traffic ? InterfaceBytes.read():[:]
+                    let now = ProcessInfo.processInfo.systemUptime
+                    return (bytes,now,graphics ? DockStorage.gpu():nil)
+                }.value
+                guard self != nil,!Task.isCancelled else { return }
+                if self?.gpu != load { self?.gpu = load }
+                if traffic {
+                    if then > 0 {
+                        let next = InterfaceBytes.rate(from:previous,to:bytes,seconds:now-then)
+                        if self?.network != next { self?.network = next }
+                    }
+                    previous = bytes; then = now
+                }
+                do { try await Task.sleep(for:.seconds(pace),tolerance:.milliseconds(300)) } catch { return }
+            }
+        }
+    }
+    deinit { fastTask?.cancel(); diskTask?.cancel() }
 }

@@ -122,8 +122,8 @@ private struct ActivityLine: Decodable {
     }
 }
 
-/// Display state only. Session names, commands and project paths never go
-/// into the list. We accept a thread URL only for a rollout with a UUID.
+/// Display state never includes a transcript path or command. Only a validated
+/// Codex thread UUID can become a link.
 struct AgentLiveSession:Identifiable,Equatable {
     enum State:Equatable { case running,question,permission }
     let id:Int
@@ -132,6 +132,13 @@ struct AgentLiveSession:Identifiable,Equatable {
     var parent:Int?
     var updated:Date
     var state:State
+    var origin:AgentOrigin?
+    var claudeID:UUID?
+    func matches(_ question:AgentQuestion) -> Bool {
+        guard agent == question.agent, !question.session.isEmpty else { return false }
+        let id = agent == .codex ? thread : claudeID
+        return id != nil && id == UUID(uuidString:String(question.session.suffix(36)))
+    }
     var threadURL:URL? {
         guard agent == .codex,let thread else { return nil }
         return URL(string:"codex://threads/" + thread.uuidString.lowercased())
@@ -163,12 +170,19 @@ struct AgentActivityScan {
     }
     private var parentByFile:[URL:UUID] = [:]
     private var list:[SessionKey:AgentLiveSession] = [:]
+    private struct OriginInput: Equatable {
+        let file: URL?
+        let owner: pid_t?
+        let project: String?
+    }
+    private var originInputs: [SessionKey:OriginInput] = [:]
     private var sequence = 0
     private var lastCompletion:[SessionKey:Date] = [:]
     private var suppressed:[SessionKey:(date:Date,file:URL)] = [:]
-    private var wantsDetails:Bool
+    private let wantsDetails:Bool
+    private let origins:Bool
     private mutating func listSession(_ item:SessionKey,stamp:Date,updating result:inout Update,
-                                      parent:Int? = nil) {
+                                      parent:Int? = nil, file:URL? = nil, owner:pid_t? = nil, project:String? = nil) {
         if list[item] == nil {
             sequence += 1
             list[item] = AgentLiveSession(id:sequence,agent:item.agent,thread:item.thread,
@@ -176,6 +190,18 @@ struct AgentActivityScan {
         }
         guard var row = list[item] else { return }
         row.parent = parent
+        if origins {
+            if item.agent == .claude { row.claudeID = UUID(uuidString:item.token) }
+            if let parent {
+                row.origin = result.sessions.first { $0.id == parent }?.origin
+            } else {
+                let input = OriginInput(file:file, owner:owner, project:project)
+                if originInputs[item] != input {
+                    row.origin = AgentOrigin.read(file, agent:item.agent, project:project, owner:owner)
+                    originInputs[item] = input
+                }
+            }
+        }
         // Limit redraws to at most one every ten seconds for a busy stream.
         if abs(stamp.timeIntervalSince(row.updated)) >= 10 { row.updated = stamp }
         row.state = .running
@@ -193,6 +219,7 @@ struct AgentActivityScan {
     }
     private struct Probe: Decodable {
         let sessionId, status: String
+        var cwd: String?
     }
     private let codexRoot, claudeRoot, statusRoot: URL
     private let questions, preview: Bool
@@ -217,8 +244,9 @@ struct AgentActivityScan {
     }
     private var stamps: [URL: Stamp] = [:]
 
-    init(home: URL, codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true, details:Bool = false) {
+    init(home: URL, codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true, details:Bool = false, origins:Bool = false) {
         self.wantsDetails = details
+        self.origins = origins
         self.questions = questions
         self.preview = preview
         // Both the file enumerator and FSEvents return physical paths, even for
@@ -251,6 +279,10 @@ struct AgentActivityScan {
         }
         return files.sorted { $0.time > $1.time }.prefix(128).map(\.file)
     }
+
+    /// The explicit refresh button also retries hosts which were unavailable
+    /// while the tool was opening or replacing its transcript.
+    mutating func refreshOrigins() { originInputs.removeAll() }
 
     /// An occasional metadata check recovers lost notifications, even if an
     /// app or a session directory first appeared while the Mac was asleep.
@@ -308,7 +340,7 @@ struct AgentActivityScan {
             owners.removeAll()
             closed.removeAll()
             helpers.removeAll()
-            list.removeAll(); parentByFile.removeAll(); lastCompletion.removeAll(); suppressed.removeAll()
+            originInputs.removeAll(); list.removeAll(); parentByFile.removeAll(); lastCompletion.removeAll(); suppressed.removeAll()
         }
         closed = closed.filter { $0.value > cutoff }
         helpers = helpers.filter { stamps[$0.key] != nil || files?.contains($0.key) == true }
@@ -335,7 +367,8 @@ struct AgentActivityScan {
             if root == statusRoot {
                 guard let pid = Int32(Self.session(file)), pid > 0,
                       let size = info.fileSize, size <= 64 << 10, let data = try? Data(contentsOf: file),
-                      let probe = try? JSONDecoder().decode(Probe.self, from: data) else { statuses[file] = nil; continue }
+                      var probe = try? JSONDecoder().decode(Probe.self, from: data) else { statuses[file] = nil; continue }
+                probe.cwd = origins ? AgentOrigin.projectName(probe.cwd) : nil
                 // A crash or a closed terminal leaves the file behind.
                 guard getpgid(pid) >= 0 else { close(file, probe.sessionId, at: now); continue }
                 owners[file] = probe.sessionId
@@ -438,16 +471,20 @@ struct AgentActivityScan {
             }
         }
         result.claude = claude.count
-        if wantsDetails {
+        if wantsDetails || origins {
             var active = Set<SessionKey>()
             for (key,entry) in open.sorted(by:{ $0.key.token < $1.key.token }) where key.agent == .codex {
                 active.insert(key)
-                listSession(key,stamp:entry.1.time,updating:&result)
+                listSession(key,stamp:entry.1.time,updating:&result,file:entry.0)
             }
             for label in claude.sorted() {
                 let key = SessionKey(.claude,label)
                 active.insert(key)
-                listSession(key,stamp:timesByClaude[label] ?? now,updating:&result)
+                let status = owners.first { $0.value == label }?.key
+                let pid = status.flatMap { Int32(Self.session($0)) }
+                let project = status.flatMap { statuses[$0]?.probe.cwd }
+                listSession(key,stamp:timesByClaude[label] ?? now,updating:&result,
+                            file:open[key]?.0,owner:pid,project:project)
             }
             for (file,parent) in parentByFile.sorted(by:{ $0.key.path < $1.key.path }) {
                 let parentKey = SessionKey(.codex,parent.uuidString)
@@ -458,6 +495,7 @@ struct AgentActivityScan {
                 listSession(key,stamp:child.time,updating:&result,parent:root.id)
             }
             list = list.filter { active.contains($0.key) }
+            originInputs = originInputs.filter { active.contains($0.key) }
             result.sessions.sort { $0.id < $1.id }
         }
         let times = all.values.map(\.time) + statuses.values.map(\.time) + parentByFile.keys.compactMap { running[$0]?.time }
@@ -495,8 +533,9 @@ private final class AgentSessionWatcher {
                 let names = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
                 var changed: [URL] = []
                 for i in 0..<count {
-                    if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged) != 0 {
-                        watcher.reconcile(discover: true)
+                    if flags[i] & UInt32(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagRootChanged |
+                                         kFSEventStreamEventFlagUserDropped | kFSEventStreamEventFlagKernelDropped) != 0 {
+                        watcher.reconcile(discover: true, force: true)
                         return
                     }
                     if flags[i] & UInt32(kFSEventStreamEventFlagItemIsDir) != 0,
@@ -541,8 +580,9 @@ private final class AgentSessionWatcher {
     private func reconcile(discover: Bool, force: Bool = false) {
         if discover {
             nextDiscovery = Date() + 45
-            AgentFileIndex.shared.invalidate(scan.transcripts)
+            if force || stream == nil { AgentFileIndex.shared.invalidate(scan.transcripts) }
         }
+        if force { scan.refreshOrigins() }
         refresh(scan.rescanPaths(discover: discover, force: force))
     }
 
@@ -578,7 +618,7 @@ final class AgentActivityMonitor: ObservableObject {
     var onFinished: ((Agent) -> Void)?
     var onQuestion: (() -> Void)?
     private var watcher: AgentSessionWatcher?
-    private var enabled = (false, false, false, false, false)
+    private var enabled = (false, false, false, false, false, false)
     private let home: URL
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) { self.home = home }
@@ -589,20 +629,21 @@ final class AgentActivityMonitor: ObservableObject {
         watcher.rescan(completion: completion)
     }
 
-    func configure(codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true,details:Bool = false) {
-        guard enabled != (codex, claude, questions, preview, details) else { return }
-        enabled = (codex, claude, questions, preview, details)
+    func configure(codex: Bool, claude: Bool, questions: Bool = true, preview: Bool = true,details:Bool = false, origins:Bool = false) {
+        let previousOrigins = enabled.5
+        guard enabled != (codex, claude, questions, preview, details, origins) else { return }
+        enabled = (codex, claude, questions, preview, details, origins)
         watcher?.stop()
         watcher = nil
         var retained = snapshot
         if !codex { retained.codex = 0 }
         if !claude { retained.claude = 0 }
         retained.questions.removeAll { !questions || !preview || ($0.agent == .codex ? !codex : !claude) }
-        retained.sessions.removeAll { !details || ($0.agent == .codex ? !codex:!claude) }
+        retained.sessions.removeAll { previousOrigins != origins || !(details || origins) || ($0.agent == .codex ? !codex:!claude) }
         if !snapshot.matches(retained) { snapshot = retained }
         guard codex || claude else { return }
         let next = AgentSessionWatcher(scan: AgentActivityScan(home: home, codex: codex, claude: claude,
-                                                               questions: questions, preview: preview, details:details))
+                                                               questions: questions, preview: preview, details:details, origins:origins))
         watcher = next
         next.publish = { [weak self, weak next] update in
             DispatchQueue.main.async { [weak self, weak next] in

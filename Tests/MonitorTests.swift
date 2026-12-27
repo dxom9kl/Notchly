@@ -154,6 +154,12 @@ struct MonitorTests {
         wait(0.1)
         precondition(looks.all.isEmpty && monitor.load == nil)
 
+        let home = SystemMonitor(measure: { _ in SystemLoad() })
+        home.homeVisible = true
+        precondition(home.active == .init(period:1.5,includeApps:false))
+        home.homeVisible = false
+        precondition(home.active == nil)
+
         // The page also shows the busiest app. The history has room for the last looks only.
         monitor.onPage = true
         precondition(wait { looks.all.count > SystemMonitor.samples + 3 && monitor.load?.processor == Double(looks.all.count) })

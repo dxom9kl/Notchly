@@ -105,6 +105,8 @@ final class WindowSwitcher {
     private let panel = DockPanel(input:true,raised:true)
     private var current: WindowSelection?
     private var samples: WindowSelection?
+    private var previewRead:Task<Void,Never>?
+    private var activation:Task<Void,Never>?
     private var tokens = [Any]()
     private var pending:WindowStart?
     private var reading:Task<Void,Never>?
@@ -181,8 +183,8 @@ final class WindowSwitcher {
             }
         }
     }
-    private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil,snapshot:[DesktopWindow]? = nil) -> WindowSelection {
-        let rows = snapshot ?? WindowSystem.read(apps), rect = WindowSystem.display(screen)
+    private func items(_ apps:[NSRunningApplication],screen:NSScreen,filter:pid_t? = nil,snapshot rows:[DesktopWindow]) -> WindowSelection {
+        let rect = WindowSystem.display(screen)
         // Quick taps never draw icons. Resolve only the apps used by the view.
         let owners = Dictionary(apps.map { ($0.processIdentifier,$0) },uniquingKeysWith:{ first,_ in first })
         let selection = WindowSelection(prefs.filter.apply(rows,screen:rect,pid:filter),preferences:prefs,icons:[:])
@@ -197,7 +199,29 @@ final class WindowSwitcher {
         return selection
     }
     func preview(_ app:NSRunningApplication,at index:Int,bar:DockBarState,automatic:Bool,snapshot:[DesktopWindow]? = nil) {
-        guard let dock,current == nil,pending == nil,let s = NSScreen.screens.first(where:{ $0.dockKey == bar.layout.screen }) else { return }
+        guard let dock,current == nil,pending == nil,!dock.capturing,!dock.resting,!app.isTerminated,
+              bar.shown,bar.layout.slots.indices.contains(index),
+              let s = NSScreen.screens.first(where:{ $0.dockKey == bar.layout.screen }) else { return }
+        // A hover already supplied its snapshot. A menu click needs a fresh
+        // one, but must not wait for WindowServer on the AppKit thread.
+        if automatic,previewRead != nil { return }
+        if !automatic { cancelActivation() }
+        guard let snapshot else {
+            cancelPreviewRead()
+            let screen = bar.layout.screen, id = bar.layout.slots[index].id
+            let fetch = Task.detached(priority:.userInitiated) { WindowSystem.read([app]) }
+            previewRead = Task { [weak self,weak bar] in
+                let rows = await withTaskCancellationHandler { await fetch.value } onCancel:{ fetch.cancel() }
+                guard !Task.isCancelled,let self else { return }
+                self.previewRead = nil
+                guard let bar,self.dock?.bars[screen] === bar,bar.layout.slots.indices.contains(index),
+                      bar.layout.slots[index].id == id else { return }
+                let slot = bar.layout.slots[index]
+                guard slot.app == app || (slot.role == .more && bar.layout.overflow.contains { $0.app == app }) else { return }
+                self.preview(app,at:index,bar:bar,automatic:automatic,snapshot:rows)
+            }
+            return
+        }
         let state = items([app],screen:s,filter:app.processIdentifier,snapshot:snapshot)
         if automatic && state.nav.windows.allSatisfy({ $0.number == nil }) { state.clear(); return }
         state.dismiss = { [weak dock] in dock?.popup.hide() }
@@ -215,7 +239,8 @@ final class WindowSwitcher {
         }
         samples = state
     }
-    func clearPreview() { samples?.clear(); samples = nil }
+    func cancelPreviewRead() { previewRead?.cancel(); previewRead = nil }
+    func clearPreview() { cancelPreviewRead(); samples?.clear(); samples = nil }
 
     func toggle() {
         if current != nil || pending != nil { end() }
@@ -232,6 +257,8 @@ final class WindowSwitcher {
 
     private func begin(direction:Int,same:Bool,modifier:NSEvent.ModifierFlags?) {
         guard let dock,!dock.capturing,!dock.resting else { return }
+        cancelActivation()
+        cancelPreviewRead()
         let started = ProcessInfo.processInfo.systemUptime
         dock.popup.hide(immediate:true)
         let apps = store.options.enabled && !store.running.isEmpty ? store.mostRecent:NSWorkspace.shared.runningApplications.filter {
@@ -391,14 +418,23 @@ final class WindowSwitcher {
         }
         return (CGRect(x:screen.visibleFrame.midX-20,y:store.area(screen).minY,width:40,height:44),.bottom)
     }
+    private func cancelActivation() {
+        activation?.cancel()
+        activation = nil
+    }
     private func activate(_ w:DesktopWindow,image:NSImage?) {
+        cancelActivation()
         let started = ProcessInfo.processInfo.systemUptime, token = flightEpoch
-        Task { [weak self] in
-            let ok = await WindowSystem.perform(.raise,w) { target in
+        let allowAX = !accessPaused
+        activation = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let ok = await WindowSystem.perform(.raise,w,allowAX:allowAX) { target in
                 guard let self, self.flightEpoch == token, target.minimized, let image,
                       ProcessInfo.processInfo.systemUptime-started < 0.7 else { return }
                 self.animateMinimize(target,image:image)
             }
+            guard !Task.isCancelled else { return }
+            self?.activation = nil
             if !ok {
                 self?.store.notify(tr("Не вдалося підняти це вікно. Перевір Універсальний доступ.","Couldn't raise that window. Check Accessibility."))
             }
@@ -407,14 +443,17 @@ final class WindowSwitcher {
     private func commit() { end(activate:current?.nav.selection) }
 
     func settingsChanged() {
+        cancelActivation()
         if samples != nil { dock?.popup.hide(immediate:true); clearPreview() }
         end(immediate:true)
     }
     func stop() {
+        cancelActivation()
         end(immediate:true); clearPreview(); refreshTask?.cancel()
         clearFlight()
     }
     func end(activate window: DesktopWindow? = nil,immediate:Bool = false) {
+        cancelPreviewRead()
         reading?.cancel();reading = nil;pending = nil
         if immediate { clearFlight() }
         tokens.forEach(NSEvent.removeMonitor); tokens.removeAll()

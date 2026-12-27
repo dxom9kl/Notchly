@@ -75,6 +75,8 @@ struct StudioScrollTests {
             let result = article.append(frame(offset:i*53,text:true))
             precondition(result == .added(53),"article \(result)")
         }
+        let thumb = bytes(article.image(maxSide:100)!)
+        precondition(thumb == bytes(article.image(maxSide:100)!))
         precondition(bytes(article.image()!) == bytes(frame(offset:0,h:565,text:true)))
         let cap = StudioScrollBook(first,maximum:310)!
         precondition(cap.append(frame(offset:29)) == .full)

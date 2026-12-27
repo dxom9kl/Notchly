@@ -150,7 +150,7 @@ struct OptionsTests {
         options.behavior.haptics = false
         options.bubble = .init(enabled: true, shake: .strong, keeps: true)
         options.agents = .init(cards: false, hidden: ["kimi"], codexActivity: true, claudeActivity: true,
-                               showCompletion: false, questions: .badge, sessionDetails:true, claudeFirst:true,
+                               showCompletion: false, questions: .badge, sessionDetails:true, showProjects:false, claudeFirst:true,
                                questionSound:true,completionSound:true,seconds:5)
         options.save(changesFrom: old, to: defaults)
         precondition(defaults.bool(forKey: "hover"))
@@ -237,6 +237,18 @@ struct OptionsTests {
         precondition(fresh.popups.illustrations && fresh.compact.volume && fresh.media.otherApps && fresh.media.allApps && !fresh.media.filtersSites)
         precondition(!fresh.agents.watchesActivity && !fresh.menuBar.hidesIcons)
         precondition(fresh.tabs.visible == SectionID.allCases && fresh.tabs.valid)
+        precondition(fresh.agents.showProjects && fresh.agents.showsOrigins)
+        precondition(!PanelOptions.Agents(questions: .badge).showsOrigins)
+        precondition(!PanelOptions.Agents(showProjects: false).showsOrigins)
+        for mode in ["off", "badge", "preview"] {
+            let old = Data(#"{"cards":true,"questions":"\#(mode)"}"#.utf8)
+            let migrated = try! JSONDecoder().decode(PanelOptions.Agents.self, from: old)
+            precondition(migrated.showProjects == (mode == "preview"))
+            precondition(migrated.showsOrigins == (mode == "preview"))
+        }
+        let explicit = Data(#"{"cards":true,"questions":"off","showProjects":true}"#.utf8)
+        let optedIn = try! JSONDecoder().decode(PanelOptions.Agents.self, from: explicit)
+        precondition(optedIn.showsOrigins)
         precondition(!fresh.agents.sessionDetails && !fresh.agents.claudeFirst && !fresh.agents.questionSound && !fresh.agents.completionSound)
         precondition(fresh.agents.duration == 3 && PanelOptions.Agents(seconds:-90).duration == 3)
         precondition(fresh.agents.questions == .preview && fresh.compact.liveHamster)

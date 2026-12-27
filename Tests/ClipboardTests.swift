@@ -249,6 +249,13 @@ struct ClipboardTests {
             clipboard.look()
         }
         precondition(clipboard.clips.filter { $0.picture != nil }.count == Clipboard.pictureLimit)
+        let newest = clipboard.clips.first { $0.picture != nil }!
+        var sample = clipboard.clips
+        Clipboard.trimImages(&sample, budget: newest.picture!.count)
+        precondition(sample.filter { $0.picture != nil }.map(\.id) == [newest.id])
+        precondition(sample.filter { $0.picture == nil } == clipboard.clips.filter { $0.picture == nil })
+        clipboard.releaseImages(critical: false)
+        precondition(clipboard.clips.filter { $0.picture != nil }.count == Clipboard.pictureLimit)
         for number in 1...50 { copy("text \(number)") }
         precondition(clipboard.clips.count == Clipboard.limit + 1 && clipboard.clips[1].text == "text 50")
         clipboard.clear()

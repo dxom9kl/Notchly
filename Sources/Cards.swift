@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 enum NotchCard: Equatable {
     case airpods(AirPods.Pair), power(PowerState), download(Downloads.File), agent(AgentReminder.News), shot(ShotNews)
     case volume(VolumeLevel), brightness(LightSource, Int), media(MediaCommand), input(String)
-    case question([AgentQuestion])
+    case question([AgentQuestion]), sessions(Agent, multiple: Bool)
 
     typealias Kind = PanelOptions.Popups.Kind
     var kind: Kind {
@@ -16,7 +16,7 @@ enum NotchCard: Equatable {
         case .download: .download
         case .agent: .agent
         case .shot: .shot
-        case .question: .question
+        case .question, .sessions: .question
         case .volume: .volume
         case .brightness(let source, _): source == .display ? .display : .keyboard
         case .media: .media
@@ -30,18 +30,30 @@ enum NotchCard: Equatable {
         }
     }
 
+    func usesPanelSurface(_ options: PanelOptions.Popups) -> Bool {
+        kind == .question || (!isIndicator && options.illustrations)
+    }
+
+    // Carry the layout in the value so both windows size their hit areas
+    // before the content is shown, even as live sessions come and go.
+    static func projectPreview(_ agent: Agent, in sessions: [AgentLiveSession]) -> Self? {
+        let count = sessions.lazy.filter { $0.isProject(for: agent) }.prefix(2).count
+        return count == 0 ? nil : .sessions(agent, multiple: count > 1)
+    }
+
     var seconds: Double {
         switch self {
         case .airpods: 4.5
         case .power: 5.6
         case .download: 5
-        case .agent, .question: 6
+        case .agent, .question, .sessions: 6
         case .shot: 4.4
         case .volume, .brightness, .media, .input: 1.6
         }
     }
 
     func size(_ options: PanelOptions.Popups) -> CGSize {
+        if case .sessions(_, let multiple) = self { return AgentSessionCard.size(multiple: multiple) }
         if case .question = self { return AgentQuestionCard.size }
         if !isIndicator && options.illustrations { return ChargeCard.size }
         return CGSize(width: isIndicator ? 296 : 368, height: isIndicator ? 55 : 66)
@@ -57,6 +69,8 @@ struct NotchCardView: View {
     var body: some View {
         if case .question(let questions) = card {
             AgentQuestionCard(questions: questions, still: still, liveHamster: liveHamster)
+        } else if case .sessions(let agent, let multiple) = card {
+            AgentSessionCard(agent: agent, multiple: multiple, still: still)
         } else if !card.isIndicator && options.illustrations {
             switch card {
             case .airpods(let pair):

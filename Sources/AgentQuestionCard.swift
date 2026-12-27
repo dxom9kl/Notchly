@@ -21,6 +21,7 @@ struct AgentQuestionCard: View {
     let questions: [AgentQuestion]
     let still: Bool
     var liveHamster = true
+    @ObservedObject private var monitor = AgentActivityMonitor.shared
     @State private var selected: String?
     @State private var failed = false
     @State private var opening = false
@@ -45,6 +46,11 @@ struct AgentQuestionCard: View {
                     HStack(spacing: 5) {
                         Text(verbatim: question.agent == .codex ? "Codex" : "Claude Code")
                             .font(.system(size: 13, weight: .semibold, design: .rounded)).foregroundStyle(accentInk)
+                        if let row = monitor.snapshot.sessions.first(where: { $0.matches(question) }), row.origin != nil {
+                            Text(verbatim: row.projectLabel + " · " + row.launchName)
+                                .font(.system(size: 12, weight: .medium)).foregroundStyle(PopupInk().opacity(0.78))
+                                .truncationMode(.middle)
+                        }
                         if question.isExample {
                             Text(tr("Приклад", "Preview"))
                                 .font(.system(size: 11.5, weight: .medium)).foregroundStyle(PopupInk().opacity(0.6))
@@ -111,25 +117,15 @@ struct AgentQuestionCard: View {
     @MainActor
     private func open(_ question: AgentQuestion) {
         guard !question.isExample else { return }
-        let workspace = NSWorkspace.shared
-        let bundle = question.agent == .codex ? "com.openai.codex" : "com.anthropic.claudefordesktop"
-        guard let url = workspace.urlForApplication(withBundleIdentifier: bundle) else {
-            failed = true
-            return
-        }
+        let row = monitor.snapshot.sessions.first { $0.matches(question) }
         opening = true
         Task { @MainActor in
             defer { opening = false }
-            do {
-                if let link = question.threadURL {
-                    _ = try await workspace.open([link], withApplicationAt: url, configuration: .init())
-                } else {
-                    _ = try await workspace.openApplication(at: url, configuration: .init())
-                }
-                NotificationCenter.default.post(name: .init("NotchlyClose"), object: nil)
-            } catch {
-                failed = true
-            }
+            let ok: Bool
+            if let row { ok = await AgentNavigator.open(row) }
+            else { ok = await AgentNavigator.openDefault(question.agent, link: question.threadURL) }
+            if ok { AgentNavigator.dismiss() }
+            else { failed = true }
         }
     }
 }

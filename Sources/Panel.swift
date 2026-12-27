@@ -29,6 +29,10 @@ final class EdgePanel: GlassPanel {
                 owner.didInteract()
             }
         }
+        if event.type == .mouseMoved, let owner, !owner.hub.open, owner.hub.card?.kind == .question,
+           event.locationInWindow.y >= frame.height - owner.hub.cameraHeight {
+            owner.switchHoveredAgent(event.locationInWindow.x - frame.width / 2)
+        }
         if event.type == .keyDown && event.keyCode == 53 { owner?.collapse(); return }
         if event.type == .keyDown, owner?.typed(event) == true { return }
         if event.type == .scrollWheel, owner?.scrolled(event) == true { return }
@@ -96,9 +100,12 @@ final class DropSurface: NSView {
         guard let urls = sender.draggingPasteboard.readObjects(forClasses:[NSURL.self],
             options: [.urlReadingFileURLsOnly:true]) as? [URL], !urls.isEmpty else { return false }
         guard let owner else { return false }
-        let complete = owner.drop(urls) == Set(urls)
-        if !complete, sender.draggingSource is FileGripView { owner.bubble.tools.shelfFailed() }
-        return complete
+        if let source = sender.draggingSource as? FileGripView {
+            source.sendToShelf(urls, owner: owner)
+        } else {
+            owner.drop(urls) { _ in }
+        }
+        return true
     }
 }
 
@@ -118,6 +125,8 @@ final class IslandController: NSObject {
     private let guide = AccessibilityGuide()
     private var observations = Set<AnyCancellable>()
     private var tracking: Timer?
+    private var coverage: (window:Int, time:TimeInterval, frames:[CGRect])?
+    private var prefetch: Task<Void,Never>?
     private var resize: DispatchWorkItem?
     private var pendingShrink: DispatchWorkItem?
     private var settling: DispatchWorkItem?
@@ -198,6 +207,11 @@ final class IslandController: NSObject {
         nc.addObserver(self,selector:#selector(menuBegan),name:NSMenu.didBeginTrackingNotification,object:nil)
         nc.addObserver(self,selector:#selector(menuEnded),name:NSMenu.didEndTrackingNotification,object:nil)
         let workspace = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            workspace.addObserver(self, selector: #selector(invalidateCoverage), name: name, object: nil)
+        }
+        hub.$pinned.removeDuplicates().dropFirst().receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.updateTracking() }.store(in: &observations)
         for event in [NSWorkspace.didWakeNotification,NSWorkspace.screensDidWakeNotification,NSWorkspace.sessionDidBecomeActiveNotification] {
             workspace.addObserver(self, selector: #selector(wake), name: event, object: nil)
         }
@@ -305,7 +319,10 @@ final class IslandController: NSObject {
         hub.tray.$allowed.removeDuplicates().sink { [weak input] trusted in
             input?.send(.trusted(trusted))
         }.store(in:&observations)
-        bubble.toShelf = { [weak self] in self?.drop($0) ?? [] }
+        bubble.toShelf = { [weak self] urls, done in
+            guard let self else { return done([]) }
+            self.drop(urls, completion: done)
+        }
         bubble.theme = { [weak self] in self?.hub.dock.popupTheme(on: $0.dockKey) ?? .glass }
         bubble.surfaces = { [weak self] screen in
             guard let self else { return (nil, nil) }
@@ -315,7 +332,7 @@ final class IslandController: NSObject {
         bubble.animated = { [weak self] in self?.reduceMotion == false }
         startSources()
         bubble.restore()
-        hub.apps.prepare(hub.options.home.apps)
+        hub.apps.prepareHome(hub.options.home.apps)
         hub.dock.openPage = { [weak self] page in self?.expand(page) }
         bottom.hold = { [weak self] in self?.dock.holdIndicators($0) }
         bottom.occupied = { [weak self] in self?.dock.indicatorsMoved($0) }
@@ -342,7 +359,7 @@ final class IslandController: NSObject {
         hub.relay.configure(options)
         AgentActivityMonitor.shared.configure(codex: options.codexActivity, claude: options.claudeActivity,
                                               questions: options.questions != .off, preview: options.questions == .preview,
-                                              details:options.sessionDetails)
+                                              details:options.sessionDetails, origins:options.showsOrigins)
         changeActivity {
             if !options.codexActivity || !options.showCompletion { $0.codex.finished = false }
             if !options.claudeActivity || !options.showCompletion { $0.claude.finished = false }
@@ -408,6 +425,16 @@ final class IslandController: NSObject {
             $0.protect(enabled:hub.options.agents.questions != .off,preview:hub.canPreviewQuestions)
             if demonstration != nil && !$0.claude.asking { $0.claude.questions = [.example] }
         }
+        if case .sessions(let agent, _) = hub.card {
+            if let next = NotchCard.projectPreview(agent, in: update.sessions) {
+                if next != hub.card {
+                    if !hub.open { makeRoom(hub.size(of: next)) }
+                    hub.card = next
+                    if hub.open { fit(hub.largeSize) } else { settleCard() }
+                }
+            } else { hideCard() }
+        }
+        bottom.updateSessions(update.sessions)
         // Never leave an answered question (or a disabled preview) on the screen.
         guard case .question(let shown) = hub.card, !shown.isEmpty else { return }
         let current = hub.liveActivity.pending(shown,showText:hub.canPreviewQuestions)
@@ -415,9 +442,24 @@ final class IslandController: NSObject {
         else if shown != current { hub.card = .question(current) }
     }
 
-    private func orderedQuestions(_ preferred: Agent) -> [AgentQuestion] {
-        let activity = hub.liveActivity
-        return preferred == .claude ? activity.claude.questions + activity.codex.questions : activity.questions
+    // Crossing the camera does not send a new mouseEntered event.
+    func switchHoveredAgent(_ offset: CGFloat) {
+        guard hub.options.behavior.hover, hub.activity.both,
+              abs(offset) <= hub.cameraWidth / 2 + hub.activity.side, pointsToAgent(offset),
+              let next = hub.activity.provider(left: offset < 0) else { return }
+        switch hub.card {
+        case .sessions(let current, _) where current != next:
+            _ = interactWithAgent(offset, hover: true)
+        case .question(let asked) where asked.first?.agent != next:
+            _ = interactWithAgent(offset, hover: true)
+        default: break
+        }
+    }
+
+    private func interactWithAgent(_ offset: CGFloat, hover: Bool) -> Bool {
+        AgentNavigator.interact(hub.activity, left: offset < 0, hover: hover, options: hub.options.agents) {
+            show($0, untilExit: true)
+        }
     }
 
     private func changeActivity(_ edit: (inout AgentActivity) -> Void) {
@@ -474,6 +516,7 @@ final class IslandController: NSObject {
     }
 
     @objc func screenChanged() {
+        invalidateCoverage()
         // The frozen picture doesn't fit any more, unless the displays only slept.
         let frames = NSScreen.screens.map(\.frame)
         if frames != knownFrames { knownFrames = frames; session?.act(.cancel) }
@@ -632,6 +675,7 @@ final class IslandController: NSObject {
         if containsMouse() { before = areas(hub.size) }
         let left = before.contains { $0.contains(mouse) } && !areas(size).contains { $0.contains(mouse) }
         if !left { before = [] }
+        updateTracking()
         let now = CGSize(width: panel.frame.width - 2 * room, height: panel.frame.height - room - hub.menuSize.height - hub.extraHeight)
         let both = CGSize(width: max(now.width, size.width), height: max(now.height, size.height))
         fit(reduceMotion && !left ? size : both)
@@ -656,6 +700,7 @@ final class IslandController: NSObject {
     func hoverBegan() {
         questionExit?.cancel()
         guard canHover else { return }
+        prefetchCoverage()
         hover.begin(delay: hub.options.behavior.openMS / 1000, eligible: { [weak self] in
             guard let self, canHover, panel.isVisible, containsMouse(), NSEvent.pressedMouseButtons == 0 else { return false }
             // A temporary volume or brightness card can cover a window the pointer wants.
@@ -664,11 +709,8 @@ final class IslandController: NSObject {
             guard let self else { return }
             let offset = mouse.x - screenTop.x
             if pointsToDownload(offset) { expand(.shelf, for: 0.36); return }
-            if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
-                show(.question(orderedQuestions(agent)), untilExit: true)
-                return
-            }
             let overAgent = hub.card == nil && pointsToAgent(offset)
+            if overAgent, interactWithAgent(offset, hover: true) { return }
             expand(overAgent ? .agents : hub.cardPage, for:0.36)
         })
     }
@@ -709,10 +751,8 @@ final class IslandController: NSObject {
         defer { if hub.open { panel.makeKey() } }
         let side = hub.cameraWidth / 2
         if pointsToDownload(offset) { expand(.shelf); return }
-        if hub.canPreviewQuestions,hub.card == nil, let agent = hub.activity.asking(at: offset, camera: hub.cameraWidth) {
-            show(.question(orderedQuestions(agent)), untilExit: true)
-            return
-        }
+        if hub.card == nil || hub.card?.kind == .question, pointsToAgent(offset),
+           interactWithAgent(offset, hover: false) { return }
         if hub.options.tabs.hidden.contains(.agents),
            (hub.card == nil && pointsToAgent(offset)) || hub.cardPage == .agents { hub.showActivity() }
         else if hub.card != nil { expand(hub.cardPage) }
@@ -733,6 +773,9 @@ final class IslandController: NSObject {
     private func show(_ card: NotchCard, untilExit: Bool = false) {
         guard !hub.volume.rests else { return }
         var card = card
+        if case .sessions(let agent, _) = card {
+            guard !freezing, session == nil, hub.options.agents.showsOrigins, AgentActivityMonitor.shared.snapshot.sessions.contains(where: { $0.isProject(for: agent) }) else { return }
+        }
         if case .question(let asked) = card {
             guard !freezing,session == nil else { return }
             // The example of the settings belongs to no session, so its badge has to be there first.
@@ -752,7 +795,7 @@ final class IslandController: NSObject {
             cardTask = work
             DispatchQueue.main.asyncAfter(deadline: .now() + card.seconds * hub.options.popups.duration.multiplier, execute: work)
         }
-        if card.kind == hub.card?.kind {
+        if card.kind == hub.card?.kind, card.size(hub.options.popups) == hub.card?.size(hub.options.popups) {
             hub.card = card
             return
         }
@@ -765,7 +808,7 @@ final class IslandController: NSObject {
         resize = nil
         updateSize()
         let hovered = containsMouse(), old = hub.size, new = hub.size(of: card)
-        if !card.isIndicator && hub.options.popups.illustrations { lookBehind(new) }
+        if card.usesPanelSurface(hub.options.popups) { lookBehind(new) }
         fit(CGSize(width: max(old.width, new.width), height: max(old.height, new.height)), swinging: true)
         hub.card = card
         settleCard()
@@ -994,21 +1037,12 @@ final class IslandController: NSObject {
         if !hub.open { expand(nil) }
     }
     func dragEnded() { hub.dropping = false }
-    func drop(_ urls: [URL]) -> Set<URL> {
-        var accepted = Set<URL>()
-        let items = urls.compactMap { url -> URL? in
-            let needsCopy = bubble.bubble.isOwn(url)
-            let destination = needsCopy ? hub.shelf.adopt(url) : url
-            // adopt returns its input on failure. Never persist a temporary URL.
-            guard !needsCopy || destination.path != url.path else { return nil }
-            accepted.insert(url)
-            return destination
+    func drop(_ urls: [URL], completion: @escaping @MainActor (Set<URL>) -> Void) {
+        let temporary = urls.filter { bubble.bubble.isOwn($0) }
+        hub.shelf.adopt(urls, copying: temporary) { [weak self] accepted in
+            if !accepted.isEmpty { self?.expand(.shelf, for: 1.4) }
+            completion(accepted)
         }
-        if !items.isEmpty {
-            hub.shelf.add(items)
-            expand(.shelf, for: 1.4)
-        }
-        return accepted
     }
     /// Without a page it opens the last one. A second click on the same place closes the panel.
     func toggle(_ page: SectionID? = nil) {
@@ -1042,22 +1076,62 @@ final class IslandController: NSObject {
             fit(hub.largeSize, swinging: true, opening: true)
             hub.card = nil
             hub.open = true
-            hub.apps.prepare(hub.options.home.apps)
-            let timer = Timer(timeInterval:0.1,repeats:true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.monitor() }
-            }
-            timer.tolerance = 0.025
-            tracking = timer
-            RunLoop.main.add(timer, forMode:.common)
+            hub.apps.prepareHome(hub.options.home.apps)
+            updateTracking()
         }
         panel.orderFrontRegardless()
+    }
+
+    private func updateTracking() {
+        guard hub.open, !hub.pinned || !before.isEmpty else {
+            tracking?.invalidate()
+            tracking = nil
+            outsideSince = nil
+            return
+        }
+        guard tracking == nil else { return }
+        let timer = Timer(timeInterval:0.1,repeats:true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.monitor() }
+        }
+        timer.tolerance = 0.025
+        tracking = timer
+        RunLoop.main.add(timer, forMode:.common)
+    }
+
+    @objc private func invalidateCoverage() {
+        prefetch?.cancel()
+        prefetch = nil
+        coverage = nil
+    }
+
+    private func prefetchCoverage() {
+        guard hub.options.appearance.isGlass, prefetch == nil else { return }
+        let window = panel.windowNumber
+        if let coverage, coverage.window == window, now - coverage.time < 0.1 { return }
+        prefetch = Task { [weak self] in
+            let frames = await Task.detached(priority:.userInitiated) { WindowsBehind.frames(below:window) }.value
+            guard !Task.isCancelled, let self else { return }
+            prefetch = nil
+            coverage = (window, now, frames)
+        }
     }
 
     /// The upper part of the panel is black anyway.
     private func lookBehind(_ size: CGSize) {
         guard hub.options.appearance.isGlass, let top = NSScreen.screens.first?.frame.maxY else { return }
         let area = CGRect(x: screenTop.x - size.width / 2, y: top - screenTop.y + size.height * 0.45, width: size.width, height: size.height * 0.55)
-        let over = WindowsBehind.cover(area, below: panel.windowNumber)
+        let window = panel.windowNumber
+        let frames: [CGRect]
+        if let coverage, coverage.window == window, now - coverage.time < 0.35 {
+            frames = coverage.frames
+        } else {
+            // An instant shortcut has no dwell time. Keep the correct shade
+            // on the first frame rather than retinting a visible panel.
+            invalidateCoverage()
+            frames = WindowsBehind.frames(below:window)
+            coverage = (window, now, frames)
+        }
+        let over = WindowsBehind.cover(area, frames:frames)
         if over != hub.overWindow { hub.overWindow = over }
     }
 
@@ -1081,6 +1155,7 @@ final class IslandController: NSObject {
     /// The mouse has moved on, so the place where the panel was is free again.
     private func leaveBehind() {
         before = []
+        updateTracking()
         catcher.isHidden = true
         if hub.open, pendingShrink == nil { fit(hub.largeSize) }
     }

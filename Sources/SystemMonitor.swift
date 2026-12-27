@@ -48,6 +48,7 @@ final class SystemMonitor: ObservableObject {
     var inDock = false { didSet { if inDock != oldValue { restart() } } }
     var dockInterval: Double = 3 { didSet { if inDock && dockInterval != oldValue { restart() } } }
     var inMenuBar = false { didSet { if inMenuBar != oldValue { restart() } } }
+    var homeVisible = false { didSet { if homeVisible != oldValue { restart() } } }
     var onPage = false { didSet { if onPage != oldValue { restart() } } }
     var proVisible = false { didSet { if proVisible != oldValue { restart() } } }
 
@@ -72,10 +73,10 @@ final class SystemMonitor: ObservableObject {
 
     private func restart() {
         let plan:Plan?
-        if suspended || !(inDock || inMenuBar || onPage) { plan = nil }
+        if suspended || !(inDock || inMenuBar || onPage || homeVisible) { plan = nil }
         else {
             let dock = dockInterval.isFinite ? max(1,min(30,dockInterval)):3
-            let period = min(onPage ? 1.5:30,inMenuBar ? 3:30,inDock ? dock:30)
+            let period = min(onPage || homeVisible ? 1.5:30,inMenuBar ? 3:30,inDock ? dock:30)
             plan = Plan(period:period,includeApps:onPage,includePro:onPage && proVisible)
         }
         if suspended { lastLook = -.infinity }

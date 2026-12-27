@@ -223,19 +223,24 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             studio.cloud.cancel()
         }
         let films = controller.studioOperation.films
-        guard !studio.fileJobs.isEmpty || films?.pending == true || !studio.documents.isEmpty else { return .terminateNow }
+        // Even without a Studio document, the shelf may still be adopting
+        // a temporary ZIP. NSApplication must keep servicing main callbacks.
         Task { @MainActor in
             let saved = await films?.flush() ?? true
             while let job = studio.fileJobs.values.first { await job.value }
             let allowed = saved ? await studio.allowTermination():false
             if !allowed { films?.resume() }
+            else {
+                controller.bubble.shutdown()
+                if controller.dock.needsWindowRestore { await controller.dock.restoreWindowsBeforeExit() }
+                await BubbleWorkspace.finishHandoffs()
+            }
             sender.reply(toApplicationShouldTerminate:allowed)
         }
         return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        controller?.bubble.shutdown()
         controller?.hub.inputSafety.stop()
         commandTab.stop()
         controller?.studioOperation.shutdown()

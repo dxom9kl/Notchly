@@ -37,7 +37,7 @@ final class Bubble: ObservableObject {
     /// Restore the bubble or resize its list after an asynchronous drop.
     var received: () -> Void = {}
     /// Changes when the user closes the bubble. What was on its way then isn't wanted.
-    private var round = 0
+    private(set) var round = 0
     /// Counts the drops, for the animation.
     @Published private(set) var drops = 0
 
@@ -45,9 +45,9 @@ final class Bubble: ObservableObject {
     @Published var theme: DockTheme = .glass
     @Published var pull: CGSize = .zero
     @Published var aboveDock = false
-    @Published var marked = Set<URL>()
+    @Published var marked = Set<URL>() { didSet { schedulePictures() } }
     var selection: [URL] { marked.isEmpty ? files : files.filter(marked.contains) }
-    @Published var shown = false
+    @Published var shown = false { didSet { schedulePictures() } }
     @Published var targeted = false
     @Published var hovered = false
     @Published var listed = false
@@ -76,7 +76,7 @@ final class Bubble: ObservableObject {
         self.folder = folder
         self.defaults = defaults
         files = (defaults.stringArray(forKey: Self.key) ?? []).filter { $0.hasPrefix("/") && FileManager.default.fileExists(atPath: $0) }.map { URL(fileURLWithPath: $0) }
-        files.forEach(picture)
+        known = Set(files)
         sweep()
     }
 
@@ -105,7 +105,8 @@ final class Bubble: ObservableObject {
         drops += 1
         if shown { Haptics.tap(.firm) }
         if first { files.insert(contentsOf: new, at: 0) } else { files += new }
-        new.forEach(picture)
+        known.formUnion(new)
+        schedulePictures()
         save()
     }
 
@@ -193,28 +194,76 @@ final class Bubble: ObservableObject {
         }
     }
 
-    private func picture(_ url: URL) {
-        if workspace.owns(url) {
-            pictures[url] = NSWorkspace.shared.icon(forFile: url.path)
-            return
+    private var known = Set<URL>()
+    private var rows = [URL: Int]()
+    private var requests = [URL: QLThumbnailGenerator.Request]()
+    private var ready = [URL: NSImage]()
+    private var scheduled = false
+
+    // The list and inline editor can overlap for a frame during a transition.
+    func row(_ file: URL, visible: Bool) {
+        let count = (rows[file] ?? 0) + (visible ? 1 : -1)
+        rows[file] = count > 0 ? count : nil
+        schedulePictures()
+    }
+
+    private func schedulePictures() {
+        guard !scheduled else { return }
+        scheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            scheduled = false
+            refreshPictures()
         }
-        Task { [weak self] in
+    }
+
+    private func refreshPictures() {
+        let pile = shown ? Array(selection.suffix(3)) : []
+        let wanted = shown ? Set(pile).union(rows.keys).intersection(known) : []
+        for (url, request) in requests where !wanted.contains(url) {
+            requests[url] = nil
+            QLThumbnailGenerator.shared.cancel(request)
+        }
+        for url in pile + Array(wanted.subtracting(pile)) {
+            guard pictures[url] == nil, ready[url] == nil, requests[url] == nil else { continue }
+            if workspace.owns(url) {
+                ready[url] = NSWorkspace.shared.icon(forFile: url.path)
+                continue
+            }
+            guard requests.count < 3 else { break }
             let request = QLThumbnailGenerator.Request(fileAt: url, size: CGSize(width: 64, height: 64), scale: 2, representationTypes: .thumbnail)
             request.iconMode = true
-            let image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
-            guard let self, files.contains(url) else { return }
-            pictures[url] = image ?? NSWorkspace.shared.icon(forFile: url.path)
+            requests[url] = request
+            Task { [weak self] in
+                guard self?.requests[url] === request else { return }
+                let image = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
+                guard let self, requests[url] === request, known.contains(url) else { return }
+                requests[url] = nil
+                ready[url] = image ?? NSWorkspace.shared.icon(forFile: url.path)
+                schedulePictures()
+            }
+        }
+        // Publish a batch once per run-loop turn. Retain a few rows for reverse scrolling.
+        if !ready.isEmpty || pictures.count > max(40, wanted.count) {
+            var next = pictures
+            next.merge(ready) { _, new in new }
+            ready.removeAll(keepingCapacity: true)
+            if next.count > max(40, wanted.count) { next = next.filter { wanted.contains($0.key) } }
+            pictures = next
         }
     }
 
     // MARK: Files go out
 
     /// An app has taken the files. What it couldn't move stays in the bubble.
-    func taken(_ urls: [URL], _ operation: NSDragOperation, keeps: Bool) async {
-        guard !operation.isEmpty else { return }
+    func taken(_ urls: [URL], _ operation: NSDragOperation, keeps: Bool, session: Int) async {
+        guard round == session, !operation.isEmpty else { return }
         if operation.contains(.move) {
             // The Finder needs a moment.
-            for _ in 0..<12 where urls.contains(where: exists) { try? await Task.sleep(for: .milliseconds(120)) }
+            for _ in 0..<12 where urls.contains(where: exists) {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard round == session else { return }
+            }
             remove(urls.filter { !exists($0) })
         } else if !keeps { remove(urls) }
     }
@@ -225,7 +274,13 @@ final class Bubble: ObservableObject {
         marked.subtract(removed)
         files.removeAll(where: removed.contains)
         if !names.isEmpty { names = names.filter { !removed.contains($0.key) } }
-        for url in urls { pictures[url] = nil }
+        known.subtract(removed)
+        for url in removed {
+            ready[url] = nil
+            if let request = requests.removeValue(forKey: url) { QLThumbnailGenerator.shared.cancel(request) }
+        }
+        if !pictures.isEmpty { pictures = pictures.filter { !removed.contains($0.key) } }
+        schedulePictures()
         save()
     }
 
@@ -236,7 +291,7 @@ final class Bubble: ObservableObject {
     func discard(_ urls: [URL]) {
         for url in urls where isOwn(url) {
             if workspace.owns(url) { workspace.remove(url) }
-            else { try? manager.trashItem(at: url, resultingItemURL: nil) }
+            else { BubbleWorkspace.discard(url) }
         }
         remove(urls)
     }
@@ -284,7 +339,8 @@ final class BubbleController: NSObject {
     }
     let panel = BubblePanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
     /// Returns only the outgoing URLs the shelf successfully adopted.
-    var toShelf: ([URL]) -> Set<URL> = { _ in [] }
+    var toShelf: ([URL], @escaping @MainActor (Set<URL>) -> Void) -> Void = { _, done in done([]) }
+    private var shelving: Int?
     var animated: () -> Bool = { true }
     var options = PanelOptions.Bubble() {
         didSet {
@@ -589,12 +645,15 @@ final class BubbleController: NSObject {
         animate(.easeOut(duration: 0.18)) { bubble.away = true }
     }
 
-    func dragFinished(_ files: [URL], _ operation: NSDragOperation, temporary: Bool = false) {
+    func dragFinished(_ files: [URL], _ operation: NSDragOperation, temporary: Bool = false, session: Int) {
+        guard session == bubble.round else { return }
         if operation.isEmpty { return animate(.spring(response: 0.35, dampingFraction: 0.6)) { bubble.away = false } }
         Haptics.tap()
         Task {
-            await bubble.taken(files, operation, keeps: temporary || options.keeps)
-            if operation.contains(.move) { follow(files) }
+            guard session == bubble.round else { return }
+            await bubble.taken(files, operation, keeps: temporary || options.keeps, session: session)
+            guard session == bubble.round else { return }
+            if operation.contains(.move) { follow(files, session: session) }
             // An empty bubble bursts as it is, without inviting new files.
             if bubble.isEmpty { return hide(burst: true) }
             animate(.spring(response: 0.35, dampingFraction: 0.6)) { bubble.away = false }
@@ -603,11 +662,11 @@ final class BubbleController: NSObject {
     }
 
     /// The Finder can take its time to move something: a big file, or a question about an older one with the same name.
-    private func follow(_ files: [URL]) {
+    private func follow(_ files: [URL], session: Int) {
         Task { [weak self] in
             for _ in 0..<120 {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, bubble.shown, bubble.files.contains(where: files.contains) else { return }
+                guard let self, bubble.round == session, bubble.shown, bubble.files.contains(where: files.contains) else { return }
                 let before = bubble.files.count
                 if current().count < before, bubble.listed { relist() }
             }
@@ -621,6 +680,7 @@ final class BubbleController: NSObject {
     }
 
     func shutdown() {
+        bubble.cancelIncoming()
         tools.cancel()
         tools.page = nil
         bubble.clearTemporaryFiles()
@@ -641,19 +701,24 @@ final class BubbleController: NSObject {
 
     /// Without a choice these take everything.
     func shelve(_ chosen: [URL]? = nil) {
-        guard !tools.busy else { return }
+        guard !tools.busy, shelving != bubble.round else { return }
         let files = chosen ?? selectedFiles()
         tools.deliver(files) { [weak self] outgoing in
             guard let self else { return }
             // The shelf adopts temporary files before we release our copies.
-            let accepted = self.toShelf(outgoing)
-            let transferred = zip(files, outgoing).compactMap { accepted.contains($0.1) ? $0.0 : nil }
-            self.bubble.remove(transferred)
-            if transferred.count != files.count {
-                self.bubble.marked = Set(files).subtracting(transferred)
-                self.tools.shelfFailed()
+            let session = self.bubble.round
+            self.shelving = session
+            self.toShelf(outgoing) { [weak self] accepted in
+                guard let self, self.bubble.round == session, self.shelving == session else { return }
+                self.shelving = nil
+                let transferred = zip(files, outgoing).compactMap { accepted.contains($0.1) ? $0.0 : nil }
+                self.bubble.remove(transferred)
+                if transferred.count != files.count {
+                    self.bubble.marked = Set(files).subtracting(transferred).intersection(self.bubble.files)
+                    self.tools.shelfFailed()
+                }
+                if self.bubble.isEmpty { self.hide() } else { self.relist() }
             }
-            if self.bubble.isEmpty { self.hide() } else { self.relist() }
         }
     }
 

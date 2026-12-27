@@ -681,8 +681,12 @@ final class MenuBarIcons: ObservableObject {
     /// Asks an app to come forward, the way a click in the Dock does. False when it has nothing to show except its icon.
     private static func launch(_ path: String, owner: pid_t) async -> Bool {
         guard let app = try? await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: .init()) else { return false }
+        let pid = app.processIdentifier
         for _ in 0 ..< 15 {
-            if app.activationPolicy == .regular || MenuBarScan.hasWindow(app.processIdentifier) || MenuBarScan.hasWindow(owner) { return true }
+            if Task.isCancelled || app.activationPolicy == .regular { return true }
+            if await Task.detached(priority: .userInitiated, operation: {
+                MenuBarScan.hasWindow(pid, owner: owner)
+            }).value { return true }
             try? await Task.sleep(for: .milliseconds(100))
             if Task.isCancelled { return true }
         }
@@ -692,7 +696,8 @@ final class MenuBarIcons: ObservableObject {
     /// Opens the icon's own menu. The menu appears next to the icon, so the icons come back until it closes.
     private func openMenu(_ icon: Icon) async {
         guard let element = icon.element else { return }
-        let hidden = MenuBarScan.position(of: element)
+        let hidden = await Task.detached(priority: .userInitiated) { MenuBarScan.position(of: element) }.value
+        guard !Task.isCancelled else { return }
         let moves = bar?.hides == true && !revealed
         revealed = true
         if moves { await Self.settle(element, from: hidden) }
@@ -702,14 +707,20 @@ final class MenuBarIcons: ObservableObject {
     }
 
     private func pressAndWait(_ element: AXUIElement, pid: pid_t) async {
-        let before = MenuBarScan.windows(of: pid)
+        let before = await Task.detached(priority: .userInitiated) { MenuBarScan.windows(of: pid) }.value
+        guard !Task.isCancelled else { return }
         // The call can last as long as the menu is open.
         Task.detached { MenuBarScan.press(element) }
         var opened = false, quiet = 0
         // Some icons only listen to a real click. They stay for eight seconds, so that the user can do it.
-        while !Task.isCancelled, quiet < (opened ? 4 : 80) {
-            try? await Task.sleep(for: .milliseconds(100))
-            let isOpen = !MenuBarScan.windows(of: pid).subtracting(before).isEmpty
+        // Only one outstanding WindowServer request. Once a menu is visible
+        // poll less often, then use a short debounce for submenu transitions.
+        while !Task.isCancelled, quiet < (opened ? 3 : 80) {
+            do { try await Task.sleep(for: .milliseconds(opened && quiet == 0 ? 200 : 100)) }
+            catch { return }
+            let isOpen = await Task.detached(priority: .utility) {
+                !MenuBarScan.windows(of: pid).isSubset(of: before)
+            }.value
             opened = opened || isOpen
             quiet = isOpen ? 0 : quiet + 1
         }
@@ -721,7 +732,7 @@ final class MenuBarIcons: ObservableObject {
         for _ in 0 ..< 25 {
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
-            let now = MenuBarScan.position(of: element)
+            let now = await Task.detached(priority: .userInitiated) { MenuBarScan.position(of: element) }.value
             if now != hidden, now == last { return }
             last = now
         }
@@ -858,10 +869,11 @@ enum MenuBarScan {
     }
 
     /// Whether an app shows a normal window, not just a menu or something invisible.
-    static func hasWindow(_ pid: pid_t) -> Bool {
+    static func hasWindow(_ pid: pid_t, owner: pid_t) -> Bool {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return list.contains { window in
-            guard window[kCGWindowOwnerPID as String] as? pid_t == pid, window[kCGWindowLayer as String] as? Int == 0,
+            guard let found = window[kCGWindowOwnerPID as String] as? pid_t, found == pid || found == owner,
+                  window[kCGWindowLayer as String] as? Int == 0,
                   window[kCGWindowAlpha as String] as? Double ?? 1 > 0.1, let bounds = window[kCGWindowBounds as String] as? [String: CGFloat] else { return false }
             return (bounds["Width"] ?? 0) > 60 && (bounds["Height"] ?? 0) > 40
         }

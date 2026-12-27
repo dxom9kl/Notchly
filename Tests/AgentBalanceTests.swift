@@ -4,6 +4,7 @@ import Foundation
 struct AgentBalanceTests {
     private final class Mock {
         var saved = false
+        var lookups = 0
         var writable = true
         var failing:AgentService.Failure?
         var amount = 42.0
@@ -13,7 +14,11 @@ struct AgentBalanceTests {
         var waiting:CheckedContinuation<Void,Never>?
         func sources() -> Agents.Sources {
             .init(local:{ [self] in local += 1;return ([.codex],[:],false) },
-                  has:{ [self] in $0 == .deepseek && saved },
+                  has:{ [self] agent in
+                      precondition(!Thread.isMainThread)
+                      lookups += 1
+                      return agent == .deepseek && saved
+                  },
                   key:{ [self] _ in saved ? "fixture-current":nil },
                   save:{ [self] key,_ in
                       if !writable { return false }
@@ -59,6 +64,10 @@ struct AgentBalanceTests {
         agents.inDock = true
         await waitFor { agents.found.contains(id) }
         precondition(mock.calls == 0 && mock.local > 0)
+        let initial = mock.local
+        agents.restart()
+        await waitFor { mock.local > initial }
+        precondition(mock.lookups == Agent.allCases.filter(\.needsKey).count)
         agents.inDock = false
         precondition(agents.setKey("fixture-wait",for:id))
         await waitFor { mock.waiting != nil }
@@ -98,6 +107,12 @@ struct AgentBalanceTests {
         mock.waiting?.resume();mock.waiting = nil
         await Task.yield()
         precondition(agents.usage[id] == nil && !agents.found.contains(id) && agents.asking.isEmpty)
+        // Successful edits invalidate presence immediately, even inside its TTL.
+        mock.saved = true
+        agents.inDock = true
+        await waitFor { agents.found.contains(id) }
+        precondition(mock.lookups == 2 * Agent.allCases.filter(\.needsKey).count)
+        agents.inDock = false
         print("PASS — scheduled update deduplication, no keyed Dock polling, late and offline balances, removal in flight, storage failures")
     }
 }

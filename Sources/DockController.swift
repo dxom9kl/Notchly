@@ -340,7 +340,8 @@ final class DockBarState: ObservableObject {
                 // Keep magnification responsive and discard a stale hover.
                 let rows: [DesktopWindow]
                 if let app {
-                    rows = await Task.detached(priority:.userInitiated) { WindowSystem.read([app]) }.value
+                    let read = Task.detached(priority:.userInitiated) { WindowSystem.read([app]) }
+                    rows = await withTaskCancellationHandler { await read.value } onCancel:{ read.cancel() }
                 } else { rows = [] }
                 guard !Task.isCancelled,let self,let owner = self.owner,shown,hoverIndex == index,
                       !interacting, !owner.popup.showing || owner.popup.hover,
@@ -522,6 +523,8 @@ final class DockController {
         hub.settingsPage = page
         hub.openSettings()
     }
+    var needsWindowRestore:Bool { clearance.needsRestore }
+    func restoreWindowsBeforeExit() async { await clearance.restoreBeforeExit() }
     func shutdown() {
         updates.removeAll()
         clearance.release()
@@ -741,23 +744,52 @@ final class DockController {
     }
     /// Every place that a carried icon can take, with its middle on the display.
     func stops(for carry:DockCarry,in bar:DockBarState) -> [DockCarry.Stop] {
-        let now = bar.layout,vertical = now.geometry.edge.vertical
-        func middle(_ layout:DockLayout,_ id:String) -> CGFloat? {
-            layout.slots.firstIndex { $0.id == id }.map { let p = layout.point(layout.geometry.center($0),lift:0); return vertical ? p.y:p.x }
+        let now = bar.layout, options = store.options
+        // Pin a running app once, not once per position. Existing pins already
+        // have a complete row in the bar, including the overflow menu.
+        let slots:[DockSlot], geometry:DockGeometry
+        if carry.pinned {
+            slots = now.slots.filter { $0.role != .more } + now.overflow
+            geometry = now.geometry
+        } else {
+            var pin = carry
+            pin.place = .at(0)
+            slots = store.slots(pin.applied(to:now.profile),catalog:hub.apps,allowLoading:false)
+            geometry = DockGeometry(area:now.area,edge:now.geometry.edge,size:options.size,length:options.length,
+                                    zoom:options.magnification,hover:options.hover,spans:slots.map(\.width))
         }
-        let places = 0...now.profile.items.filter { $0.id != carry.entry.id }.count
-        var stops = places.compactMap { i -> DockCarry.Stop? in
-            var there = carry
-            there.place = .at(i)
-            let layout = DockLayout(screen:now.screen,area:now.area,edge:now.geometry.edge,profile:now.profile,
-                                    slots:store.slots(there.applied(to:now.profile),catalog:hub.apps),options:store.options)
-            return middle(layout,there.slot).map { .init(place:.at(i),middle:$0) }
+        guard let index = slots.firstIndex(where:{ $0.id == carry.entry.id.uuidString }),
+              let first = slots.firstIndex(where:\.pinned) else { return [] }
+        let grouped = options.flag("groupRunning") && slots.contains { $0.pinned && ($0.divider || $0.entry?.kind == .widget) }
+        let variableTail = options.showTrash && !options.showAdd && slots.contains { $0.pinned && $0.divider }
+        var stops:[DockCarry.Stop]
+        if geometry.missing == 0 && !grouped && !variableTail {
+            stops = DockCarry.stops(in:geometry,items:first..<(first+now.profile.items.count+(carry.pinned ? 0:1)),carrying:index)
+        } else {
+            // Overflow and automatic separators can change the tray length.
+            // Recompute those geometries using already resolved slots only.
+            let extra = slots.filter { $0.role == .running }
+            let fixed = slots.filter { $0.role == .finder || $0.role == .workspace }
+            let others = slots.filter { $0.pinned && $0.id != slots[index].id }
+            stops = (0...others.count).compactMap { i in
+                var row = fixed + others
+                row.insert(slots[index],at:fixed.count+i)
+                store.arrange(&row,running:extra)
+                let g = DockGeometry(area:now.area,edge:geometry.edge,size:options.size,length:options.length,
+                                     zoom:options.magnification,hover:options.hover,spans:row.map(\.width))
+                guard let at = row.firstIndex(where:{ $0.id == slots[index].id }),at < g.count else { return nil }
+                return .init(place:.at(i),middle:g.edge.vertical ? g.box.maxY-g.center(at):g.box.minX+g.center(at))
+            }
         }
-        if !carry.pinned,let home = middle(now,carry.slot) { stops.append(.init(place:.home,middle:home)) }
+        if !carry.pinned,let at = now.slots.firstIndex(where:{ $0.id == carry.slot }) {
+            let point = now.point(now.geometry.center(at),lift:0)
+            stops.append(.init(place:.home,middle:geometry.edge.vertical ? point.y:point.x))
+        }
         return stops
     }
     func track(_ event:NSEvent? = nil) {
         guard serving,!capturing else { return }
+        if event?.type == .leftMouseDown { switcher.cancelPreviewRead() }
         // The click may have been the one that fills the display.
         if checksFullScreen,event?.type == .leftMouseUp { checkDisplays(click:true) }
         let point = NSEvent.mouseLocation

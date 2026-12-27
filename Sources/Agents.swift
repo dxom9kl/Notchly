@@ -24,6 +24,7 @@ final class Agents: ObservableObject {
     }
     deinit {
         loop?.cancel()
+        checkingKeys?.cancel()
         for request in requests.values { request.task.cancel() }
     }
     var announce: (AgentReminder.News) -> Void = { _ in }
@@ -86,10 +87,34 @@ final class Agents: ObservableObject {
         }
     }
 
+    // Cache presence only. A panel restart can share a pending lookup, and
+    // a successful edit cancels its result before it can replace the new state.
+    private var checkingKeys: Task<Set<Agent>,Never>?
+    private var keyPresence = Set<Agent>()
+    private var checkAfter: ContinuousClock.Instant?
+
+    private func refreshKeys() async -> Set<Agent>? {
+        if let checkAfter, .now < checkAfter { return keyPresence }
+        let task: Task<Set<Agent>,Never>
+        if let checkingKeys { task = checkingKeys }
+        else {
+            task = Task.detached(priority:.utility) { [has = sources.has] in
+                Set(Agent.allCases.filter { $0.needsKey && !Task.isCancelled && has($0) })
+            }
+            checkingKeys = task
+        }
+        let present = await task.value
+        guard !Task.isCancelled, !task.isCancelled else { return nil }
+        checkingKeys = nil
+        keyPresence = present
+        checkAfter = .now + .seconds(120)
+        return present
+    }
+
     private func refresh() async {
         let local = await sources.local()
-        guard !Task.isCancelled else { return }
-        let now = Date(), list = Agent.allCases.filter { $0.needsKey ? sources.has($0) : local.found.contains($0) }
+        guard !Task.isCancelled, let keys = await refreshKeys(), !Task.isCancelled else { return }
+        let now = Date(), list = Agent.allCases.filter { $0.needsKey ? keys.contains($0) : local.found.contains($0) }
         if list != found {
             for agent in found where agent.needsKey && !list.contains(agent) { forget(agent) }
             found = list
@@ -151,6 +176,10 @@ final class Agents: ObservableObject {
         guard text == nil || next != nil else { return false }
         guard sources.save(next,agent) else { storageFailures.insert(agent);return false }
         storageFailures.remove(agent)
+        checkingKeys?.cancel()
+        checkingKeys = nil
+        checkAfter = nil
+        keyPresence.removeAll()
         forget(agent)
         guard let next else {
             found.removeAll { $0 == agent }

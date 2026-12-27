@@ -56,6 +56,13 @@ struct AgentActivitySettings: SettingsPart {
                 }.labelsHidden().pickerStyle(.segmented).fixedSize()
             }.disabled(!hub.options.agents.watchesActivity)
             divider
+            toggle(tr("Проєкт і джерело", "Project and launch app", "Проект и источник запуска"),
+                   $hub.options.agents.showProjects,
+                   tr("Наведи на агента, щоб побачити папку й програму. Режим «Лише значок» приховує їх.",
+                      "Hover over a badge to see the project folder and app. Badge only hides both.",
+                      "Наведи на агента, чтобы увидеть папку и приложение. Режим «Только значок» скрывает их."))
+                .disabled(hub.options.agents.questions == .badge)
+            divider
             toggle(tr("Коли завдання виконано", "Show when a task finishes"), $hub.options.agents.showCompletion,
                    tr("Зелена галочка поруч із залишком ліміту.", "Show a green check next to the remaining limit.","Зелёная галочка рядом с остатком лимита."))
                 .disabled(!hub.options.agents.watchesActivity)

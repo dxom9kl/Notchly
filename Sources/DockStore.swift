@@ -358,23 +358,41 @@ final class DockStore: ObservableObject {
             slots.append(.init(id:item.id.uuidString,role:.item,name:caption,
                                glyph:item.glyph,entry:item,app:app,image:image))
         }
+        var extra:[DockSlot] = []
+        if options.showRunning {
+            for app in running {
+                guard let path = app.bundleURL?.path, !matched.contains(app.processIdentifier),
+                      options.showsRunningApp(app.dockRunningKey), pinned.insert(path).inserted else { continue }
+                let custom = originals ? nil : options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
+                extra.append(.init(id:"run."+path,role:.running,name:app.localizedName ?? URL(fileURLWithPath:path).lastPathComponent,
+                                   glyph:"app",entry:.app(path),app:app,image:custom ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? app.icon))
+            }
+        }
+        arrange(&slots,running:extra)
+        if !originals,profile.iconPack != nil {
+            for i in slots.indices {
+                let slot = slots[i]
+                guard let path = slot.appPath,let stamp = icons.stamp(path,profile:profile,app:slot.app) else { continue }
+                slots[i].stamp = stamp
+                slots[i].image = icons.photo(stamp) ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? slot.app?.icon
+            }
+        }
+        return slots
+    }
+
+    /// Also used when projecting a drag. The set of running apps, artwork
+    /// and names does not change when a pinned item moves along the row.
+    func arrange(_ slots:inout [DockSlot],running extra:[DockSlot]) {
         // Optionally insert unpinned running apps before the first tool group.
         // Pinned items retain their relative order, even with manual separators.
         let split = options.flag("groupRunning") ? slots.firstIndex { $0.divider || $0.entry?.kind == .widget }:nil
         let tools = split.map { Array(slots[$0...]) } ?? []
         if let split { slots.removeSubrange(split...) }
-        if options.showRunning {
-            var divider = !options.flag("groupRunning") && !slots.isEmpty
-            for app in running {
-                guard let path = app.bundleURL?.path, !matched.contains(app.processIdentifier),
-                      options.showsRunningApp(app.dockRunningKey), pinned.insert(path).inserted else { continue }
-                if divider {
-                    slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical")); divider=false
-                }
-                let custom = originals ? nil : options.customIcons[path].flatMap { icon($0, load:allowLoading,custom:true) }
-                slots.append(.init(id:"run."+path,role:.running,name:app.localizedName ?? URL(fileURLWithPath:path).lastPathComponent,
-                                   glyph:"app",entry:.app(path),app:app,image:custom ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? app.icon))
+        if !extra.isEmpty {
+            if !options.flag("groupRunning") && !slots.isEmpty {
+                slots.append(.init(id:"running",role:.separator,name:"",glyph:"line.vertical"))
             }
+            slots.append(contentsOf:extra)
         }
         if !tools.isEmpty {
             if !tools[0].divider && !slots.isEmpty { slots.append(.init(id:"tools",role:.separator,name:"",glyph:"line.vertical")) }
@@ -388,15 +406,6 @@ final class DockStore: ObservableObject {
             slots.append(.init(id:"trash",role:.trash,name:tr("Смітник", "Trash"),glyph:trashFull ? "trash.fill" : "trash",
                                image:NSImage(named:trashFull ? NSImage.trashFullName:NSImage.trashEmptyName)))
         }
-        if !originals,profile.iconPack != nil {
-            for i in slots.indices {
-                let slot = slots[i]
-                guard let path = slot.appPath,let stamp = icons.stamp(path,profile:profile,app:slot.app) else { continue }
-                slots[i].stamp = stamp
-                slots[i].image = icons.photo(stamp) ?? icon(path,load:allowLoading) ?? catalog.icons[path] ?? slot.app?.icon
-            }
-        }
-        return slots
     }
 
     /// A path alone isn't enough: Safari runs from a volume of the system and Discord from the folder of its updater, although both are in Applications.

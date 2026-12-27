@@ -68,17 +68,22 @@ class GlassPanel: NSPanel {
 
 /// Where windows are. macOS tells that without any permission, but not what is in them.
 enum WindowsBehind {
-    static func cover(_ area: CGRect, below window: Int) -> Bool {
-        cover(area, CGWindowListCopyWindowInfo([.optionOnScreenBelowWindow, .excludeDesktopElements], CGWindowID(max(0, window))) as? [[String: Any]] ?? [])
+    // Keep only geometry, never the window names or contents.
+    static func frames(below window: Int) -> [CGRect] {
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenBelowWindow, .excludeDesktopElements],
+                                                 CGWindowID(max(0,window))) as? [[String: Any]] ?? []
+        return windows.compactMap { window in
+            guard window[kCGWindowLayer as String] as? Int == 0,
+                  window[kCGWindowAlpha as String] as? Double ?? 1 > 0.3,
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        }
     }
 
-    /// Whether ordinary windows are behind a good part of the area.
-    static func cover(_ area: CGRect, _ windows: [[String: Any]]) -> Bool {
-        windows.contains { window in
-            guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowAlpha as String] as? Double ?? 1 > 0.3,
-                  let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) else { return false }
-            let shared = bounds.intersection(area)
-            return shared.width * shared.height > area.width * area.height * 0.2
+    static func cover(_ area: CGRect, frames: [CGRect]) -> Bool {
+        frames.contains {
+            let shared = $0.intersection(area)
+            return !shared.isNull && shared.width * shared.height > area.width * area.height * 0.2
         }
     }
 }

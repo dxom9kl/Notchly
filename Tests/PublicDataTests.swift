@@ -2,6 +2,29 @@ import Foundation
 
 @main
 struct PublicDataTests {
+    // A short valid body with an oversized declared length must be rejected.
+    // The chunked case never finishes, so it must fail during streaming.
+    private final class LocalReply:URLProtocol {
+        override class func canInit(with request:URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request:URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+        override func startLoading() {
+            let url = request.url!
+            let kind = url.lastPathComponent
+            let fields = kind == "declared" ? ["Content-Length":String(DockPublicData.Reply.limit)]:[:]
+            let response = HTTPURLResponse(url:url,statusCode:kind == "busy" ? 429:200,httpVersion:nil,headerFields:fields)!
+            client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+            if kind == "streamed" {
+                let block = Data(repeating:0,count:DockPublicData.Reply.limit/2)
+                client?.urlProtocol(self,didLoad:block)
+                client?.urlProtocol(self,didLoad:block)
+                return
+            }
+            client?.urlProtocol(self,didLoad:Data(#"{"results":[]}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
     actor FakeService {
         var count = 0
         var code = 200
@@ -63,6 +86,16 @@ struct PublicDataTests {
         precondition(polar.hourlyValue(1) == nil && polar.current.temperature_2m == nil && polar.rain(0) == nil)
         let url = WidgetForecast.url(23.4101,53.9840)!
         precondition(url == WidgetForecast.url(23.4109,53.9844) && url.absoluteString.contains("timeformat=unixtime"))
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [LocalReply.self]
+        let bounded = DockPublicData(configuration:config)
+        let local = URL(string:"https://geocoding-api.open-meteo.com/")!
+        for kind in ["declared","streamed","busy"] {
+            do { _ = try await bounded.get(local.appendingPathComponent(kind));preconditionFailure() }
+            catch { precondition(error as? DockPublicData.Failure == (kind == "busy" ? .rateLimit:.unavailable)) }
+        }
+        let valid = try await bounded.get(local.appendingPathComponent("ok"))
+        precondition(valid == .cities([]))
         let spy = FakeService(sparse)
         let source = DockPublicData(fetch:{ try await spy.load($0) })
         try await withThrowingTaskGroup(of:DockPublicData.Value.self) { tasks in

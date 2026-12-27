@@ -30,6 +30,38 @@ struct DockCarryTests {
         }
         precondition(DockCarry.nearest([],to:0,last:.home) == nil)
 
+        // Compare every candidate against a fresh layout. Include fixed slots
+        // before and after the pins, uneven widgets and vertical screen origins.
+        let spans:[CGFloat] = [1,1,2.95,0.24,1.67,1,0.24,1]
+        let pins = 2..<6
+        for edge in DockEdge.allCases {
+            for side:CGFloat in [240,372,581,1200] {
+                let area = CGRect(x:-850,y:83,width:side,height:side)
+                func layout(_ units:[CGFloat]) -> DockGeometry {
+                    DockGeometry(area:area,edge:edge,size:47,length:0.92,zoom:0.35,spans:units)
+                }
+                let base = layout(spans)
+                var linear = DockOptions.sizes.upperBound
+                while linear > DockOptions.sizes.lowerBound,
+                      DockGeometry.row(spans,size:linear) > DockGeometry.room(side,length:0.92,size:linear,zoom:0.35,hover:.magnify) {
+                    linear -= 1
+                }
+                precondition(base.largest == linear)
+                for from in pins {
+                    let projected = DockCarry.stops(in:base,items:pins,carrying:from)
+                    if base.missing > 0 { precondition(projected.isEmpty); continue }
+                    precondition(projected.count == pins.count)
+                    for (offset,to) in pins.enumerated() {
+                        var moved = spans
+                        let span = moved.remove(at:from)
+                        moved.insert(span,at:to)
+                        let target = layout(moved).anchor(to)
+                        precondition(projected[offset] == .init(place:.at(offset),middle:edge.vertical ? target.midY:target.midX))
+                    }
+                }
+            }
+        }
+
         // Neighbors slide to their new places, starting where they are, and stand still in the end.
         let shuffle = DockShuffle()
         func look(_ ids:String,_ time:TimeInterval,start:CGFloat = 0,size:CGFloat = 48,softly:Bool = true) -> [CGFloat] {

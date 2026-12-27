@@ -6,11 +6,16 @@ BUILD="${BUILD_DIR:-$PWD/.build}"
 mkdir -p "$BUILD"
 only=" $* "
 
-# The hosted Mac job also builds and opens the app within a 35 minute limit.
-# Compile up to three binaries at once there. Run every test in the original
-# order so tests using the pasteboard, app services or fixtures stay isolated.
+# Overlap compilation only. Test programs still execute in declaration
+# order so fixtures, defaults and pasteboards remain isolated.
+arch="$(uname -m)"
 parallel=1
-if [[ "${GITHUB_ACTIONS:-}" == true ]]; then parallel=3; fi
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+    parallel=3
+elif [[ "$(sysctl -n hw.memsize 2>/dev/null || echo 0)" -ge 17179869184 ]]; then
+    parallel=2
+fi
+case "${NOTCHLY_TEST_JOBS:-}" in 1|2|3) parallel="$NOTCHLY_TEST_JOBS" ;; esac
 first=0
 next=0
 trap 'wait || true' EXIT
@@ -18,7 +23,7 @@ trap 'wait || true' EXIT
 # The full Intel CI job builds the app immediately after the tests. Prepare
 # its terminal library on the fourth core while the test programs compile.
 terminal_pid=""
-if [[ "${GITHUB_ACTIONS:-}" == true && "$#" == 0 && "$(uname -m)" == x86_64 ]]; then
+if [[ "${GITHUB_ACTIONS:-}" == true && "$#" == 0 && "${arch}" == x86_64 ]]; then
     bash scripts/terminal.sh "$BUILD" x86_64 &
     terminal_pid=$!
 fi
@@ -39,7 +44,7 @@ run() {
     local name="$1"
     shift
     [[ "$only" == "  " || "$only" == *" $name "* ]] || return 0
-    swiftc -whole-module-optimization -Onone -swift-version 5 -module-cache-path "$BUILD/Modules" -target "$(uname -m)-apple-macos14.0" \
+    swiftc -whole-module-optimization -Onone -swift-version 5 -module-cache-path "$BUILD/Modules" -target "${arch}-apple-macos14.0" \
         "$@" "Tests/$name.swift" -o "$BUILD/$name" &
     compilers[$next]=$!
     names[$next]="$name"
@@ -70,8 +75,8 @@ run ClipboardTests Sources/Clipboard.swift
 run AppsTests Sources/AppCatalog.swift
 run MenuBarTests Sources/MenuBarPlaces.swift Sources/SystemIcon.swift Sources/AppCatalog.swift Sources/MenuVisibility.swift Sources/MenuStatusOwners.swift Sources/MenuMicrophone.swift Sources/Language.swift
 run AgentsTests Sources/AgentUsage.swift Sources/AgentFileIndex.swift Sources/AgentSources.swift
-run AgentActivityTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentActivityMonitor.swift
-run AgentQuestionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentActivityMonitor.swift
+run AgentActivityTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentOrigin.swift Sources/AgentActivityMonitor.swift
+run AgentQuestionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentOrigin.swift Sources/AgentActivityMonitor.swift
 run LiveHamsterTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/LiveHamster.swift Sources/AgentPixels.swift
 run BubbleTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift Sources/Shake.swift
 run InstallationTests Sources/Installation.swift
@@ -87,8 +92,8 @@ run WidgetTimeTests Sources/Language.swift Sources/WidgetTime.swift
 run PublicDataTests Sources/WidgetPublicData.swift
 run AgentTotalsTests Sources/AgentFileIndex.swift Sources/AgentTotals.swift
 if [[ "$only" == "  " || "$only" == *" StudioTests "* ]]; then
-    bash scripts/webp.sh "$BUILD" "$(uname -m)"
-    webp="$BUILD/libwebp-1.6.0/$(uname -m)"
+    bash scripts/webp.sh "$BUILD" "${arch}"
+    webp="$BUILD/libwebp-1.6.0/${arch}"
 fi
 run StudioTests -I "${webp:-.}" -L "${webp:-.}" -lwebp Sources/Language.swift Sources/StudioModel.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift
 run OpticsTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockOptics.swift
@@ -119,7 +124,7 @@ run TrashTests Sources/TrashWatch.swift
 run InputSafetyTests Sources/InputSafety.swift
 run InputPortTests Sources/InputSafety.swift
 run CommandTabTests Sources/InputSafety.swift Sources/CommandTab.swift
-run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentActivityMonitor.swift
+run AgentSessionTests Sources/AgentUsage.swift Sources/AgentQuestion.swift Sources/AgentActivity.swift Sources/AgentFileIndex.swift Sources/AgentOrigin.swift Sources/AgentActivityMonitor.swift
 run QuotaChoiceTests Sources/AgentUsage.swift
 run AgentHookTests Sources/AgentHook.swift
 run MixerTests -I Sources/Realtime Sources/MixerPlan.swift Sources/MixerHardware.swift Sources/MixerEngine.swift Sources/OutputDevices.swift

@@ -142,12 +142,17 @@ final class FilmFrameStream {
         step = fractional ? CMTime(value:1001,timescale:Int32(fps)*1000):CMTime(value:1,timescale:Int32(fps))
         frames = max(1,Int(ceil(line.duration/step.seconds-0.000001)))
     }
-    private func frame(_ index:Int) throws -> (CGImage,CGImage?,Double) {
+    // A single job owns a fixed renderer, camera and edit. Only a hold
+    // repeats source time. Do not retain an extra buffer during normal playback.
+    private func time(_ index:Int) -> Double { timeline.source(Double(index)*step.seconds) }
+    private func repeats(_ index:Int, _ t:Double) -> Bool {
+        index + 1 < frames && time(index + 1) == t
+    }
+    private func frame(at t:Double) throws -> (CGImage,CGImage?) {
         try Task.checkCancellation()
-        let t = timeline.source(Double(index)*step.seconds)
         let photo = try main.picture(at:t)
         let face = try camera?.picture(at:t)
-        return (photo,face,t)
+        return (photo,face)
     }
     /// ImageIO keeps every picture until a GIF is complete, for a whole display 900 MB per second of film.
     /// So it writes a few at a time, and their blocks go into one file.
@@ -157,6 +162,7 @@ final class FilmFrameStream {
         defer { try? file.close() }
         let portion = max(1,min(16,Int(24_000_000/(renderer.output.width*renderer.output.height))))
         var elapsed = 0
+        var held: CGImage?
         for first in stride(from:0,to:frames,by:portion) {
             let last = min(frames,first+portion)
             try autoreleasepool {
@@ -164,8 +170,16 @@ final class FilmFrameStream {
                 guard let dest = CGImageDestinationCreateWithData(part,UTType.gif.identifier as CFString,last-first,nil) else { throw FilmError.output }
                 CGImageDestinationSetProperties(dest,[kCGImagePropertyGIFDictionary:[kCGImagePropertyGIFLoopCount:0]] as CFDictionary)
                 for i in first..<last {
-                    let (source,face,t) = try frame(i)
-                    guard let image = renderer.image(source,camera:face,at:t) else { throw FilmError.format }
+                    try Task.checkCancellation()
+                    let t = time(i)
+                    let image:CGImage
+                    if let held { image = held }
+                    else {
+                        let (source,face) = try frame(at:t)
+                        guard let painted = renderer.image(source,camera:face,at:t) else { throw FilmError.format }
+                        image = painted
+                    }
+                    held = repeats(i,t) ? image : nil
                     // GIF stores integer hundredths. Distribute rounding instead
                     // of accumulating e.g. a 5% timing error for 15 fps.
                     let until = min(timeline.duration,Double(i+1)/Double(fps))
@@ -228,6 +242,7 @@ final class FilmFrameStream {
         defer { if writer.status == .writing { writer.cancelWriting() } }
         writer.startSession(atSourceTime:.zero)
         guard let pool = adaptor.pixelBufferPool else { throw FilmError.output }
+        var held: CVPixelBuffer?
         var index = 0,lastProgress = ProcessInfo.processInfo.systemUptime
         while index < frames || inputs.contains(where:{ !$0.done }) {
             try Task.checkCancellation()
@@ -235,10 +250,18 @@ final class FilmFrameStream {
             var advanced = false
             if index < frames,video.isReadyForMoreMediaData {
                 try autoreleasepool {
-                    var pixel:CVPixelBuffer?
-                    guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&pixel) == kCVReturnSuccess,let pixel else { throw FilmError.output }
-                    let (image,face,time) = try frame(index)
-                    try FilmCodec.paint(pixel) { renderer.draw(image,camera:face,at:time,in:$0) }
+                    let t = time(index)
+                    let pixel:CVPixelBuffer
+                    if let held { pixel = held }
+                    else {
+                        var buffer:CVPixelBuffer?
+                        guard CVPixelBufferPoolCreatePixelBuffer(nil,pool,&buffer) == kCVReturnSuccess,let buffer else { throw FilmError.output }
+                        let (image,face) = try frame(at:t)
+                        try FilmCodec.paint(buffer) { renderer.draw(image,camera:face,at:t,in:$0) }
+                        pixel = buffer
+                    }
+                    // Append an immutable frame with a new PTS for every tick.
+                    held = repeats(index,t) ? pixel : nil
                     let pts = CMTime(value:Int64(index)*step.value,timescale:step.timescale)
                     guard adaptor.append(pixel,withPresentationTime:pts) else { throw writer.error ?? FilmError.output }
                 }

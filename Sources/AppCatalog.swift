@@ -20,6 +20,22 @@ final class AppCatalog: ObservableObject {
 
     init(picture: @escaping @Sendable (_ path: String) -> NSImage = { AppCatalog.picture($0) }) { self.picture = picture }
 
+    private var preparing = Set<String>()
+    /// Opening the notch should only load Home shortcuts. The app picker,
+    /// media settings and full Apps page request the complete catalog.
+    func prepareHome(_ paths: [String]) {
+        let pending = paths.filter { icons[$0] == nil && preparing.insert($0).inserted }
+        guard !pending.isEmpty else { return }
+        let draw = picture
+        Task {
+            let ready = await Task.detached(priority:.userInitiated) {
+                pending.filter(FileManager.default.fileExists).map { ($0, draw($0)) }
+            }.value
+            preparing.subtract(pending)
+            if !ready.isEmpty { icons.merge(ready) { current,_ in current } }
+        }
+    }
+
     /// Gets the icons of the apps on Home ready, wherever these apps are.
     func prepare(_ paths: [String]) {
         if !scanned || paths.contains(where: { icons[$0] == nil && FileManager.default.fileExists(atPath: $0) }) { refresh(first: paths) }
@@ -35,13 +51,23 @@ final class AppCatalog: ObservableObject {
             if found != entries { entries = found }
             // The list doesn't wait for the icons. They come from a service of macOS, which can be slow to answer.
             scanned = true
-            var missing = first.filter(FileManager.default.fileExists) + found.map(\.id).filter { !first.contains($0) }
-            missing.removeAll { icons[$0] != nil }
-            while !missing.isEmpty {
-                let next = Array(missing.prefix(7))
-                missing.removeFirst(next.count)
-                let drawn = await Task.detached(priority: .userInitiated) { next.map { ($0, picture($0)) } }.value
-                icons.merge(drawn) { _, new in new }
+            let preferred = Set(first)
+            let available = await Task.detached(priority:.userInitiated) {
+                first.filter(FileManager.default.fileExists)
+            }.value
+            let candidates = available + found.map(\.id).filter { !preferred.contains($0) }
+            let missing = candidates.filter { icons[$0] == nil && !preparing.contains($0) }
+            var offset = 0
+            while offset < missing.count {
+                // Deliver the first visible icons quickly, then amortize the
+                // cost of notifying every catalog observer on long lists.
+                let batch = offset < 28 ? 7 : 32
+                let next = missing[offset...].prefix(batch)
+                let drawn = await Task.detached(priority: offset < 28 ? .userInitiated : .utility) {
+                    next.map { ($0, picture($0)) }
+                }.value
+                if !drawn.isEmpty { icons.merge(drawn) { current,_ in current } }
+                offset += next.count
             }
             refreshing = false
         }

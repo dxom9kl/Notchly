@@ -300,6 +300,8 @@ struct BubbleRow: View {
                     .background(bubble.glow.opacity(0.14), in: .rect(cornerRadius: 8))
             } else {
                 FilePicture(image: bubble.pictures[file], side: 30)
+                    .onAppear { bubble.row(file, visible: true) }
+                    .onDisappear { bubble.row(file, visible: false) }
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: bubble.displayName(file)).font(.system(size: 12.5, weight: .medium)).truncationMode(.middle)
@@ -382,6 +384,23 @@ final class FileGripView: NSView, NSDraggingSource {
     private var start = CGPoint.zero
     private var dragged: [URL] = []
     private var copyOnly = false
+    private var sentToShelf = false
+    private var dragRound = 0
+
+    /// An internal drop is acknowledged to AppKit immediately. The source only
+    /// releases its files once the shelf has published every temporary copy.
+    func sendToShelf(_ urls: [URL], owner: IslandController) {
+        sentToShelf = true
+        let files = dragged, temporary = copyOnly, controller = owner.bubble
+        let session = dragRound
+        guard controller.bubble.round == session else { return }
+        owner.drop(urls) { accepted in
+            guard controller.bubble.round == session else { return }
+            let complete = accepted == Set(urls)
+            if !complete { controller.tools.shelfFailed() }
+            controller.dragFinished(files, complete ? .copy : [], temporary: temporary, session: session)
+        }
+    }
     private var gesture = 0
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
@@ -424,6 +443,7 @@ final class FileGripView: NSView, NSDraggingSource {
     }
 
     private func startDrag(_ grip: FileGrip, event: NSEvent, files: [URL], outgoing: [URL]) {
+        dragRound = grip.owner.bubble.round
         dragged = files
         copyOnly = files != outgoing || files.contains { grip.owner.bubble.workspace.owns($0) }
         let place = convert(event.locationInWindow, from: nil)
@@ -458,7 +478,8 @@ final class FileGripView: NSView, NSDraggingSource {
         !copyOnly && context == .outsideApplication ? [.copy, .move, .link, .generic] : .copy
     }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
-        grip?.owner.dragFinished(dragged, operation, temporary: copyOnly)
+        if !sentToShelf { grip?.owner.dragFinished(dragged, operation, temporary: copyOnly, session: dragRound) }
+        sentToShelf = false
         copyOnly = false
         dragged = []
     }

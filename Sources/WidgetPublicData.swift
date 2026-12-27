@@ -197,11 +197,67 @@ actor DockPublicData {
     static let shared = DockPublicData()
     enum Failure:Error,Equatable { case unavailable,unknown,notFound,rateLimit }
     struct Reply:Sendable {
+        static let limit = 3_000_000
         var status:Int
         var data:Data
     }
     typealias Fetch = @Sendable (URL) async throws -> Reply
-    private final class RedirectPolicy:NSObject,URLSessionTaskDelegate {
+    // Keep one session for connection reuse. Access requests only on its
+    // serial delegate queue, including registration before resume.
+    private final class Loader:NSObject,URLSessionDataDelegate,@unchecked Sendable {
+        private struct Request {
+            let continuation:CheckedContinuation<Reply,Error>
+            var data = Data()
+        }
+        private var requests = [Int:Request]()
+
+        func load(_ url:URL,session:URLSession) async throws -> Reply {
+            try Task.checkCancellation()
+            return try await withCheckedThrowingContinuation { reply in
+                session.delegateQueue.addOperation { [self] in
+                    let task = session.dataTask(with:url)
+                    requests[task.taskIdentifier] = Request(continuation:reply)
+                    task.resume()
+                }
+            }
+        }
+
+        func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive response:URLResponse,
+                        completionHandler:@escaping (URLSession.ResponseDisposition) -> Void) {
+            let id = dataTask.taskIdentifier
+            guard let http = response as? HTTPURLResponse, http.url?.host == dataTask.originalRequest?.url?.host else {
+                requests.removeValue(forKey:id)?.continuation.resume(throwing:Failure.unavailable)
+                return completionHandler(.cancel)
+            }
+            if http.statusCode != 200 {
+                requests.removeValue(forKey:id)?.continuation.resume(returning:.init(status:http.statusCode,data:Data()))
+                return completionHandler(.cancel)
+            }
+            guard http.expectedContentLength < Reply.limit else {
+                requests.removeValue(forKey:id)?.continuation.resume(throwing:Failure.unavailable)
+                return completionHandler(.cancel)
+            }
+            completionHandler(.allow)
+        }
+
+        func urlSession(_ session:URLSession,dataTask:URLSessionDataTask,didReceive data:Data) {
+            let id = dataTask.taskIdentifier
+            guard let count = requests[id]?.data.count else { return }
+            // Count decoded chunks too, including compressed and chunked bodies.
+            guard data.count < Reply.limit - count else {
+                requests.removeValue(forKey:id)?.continuation.resume(throwing:Failure.unavailable)
+                dataTask.cancel()
+                return
+            }
+            requests[id]?.data.append(data)
+        }
+
+        func urlSession(_ session:URLSession,task:URLSessionTask,didCompleteWithError error:Error?) {
+            guard let request = requests.removeValue(forKey:task.taskIdentifier) else { return }
+            if let error { request.continuation.resume(throwing:error) }
+            else { request.continuation.resume(returning:.init(status:200,data:request.data)) }
+        }
+
         func urlSession(_ session:URLSession,task:URLSessionTask,willPerformHTTPRedirection response:HTTPURLResponse,
                         newRequest request:URLRequest,completionHandler:@escaping (URLRequest?)->Void) {
             guard request.url?.scheme == "https",request.url?.host == task.originalRequest?.url?.host else {
@@ -213,23 +269,24 @@ actor DockPublicData {
     }
     enum Value: Equatable,Sendable { case weather(WidgetForecast), contributions(ContributionGrid), cities([WeatherPlace]) }
     private let fetch:Fetch
+    private let session:URLSession?
+    deinit { session?.invalidateAndCancel() }
     private var saved:[URL:(Date,Value)] = [:]
     private var pending:[URL: Task<Value,Error>] = [:]
-    init(fetch:Fetch? = nil) {
-        if let fetch { self.fetch = fetch;return }
-        let config = URLSessionConfiguration.ephemeral
+    init(fetch:Fetch? = nil, configuration:URLSessionConfiguration = .ephemeral) {
+        if let fetch { self.fetch = fetch;session = nil;return }
+        let config = configuration
         config.timeoutIntervalForRequest = 15
         config.timeoutIntervalForResource = 22
         config.httpShouldSetCookies = false
         config.httpCookieStorage = nil
         config.urlCredentialStorage = nil
         config.httpAdditionalHeaders = ["Accept-Language":"en-US","User-Agent":"Notchly/2.0 (desktop widget)"]
-        let session = URLSession(configuration:config,delegate:RedirectPolicy(),delegateQueue:nil)
-        self.fetch = { url in
-            let (data,reply) = try await session.data(from:url)
-            guard let http = reply as? HTTPURLResponse,http.url?.host == url.host else { throw Failure.unavailable }
-            return .init(status:http.statusCode,data:data)
-        }
+        config.urlCache = nil
+        let loader = Loader()
+        let session = URLSession(configuration:config,delegate:loader,delegateQueue:nil)
+        self.session = session
+        self.fetch = { url in try await loader.load(url,session:session) }
     }
     func cities(_ text:String,language:String) async throws -> [WeatherPlace] {
         guard !text.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty else { return [] }
@@ -249,7 +306,7 @@ actor DockPublicData {
             if response.status == 429 { throw Failure.rateLimit }
             if response.status == 404 { throw Failure.notFound }
             let data = response.data
-            guard response.status == 200,data.count < 3_000_000 else { throw Failure.unavailable }
+            guard response.status == 200,data.count < Reply.limit else { throw Failure.unavailable }
             if host == "github.com" {
                 guard let parsed = ContributionGrid.parse(data) else { throw Failure.unknown }
                 return .contributions(parsed)
