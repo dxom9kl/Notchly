@@ -88,7 +88,9 @@ final class Power: ObservableObject {
     var announce: (PowerState) -> Void = { _ in }
     @Published private(set) var battery:PowerState?
     var enabled = false { didSet { if enabled != oldValue { sync() } } }
-    var inDock = false { didSet { if inDock != oldValue { sync() } } }
+    // With charging cards enabled the observer is already owned by the
+    // panel. Widget visibility must not consume a pending plug or wake event.
+    var inDock = false { didSet { if inDock != oldValue && !enabled { sync() } } }
     var suspended = false { didSet { if suspended != oldValue { sync() } } }
     private var needed:Bool { !suspended && (enabled || inDock) }
     private var notification:CFRunLoopSource?
@@ -163,7 +165,10 @@ final class Power: ObservableObject {
                 state = next?.onAC == true ? next:nil
             }
             unplugging = work
-            return DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 * pace, execute: work)
+            // A confirmed return to battery needs only contact debounce.
+            // A missing IOKit snapshot can last longer during negotiation.
+            let delay = reading == nil ? 1.5 : 0.35
+            return DispatchQueue.main.asyncAfter(deadline: .now() + delay * pace, execute: work)
         }
         unplugging?.cancel()
         unplugging = nil

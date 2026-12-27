@@ -443,6 +443,9 @@ private struct DockSlotMenu: View {
         }
         if slot.pinned, let entry = slot.entry {
             Divider()
+            if entry.kind == .widget {
+                PinWidgetAction(entry:entry,profile:state.layout.profile)
+            }
             if entry.kind != .divider {
                 Button(tr("Редагувати…","Edit…")) {
                     store.options.selected = profile; store.editing = entry.id; store.displaySettings(.dockSpaces)

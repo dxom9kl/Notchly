@@ -289,6 +289,7 @@ final class IslandController: NSObject {
         hub.airpods.announce = { [weak self] in self?.showAirPods() }
         hub.power.announce = { [weak self] in self?.show(.power($0)) }
         hub.power.$state.dropFirst().sink { [weak self] state in
+            self?.bottom.updatePower(state)
             guard let self, case .power = hub.card else { return }
             // The card gets the details that arrive later, and leaves together with the charger.
             if let state { hub.card = .power(state) } else { hideCard() }
@@ -495,6 +496,7 @@ final class IslandController: NSObject {
     }
 
     private func playAgentAlert() {
+        guard !hub.quick.quiet else { return }
         let now = ProcessInfo.processInfo.systemUptime
         guard now-lastAgentSound >= 1 else { return }
         lastAgentSound = now
@@ -768,10 +770,18 @@ final class IslandController: NSObject {
         show(.airpods(pair))
     }
 
+    func quickModeChanged() {
+        if hub.quick.quiet {
+            if let card = hub.card, !hub.quick.allows(card) { hideCard() }
+            if let card = bottom.card, !hub.quick.allows(card) { bottom.dismiss(immediate:true) }
+        }
+        hub.questionPolicyChanged?()
+    }
+
     /// A card extends the surface below the camera or below an open tab bar.
     /// Repeated key presses update the same view and restart only its dismissal.
     private func show(_ card: NotchCard, untilExit: Bool = false) {
-        guard !hub.volume.rests else { return }
+        guard !hub.volume.rests, hub.quick.allows(card) else { return }
         var card = card
         if case .sessions(let agent, _) = card {
             guard !freezing, session == nil, hub.options.agents.showsOrigins, AgentActivityMonitor.shared.snapshot.sessions.contains(where: { $0.isProject(for: agent) }) else { return }

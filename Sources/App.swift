@@ -12,6 +12,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var pendingFiles: [URL] = []
     private let quickMenu = NSMenu()
     private let appsPopover = NSPopover()
+    private let awakeWindow = AwakeWindow()
     private var observations = Set<AnyCancellable>()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -241,6 +242,8 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        awakeWindow.close()
+        controller?.hub.quick.stop()
         controller?.hub.inputSafety.stop()
         commandTab.stop()
         controller?.studioOperation.shutdown()
@@ -260,6 +263,11 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         quickMenu.delegate = self
         refreshMenus()
+        hub.quick.modeChanged = { [weak self] in self?.controller.quickModeChanged() }
+        hub.quick.onMarkChange = { [weak self] active, fraction, detail in
+            self?.menuBar.setAwakeMark(active:active,remainingFraction:fraction,detail:detail)
+        }
+        hub.quick.start(hub)
         // @Published emits before didSet persists the selected language.
         hub.$language.removeDuplicates().dropFirst().map { _ in }
             .merge(with: hub.studio.$options.map(\.commands).removeDuplicates().dropFirst().map { _ in })
@@ -270,6 +278,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hub.tray.bar = menuBar
         hub.tray.attach()
         hub.showAppPopup = { [weak self] in self?.presentApps(atNotch: true) }
+        hub.showAwake = { [weak self] in self?.showControls() }
         for (name, holding) in [(NSPopover.willShowNotification, true), (NSPopover.didCloseNotification, false)] {
             NotificationCenter.default.publisher(for: name, object: appsPopover)
                 .sink { _ in NotificationCenter.default.post(name: .init("NotchlyHold"), object: holding) }
@@ -320,8 +329,12 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             editMenu.addItem(withTitle: title, action: NSSelectorFromString(action), keyEquivalent: key)
         }
         NSApp.mainMenu = bar
-        menuBar.item?.button?.toolTip = Self.tip
         quickMenu.removeAllItems()
+        let controls = quickMenu.addItem(withTitle:tr("Швидкий доступ і сон…","Quick controls and sleep…","Быстрый доступ и сон…"),
+                                         action:#selector(showControls),keyEquivalent:"")
+        controls.image = NSImage(systemSymbolName:"cup.and.saucer.fill",accessibilityDescription:nil)
+        controls.target = self
+        quickMenu.addItem(.separator())
         for page in controller.hub.options.tabs.visible {
             let item = quickMenu.addItem(withTitle: page.title, action: #selector(show(_:)), keyEquivalent: "")
             item.image = NSImage(systemSymbolName:page.glyph,accessibilityDescription:nil)
@@ -370,7 +383,10 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         AppUpdates.shared.check()
     }
 
-    @objc private func advanced() { controller.hub.openSettings() }
+    @objc private func advanced() {
+        awakeWindow.close()
+        controller.hub.openSettings()
+    }
     @objc private func studioCommand(_ item:NSMenuItem) {
         if let name = item.representedObject as? String,let action = StudioCommand(rawValue:name) {
             controller.performStudio(action,leaving:true)
@@ -380,29 +396,60 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func showApps() { presentApps(atNotch: false) }
 
+    // A remotely hosted status button can receive clicks without a local
+    // window. Use the notch for the apps popover and the nested actions menu.
+    private func menuAnchor(atNotch: Bool = false, drawer: Bool = false) -> (NSView, NSRect) {
+        if !atNotch, let button = menuBar.item?.button, button.window != nil {
+            controller.collapse()
+            return (button, drawer && menuBar.hides ? menuBar.drawerRect : button.bounds)
+        }
+        let host = controller.surface
+        let height = controller.hub.cameraHeight
+        return (host, NSRect(x: host.bounds.midX - 2, y: host.bounds.maxY - height, width: 4, height: height))
+    }
+
     private func presentApps(atNotch: Bool) {
         if appsPopover.isShown { appsPopover.performClose(nil); return }
+        awakeWindow.close()
         let hub = controller.hub
         let view = MenuBarPopup(tray: hub.tray, hub: hub) { [weak self] in self?.appsPopover.performClose(nil) }
         appsPopover.behavior = .transient
         appsPopover.animates = hub.options.behavior.animations && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         appsPopover.contentViewController = NSHostingController(rootView: view)
-        if !atNotch, let button = menuBar.item?.button, button.window != nil {
+        let (anchor, rect) = menuAnchor(atNotch: atNotch, drawer: true)
+        appsPopover.show(relativeTo: rect, of: anchor, preferredEdge: .minY)
+    }
+
+    @objc private func showControls() { openControls(click: nil) }
+
+    private func openControls(click: CGPoint?) {
+        // Let the actions menu finish tracking before the panel takes the keyboard.
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if awakeWindow.isShown { awakeWindow.close(); return }
+            if appsPopover.isShown { appsPopover.performClose(nil) }
             controller.collapse()
-            appsPopover.show(relativeTo: menuBar.hides ? menuBar.drawerRect : button.bounds, of: button, preferredEdge: .minY)
-        } else {
-            let host = controller.surface
-            let rect = NSRect(x: host.bounds.midX - 2, y: host.bounds.maxY - hub.cameraHeight, width: 4, height: hub.cameraHeight)
-            appsPopover.show(relativeTo: rect, of: host, preferredEdge: .minY)
+            awakeWindow.show(hub: controller.hub, menuBar: menuBar, click: click) { [weak self] in
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    let (anchor, rect) = menuAnchor()
+                    quickMenu.popUp(positioning:nil,at:rect.origin,in:anchor)
+                }
+            }
         }
     }
 
     @objc private func menuClick(_ sender: NSStatusBarButton) {
-        if NSApp.currentEvent?.type == .rightMouseUp || NSEvent.modifierFlags.contains(.control) {
+        let target = NSApp.currentEvent.flatMap({ menuBar.target(at:$0.locationInWindow) }) ?? .panel
+        if target == .panel, NSApp.currentEvent?.type == .rightMouseUp, !NSEvent.modifierFlags.contains(.control) {
+            openControls(click: NSEvent.mouseLocation)
+        } else if NSApp.currentEvent?.type == .rightMouseUp || NSEvent.modifierFlags.contains(.control) {
             menuBar.item?.menu = quickMenu
             sender.performClick(nil)
+        } else if target == .panel && NSEvent.modifierFlags.contains(.option) {
+            controller.hub.quick.toggleAwake()
         } else {
-            switch NSApp.currentEvent.flatMap({ menuBar.target(at: $0.locationInWindow) }) ?? .panel {
+            switch target {
             case .drawer: showApps()
             case .monitor: controller.toggle(.monitor)
             case .panel: controller.toggle()

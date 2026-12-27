@@ -8,6 +8,7 @@ struct PowerTests {
         readsTheBattery()
         announcesOnce()
         widgetsOnBattery()
+        chargerAcrossDockVisibility()
         _ = PowerSystem.sample()
         print("PASS — battery details, news about a charger, a slipping plug and the switch")
     }
@@ -84,6 +85,40 @@ struct PowerTests {
         let after = reads
         meter.changed()
         precondition(meter.battery == nil && reads == after)
+    }
+
+    static func chargerAcrossDockVisibility() {
+        let battery = PowerState(level:54,isCharging:false,onAC:false)
+        let adapter = PowerState(level:54,isCharging:false)
+        var reading = battery
+        var news: [PowerState] = []
+        let meter = Power(read:{ reading },pace:0.05)
+        meter.announce = { news.append($0) }
+        meter.enabled = true
+        meter.inDock = true
+        meter.suspended = true
+        meter.inDock = false
+        reading = adapter
+        meter.suspended = false
+        meter.inDock = true
+        meter.changed()
+        precondition(news == [adapter])
+
+        // Don't replay an event on a short contact bounce.
+        reading = battery
+        meter.changed()
+        reading = adapter
+        meter.changed()
+        precondition(news.count == 1)
+        reading = battery
+        meter.changed()
+        precondition(wait { meter.state == nil })
+        reading = adapter
+        // Dock refresh before delivery of the IOKit change.
+        meter.inDock = false
+        meter.changed()
+        precondition(news == [adapter,adapter])
+        meter.enabled = false
     }
 
     static func announcesOnce() {

@@ -18,9 +18,9 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.7
+## Notchly 2.0.8
 
-[Download 2.0.7](https://github.com/dxom9kl/Notchly/releases/download/v2.0.7/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.7) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.8](https://github.com/dxom9kl/Notchly/releases/download/v2.0.8/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.8) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
@@ -35,7 +35,21 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-### New in 2.0.7
+### New in 2.0.8
+
+**Keep your Mac awake for a task.** Right-click the Notchly menu bar icon. Start a timer, choose a running task or set a rule for future downloads, builds and calls. You can keep the display on separately and stop Awake at a battery level you choose. Leave the lid open.
+
+<p align="center">
+  <img src="docs/demos/v2/awake-timer.png" width="602" alt="Awake with a 30-minute timer, quick controls and six menu bar icons">
+</p>
+
+Use the pencil to choose up to four quick controls. Switch audio outputs, start a 25-minute Focus session or hide your desktop widgets during a presentation. The chain button matches the notch, including Liquid Glass on supported Macs. [Using Awake](docs/customization.md#awake-and-quick-controls)
+
+**Widgets on your desktop.** Right-click a Dock widget and choose **Pin to desktop**. Drag it into place and adjust its size in **Desktop widgets**.
+
+**Menu bar and charging.** On macOS 27, hidden icons can reappear temporarily during calls, on battery, with an external display or while their app is active. Plugging in brings back the hamster and charging card even in Focus and Present.
+
+### In 2.0.7
 
 **Jump back to your project.** Enable **Codex** or **Claude Code** in Agents, then hover over the pixels in the notch or Dock. The card shows the project folder and the app that launched the session. Click to return to the task. When several sessions are running, choose one from the list. [How session matching works](docs/customization.md#agent-activity)
 
@@ -299,7 +313,7 @@ These work in every app. Change or remove them under **Advanced Settings → Scr
 
 ## Updates
 
-[Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. Right-click the hamster in the menu bar to check now, or manage automatic checks under **Advanced Settings → About Notchly**.
+[Sparkle](https://sparkle-project.org/) checks for signed updates every hour while Notchly is running, and you choose when to install them. To check now, right-click the Notchly menu bar icon, open **…** and choose **Check for Updates**. On 2.0.7 and earlier, the update command is directly in the right-click menu. Manage automatic checks under **Advanced Settings → About Notchly**.
 
 If Notchly says that it can’t be updated where it was downloaded, or if it is older than 1.4.0, install the current version once as above. Your settings stay. Official versions signed by the same developer also keep permissions from 1.6.1 on. Local builds may require fresh approval. Installing an official update replaces any local changes to the app.
 

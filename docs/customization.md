@@ -156,9 +156,27 @@ Switch off **Compact notch → Live hamster** for the static illustrations. Moti
 > [!IMPORTANT]
 > On macOS 27 the per-app filter uses an undocumented system interface. It can also hide Focus, Now Playing, live activities, some privacy indicators and items outside `/Applications`. By default Notchly temporarily restores icons during camera or microphone use. It cannot detect screen recording. **Turn off Hide menu bar icons to restore all indicators.** Your choices are saved. See the [known macOS 27 limitations](https://github.com/consolelabs/hidden/blob/develop/docs/macos27-known-limits.md).
 
+### Awake and quick controls
+
+Right-click the Notchly icon or open **Advanced Settings → Menu bar → Awake and quick controls → Configure**. Option-click the icon to repeat the last timer or stop Awake. The **…** button opens the full menu.
+
+- **Timer** starts a 15, 30 or 60 minute session, runs until you stop it, or ends at a time you choose. Use **+15 min** to extend a countdown. **Keep the screen on** controls display sleep separately. Leave your MacBook open.
+- **Tasks** lists detected activities. Select the ones that should keep the Mac awake. The session lasts until the last selected task finishes.
+- **Rules** starts Awake automatically for selected activities. You can restrict automatic rules to power adapter use and choose a low battery cutoff. A timer and a rule can run together. Stopping just the timer leaves the rule running.
+
+<p align="center">
+  <img src="demos/v2/awake-rules.png" width="602" alt="Awake rules for agents, builds, calls, downloads, power, video conversion, displays and presentations">
+</p>
+
+Use the pencil in **Quick controls** to pin one to four actions. **Focus** quiets incidental Notchly cards for 25 minutes while keeping agent questions available. **Present** hides desktop widgets and quiets questions too. Charging and hardware indicators stay available in both modes. These controls leave macOS Focus settings unchanged.
+
+Choose the chain icon to match the notch or select Liquid Glass, dark or light for Awake. The six menu bar icons reflect session status. To restore the original artwork, open **Advanced Settings → Menu bar** and choose the hamster portrait.
+
 ### Choose what stays visible
 
 Open **Menu bar** and turn on **Hide menu bar icons**. Allow Accessibility for the running copy so Notchly can find icons and open their menus.
+
+On macOS 27, use **When…** on a hidden item to show it while the app is active, on battery, with an external display or during calls. **No rule** removes the exception without changing your layout.
 
 For first-time setup, click **Allow…** in **Menu bar**. A small guide opens beside **System Settings → Privacy & Security → Accessibility**.
 

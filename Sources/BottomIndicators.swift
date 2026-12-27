@@ -35,7 +35,7 @@ final class BottomIndicators {
     }
 
     func show(_ new: NotchCard, untilExit: Bool = false) {
-        guard !capturing, !hub.volume.rests, new.kind.edge(in: hub.options.popups) == .bottom else { return }
+        guard !capturing, !hub.volume.rests, hub.quick.allows(new), new.kind.edge(in: hub.options.popups) == .bottom else { return }
         clearCard()
         card = new
         followsPointer = untilExit
@@ -44,6 +44,16 @@ final class BottomIndicators {
             expiry = work
             DispatchQueue.main.asyncAfter(deadline: .now() + new.seconds * hub.options.popups.duration.multiplier, execute: work)
         }
+        refresh()
+    }
+
+    /// Adapter wattage can arrive after the plug. Update the existing scene
+    /// without replaying its entrance or extending its original dismissal.
+    func updatePower(_ state: PowerState?) {
+        guard case .power(let current) = card else { return }
+        guard let state, state.onAC else { dismiss(); return }
+        guard state != current else { return }
+        card = .power(state)
         refresh()
     }
 

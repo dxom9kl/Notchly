@@ -425,6 +425,7 @@ final class DockController {
 
     func start() {
         guard updates.isEmpty else { return }
+        DesktopWidgets.shared.start(self)
         switcher.bind(self)
         hub.inputSafety.$gate.map(\.pausesAccessibility).removeDuplicates()
             .sink { [weak self] paused in
@@ -464,7 +465,10 @@ final class DockController {
                 self?.update()
                 self?.checkDisplays()
             }.store(in:&updates)
-        hub.$language.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
+        hub.$language.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in
+            DesktopWidgets.shared.refresh()
+            self?.queue()
+        }.store(in:&updates)
         store.$running.map { _ in () }.merge(with:store.$revision.map { _ in () },store.$trashFull.map { _ in () })
             .receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         // A hidden Dock comes out to say something, and goes when it has said it.
@@ -475,14 +479,15 @@ final class DockController {
         }.store(in:&updates)
         store.$previewing.dropFirst().receive(on:DispatchQueue.main).sink { [weak self] _ in self?.queue() }.store(in:&updates)
         hub.power.$battery.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] power in
-            guard let self,serving else { return }
+            guard let self,serving || !DesktopWidgets.shared.entries.isEmpty else { return }
             store.batteryPowered = power?.onAC == false
             store.updateEnergy()
         }.store(in:&updates)
         store.$batterySaver.removeDuplicates().receive(on:DispatchQueue.main).sink { [weak self] saving in
             guard let self else { return }
             hub.player.savingPower = saving
-            if serving { sources();switcher.refreshBadges() }
+            if serving || !DesktopWidgets.shared.entries.isEmpty { sources() }
+            if serving { switcher.refreshBadges() }
         }.store(in:&updates)
         store.$activePID.dropFirst().receive(on:DispatchQueue.main)
             .sink { [weak self] _ in self?.switcher.refreshBadges() }.store(in:&updates)
@@ -527,6 +532,7 @@ final class DockController {
     func restoreWindowsBeforeExit() async { await clearance.restoreBeforeExit() }
     func shutdown() {
         updates.removeAll()
+        DesktopWidgets.shared.shutdown()
         clearance.release()
         systemDock.exit()
         store.options.endSession()
@@ -544,7 +550,7 @@ final class DockController {
         pendingLayout?.cancel()
         screenCheck?.cancel(); screenCheck = nil; covered.removeAll(); alone.removeAll(); checksFullScreen = false
         leave?.cancel(); leave = nil
-        popup.hide(immediate:true)
+        if !DesktopWidgets.shared.ownsPopup { popup.hide(immediate:true) }
         for bar in bars.values { bar.hide(immediate:true) }
         bars.removeAll()
         reserve()
@@ -614,12 +620,8 @@ final class DockController {
         if !screens.isEmpty || !options.enabled {
             systemDock.refresh(store,hasPanel:!targets.isEmpty)
         }
-        hub.widgets.sync(hub)
-        // Not when the display sleeps: the music goes on, and it would suddenly be loud.
-        if !options.enabled || targets.isEmpty ||
-              !options.profiles.contains(where:{ profile in profile.items.contains(where:{ $0.widget == .volume || $0.widget == .output }) }) {
-            hub.widgets.audio.mix.finish()
-        }
+        DesktopWidgets.shared.refresh()
+        syncWidgetSettings(hasTarget: !targets.isEmpty)
         guard options.enabled, !resting, !targets.isEmpty else { stop(); return }
         if !serving { serving = true; store.start(); listen() }
         if checksFullScreen != options.hideInFullScreen {
@@ -680,8 +682,27 @@ final class DockController {
         track()
         reserve()
     }
+    func desktopSourcesChanged() {
+        syncWidgetSettings(hasTarget: serving)
+        sources()
+    }
+    // Occlusion changes polling demand only, never mixer, timers or terminal ownership.
+    func desktopVisibilityChanged() { sources() }
+    private func syncWidgetSettings(hasTarget: Bool) {
+        let pins = DesktopWidgets.shared.pins
+        hub.widgets.sync(hub,desktop:pins)
+        // A temporarily hidden pin still owns the mixer. Releasing the route
+        // on display sleep or during a presentation would raise the volume.
+        func mixer(_ entry: DockEntry) -> Bool { entry.widget == .volume || entry.widget == .output }
+        guard !pins.contains(where: { mixer($0.entry) }) else { return }
+        let options = store.options
+        if options.enabled, hasTarget || resting || NSScreen.screens.isEmpty,
+           options.profiles.contains(where: { $0.items.contains(where: mixer) }) { return }
+        hub.widgets.audio.mix.finish()
+    }
     private func sources() {
-        var entries:[DockEntry] = []
+        var entries = DesktopWidgets.shared.entries
+        let hasDesktop = !entries.isEmpty
         if serving {
             for bar in bars.values where bar.shown {
                 entries.append(contentsOf:bar.layout.slots.compactMap(\.entry).filter { $0.kind == .widget })
@@ -691,12 +712,17 @@ final class DockController {
                 entries.append(store.options.profiles.flatMap(\.items).first { $0.id == open.id } ?? open)
             }
         }
+        if hasDesktop && serving {
+            var seen = Set<UUID>()
+            entries = entries.filter { seen.insert($0.id).inserted }
+        }
         store.trash.use(serving && store.options.showTrash && store.options.flag("trash.status") &&
             bars.values.contains { bar in bar.shown && bar.layout.slots.contains { $0.role == .trash } })
-        hub.power.inDock = serving && (store.options.energy || expandedWidget?.widget?.monitor == true ||
+        hub.power.inDock = (serving || hasDesktop) && (store.options.energy || expandedWidget?.widget?.monitor == true ||
             entries.contains(where:{ $0.widget == .battery }))
         store.local.use(Set(entries.compactMap(\.localID)),saving:store.batterySaver)
-        hub.widgets.update(entries.filter { $0.widget != nil },hub:hub,expanded:expandedWidget?.widget?.monitor == true)
+        hub.widgets.update(entries.filter { $0.widget != nil },hub:hub,expanded:expandedWidget?.widget?.monitor == true,
+                           switchesOpen:expandedWidget?.widget == .switches)
     }
     func reserve() {
         sources()
@@ -815,7 +841,7 @@ final class DockController {
         expandedWidget = entry
         // Rendering previews or opening a settings page never starts a
         // shell. Only a click or the configured shortcut reaches here.
-        if entry.widget == .terminal,store.options.enabled {
+        if entry.widget == .terminal,store.options.enabled || DesktopWidgets.shared.ownsPopup {
             hub.widgets.terminal.start(store.options.preferences)
         }
         sources()

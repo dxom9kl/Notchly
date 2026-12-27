@@ -24,6 +24,10 @@ final class MenuBarIcons: ObservableObject {
     @Published private(set) var inventory: [Icon] = []
     @Published private(set) var visibility = MenuVisibility.State.idle
     @Published private var selection: MenuVisibilitySelection
+    @Published private var exceptions = Set<String>()
+    private var frontChange: AnyCancellable?
+    private var conditions = (battery:false, display:false, call:false)
+    var onRuleDemand: ((Set<AwakeReason>) -> Void)?
     let modern = MenuVisibilityAPI.modern
     private let filter = MenuVisibility()
     private var deviceCheck: Task<Void, Never>?
@@ -108,7 +112,7 @@ final class MenuBarIcons: ObservableObject {
         refresh()
     }
 
-    var visibleIcons: [Icon] { inventory.filter { !isHidden($0) } }
+    var visibleIcons: [Icon] { inventory.filter { !isHidden($0) || exceptions.contains($0.key) } }
     /// A shortcut that found no room in the bar stays here.
     var hiddenIcons: [Icon] { (icons ?? []).filter { icon in modern || !isPinned(icon) || bar.map { !$0.draws(icon) } ?? false } }
     var hasSelection: Bool { !selection.hidden.isEmpty }
@@ -116,6 +120,47 @@ final class MenuBarIcons: ObservableObject {
     var inactiveCount: Int { selection.hidden.subtracting(inventory.map(\.key)).count }
 
     func isHidden(_ item: Icon) -> Bool { selection.hidden.contains(item.key) }
+
+    func rule(_ icon:Icon) -> MenuVisibilitySelection.ShowWhen { selection.rules[icon.key] ?? .never }
+    func setRule(_ rule:MenuVisibilitySelection.ShowWhen, for icon:Icon) {
+        guard modern, inventory.contains(where:{ $0.key == icon.key }) else { return }
+        selection.setRule(rule,for:icon.key)
+        syncVisibility()
+    }
+
+    func updateRules(onBattery:Bool, external:Bool, call:Bool) {
+        conditions = (onBattery,external,call)
+        guard modern, allowed, !suspended, bar?.hides == true,
+              !selection.rules.isEmpty, currentExceptions() != exceptions else { return }
+        syncVisibility()
+    }
+
+    private func currentExceptions() -> Set<String> {
+        selection.exceptions(active:frontChange == nil ? nil:NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
+                             onBattery:conditions.battery,external:conditions.display,call:conditions.call)
+    }
+
+    private func observeRules() {
+        // Keep rules for the next launch, but only monitor live owners.
+        // The inventory includes menu-only helpers such as Little Snitch.
+        let active = Set(inventory.compactMap { isHidden($0) ? selection.rules[$0.key] : nil })
+        var demand = Set<AwakeReason>()
+        if active.contains(.display) { demand.insert(.externalDisplay) }
+        if active.contains(.call) { demand.insert(.meeting) }
+        onRuleDemand?(demand)
+        if active.contains(.foreground) {
+            if frontChange == nil {
+                frontChange = NSWorkspace.shared.notificationCenter.publisher(for:NSWorkspace.didActivateApplicationNotification)
+                    .debounce(for:.milliseconds(200),scheduler:DispatchQueue.main)
+                    .sink { [weak self] _ in
+                        guard let self, currentExceptions() != exceptions else { return }
+                        syncVisibility()
+                    }
+            }
+        } else { frontChange = nil }
+        let next = currentExceptions()
+        if exceptions != next { exceptions = next }
+    }
 
     func setHidden(_ item: Icon, _ value: Bool) {
         guard modern, inventory.contains(where: { $0.key == item.key }) else { return }
@@ -168,6 +213,8 @@ final class MenuBarIcons: ObservableObject {
     }
 
     func stop() {
+        frontChange = nil
+        onRuleDemand?([])
         showing?.cancel()
         looking?.cancel()
         rescan?.cancel()
@@ -204,8 +251,12 @@ final class MenuBarIcons: ObservableObject {
 
     private func syncVisibility() {
         guard modern, allowed else { return }
-        icons = inventory.filter(isHidden)
-        guard !suspended, bar?.hides == true else { return }
+        guard !suspended, bar?.hides == true else {
+            icons = inventory.filter(isHidden)
+            return
+        }
+        observeRules()
+        icons = inventory.filter { isHidden($0) && !exceptions.contains($0.key) }
         registry.remember(index.aliases, hidden: selection.hidden.union(selection.previous ?? []))
         guard icons?.isEmpty == false else {
             filter.restore()
@@ -334,7 +385,7 @@ final class MenuBarIcons: ObservableObject {
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
             .union(index.groups.keys)
         let policy = selection.policy(running: running, inventory: Set(inventory.map(\.key)),
-                                      aliases: index.aliases, revealing: temporarilyVisible)
+                                      aliases: index.aliases, revealing: temporarilyVisible, exceptions: exceptions)
         filter.apply(policy)
     }
 

@@ -52,11 +52,13 @@ enum NotchCard: Equatable {
         }
     }
 
+    static let compactSize = CGSize(width: 368, height: 66)
+
     func size(_ options: PanelOptions.Popups) -> CGSize {
         if case .sessions(_, let multiple) = self { return AgentSessionCard.size(multiple: multiple) }
         if case .question = self { return AgentQuestionCard.size }
         if !isIndicator && options.illustrations { return ChargeCard.size }
-        return CGSize(width: isIndicator ? 296 : 368, height: isIndicator ? 55 : 66)
+        return isIndicator ? CGSize(width: 296, height: 55) : Self.compactSize
     }
 }
 
@@ -71,11 +73,13 @@ struct NotchCardView: View {
             AgentQuestionCard(questions: questions, still: still, liveHamster: liveHamster)
         } else if case .sessions(let agent, let multiple) = card {
             AgentSessionCard(agent: agent, multiple: multiple, still: still)
+        } else if case .power(let state) = card, liveHamster || options.illustrations {
+            // A compact HUD style should not turn off the live hamster.
+            PowerCard(state: state, still: still, compact: !options.illustrations)
         } else if !card.isIndicator && options.illustrations {
             switch card {
             case .airpods(let pair):
                 if let charge = pair.charge { ChargeCard(model: pair.model, charge: charge, liveHamster: liveHamster, still: still) }
-            case .power(let state): PowerCard(state: state, still: still)
             case .download(let file): DownloadCard(file: file, still: still)
             case .agent(let news): AgentNewsCard(news: news, still: still)
             case .shot(let news): ShotCard(news: news, still: still)

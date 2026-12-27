@@ -220,6 +220,19 @@ struct MenuBarTests {
         precondition(cold.allowed.contains("ua.obriy.notch") && cold.allowed.contains("ua.obriy.notch.preview2"))
         precondition(MenuStatusOwners.Client.resolve(pid:77,identifier:"ua.obriy.notch.preview2",path:"/Test/Notchly Preview.app") == nil)
         let clicked = "org.example.tray9"
+        selection.setRule(.call,for:clicked)
+        selection.setRule(.battery,for:"org.example.tray1")
+        selection.setRule(.display,for:"org.example.tray2")
+        selection.setRule(.foreground,for:"org.example.tray4")
+        selection.setRule(.call,for:"ua.obriy.notch")
+        let conditional = MenuVisibilitySelection(defaults)
+        let exceptions = conditional.exceptions(active:"org.example.tray4",onBattery:true,external:false,call:true)
+        precondition(exceptions == [clicked,"org.example.tray1","org.example.tray4"])
+        let during = conditional.policy(running:active,inventory:owners,exceptions:exceptions)!
+        precondition(during.excluded == policy.excluded.subtracting(exceptions))
+        precondition(conditional.policy(running:active,inventory:owners) == policy)
+        precondition(conditional.exceptions(active:nil,onBattery:false,external:true,call:false) == ["org.example.tray2"])
+        precondition(conditional.rules.count == 4)
         let temporary = saved.policy(running: active, inventory: owners, revealing: clicked)!
         precondition(temporary.excluded.count == 9 && temporary.allowed.contains(clicked))
         precondition(saved.policy(running: active, inventory: owners) == policy)

@@ -164,7 +164,10 @@ struct PopupSettings: SettingsPart {
             toggle(NotchCard.Kind.airpods.title, $hub.options.compact.airpods,
                    tr("Також показувати заряд поруч із камерою.", "Also show the battery level beside the camera."))
             divider
-            toggle(NotchCard.Kind.power.title, $hub.options.compact.power)
+            toggle(NotchCard.Kind.power.title, $hub.options.compact.power,
+                   tr("З живим хом’яком анімація заряджання працює й на компактних картках.",
+                      "With the live hamster on, compact cards also show the charging animation.",
+                      "С живым хомяком анимация зарядки работает и в компактных карточках."))
             divider
             toggle(tr("Завантаження з браузера", "Browser downloads"), $hub.options.compact.downloads,
                    tr("Також показувати прогрес і додавати файли на полицю.", "Also show progress and add downloads to Files."))
@@ -205,7 +208,8 @@ struct PopupSettings: SettingsPart {
                 } else if case .volume(let level) = card, options.illustrations {
                     VolumeStrip(level: level, camera: 70).frame(height: 30)
                 } else {
-                    NotchCardView(card: card, still: true, options: options).padding(.top, 23)
+                    NotchCardView(card: card, still: true, options: options,
+                                  liveHamster: hub.options.compact.liveHamster).padding(.top, 23)
                 }
             }
                 .background(bottom ? Color.clear : .black, in: Island(radius: 24))
