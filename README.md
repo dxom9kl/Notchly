@@ -18,9 +18,9 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.8
+## Notchly 2.0.9
 
-[Download 2.0.8](https://github.com/dxom9kl/Notchly/releases/download/v2.0.8/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.8) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.9](https://github.com/dxom9kl/Notchly/releases/download/v2.0.9/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.9) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
@@ -35,7 +35,13 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-### New in 2.0.8
+### New in 2.0.9
+
+**Minimize windows toward your Notchly icons.** In **Advanced Settings → Dock**, turn on **Hide the macOS Dock**, then **Minimize into Notchly icons**. Try the yellow window button or **⌘M**. macOS handles the animation. Notchly stays centered and keeps your icon order as apps open and quit. No screen capture is needed.
+
+This optional mode backs up your pins and temporarily rearranges the hidden system Dock on the main display. Layout changes can restart it. The match count in Settings shows how many app targets line up. [Setup, limits and how to switch it off](docs/customization.md#minimize-into-notchly-icons)
+
+### In 2.0.8
 
 **Keep your Mac awake for a task.** Right-click the Notchly menu bar icon. Start a timer, choose a running task or set a rule for future downloads, builds and calls. You can keep the display on separately and stop Awake at a battery level you choose. Leave the lid open.
 
