@@ -2171,6 +2171,24 @@ struct DockInterfaceTests {
             load.temperature = 58
             return load
         })
+        if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "native-dock-" {
+            // Render in the test app's private defaults. No controller starts,
+            // so toggling this fixture cannot change the macOS Dock.
+            let initial = hub.dock.options
+            defer { hub.dock.options = initial;hub.dock.flush() }
+            hub.language = .ru
+            hub.dock.options.enabled = true
+            hub.dock.options.setFlag("dock.system",true)
+            hub.dock.options.setFlag("dock.nativeMinimize",true)
+            for (key,status) in [("ready",NativeDockLayout.Status.matched(9,10)),("access",.access),("edge",.otherEdge)] {
+                hub.dock.nativeStatus = status
+                hub.settingsPage = .dock
+                try render(SettingsView(hub:hub,tray:hub.tray),"native-dock-"+key,.init(width:860,height:710),settle:0.18)
+            }
+            hub.settingsPage = .dockMotion
+            try render(SettingsView(hub:hub,tray:hub.tray),"native-dock-motion",.init(width:900,height:740),settle:0.18)
+            return
+        }
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "bubble-" { try bubbleChecks(); return }
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "pro-" { try proChecks(hub);return }
         if ProcessInfo.processInfo.environment["NOTCHLY_VIEWS"] == "awake-" {

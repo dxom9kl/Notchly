@@ -468,6 +468,9 @@ struct DockOptions: Codable, Equatable, Sendable {
     mutating func setFlag(_ name: String, _ value: Bool) {
         preferences[name] = value ? "1":"0"
     }
+    var nativeMinimize:Bool {
+        enabled && flag("dock.system") && flag("dock.nativeMinimize")
+    }
     /// Old preview builds persisted a Dock takeover across crashes. Startup
     /// must never change the system Dock merely because the layout was saved.
     /// It does so only for somebody who asked for it, and only after a session

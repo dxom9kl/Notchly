@@ -8,7 +8,7 @@ The videos use Notchly’s views with sample data. Some show selected controls n
 
 ## Dock and Studio
 
-1. In **Advanced Settings → Dock**, turn on the bar and choose an edge. Leave **Hide the macOS Dock** off to keep both bars. If you explicitly enable it, Notchly temporarily changes the system Dock’s auto-hide settings and makes its icons tiny, because Mission Control shows even a hidden Dock. Quitting Notchly or turning off the bar restores them.
+1. In **Advanced Settings → Dock**, turn on the bar and choose an edge. Leave **Hide the macOS Dock** off to keep both bars. If you enable it, Notchly temporarily changes the system Dock’s auto-hide settings and shrinks its icons to keep them out of the way in Mission Control. [Minimize into Notchly icons](#minimize-into-notchly-icons) uses a different size to line up the icons. Quitting Notchly or turning off the bar restores the previous settings.
 2. In **Workspaces**, create a layout for a project. Drag in an app or folder, add a timer in **Widgets** and choose a look under **Themes**. **Displays** lets you assign a different layout to a second screen. **Pets** places a companion on the bar.
 3. In **Window switcher**, enable ⌥Tab. Hold Option, press Tab to move forward or Shift-Tab to move back, then release Option. Escape cancels. Try the six layouts with an ordinary app open.
 4. In **Live Activities → Placement**, choose which indicators and cards appear at the top and which appear at the bottom. Use the preview controls to check each location. For a sample question, choose **Agents → Try a question**. You answer real requests in the original coding app.
@@ -24,8 +24,20 @@ Press an icon and pull it to another place, right in the Dock or in **Workspaces
 
 Notchly’s Dock leaves the display while an app is in full screen. Move the pointer to the edge to bring it back. It stays in screenshots and recordings like everything else on the screen. To leave it out, turn on **Studio → Hide Notchly’s Dock**.
 
+On macOS 27, **Hide the macOS Dock** also delays the system Dock when you push the pointer against the edge in full screen. This keeps it from appearing ahead of Notchly. Turning the option off or quitting restores the previous delay. Notchly leaves managed and host-specific settings alone.
+
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
+
+### Minimize into Notchly icons
+
+1. On the main display, place Notchly on the same edge as the macOS Dock. Enable **Hide the macOS Dock**, then **Minimize into Notchly icons**. This option is off by default. Accessibility lets Notchly read icon positions.
+2. Give the system Dock a few seconds to restart. Try minimizing one window with the yellow button and another with **⌘M**. macOS runs both animations. The feature does not capture window images or intercept the shortcut.
+3. Check the count under the switch. A match means the center of the native tile falls within the resting Notchly icon along the screen edge. The window can finish moving just below the icon. Separate instances of one app can have different destinations. Icons in overflow and other displays may not line up.
+
+Notchly keeps your layout centered. It adjusts the hidden macOS row when you launch or quit apps, change workspaces or resize the icons. The system Dock can restart during a change and may appear in Mission Control. Closing a window can leave its app running.
+
+Notchly saves a local backup at `~/Library/Application Support/ua.obriy.notch/Backups/Native-Dock-pins.plist` before applying the temporary row. It checks for empty pin lists after the system Dock restarts and restores them from the saved session. It preserves nonempty lists edited elsewhere. Turn off **Minimize into Notchly icons** to remove the temporary row while keeping the system Dock hidden. To bring the system Dock back, turn off **Hide the macOS Dock** or quit Notchly.
 
 ### Apps running in the background
 
@@ -209,6 +221,7 @@ Click the drawer button, right-click the notch or choose **Open popup**. **Icons
 | You clicked **Show all** or **Hide all** by mistake | Click **Restore previous selection** to undo the last bulk edit. **Show all** clears the selection. Switching hiding off preserves it. |
 | A closed app is missing | Reopen it and use **Refresh icons**. Its saved choice applies again when the status icon returns. |
 | **Selected to hide** appears | Hiding is paused or unavailable. Read the message above the list. A green check confirms that macOS accepted the selection. |
+| Selected icons remain visible and Monitor shows an amber **ⓘ** | Hover over **ⓘ** to see why. If Notchly is running from Downloads or a disk image, quit it, move it to **Applications** and reopen it there. Your selection is saved. |
 | Accessibility still shows as unavailable | Click **Allow…** to reopen the guide. If dragging is unavailable, choose **Show in Finder** and use **+** in Accessibility to add the same copy. Turn it on and click **Check again**. |
 
 A [background CoreSpeech stream](https://github.com/Ebullioscopic/Atoll/issues/967) is ignored only when it has no attached input and all input devices report that they are idle. The system overflow chevron can still appear when the remaining items do not fit.

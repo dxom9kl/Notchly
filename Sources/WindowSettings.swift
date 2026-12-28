@@ -142,10 +142,20 @@ struct WindowSettings: SettingsPart {
             divider; toggle(tr("Виліт до панелі","Fly to Dock on selection"),store.flagBinding("windows.fly",true))
         }
         heading(tr("Згортання","Minimize"))
-        WindowFlightChoices(selection:store.textBinding("windows.minimize","system"),edge:store.options.edge)
-        Text(tr("Застосовується до мініатюр у Notchly. Якщо мініатюра недоступна, діє системний ефект.",
-                "For windows minimized from a Notchly preview. macOS handles the transition when no preview is available."))
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        if store.options.nativeMinimize {
+            group {
+                row("macOS",tr("Системна анімація для жовтої кнопки й ⌘M.",
+                               "Native animation for the yellow button and ⌘M.",
+                               "Системная анимация для жёлтой кнопки и ⌘M.")) {
+                    Button(SettingsPage.dock.title) { store.displaySettings(.dock) }
+                }
+            }
+        } else {
+            WindowFlightChoices(selection:store.textBinding("windows.minimize","system"),edge:store.options.edge)
+            Text(tr("Застосовується до мініатюр у Notchly. Якщо мініатюра недоступна, діє системний ефект.",
+                    "For windows minimized from a Notchly preview. macOS handles the transition when no preview is available."))
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }
     }
 }
 

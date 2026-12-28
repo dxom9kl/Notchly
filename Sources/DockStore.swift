@@ -92,6 +92,7 @@ final class DockStore: ObservableObject {
     @Published private(set) var activePID: pid_t = 0
     @Published private(set) var revision = 0
     @Published var message: String?
+    @Published var nativeStatus = NativeDockLayout.Status.off
     @Published var shortcutsFailed = Set<String>()
     @Published var utilityConflicts = Set<String>()
     @Published var spaceConflicts = Set<UUID>()

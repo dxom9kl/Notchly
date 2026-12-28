@@ -23,6 +23,7 @@ struct DockSettings: SettingsPart {
     @State private var overDrop = false
     @State private var tour = false
     @State private var replaceDock = false
+    @State private var confirmLanding = false
     @State private var renaming = false
     @State private var choosingApps = false
     @State private var managingApps = false
@@ -70,6 +71,12 @@ struct DockSettings: SettingsPart {
                        "До отключения панели или выхода из Notchly."))
                 if store.options.flag("dock.system") {
                     divider
+                    toggle(tr("Згортати вікна у значки Notchly","Minimize into Notchly icons","Сворачивать окна в значки Notchly"),
+                           Binding(get:{ store.options.nativeMinimize },set:{ enabled in
+                               if enabled { confirmLanding = true }
+                               else { store.options.setFlag("dock.nativeMinimize",false) }
+                           }),landingDescription)
+                    divider
                     toggle(tr("Ховати й після перезапуску","Hide it again after a restart","Скрывать и после перезапуска"),store.flagBinding("dock.system.keep"),
                            tr("Якщо Notchly закрилась аварійно, системний Dock лишиться на місці.",
                               "If Notchly quit unexpectedly, the macOS Dock stays in place.",
@@ -79,6 +86,14 @@ struct DockSettings: SettingsPart {
             if let message = store.message { Text(message).font(.callout).padding(.bottom,8) }
         }
         .sheet(isPresented:$tour) { DockTour(hub:hub,store:store,studio:hub.studio) }
+        .alert(tr("Підлаштувати Dock macOS під Notchly?","Fit the macOS Dock to Notchly?","Подстроить Dock macOS под Notchly?"),isPresented:$confirmLanding) {
+            Button(tr("Скасувати","Cancel","Отмена"),role:.cancel) {}
+            Button(tr("Сумістити","Match icons","Совместить")) { store.options.setFlag("dock.nativeMinimize",true) }
+        } message: {
+            Text(tr("Notchly залишиться по центру зі звичним порядком значків. Програма збереже копію закріплень і тимчасово змінить ряд прихованого Dock на основному дисплеї. Після зміни розкладки Dock може перезапуститися.",
+                    "Notchly stays centered and keeps your icon order. It backs up your pins and temporarily adjusts the hidden macOS Dock to match the main display. Layout changes may restart the system Dock.",
+                    "Notchly останется по центру с привычным порядком значков. Программа сохранит копию закреплений и временно подстроит скрытый Dock под основной дисплей. При изменении раскладки системный Dock может перезапуститься."))
+        }
         .alert(tr("Сховати системний Dock?","Hide the macOS Dock?","Скрыть системный Dock?"),isPresented:$replaceDock) {
             Button(tr("Скасувати","Cancel","Отмена"),role:.cancel) {}
             Button(tr("Сховати","Hide","Скрыть")) { store.options.setFlag("dock.system",true) }
@@ -86,6 +101,33 @@ struct DockSettings: SettingsPart {
             Text(tr("Notchly тимчасово змінить автоприховування, затримку й розмір значків, а потім перезапустить Dock. Закріплені програми залишаться на місці.",
                     "Notchly temporarily changes auto-hide, its delay and the icon size, then restarts the macOS Dock. Pinned apps stay in place.",
                     "Notchly временно изменит автоскрытие, задержку появления и размер значков, затем перезапустит системный Dock. Закреплённые приложения останутся на месте."))
+        }
+    }
+
+    private var landingDescription:String {
+        switch store.nativeStatus {
+        case .off:
+            return tr("Жовта кнопка та ⌘M. Системна анімація без запису екрана.",
+                      "Yellow button and ⌘M. Native animation without Screen Recording.",
+                      "Жёлтая кнопка и ⌘M. Системная анимация без записи экрана.")
+        case .access:
+            return tr("Для позицій значків потрібен Універсальний доступ.",
+                      "Accessibility is needed to read icon positions.",
+                      "Для чтения позиций значков нужен «Универсальный доступ».")
+        case .otherEdge:
+            return tr("Вибери той самий край, що й у Dock macOS на основному дисплеї.",
+                      "Use the same edge as the macOS Dock on the main display.",
+                      "Выбери тот же край, что у Dock macOS на основном дисплее.")
+        case .measuring:
+            return tr("Перевіряємо позиції значків…","Checking icon positions…","Проверяем позиции значков…")
+        case .unavailable:
+            return tr("Не вдалося сумістити ряд. Залишили твою розкладку.",
+                      "Couldn’t match the row. Your layout is still in use.",
+                      "Не удалось совместить ряд. Сохранили твою раскладку.")
+        case let .matched(count,total):
+            return tr("Суміщено \(count) з \(total) значків. Жовта кнопка та ⌘M працюють через macOS.",
+                      "Matched \(count) of \(total) icons. macOS handles the yellow button and ⌘M.",
+                      "Совмещено \(count) из \(total) значков. Жёлтую кнопку и ⌘M обрабатывает macOS.")
         }
     }
 
