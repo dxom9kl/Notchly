@@ -24,6 +24,8 @@ Press an icon and pull it to another place, right in the Dock or in **Workspaces
 
 Notchly’s Dock leaves the display while an app is in full screen. Move the pointer to the edge to bring it back. It stays in screenshots and recordings like everything else on the screen. To leave it out, turn on **Studio → Hide Notchly’s Dock**.
 
+On macOS 27, **Hide the macOS Dock** also delays the system Dock when you push the pointer against the edge in full screen. This keeps it from appearing ahead of Notchly. Turning the option off or quitting restores the previous delay. Notchly leaves managed and host-specific settings alone.
+
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
 
