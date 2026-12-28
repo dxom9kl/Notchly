@@ -50,6 +50,8 @@ struct DockPins:Codable,Equatable {
 struct DockAutohide: Codable, Equatable {
     var hidden:Bool?
     var delay:Double?
+    /// A sustained push against the edge in a full-screen Space has its own timer.
+    var pushDelay:Double?
     /// Mission Control shows the Dock of macOS although it is hidden, right on top of the one of Notchly.
     /// It can't be kept away from there, but with icons of a single point nobody sees it.
     var size:Double?
@@ -59,7 +61,8 @@ struct DockAutohide: Codable, Equatable {
     var recents:Bool?
     var pins:DockPins?
     var fixed:DockPins?
-    static let suppressed = DockAutohide(hidden:true,delay:3600,size:1,magnified:false)
+    static let suppressionDelay = 3600.0
+    static let suppressed = DockAutohide(hidden:true,delay:suppressionDelay,size:1,magnified:false)
     /// The smallest size that the settings of macOS offer. The Dock itself may correct a smaller one.
     static let smallest = 16.0
 
@@ -67,6 +70,7 @@ struct DockAutohide: Codable, Equatable {
     /// macOS uses that row as the destination for both ⌘M and the yellow button.
     func hiding(alignedSize:Double?,overlay:DockPins? = nil) -> Self {
         var result = Self.suppressed
+        result.pushDelay = pushDelay
         result.intoApp = intoApp
         result.runningOnly = runningOnly
         result.recents = recents
@@ -84,6 +88,7 @@ struct DockAutohide: Codable, Equatable {
     struct Change:Equatable {
         var hidden = false
         var delay = false
+        var pushDelay = false
         var size = false
         var magnified = false
         var intoApp = false
@@ -94,12 +99,13 @@ struct DockAutohide: Codable, Equatable {
         var fixedApps = false
         var fixedOthers = false
         var hasChanges:Bool {
-            hidden || delay || size || magnified || intoApp || runningOnly || recents ||
+            hidden || delay || pushDelay || size || magnified || intoApp || runningOnly || recents ||
             apps || others || fixedApps || fixedOthers
         }
         init(_ from:DockAutohide,_ to:DockAutohide) {
             hidden = from.hidden != to.hidden
             delay = from.delay != to.delay
+            pushDelay = from.pushDelay != to.pushDelay
             size = from.size != to.size
             magnified = from.magnified != to.magnified
             intoApp = from.intoApp != to.intoApp
@@ -153,11 +159,19 @@ struct DockLease {
         // Optional for recovery of receipts written by earlier versions.
         var alignedSize:Double?
         var overlay:DockPins?
-        var target:DockAutohide { saved.hiding(alignedSize:alignedSize,overlay:overlay) }
+        // Older receipts never owned the full-screen timer, even if the current
+        // value happens to match our suppression delay.
+        var appliedPushDelay:Double?
+        var target:DockAutohide {
+            var result = saved.hiding(alignedSize:alignedSize,overlay:overlay)
+            if let appliedPushDelay { result.pushDelay = appliedPushDelay }
+            return result
+        }
 
-        func restoringLists(_ current:DockAutohide) throws -> DockAutohide {
-            guard let overlay,let pins = saved.pins else { return current }
+        func restoringOverrides(_ current:DockAutohide) throws -> DockAutohide {
             var result = current
+            if let appliedPushDelay,current.pushDelay == appliedPushDelay { result.pushDelay = saved.pushDelay }
+            guard let overlay,let pins = saved.pins else { return result }
             var fixed = current.fixed ?? DockPins()
             if fixed.apps == overlay.apps { fixed.apps = saved.fixed?.apps }
             if fixed.others == overlay.others { fixed.others = saved.fixed?.others }
@@ -182,7 +196,7 @@ struct DockLease {
         return try PropertyListDecoder().decode(Ticket.self,from:Data(contentsOf:url))
     }
     /// Persist the rollback before changing any key.
-    func begin(owner:Int32,alignedSize:Double? = nil,overlay:DockPins? = nil) throws -> Ticket {
+    func begin(owner:Int32,alignedSize:Double? = nil,overlay:DockPins? = nil,suppressPush:Bool = false) throws -> Ticket {
         if let alignedSize, !(16...128).contains(alignedSize) { throw Failure.unknownValue }
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -193,7 +207,10 @@ struct DockLease {
                   saved.fixed == nil,saved.runningOnly != true,let pins = saved.pins else { throw Failure.active }
             try pins.backup(in:folder)
         }
-        let receipt = Ticket(session:UUID(),owner:owner,saved:saved,alignedSize:alignedSize,overlay:overlay)
+        let delay = DockAutohide.suppressionDelay
+        let hold = suppressPush && (saved.pushDelay ?? 0) < delay
+        let receipt = Ticket(session:UUID(),owner:owner,saved:saved,alignedSize:alignedSize,overlay:overlay,
+                             appliedPushDelay:hold ? delay:nil)
         let data = try PropertyListEncoder().encode(receipt)
         try Self.save(data,to:url)
         return receipt
@@ -228,7 +245,7 @@ struct DockLease {
         let current = try read()
         if current.delay != DockAutohide.suppressed.delay {
             guard let receipt = try ticket(),receipt.session == id else { return .missing }
-            let result = try receipt.restoringLists(current.restoringLook(receipt.saved,alignedSize:receipt.alignedSize))
+            let result = try receipt.restoringOverrides(current.restoringLook(receipt.saved,alignedSize:receipt.alignedSize))
             let edits = DockAutohide.Change(current,result)
             if edits.hasChanges {
                 try write(result,edits)
@@ -245,7 +262,7 @@ struct DockLease {
     func restore(_ id:UUID,restart:Bool = true) throws -> Bool {
         guard let receipt = try ticket(), receipt.session == id else { return false }
         let current = try read()
-        let result = try receipt.restoringLists(current.restoring(receipt.saved,alignedSize:receipt.alignedSize))
+        let result = try receipt.restoringOverrides(current.restoring(receipt.saved,alignedSize:receipt.alignedSize))
         let edits = DockAutohide.Change(current,result)
         if edits.hasChanges {
             try write(result,edits)

@@ -8,6 +8,7 @@ final class SystemDock {
     static let flag = "--notchly-dock-restore"
     private static let domain = "com.apple.dock" as CFString
     private static let key = "dock.system"
+    private static let pushKey = "digduration-duration"
     static var orientation:DockEdge {
         let raw = CFPreferencesCopyAppValue("orientation" as CFString,domain) as? String
         return DockEdge(rawValue:raw ?? "") ?? .bottom
@@ -20,6 +21,19 @@ final class SystemDock {
     }
     private static func sync() -> Bool {
         CFPreferencesSynchronize(domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+    }
+    // On macOS 27 a full-screen Space can reveal the Dock independently of
+    // autohide-delay. Never claim a managed, host-specific or unfamiliar value.
+    private static func edgePush() -> (supported:Bool,delay:Double?) {
+        let key = pushKey as CFString
+        guard #available(macOS 27.0, *),!CFPreferencesAppValueIsForced(key,domain),
+              CFPreferencesCopyValue(key,domain,kCFPreferencesCurrentUser,kCFPreferencesCurrentHost) == nil
+        else { return (false,nil) }
+        guard let raw = CFPreferencesCopyValue(key,domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+        else { return (true,nil) }
+        guard CFGetTypeID(raw) == CFNumberGetTypeID(),let number = raw as? NSNumber,
+              number.doubleValue.isFinite,number.doubleValue >= 0 else { return (false,nil) }
+        return (true,number.doubleValue)
     }
     private static func read(lists:Bool = false) throws -> DockAutohide {
         guard sync() else { throw DockLease.Failure.save }
@@ -34,6 +48,7 @@ final class SystemDock {
             return v.boolValue
         }
         var state = DockAutohide(hidden:try flag("autohide"),delay:try value("autohide-delay")?.doubleValue,
+                            pushDelay:edgePush().delay,
                             size:try value("tilesize")?.doubleValue,magnified:try flag("magnification"),
                             intoApp:try flag("minimize-to-application"),runningOnly:try flag("static-only"),
                             recents:try flag("show-recents"))
@@ -68,6 +83,10 @@ final class SystemDock {
         }
         if changes.hidden { set("autohide",value.hidden) }
         if changes.delay { set("autohide-delay",value.delay) }
+        if changes.pushDelay {
+            guard edgePush().supported else { throw DockLease.Failure.active }
+            set(pushKey,value.pushDelay)
+        }
         if changes.size { set("tilesize",value.size) }
         if changes.magnified { set("magnification",value.magnified) }
         if changes.intoApp { set("minimize-to-application",value.intoApp) }
@@ -154,7 +173,8 @@ final class SystemDock {
             }
             if let session {
                 let current = try Self.read()
-                if !current.isOurs || (session.alignedSize != nil && current != session.target.scalars) {
+                let changedPush = session.appliedPushDelay != nil && current.pushDelay != session.appliedPushDelay
+                if !current.isOurs || changedPush || (session.alignedSize != nil && current != session.target.scalars) {
                     try stop()
                     store.options.setFlag(Self.key,false)
                     store.notify(tr("Збережено зовнішні зміни Dock.","Kept your changes to the macOS Dock.","Изменения системного Dock сохранены."))
@@ -190,7 +210,8 @@ final class SystemDock {
                 return
             }
             if plan != nil,!Self.available() { throw DockLease.Failure.active }
-            let receipt = try op.begin(owner:getpid(),alignedSize:plan?.size,overlay:plan?.overlay())
+            let receipt = try op.begin(owner:getpid(),alignedSize:plan?.size,overlay:plan?.overlay(),
+                                       suppressPush:Self.edgePush().supported)
             requested = plan
             applied = plan
             session = receipt

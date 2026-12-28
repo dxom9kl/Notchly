@@ -13,6 +13,7 @@ struct DockLeaseTests {
         },write:{ setting,changes in
             var result = try PropertyListDecoder().decode(DockAutohide.self,from:Data(contentsOf:defaults))
             if changes.delay { result.delay = setting.delay }
+            if changes.pushDelay { result.pushDelay = setting.pushDelay }
             if changes.hidden { result.hidden = setting.hidden }
             if changes.size { result.size = setting.size }
             if changes.magnified { result.magnified = setting.magnified }
@@ -94,6 +95,52 @@ struct DockLeaseTests {
             }
         }
         let prior = DockAutohide(hidden:nil,delay:nil,size:55,magnified:nil,intoApp:nil,runningOnly:nil,recents:nil)
+        // Pushing through a full-screen edge is independent of hovering on
+        // the desktop. Keep subsequent edits, including on crash recovery.
+        for size:Double? in [nil,48] {
+            for push:Double? in [nil,0,0.25,3600,7200] {
+                for allowed in [false,true] {
+                    for mode in 0...4 {
+                        var source = prior
+                        source.pushDelay = push
+                        try PropertyListEncoder().encode(source).write(to:defaults,options:.atomic)
+                        let session = try preferences.begin(owner:123,alignedSize:size,suppressPush:allowed)
+                        try preferences.apply(session)
+                        let active = try preferences.read()
+                        let expected:Double? = allowed ? max(3600,push ?? 0):push
+                        precondition(active.pushDelay == expected && active.delay == 3600)
+                        let stored = try preferences.ticket()!
+                        precondition(stored.saved == source && stored.target == active)
+                        precondition((stored.appliedPushDelay != nil) == (push != expected))
+                        var edit = active
+                        if mode == 2 { edit.pushDelay = 0.125; source.pushDelay = 0.125 }
+                        if mode == 3 { edit.pushDelay = nil; source.pushDelay = nil }
+                        if mode == 4 { edit.delay = 5; source.delay = 5; source.hidden = true }
+                        try preferences.write(edit,.init(active,edit))
+                        if mode == 0 {
+                            try preferences.restore(session.session,restart:false)
+                        } else {
+                            let result = try preferences.recoverAfterExit(session.session)
+                            precondition(result == (mode == 4 ? .superseded:.restored))
+                        }
+                        let final = try preferences.read()
+                        precondition(final == source)
+                        checks += 1
+                    }
+                }
+            }
+        }
+        // A pre-2.0.9 receipt has no ownership record for the push delay.
+        try PropertyListEncoder().encode(prior).write(to:defaults,options:.atomic)
+        let legacy = try preferences.begin(owner:123)
+        try preferences.apply(legacy)
+        var externallyHeld = legacy.target
+        externallyHeld.pushDelay = 3600
+        try preferences.write(externallyHeld,.init(legacy.target,externallyHeld))
+        try preferences.restore(legacy.session)
+        let legacyResult = try preferences.read()
+        precondition(legacyResult.pushDelay == 3600 && legacyResult.delay == nil)
+        checks += 1
         for changedDelay in [false,true] {
             try PropertyListEncoder().encode(prior).write(to:defaults,options:.atomic)
             let native = try preferences.begin(owner:123,alignedSize:47)
