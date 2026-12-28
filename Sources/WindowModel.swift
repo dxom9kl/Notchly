@@ -306,7 +306,10 @@ struct WindowPreferences: Equatable {
         motion = WindowEntryMotion(rawValue:values["windows.motion"] ?? "") ?? .rise
         emphasis = WindowEmphasis(rawValue:values["windows.emphasis"] ?? "") ?? .border
         fly = bool("fly",true)
-        minimize = WindowMinimize(rawValue:values["windows.minimize"] ?? "") ?? .system
+        // Preserve the user's preview effect, but never overlay a second
+        // animation when macOS is responsible for the matched Dock row.
+        let native = values["dock.system"] == "1" && values["dock.nativeMinimize"] == "1"
+        minimize = native ? .system : WindowMinimize(rawValue:values["windows.minimize"] ?? "") ?? .system
         filter = WindowFilter(currentSpace:bool("space"),currentDisplay:bool("display"),
                               minimized:bool("minimized",true),hidden:bool("hidden",true),
                               noWindows:bool("apps",true),alphabetical:bool("alpha"))

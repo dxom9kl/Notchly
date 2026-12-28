@@ -59,6 +59,7 @@ run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOpt
 run ClockTests Sources/ClockPhoto.swift
 run DockTileTests Sources/DockTile.swift Sources/SpareIcon.swift
 run DockTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift
+run NativeDockTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift Sources/NativeDockLayout.swift Sources/WindowModel.swift Sources/DockLease.swift
 run DockCarryTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/DockGeometry.swift Sources/DockCarry.swift
 run AirPodsTests Sources/OutputDevices.swift Sources/AirPods.swift
 run MonitorTests Sources/SystemMonitor.swift

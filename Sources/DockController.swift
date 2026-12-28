@@ -361,6 +361,7 @@ final class DockController {
     var store: DockStore { hub.dock }
     let popup = DockPopupHost()
     private let systemDock = SystemDock()
+    private let nativeDock = NativeDockMonitor()
     private let clearance = DockClearance()
     lazy var switcher = WindowSwitcher(store)
     private(set) lazy var carrier = DockCarrier(self)
@@ -432,6 +433,8 @@ final class DockController {
                 guard let self else { return }
                 clearance.paused = paused
                 switcher.pauseAccessibility(paused)
+                if paused { nativeDock.stop() }
+                if store.options.nativeMinimize { queue() }
             }.store(in:&updates)
         store.settings = { [weak self] in self?.openSettings(.dock) }
         store.displaySettings = { [weak self] in self?.openSettings($0) }
@@ -440,6 +443,17 @@ final class DockController {
             update()
         }.store(in:&updates)
         let center = NotificationCenter.default
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.publisher(for:NSWorkspace.didLaunchApplicationNotification)
+            .merge(with:workspace.publisher(for:NSWorkspace.didTerminateApplicationNotification))
+            .receive(on:DispatchQueue.main).sink { [weak self] note in
+                guard let self,store.options.nativeMinimize,
+                      let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                      app.bundleIdentifier == "com.apple.dock" else { return }
+                if note.name == NSWorkspace.didLaunchApplicationNotification { systemDock.dockDidLaunch() }
+                nativeDock.stop()
+                queue()
+            }.store(in:&updates)
         center.publisher(for:NSMenu.didBeginTrackingNotification)
             .merge(with:center.publisher(for:NSMenu.didEndTrackingNotification))
             .sink { [weak self] event in
@@ -543,6 +557,8 @@ final class DockController {
     }
     private func stop() {
         serving = false
+        nativeDock.stop()
+        if store.nativeStatus != .off { store.nativeStatus = .off }
         switcher.visible(false)
         // While the display sleeps the windows keep their size. Growing and shrinking again would be seen.
         if !resting { clearance.release() }
@@ -610,19 +626,50 @@ final class DockController {
             }
         }
     }
+    private func syncNativeDock(primary:NSScreen?) -> NativeDockLayout.Status {
+        guard store.options.nativeMinimize,let primary,let bar = bars[primary.dockKey],
+              bar.layout.geometry.edge == SystemDock.orientation else {
+            nativeDock.stop()
+            systemDock.refresh(store,hasPanel:true)
+            return store.options.nativeMinimize ? .otherEdge:.off
+        }
+        guard !hub.inputSafety.gate.pausesAccessibility,AXIsProcessTrusted() else {
+            nativeDock.stop()
+            systemDock.refresh(store,hasPanel:true,plan:systemDock.applied)
+            return .access
+        }
+        guard bar.carry == nil else { return store.nativeStatus }
+        let targets = NativeDockTargets(bar.layout,display:primary.frame,apps:store.running)
+        systemDock.refresh(store,hasPanel:true,plan:targets.plan) { [weak self] in self?.update() }
+        guard let applied = systemDock.applied,targets.plan != nil else {
+            nativeDock.stop()
+            return .unavailable
+        }
+        guard let process = NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.dock").first(where:{
+            !$0.isTerminated && $0.bundleURL?.path == "/System/Library/CoreServices/Dock.app"
+        }) else { nativeDock.stop();return .measuring }
+        let request = NativeDockMonitor.Request(pid:process.processIdentifier,apps:store.running.map(\.processIdentifier),
+                                                display:primary.frame,edge:bar.layout.geometry.edge,plan:applied)
+        nativeDock.refresh(request) { [weak self] in self?.queue() }
+        if let row = nativeDock.row { return row.status(for:targets.running) }
+        return nativeDock.unavailable ? .unavailable:.measuring
+    }
+
     func update() {
         let screens = NSScreen.screens
         let options = store.options
         let keys = options.targetDisplays(screens.map { ($0.dockKey,$0.internalPanel) })
         let targets = keys.compactMap { key in screens.first { $0.dockKey == key } }
-        // If the user disables the last custom display, restore their
-        // system Dock immediately. Suspension during capture is temporary.
-        if !screens.isEmpty || !options.enabled {
-            systemDock.refresh(store,hasPanel:!targets.isEmpty)
-        }
         DesktopWidgets.shared.refresh()
         syncWidgetSettings(hasTarget: !targets.isEmpty)
-        guard options.enabled, !resting, !targets.isEmpty else { stop(); return }
+        guard options.enabled, !resting, !targets.isEmpty else {
+            // Sleep and transient display changes keep the existing lease.
+            if !options.enabled || (!screens.isEmpty && targets.isEmpty) {
+                systemDock.refresh(store,hasPanel:false)
+            }
+            stop()
+            return
+        }
         if !serving { serving = true; store.start(); listen() }
         if checksFullScreen != options.hideInFullScreen {
             checksFullScreen = options.hideInFullScreen
@@ -674,6 +721,8 @@ final class DockController {
                 reserved[key] = WindowClearance(bounds:DockClearance.coords(layout.area),edge:edge,amount:amount)
             }
         }
+        let status = syncNativeDock(primary:screens.first.flatMap { rendered.contains($0.dockKey) ? $0:nil })
+        if store.nativeStatus != status { store.nativeStatus = status }
         clearance.update(reserved)
         for key in Set(bars.keys).subtracting(rendered) {
             if popup.display == key { popup.hide(immediate:true) }

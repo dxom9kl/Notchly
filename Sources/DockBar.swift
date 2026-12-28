@@ -303,13 +303,17 @@ struct DockBaseMenu: View {
             }
         }
         Menu(tr("Ефект згортання","Minimize effect")) {
-            Picker("",selection:store.textBinding("windows.minimize","system")) {
-                Text("macOS").tag("system")
-                Text(tr("Джин","Genie")).tag("genie")
-                Text(tr("М’який джин","Soft genie")).tag("softGenie")
-                Text(tr("Лійка","Funnel")).tag("funnel")
-                Text(tr("Масштаб","Scale")).tag("scale")
-            }.pickerStyle(.inline).labelsHidden()
+            if store.options.nativeMinimize {
+                Button { store.displaySettings(.dock) } label: { Label("macOS",systemImage:"checkmark") }
+            } else {
+                Picker("",selection:store.textBinding("windows.minimize","system")) {
+                    Text("macOS").tag("system")
+                    Text(tr("Джин","Genie")).tag("genie")
+                    Text(tr("М’який джин","Soft genie")).tag("softGenie")
+                    Text(tr("Лійка","Funnel")).tag("funnel")
+                    Text(tr("Масштаб","Scale")).tag("scale")
+                }.pickerStyle(.inline).labelsHidden()
+            }
         }
         Menu(tr("Дисплеї","Displays")) {
             Picker("",selection:Binding(get:{ store.options.displays },set:{ store.useDisplays($0) })) {
