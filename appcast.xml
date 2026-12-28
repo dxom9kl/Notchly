@@ -5,21 +5,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Notchly</title>
         <sparkle:bundleIdentifier>ua.obriy.notch</sparkle:bundleIdentifier>
         <item>
-            <title>2.0.8</title>
-            <pubDate>Sun, 27 Dec 2026 15:42:51 +0200</pubDate>
-            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.8</link>
-            <sparkle:version>34</sparkle:version>
-            <sparkle:shortVersionString>2.0.8</sparkle:shortVersionString>
+            <title>2.0.9</title>
+            <pubDate>Mon, 28 Dec 2026 15:24:49 +0200</pubDate>
+            <link>https://github.com/dxom9kl/Notchly/releases/tag/v2.0.9</link>
+            <sparkle:version>35</sparkle:version>
+            <sparkle:shortVersionString>2.0.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<p><strong>Awake.</strong> Right-click the Notchly menu bar icon to start a timer, stay awake until a task finishes or set automatic rules for builds, calls and downloads. Choose a battery cutoff and keep the lid open.</p>
-<p><strong>Quick controls.</strong> Choose from six menu bar icons, switch audio outputs and use Focus or Present. The chain button matches the notch, including Liquid Glass on supported Macs.</p>
-<p><strong>Desktop widgets.</strong> Right-click a Dock widget to pin a copy to the desktop. On macOS 27, set conditions for hidden menu bar icons to reappear.</p>
-<p>The hamster and charging card can appear during Focus and Present. Quit Notchly before changing its Accessibility permission.</p>
+            <description><![CDATA[<p><strong>Minimize into Notchly icons.</strong> Use the yellow window button or ⌘M. Your Dock stays centered and keeps its icon order as apps open and quit. macOS handles the animation without screen capture.</p>
+<p>On your main display, use the same edge for both Docks. In <strong>Advanced Settings → Dock</strong>, enable <strong>Hide the macOS Dock</strong>, then <strong>Minimize into Notchly icons</strong>. Accessibility lets Notchly check how many icons line up.</p>
+<p>This option is off by default. It backs up your pins and temporarily adjusts the hidden system Dock. Layout changes can restart it. Separate instances of one app may have different destinations.</p>
+<p><strong>Full-screen fix on macOS 27.</strong> With the system Dock hidden, pushing the pointer against the edge now gives Notchly time to appear on its own.</p>
+<p>Quit Notchly before changing its Accessibility permission.</p>
 ]]></description>
-            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.8/Notchly-2.0.8-macOS-universal.zip" length="33715596" type="application/octet-stream" sparkle:edSignature="C8NW8b9oxpdXcLmHN8m0AZQUjiwXWKjne2KWMzeZCQ5AELeUgteOqHp4AgRIFoS5frGjfkEJprjQxntzzonSBw=="></enclosure>
+            <enclosure url="https://github.com/dxom9kl/Notchly/releases/download/v2.0.9/Notchly-2.0.9-macOS-universal.zip" length="33273313" type="application/octet-stream" sparkle:edSignature="c8GeORCPIO3rDEOvYAa9usvWWDaTWsPgvT69DINnfXGaie1xyt6dv+sQk015P1wnY2xt5gah9WxzZFNzRwTyAw=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: emLD34tHc3rKxAvau7NK9MoZ4S+k4IpSmchLCPzsm7p+GVZ+bSHrkEAG+1AwZIyaGK1Ho1o/1KQPmTYND4aoDQ==
-length: 1980
+edSignature: ZLxx1p600bGORdzuIcVR0Z82Os2QH8N/JPGEJrQT/2y2eyDe6q1uxXJmGswipgwgAm6UefN/5TSkRsq1FCtpCg==
+length: 2175
 -->
