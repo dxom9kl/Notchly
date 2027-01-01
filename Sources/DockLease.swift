@@ -52,6 +52,8 @@ struct DockAutohide: Codable, Equatable {
     var delay:Double?
     /// A sustained push against the edge in a full-screen Space has its own timer.
     var pushDelay:Double?
+    /// Attention requests can lift a tile out of the hidden Dock.
+    var noBouncing:Bool?
     /// Mission Control shows the Dock of macOS although it is hidden, right on top of the one of Notchly.
     /// It can't be kept away from there, but with icons of a single point nobody sees it.
     var size:Double?
@@ -71,6 +73,7 @@ struct DockAutohide: Codable, Equatable {
     func hiding(alignedSize:Double?,overlay:DockPins? = nil) -> Self {
         var result = Self.suppressed
         result.pushDelay = pushDelay
+        result.noBouncing = noBouncing
         result.intoApp = intoApp
         result.runningOnly = runningOnly
         result.recents = recents
@@ -89,6 +92,7 @@ struct DockAutohide: Codable, Equatable {
         var hidden = false
         var delay = false
         var pushDelay = false
+        var noBouncing = false
         var size = false
         var magnified = false
         var intoApp = false
@@ -99,13 +103,14 @@ struct DockAutohide: Codable, Equatable {
         var fixedApps = false
         var fixedOthers = false
         var hasChanges:Bool {
-            hidden || delay || pushDelay || size || magnified || intoApp || runningOnly || recents ||
+            hidden || delay || pushDelay || noBouncing || size || magnified || intoApp || runningOnly || recents ||
             apps || others || fixedApps || fixedOthers
         }
         init(_ from:DockAutohide,_ to:DockAutohide) {
             hidden = from.hidden != to.hidden
             delay = from.delay != to.delay
             pushDelay = from.pushDelay != to.pushDelay
+            noBouncing = from.noBouncing != to.noBouncing
             size = from.size != to.size
             magnified = from.magnified != to.magnified
             intoApp = from.intoApp != to.intoApp
@@ -120,8 +125,10 @@ struct DockAutohide: Codable, Equatable {
 
     /// Whether nobody else has decided about the Dock in the meantime.
     var isOurs:Bool { hidden == Self.suppressed.hidden && delay == Self.suppressed.delay }
-    var scalars:Self {
+    /// A user changing attention effects is not moving the native icon row.
+    var layout:Self {
         var result = self
+        result.noBouncing = nil
         result.pins = nil
         result.fixed = nil
         return result
@@ -162,15 +169,19 @@ struct DockLease {
         // Older receipts never owned the full-screen timer, even if the current
         // value happens to match our suppression delay.
         var appliedPushDelay:Double?
+        // Missing on older receipts, and when the user already disabled bouncing.
+        var appliedNoBouncing:Bool?
         var target:DockAutohide {
             var result = saved.hiding(alignedSize:alignedSize,overlay:overlay)
             if let appliedPushDelay { result.pushDelay = appliedPushDelay }
+            if let appliedNoBouncing { result.noBouncing = appliedNoBouncing }
             return result
         }
 
         func restoringOverrides(_ current:DockAutohide) throws -> DockAutohide {
             var result = current
             if let appliedPushDelay,current.pushDelay == appliedPushDelay { result.pushDelay = saved.pushDelay }
+            if let appliedNoBouncing,current.noBouncing == appliedNoBouncing { result.noBouncing = saved.noBouncing }
             guard let overlay,let pins = saved.pins else { return result }
             var fixed = current.fixed ?? DockPins()
             if fixed.apps == overlay.apps { fixed.apps = saved.fixed?.apps }
@@ -196,7 +207,8 @@ struct DockLease {
         return try PropertyListDecoder().decode(Ticket.self,from:Data(contentsOf:url))
     }
     /// Persist the rollback before changing any key.
-    func begin(owner:Int32,alignedSize:Double? = nil,overlay:DockPins? = nil,suppressPush:Bool = false) throws -> Ticket {
+    func begin(owner:Int32,alignedSize:Double? = nil,overlay:DockPins? = nil,
+               suppressPush:Bool = false,suppressBouncing:Bool = false) throws -> Ticket {
         if let alignedSize, !(16...128).contains(alignedSize) { throw Failure.unknownValue }
         let folder = url.deletingLastPathComponent()
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -210,7 +222,8 @@ struct DockLease {
         let delay = DockAutohide.suppressionDelay
         let hold = suppressPush && (saved.pushDelay ?? 0) < delay
         let receipt = Ticket(session:UUID(),owner:owner,saved:saved,alignedSize:alignedSize,overlay:overlay,
-                             appliedPushDelay:hold ? delay:nil)
+                             appliedPushDelay:hold ? delay:nil,
+                             appliedNoBouncing:suppressBouncing && saved.noBouncing != true ? true:nil)
         let data = try PropertyListEncoder().encode(receipt)
         try Self.save(data,to:url)
         return receipt

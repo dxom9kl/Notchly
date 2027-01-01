@@ -8,20 +8,22 @@ final class FilmWindows {
     var visible = true
     var pending:Bool { items.values.contains { $0.doc.pending } }
     init(_ delivery:FilmDelivery) { self.delivery = delivery }
-    func showIfOpen(_ file:URL) -> Bool {
+    func showIfOpen(_ file:URL,at time:Double? = nil) -> Bool {
         guard let window = items[file.standardizedFileURL] else { return false }
+        if let time { window.doc.transport.seek(time) }
         if visible { delivery.center.bring(window.window) }
         return true
     }
-    func edit(_ movie:FilmOpened,warning:String? = nil) async {
+    func edit(_ movie:FilmOpened,warning:String? = nil,at time:Double? = nil) async {
         let key = movie.file ?? movie.source.url.standardizedFileURL
         let version = await delivery.store.recentRevision(key,file:movie.file)
-        guard !Task.isCancelled,!showIfOpen(key) else { return }
+        guard !Task.isCancelled,!showIfOpen(key,at:time) else { return }
         let doc = FilmDocument(movie,delivery:delivery,revision:version)
         let entry = FilmWindow(doc)
         items[key] = entry
         entry.closed = { [weak self] in self?.items[key] = nil }
         doc.begin()
+        if let time { doc.transport.seek(time) }
         if let warning { doc.note(warning,error:true) }
         if visible { delivery.center.bring(entry.window) }
     }

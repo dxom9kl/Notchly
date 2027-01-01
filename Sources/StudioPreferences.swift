@@ -90,6 +90,21 @@ extension StudioSettings {
         }),supportsOpacity:false).controlSize(.small)
     }
     @ViewBuilder var files:some View {
+        heading(tr("Відео з Finder","Videos from Finder","Видео из Finder"))
+        group {
+            row(tr("Відкривати в","Open in","Открывать в"),"MP4, M4V, MOV") {
+                Picker("",selection:flag(VideoFormat.playbackKey,true)) {
+                    Text(tr("Плеєр","Player","Плеер")).tag(true)
+                    Text("Studio").tag(false)
+                }.labelsHidden().pickerStyle(.segmented).frame(width:180)
+            }
+            divider
+            row(tr("Програма для відео","Default video app","Приложение для видео"),
+                tr("Вибери формати для Notchly.","Choose which formats open in Notchly.","Выбери форматы для Notchly.")) {
+                Button(VideoDefaults.title) { VideoDefaults.choose() }
+            }
+        }
+        heading(tr("Знімки","Screenshots","Снимки экрана"))
         group {
             row(tr("Папка","Folder"),(shots.folder.path as NSString).abbreviatingWithTildeInPath) {
                 Button(tr("Показати","Show")) {

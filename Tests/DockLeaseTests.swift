@@ -14,6 +14,7 @@ struct DockLeaseTests {
             var result = try PropertyListDecoder().decode(DockAutohide.self,from:Data(contentsOf:defaults))
             if changes.delay { result.delay = setting.delay }
             if changes.pushDelay { result.pushDelay = setting.pushDelay }
+            if changes.noBouncing { result.noBouncing = setting.noBouncing }
             if changes.hidden { result.hidden = setting.hidden }
             if changes.size { result.size = setting.size }
             if changes.magnified { result.magnified = setting.magnified }
@@ -130,16 +131,48 @@ struct DockLeaseTests {
                 }
             }
         }
-        // A pre-2.0.9 receipt has no ownership record for the push delay.
+        // Suppression is scoped to the lease. Keep existing/managed values,
+        // an absent key, and edits made while the native row was hidden.
+        for size:Double? in [nil,48] {
+            for original:Bool? in [nil,false,true] {
+                for allowed in [false,true] {
+                    for mode in 0...4 {
+                        var source = prior
+                        source.noBouncing = original
+                        try PropertyListEncoder().encode(source).write(to:defaults,options:.atomic)
+                        let lease = try preferences.begin(owner:123,alignedSize:size,suppressBouncing:allowed)
+                        try preferences.apply(lease)
+                        let active = try preferences.read()
+                        let saved = try preferences.ticket()!
+                        precondition(active.noBouncing == (allowed ? true:original))
+                        precondition(saved.target == active && saved.saved == source)
+                        precondition((saved.appliedNoBouncing != nil) == (allowed && original != true))
+                        var edit = active
+                        if mode == 2 { edit.noBouncing = false;source.noBouncing = false }
+                        if mode == 3 { edit.noBouncing = nil;source.noBouncing = nil }
+                        precondition(edit.layout == active.layout)
+                        if mode == 4 { edit.delay = 9;source.delay = 9;source.hidden = true }
+                        try preferences.write(edit,.init(active,edit))
+                        if mode == 0 { try preferences.restore(lease.session) }
+                        else { _ = try preferences.recoverAfterExit(lease.session) }
+                        let final = try preferences.read()
+                        precondition(final == source)
+                        checks += 1
+                    }
+                }
+            }
+        }
+        // An older receipt has no ownership record for the added settings.
         try PropertyListEncoder().encode(prior).write(to:defaults,options:.atomic)
         let legacy = try preferences.begin(owner:123)
         try preferences.apply(legacy)
         var externallyHeld = legacy.target
         externallyHeld.pushDelay = 3600
+        externallyHeld.noBouncing = true
         try preferences.write(externallyHeld,.init(legacy.target,externallyHeld))
         try preferences.restore(legacy.session)
         let legacyResult = try preferences.read()
-        precondition(legacyResult.pushDelay == 3600 && legacyResult.delay == nil)
+        precondition(legacyResult.pushDelay == 3600 && legacyResult.delay == nil && legacyResult.noBouncing == true)
         checks += 1
         for changedDelay in [false,true] {
             try PropertyListEncoder().encode(prior).write(to:defaults,options:.atomic)
