@@ -9,6 +9,7 @@ final class SystemDock {
     private static let domain = "com.apple.dock" as CFString
     private static let key = "dock.system"
     private static let pushKey = "digduration-duration"
+    private static let bounceKey = "no-bouncing"
     static var orientation:DockEdge {
         let raw = CFPreferencesCopyAppValue("orientation" as CFString,domain) as? String
         return DockEdge(rawValue:raw ?? "") ?? .bottom
@@ -35,6 +36,18 @@ final class SystemDock {
               number.doubleValue.isFinite,number.doubleValue >= 0 else { return (false,nil) }
         return (true,number.doubleValue)
     }
+    // Autohide delays edge reveals, but doesn't prevent attention requests
+    // from bouncing a native icon through the replacement bar.
+    private static func bounceSetting() -> (supported:Bool,disabled:Bool?) {
+        let key = bounceKey as CFString
+        guard !CFPreferencesAppValueIsForced(key,domain),
+              CFPreferencesCopyValue(key,domain,kCFPreferencesCurrentUser,kCFPreferencesCurrentHost) == nil
+        else { return (false,nil) }
+        guard let raw = CFPreferencesCopyValue(key,domain,kCFPreferencesCurrentUser,kCFPreferencesAnyHost)
+        else { return (true,nil) }
+        guard CFGetTypeID(raw) == CFBooleanGetTypeID(),let disabled = raw as? Bool else { return (false,nil) }
+        return (true,disabled)
+    }
     private static func read(lists:Bool = false) throws -> DockAutohide {
         guard sync() else { throw DockLease.Failure.save }
         func value(_ key:String) throws -> NSNumber? {
@@ -48,7 +61,7 @@ final class SystemDock {
             return v.boolValue
         }
         var state = DockAutohide(hidden:try flag("autohide"),delay:try value("autohide-delay")?.doubleValue,
-                            pushDelay:edgePush().delay,
+                            pushDelay:edgePush().delay,noBouncing:bounceSetting().disabled,
                             size:try value("tilesize")?.doubleValue,magnified:try flag("magnification"),
                             intoApp:try flag("minimize-to-application"),runningOnly:try flag("static-only"),
                             recents:try flag("show-recents"))
@@ -86,6 +99,10 @@ final class SystemDock {
         if changes.pushDelay {
             guard edgePush().supported else { throw DockLease.Failure.active }
             set(pushKey,value.pushDelay)
+        }
+        if changes.noBouncing {
+            guard bounceSetting().supported else { throw DockLease.Failure.active }
+            set(bounceKey,value.noBouncing)
         }
         if changes.size { set("tilesize",value.size) }
         if changes.magnified { set("magnification",value.magnified) }
@@ -174,7 +191,7 @@ final class SystemDock {
             if let session {
                 let current = try Self.read()
                 let changedPush = session.appliedPushDelay != nil && current.pushDelay != session.appliedPushDelay
-                if !current.isOurs || changedPush || (session.alignedSize != nil && current != session.target.scalars) {
+                if !current.isOurs || changedPush || (session.alignedSize != nil && current.layout != session.target.layout) {
                     try stop()
                     store.options.setFlag(Self.key,false)
                     store.notify(tr("Збережено зовнішні зміни Dock.","Kept your changes to the macOS Dock.","Изменения системного Dock сохранены."))
@@ -211,7 +228,7 @@ final class SystemDock {
             }
             if plan != nil,!Self.available() { throw DockLease.Failure.active }
             let receipt = try op.begin(owner:getpid(),alignedSize:plan?.size,overlay:plan?.overlay(),
-                                       suppressPush:Self.edgePush().supported)
+                                       suppressPush:Self.edgePush().supported,suppressBouncing:Self.bounceSetting().supported)
             requested = plan
             applied = plan
             session = receipt

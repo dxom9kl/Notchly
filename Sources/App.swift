@@ -10,6 +10,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let commandTab = CommandTab()
     private var menuBar: MenuBar!
     private var pendingFiles: [URL] = []
+    private var videoViewer: VideoViewer?
     private let quickMenu = NSMenu()
     private let appsPopover = NSPopover()
     private let awakeWindow = AwakeWindow()
@@ -198,6 +199,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let controller else { pendingFiles += urls; return }
         let center = controller.hub.studio
         var audio = [URL]()
+        var videos = [URL]()
         for url in urls {
             if !url.isFileURL {
                 if let route = StudioRoute(url,enabled:center.options.urls) { controller.acceptStudio(route) }
@@ -205,11 +207,22 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let store = controller.hub.dock
                 store.displaySettings(.dockWorkshop)
                 store.icons.install(url,store:store,confirm:true)
+            } else if VideoFormat.accepts(url),center.options.flag(VideoFormat.playbackKey,true) {
+                videos.append(url)
             } else if let type = UTType(filenameExtension:url.pathExtension),type.conforms(to:.audio) {
                 audio.append(url)
             } else { center.open(url) }
         }
         if !audio.isEmpty { controller.hub.player.openLocal(audio);controller.expand(.music,for:5) }
+        if !videos.isEmpty {
+            if videoViewer == nil {
+                videoViewer = VideoViewer(screenBounds:StudioCenter.usableFrame) { [weak controller] url,time in
+                    controller?.studioOperation.films?.open(url,at:time)
+                }
+                videoViewer?.closed = { [weak self] in self?.videoViewer = nil }
+            }
+            videoViewer?.open(videos)
+        }
     }
 
     func applicationShouldTerminate(_ sender:NSApplication) -> NSApplication.TerminateReply {
@@ -242,6 +255,7 @@ final class NotchlyDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        videoViewer?.close()
         awakeWindow.close()
         controller?.hub.quick.stop()
         controller?.hub.inputSafety.stop()

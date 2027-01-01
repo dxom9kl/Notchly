@@ -62,7 +62,7 @@ struct FilmSource {
     static func load(_ url:URL) async throws -> FilmSource {
         guard url.isFileURL,(try? url.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile) == true else { throw FilmError.input }
         if url.pathExtension.lowercased() == "gif" { return try readGIF(url) }
-        let asset = AVURLAsset(url:url,options:[AVURLAssetPreferPreciseDurationAndTimingKey:true])
+        let asset = VideoFormat.asset(url,precise:true)
         guard let video = try await asset.loadTracks(withMediaType:.video).first else { throw FilmError.input }
         let audio = try await asset.loadTracks(withMediaType:.audio)
         let (raw,t,hz) = try await video.load(.naturalSize,.preferredTransform,.nominalFrameRate)

@@ -55,9 +55,9 @@ final class FilmStudio {
         }
         Task { await store.forget(file) }
     }
-    func open(_ file:URL) {
+    func open(_ file:URL,at time:Double? = nil) {
         let url = file.standardizedFileURL
-        guard !stopping,loads[url] == nil,!movies.showIfOpen(url) else { return }
+        guard !stopping,loads[url] == nil,!movies.showIfOpen(url,at:time) else { return }
         loads[url] = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { loads[url] = nil }
@@ -69,7 +69,7 @@ final class FilmStudio {
                     result = try await store.load(url,original:original)
                 }
                 try Task.checkCancellation()
-                if !stopping { await movies.edit(result) }
+                if !stopping { await movies.edit(result,at:time) }
             } catch is CancellationError {}
             catch { center.note(error.localizedDescription) }
         }

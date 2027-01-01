@@ -53,6 +53,7 @@ run() {
 }
 
 run MediaTests Sources/OutputDevices.swift Sources/YouTube.swift Sources/MediaOptions.swift
+run VideoViewerTests Sources/Language.swift Sources/VideoFiles.swift Sources/VideoViewer.swift
 run WaveTests Sources/Language.swift Sources/MediaOptions.swift Sources/SoundWave.swift
 run LanguageTests Sources/Language.swift Sources/SectionID.swift
 run OptionsTests Sources/Language.swift Sources/SectionID.swift Sources/PanelOptions.swift Sources/MediaOptions.swift Sources/KeyCombo.swift Sources/Marks.swift
@@ -113,8 +114,8 @@ run StudioOptionsTests Sources/Language.swift Sources/StudioModel.swift Sources/
 run StudioBoundsTests Sources/StudioBounds.swift
 run StudioScrollTests Sources/StudioScroll.swift
 run FilmTimelineTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift
-run FilmExportTests Tests/FilmFixture.swift Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/StudioCommit.swift Sources/FilmExportEngine.swift
-run FilmLiveTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/StudioCommit.swift Sources/FilmExportEngine.swift Sources/FilmLiveWriter.swift Sources/FilmProject.swift
+run FilmExportTests Tests/FilmFixture.swift Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/VideoFiles.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/StudioCommit.swift Sources/FilmExportEngine.swift
+run FilmLiveTests Sources/Language.swift Sources/StudioModel.swift Sources/FilmModel.swift Sources/FilmTimeline.swift Sources/StudioRaster.swift Sources/StudioDrawing.swift Sources/FilmRenderer.swift Sources/VideoFiles.swift Sources/FilmSource.swift Sources/FilmSound.swift Sources/StudioCommit.swift Sources/FilmExportEngine.swift Sources/FilmLiveWriter.swift Sources/FilmProject.swift
 run CloudTests Sources/Language.swift Sources/CloudModel.swift Sources/CloudHTTP.swift Sources/CloudS3.swift Sources/CloudDrive.swift Sources/CloudTransfer.swift Sources/CloudLogin.swift
 run IconPackTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/IconPack.swift Sources/IconPhoto.swift
 run BrowserPinTests Sources/Language.swift Sources/DockCatalog.swift Sources/DockModel.swift Sources/BrowserPins.swift

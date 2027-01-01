@@ -18,9 +18,9 @@
   <img src="docs/demo.avif" width="100%" alt="The notch opens under the pointer and shows Home. Two fingers turn the pages to files and music, and the menu below opens the monitor, the limits of AI agents, the clipboard and apps">
 </p>
 
-## Notchly 2.0.9
+## Notchly 2.0.10
 
-[Download 2.0.9](https://github.com/dxom9kl/Notchly/releases/download/v2.0.9/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.9) · [Setup guide](docs/customization.md#dock-and-studio)
+[Download 2.0.10](https://github.com/dxom9kl/Notchly/releases/download/v2.0.10/Notchly.dmg) · [Release notes and checksums](https://github.com/dxom9kl/Notchly/releases/tag/v2.0.10) · [Setup guide](docs/customization.md#dock-and-studio)
 
 Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on its own. Turn on **Dock** when you want a second place to reach your apps and widgets.
 
@@ -35,7 +35,15 @@ Press **⌃⌥O**, then **⌘,** to open Advanced Settings. The notch works on i
 
 [Dock guide (RU)](docs/dock.ru.md) · [Local widgets (RU)](docs/local-widgets.ru.md) · [Studio (RU)](docs/studio.ru.md) · [Verification and limits (RU)](docs/v2-testing.ru.md)
 
-### New in 2.0.9
+### New in 2.0.10
+
+**Watch a clip, then edit where you paused.** In Finder, right-click an MP4, M4V or MOV file and choose **Open With → Notchly**. Use **Space** to pause, **←** or **→** to skip five seconds and **⌘E** to start editing at that point in Studio. Open several clips together to play them in sequence.
+
+For double-click playback, choose your formats in **Advanced Settings → Screenshots → Files → Open by default…**. Installing the update leaves your existing Finder defaults alone. [Player controls and settings](docs/customization.md#videos-from-finder)
+
+**A quieter Dock.** While **Hide the macOS Dock** is on, Notchly asks macOS to stop icons from bouncing through the bar when apps request attention. Banners, sounds and badges keep their settings.
+
+### In 2.0.9
 
 **Minimize windows toward your Notchly icons.** In **Advanced Settings → Dock**, turn on **Hide the macOS Dock**, then **Minimize into Notchly icons**. Try the yellow window button or **⌘M**. macOS handles the animation. Notchly stays centered and keeps your icon order as apps open and quit. No screen capture is needed.
 
