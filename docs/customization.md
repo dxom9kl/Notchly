@@ -26,6 +26,8 @@ Notchly’s Dock leaves the display while an app is in full screen. Move the poi
 
 On macOS 27, **Hide the macOS Dock** also delays the system Dock when you push the pointer against the edge in full screen. This keeps it from appearing ahead of Notchly. Turning the option off or quitting restores the previous delay. Notchly leaves managed and host-specific settings alone.
 
+While the system Dock is hidden, Notchly temporarily turns off its icon bounce for apps requesting attention. Notification sounds, banners and badges keep their settings. Turning off **Hide the macOS Dock** or quitting Notchly restores your previous bounce preference. If you change that preference yourself while Notchly is running, your change takes priority.
+
 > [!WARNING]
 > An earlier Preview on macOS 27.2.1 lost mouse clicks and keyboard input when Accessibility was revoked. Its cause is unconfirmed. Quit Notchly before changing that permission. Do not try to reproduce this on a primary Mac.
 
@@ -61,6 +63,22 @@ The theme has over 100 icons of its own, including ChatGPT, TextEdit, Figma and 
 ![ZXC Ghoul icons on the Vivid Dock with running indicators beneath the icons](zxc-apps.png)
 
 To keep your current background, open **Dock → Workshop → Sets** and choose **ZXC Ghoul** under **Icon style**. Your individual Workshop overrides take priority. To use a different set with the Ghoul background, turn off **Match theme**. The icons in Finder and the macOS Dock stay unchanged.
+
+### Videos from Finder
+
+To try the player once, right-click an MP4, M4V or MOV clip in Finder and choose **Open With → Notchly**. Select several clips together to play them in order. Use **…** in the toolbar to jump to a clip or show its file in Finder.
+
+| Key | Action |
+| --- | --- |
+| **Space** | Play or pause |
+| **←** or **→** | Skip back or forward five seconds |
+| **M** | Mute or unmute |
+| **F** | Enter or leave full screen |
+| **⌘E** | Open the clip in Studio at the current position |
+
+To open videos with a double-click, go to **Advanced Settings → Screenshots → Files → Videos from Finder**. Select **Player**, click **Open by default…**, choose the formats and confirm any macOS prompts. Finder groups MPG4 with MP4 and QT with MOV. To change a format back, select a file in Finder, press **⌘I**, choose an app under **Open with** and click **Change All…**.
+
+Select **Studio** instead of **Player** to open videos directly in the editor. This choice only affects videos sent to Notchly. Studio projects and recordings opened from History still go to the editor.
 
 ## Video index
 
